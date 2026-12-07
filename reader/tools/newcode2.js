@@ -95,7 +95,8 @@ async function fxOpenLibrary(){
   if ((await addedFiles()).length && !LIB.roots.some(r => r.idb)) LIB.roots.push({ name: ADDED_ROOT, idb: true, mine: true });
   // Otzaria links (commentaries ↔ sources) are read once from the Otzaria folder
   const oz = LIB.roots.find(r => r.otzBase);
-  if (oz) { await IDB.set('otzDir', oz.otzBase); const saved = await IDB.get('otzLinks'); if (!saved || !saved.pairs) setTimeout(async () => { try { await otzBuildFromFiles(await otzFilesFromHandle(oz.otzBase)); if (OTZ.ready) otzApply(); } catch(e) { console.warn('otz links', e); } }, 4000); }
+  // (in the desktop program the links come from the program itself: see otzLoadSaved there)
+  if (oz && !(typeof DESK !== 'undefined' && DESK)) { await IDB.set('otzDir', oz.otzBase); const saved = await IDB.get('otzLinks'); if (!saved || !saved.pairs) setTimeout(async () => { try { await otzBuildFromFiles(await otzFilesFromHandle(oz.otzBase)); if (OTZ.ready) otzApply(); } catch(e) { console.warn('otz links', e); } }, 4000); }
   await scanLibrary(); afterScan(); fxStartInbox();
 }
 // --- inbox: new files are picked up by themselves ---

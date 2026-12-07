@@ -1,11 +1,21 @@
-//! Otzaria's links folder (thousands of "<book>_links.json" files, often over a gigabyte)
-//! read natively and in parallel, so the reader window never freezes while it is read.
+//! Otzaria's links folder (thousands of "<book>_links.json" files, often over a gigabyte).
+//!
+//! The window must never receive all the links at once: that froze it after the library
+//! was loaded. Instead the links are read here once (in parallel, a few files at a time)
+//! into a small SQLite cache in the program's data folder, and the window asks for:
+//!   * `summary`  – one short row per pair of books (who links to whom, how many, of what kind);
+//!   * `pairs`    – the full line links of the few pairs that the open book needs.
+//! The cache is rebuilt by itself when the links folder changes (count, size or dates).
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
+use parking_lot::Mutex;
 use rayon::prelude::*;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 #[derive(Deserialize)]
 struct L {
@@ -23,6 +33,9 @@ struct L {
 }
 
 const TYPES: [&str; 6] = ["commentary", "targum", "source", "footnotes", "reference", "other"];
+const CACHE_VERSION: i64 = 1;
+/// Only one build or read of the cache at a time.
+static LOCK: Mutex<()> = Mutex::new(());
 
 /// Same as the reader's otzBase(): file name without folder, extension and "_links".
 fn base(s: &str) -> String {
@@ -41,74 +54,297 @@ fn base(s: &str) -> String {
     n.trim().to_string()
 }
 
-struct Pair {
-    l1: Vec<i32>,
-    l2: Vec<i32>,
-    ty: Vec<u8>,
-    he: Vec<String>,
+/// The links folder itself, or the Otzaria folder above it (like the reader's otzFilesFromHandle).
+fn links_dir(dir: &str) -> PathBuf {
+    let p = Path::new(dir);
+    for cand in [p.join("links"), p.join("otzaria_latest").join("links")] {
+        if cand.is_dir() {
+            return cand;
+        }
+    }
+    p.to_path_buf()
 }
 
-pub fn build(dir: &str) -> Result<Value> {
+fn link_files(dir: &Path) -> Result<(Vec<(String, PathBuf)>, String)> {
     let mut files = vec![];
+    let (mut size, mut newest) = (0u64, 0u64);
     for e in std::fs::read_dir(dir)? {
         let Ok(e) = e else { continue };
         let name = e.file_name().to_string_lossy().to_string();
-        if name.to_lowercase().ends_with("_links.json") {
-            if let Ok(m) = e.metadata() {
-                if m.is_file() && !crate::fsx::is_cloud(&m) {
-                    files.push((name, e.path()));
-                }
+        if !name.to_lowercase().ends_with("_links.json") {
+            continue;
+        }
+        let Ok(m) = e.metadata() else { continue };
+        if !m.is_file() || crate::fsx::is_cloud(&m) {
+            continue;
+        }
+        size += m.len();
+        let t = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        newest = newest.max(t);
+        files.push((name, e.path()));
+    }
+    files.sort();
+    let sig = format!("v{CACHE_VERSION}|{}|{}|{}|{}", dir.display(), files.len(), size, newest);
+    Ok((files, sig))
+}
+
+/// The links of one file, grouped by target book.
+struct Chunk {
+    src: String,
+    tgt: String,
+    n: i64,
+    comm: i64,
+    targ: i64,
+    he20: String,
+    data: Vec<u8>,
+}
+
+/// [u32 n][n×i32 l1][n×i32 l2][n×u8 type][heRef strings joined by \x1f]
+fn encode(l1: &[i32], l2: &[i32], ty: &[u8], he: &[String]) -> Vec<u8> {
+    let n = l1.len();
+    let mut v = Vec::with_capacity(4 + n * 9 + he.iter().map(|s| s.len() + 1).sum::<usize>());
+    v.extend_from_slice(&(n as u32).to_le_bytes());
+    for x in l1 {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    for x in l2 {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.extend_from_slice(ty);
+    v.extend_from_slice(he.join("\u{1f}").as_bytes());
+    v
+}
+
+fn decode(b: &[u8], l1: &mut Vec<i32>, l2: &mut Vec<i32>, ty: &mut Vec<u8>, he: &mut Vec<String>) -> Result<()> {
+    if b.len() < 4 {
+        return Err(anyhow!("bad links cache"));
+    }
+    let n = u32::from_le_bytes(b[0..4].try_into()?) as usize;
+    let need = 4 + n * 9;
+    if b.len() < need {
+        return Err(anyhow!("bad links cache"));
+    }
+    let i32_at = |o: usize| i32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    for i in 0..n {
+        l1.push(i32_at(4 + i * 4));
+    }
+    for i in 0..n {
+        l2.push(i32_at(4 + n * 4 + i * 4));
+    }
+    ty.extend_from_slice(&b[4 + n * 8..need]);
+    let text = std::str::from_utf8(&b[need..]).unwrap_or("");
+    let mut cnt = 0;
+    if n > 0 {
+        for s in text.split('\u{1f}') {
+            if cnt == n {
+                break;
             }
+            he.push(s.to_string());
+            cnt += 1;
         }
     }
-    let parts: Vec<(String, Vec<(String, i32, i32, u8, String)>)> = files
-        .par_iter()
-        .filter_map(|(name, p)| {
-            let bytes = std::fs::read(p).ok()?;
-            let arr: Vec<L> = serde_json::from_slice(&bytes).ok()?;
-            let src = base(name);
-            let mut out = Vec::with_capacity(arr.len());
-            for l in arr {
-                let tgt = base(l.path_2.as_deref().unwrap_or(""));
-                let (a, b) = (l.line_index_1.unwrap_or(0.0), l.line_index_2.unwrap_or(0.0));
-                if tgt.is_empty() || !(a > 0.0) || !(b > 0.0) {
-                    continue;
-                }
-                let t = l.t1.or(l.t2).or(l.t3).unwrap_or_default().to_lowercase();
-                let ty = TYPES.iter().position(|x| *x == t).unwrap_or(5) as u8;
-                let he = match l.he {
-                    Some(Value::String(s)) => s,
-                    Some(Value::Null) | None => String::new(),
-                    Some(v) => v.to_string(),
-                };
-                out.push((tgt, a as i32, b as i32, ty, he));
-            }
-            Some((src, out))
-        })
-        .collect();
-    let mut pairs: HashMap<(String, String), Pair> = HashMap::new();
-    let mut order: Vec<(String, String)> = vec![];
-    let mut links = 0usize;
-    for (src, list) in parts {
-        for (tgt, a, b, ty, he) in list {
-            let k = (src.clone(), tgt);
-            let p = pairs.entry(k.clone()).or_insert_with(|| {
-                order.push(k);
-                Pair { l1: vec![], l2: vec![], ty: vec![], he: vec![] }
-            });
-            p.l1.push(a);
-            p.l2.push(b);
-            p.ty.push(ty);
-            p.he.push(he);
-            links += 1;
-        }
+    while cnt < n {
+        he.push(String::new());
+        cnt += 1;
     }
-    let out: Vec<Value> = order
+    Ok(())
+}
+
+fn read_file(name: &str, p: &Path) -> Vec<Chunk> {
+    let Ok(bytes) = std::fs::read(p) else { return vec![] };
+    let Ok(arr) = serde_json::from_slice::<Vec<L>>(&bytes) else { return vec![] };
+    drop(bytes);
+    let src = base(name);
+    struct P {
+        l1: Vec<i32>,
+        l2: Vec<i32>,
+        ty: Vec<u8>,
+        he: Vec<String>,
+    }
+    let mut by: HashMap<String, P> = HashMap::new();
+    let mut order = vec![];
+    for l in arr {
+        let tgt = base(l.path_2.as_deref().unwrap_or(""));
+        let (a, b) = (l.line_index_1.unwrap_or(0.0), l.line_index_2.unwrap_or(0.0));
+        if tgt.is_empty() || !(a > 0.0) || !(b > 0.0) {
+            continue;
+        }
+        let t = l.t1.or(l.t2).or(l.t3).unwrap_or_default().to_lowercase();
+        let ty = TYPES.iter().position(|x| *x == t).unwrap_or(5) as u8;
+        let he = match l.he {
+            Some(Value::String(s)) => s.replace('\u{1f}', " "),
+            Some(Value::Null) | None => String::new(),
+            Some(v) => v.to_string().replace('\u{1f}', " "),
+        };
+        let p = by.entry(tgt.clone()).or_insert_with(|| {
+            order.push(tgt);
+            P { l1: vec![], l2: vec![], ty: vec![], he: vec![] }
+        });
+        p.l1.push(a as i32);
+        p.l2.push(b as i32);
+        p.ty.push(ty);
+        p.he.push(he);
+    }
+    order
         .into_iter()
-        .map(|k| {
-            let p = pairs.remove(&k).unwrap();
-            json!({ "src": k.0, "tgt": k.1, "l1": p.l1, "l2": p.l2, "ty": p.ty, "he": p.he })
+        .map(|tgt| {
+            let p = by.remove(&tgt).unwrap();
+            let comm = p.ty.iter().filter(|&&t| t == 0 || t == 2 || t == 3).count() as i64;
+            let targ = p.ty.iter().filter(|&&t| t == 1).count() as i64;
+            let he20 = p.he.iter().take(20).cloned().collect::<Vec<_>>().join("\u{1f}");
+            Chunk { src: src.clone(), tgt, n: p.l1.len() as i64, comm, targ, he20, data: encode(&p.l1, &p.l2, &p.ty, &p.he) }
         })
-        .collect();
-    Ok(json!({ "pairs": out, "files": files.len(), "links": links }))
+        .collect()
+}
+
+fn open_db(cache: &Path) -> Result<Connection> {
+    if let Some(d) = cache.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let c = Connection::open(cache)?;
+    c.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+         CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+         CREATE TABLE IF NOT EXISTS chunk(src TEXT, tgt TEXT, n INTEGER, comm INTEGER, targ INTEGER, he20 TEXT, data BLOB);
+         CREATE INDEX IF NOT EXISTS chunk_pair ON chunk(src, tgt);",
+    )?;
+    Ok(c)
+}
+
+fn meta(c: &Connection, k: &str) -> Option<String> {
+    c.query_row("SELECT v FROM meta WHERE k=?1", [k], |r| r.get(0)).optional().ok().flatten()
+}
+
+fn rebuild(c: &mut Connection, files: &[(String, PathBuf)], sig: &str) -> Result<()> {
+    c.execute_batch("DELETE FROM chunk; DELETE FROM meta;")?;
+    // a few files at a time, so memory stays small even with very large link files
+    let batch = rayon::current_num_threads().clamp(2, 8);
+    for group in files.chunks(batch) {
+        let chunks: Vec<Chunk> = group.par_iter().flat_map_iter(|(n, p)| read_file(n, p)).collect();
+        let tx = c.transaction()?;
+        {
+            let mut st = tx.prepare("INSERT INTO chunk(src,tgt,n,comm,targ,he20,data) VALUES (?1,?2,?3,?4,?5,?6,?7)")?;
+            for k in chunks {
+                st.execute(params![k.src, k.tgt, k.n, k.comm, k.targ, k.he20, k.data])?;
+            }
+        }
+        tx.commit()?;
+    }
+    let tx = c.transaction()?;
+    tx.execute("INSERT OR REPLACE INTO meta(k,v) VALUES ('files', ?1)", [files.len().to_string()])?;
+    tx.execute("INSERT OR REPLACE INTO meta(k,v) VALUES ('built', ?1)", [std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0).to_string()])?;
+    tx.execute("INSERT OR REPLACE INTO meta(k,v) VALUES ('sig', ?1)", [sig])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Builds the cache if the links folder changed. Returns the open cache.
+fn ready(dir: &str, cache: &Path) -> Result<Connection> {
+    let ld = links_dir(dir);
+    let (files, sig) = link_files(&ld)?;
+    let mut c = open_db(cache)?;
+    if meta(&c, "sig").as_deref() != Some(sig.as_str()) {
+        rebuild(&mut c, &files, &sig)?;
+    }
+    Ok(c)
+}
+
+/// Like the reader's test in otzPickTarget: a heRef such as "ביצה ב., א" (a daf and side).
+fn looks_like_daf(he: &str) -> bool {
+    let c: Vec<char> = he.chars().collect();
+    for i in 0..c.len() {
+        if !c[i].is_whitespace() {
+            continue;
+        }
+        let mut j = i + 1;
+        while j < c.len() && ('א'..='ת').contains(&c[j]) && j - i <= 3 {
+            j += 1;
+        }
+        let letters = j - i - 1;
+        if (1..=3).contains(&letters) && j < c.len() && (c[j] == '.' || c[j] == ':') && (j + 1 == c.len() || c[j + 1].is_whitespace() || c[j + 1] == ',') {
+            return true;
+        }
+    }
+    false
+}
+
+/// One row per pair of books: [src, tgt, links, commentary-like, targum, daf-style refs].
+pub fn summary(dir: &str, cache: &Path) -> Result<Value> {
+    let _g = LOCK.lock();
+    let c = ready(dir, cache)?;
+    let files: usize = meta(&c, "files").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let built: u64 = meta(&c, "built").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let mut st = c.prepare("SELECT src, tgt, SUM(n), SUM(comm), SUM(targ), MIN(rowid) FROM chunk GROUP BY src, tgt ORDER BY MIN(rowid)")?;
+    let mut he_st = c.prepare("SELECT he20 FROM chunk WHERE rowid=?1")?;
+    let mut rows = vec![];
+    let mut links = 0i64;
+    let mut q = st.query([])?;
+    while let Some(r) = q.next()? {
+        let (src, tgt, n, comm, targ, first): (String, String, i64, i64, i64, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
+        let he20: String = he_st.query_row([first], |r| r.get(0)).unwrap_or_default();
+        links += n;
+        let daf = he20.split('\u{1f}').any(looks_like_daf);
+        rows.push(json!([src, tgt, n, comm, targ, daf]));
+    }
+    Ok(json!({ "pairs": rows, "files": files, "links": links, "built": built }))
+}
+
+/// The full line links of the given pairs ([[src, tgt], …]).
+pub fn pairs(dir: &str, cache: &Path, keys: &[(String, String)]) -> Result<Value> {
+    let _g = LOCK.lock();
+    let c = ready(dir, cache)?;
+    let mut st = c.prepare("SELECT data FROM chunk WHERE src=?1 AND tgt=?2 ORDER BY rowid")?;
+    let mut out = vec![];
+    for (src, tgt) in keys {
+        let (mut l1, mut l2, mut ty, mut he) = (vec![], vec![], vec![], vec![]);
+        let mut q = st.query(params![src, tgt])?;
+        while let Some(r) = q.next()? {
+            let b: Vec<u8> = r.get(0)?;
+            decode(&b, &mut l1, &mut l2, &mut ty, &mut he)?;
+        }
+        out.push(json!({ "src": src, "tgt": tgt, "l1": l1, "l2": l2, "ty": ty, "he": he }));
+    }
+    Ok(Value::Array(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_and_reads_back() {
+        let t = tempfile::tempdir().unwrap();
+        let links = t.path().join("links");
+        std::fs::create_dir(&links).unwrap();
+        std::fs::write(
+            links.join("רשי על בראשית_links.json"),
+            r#"[{"path_2":"בראשית.txt","line_index_1":3,"line_index_2":5,"Conection Type":"commentary","heRef_2":"בראשית א, א"},
+                {"path_2":"בראשית.txt","line_index_1":4,"line_index_2":6,"Conection Type":"commentary","heRef_2":"בראשית א, ב"},
+                {"path_2":"שמות.txt","line_index_1":9,"line_index_2":1,"Conection Type":"reference","heRef_2":null},
+                {"path_2":"","line_index_1":1,"line_index_2":1}]"#,
+        )
+        .unwrap();
+        std::fs::write(links.join("broken_links.json"), "not json").unwrap();
+        let cache = t.path().join("data").join("otzlinks.sqlite");
+        let s = summary(t.path().to_str().unwrap(), &cache).unwrap();
+        assert_eq!(s["files"], 2);
+        assert_eq!(s["links"], 3);
+        let p = &s["pairs"][0];
+        assert_eq!(p[0], "רשי על בראשית");
+        assert_eq!(p[1], "בראשית");
+        assert_eq!(p[2], 2);
+        assert_eq!(p[3], 2);
+        assert_eq!(p[5], false);
+        assert!(looks_like_daf("ביצה ב., א") && looks_like_daf("שבת קיב:") && !looks_like_daf("בראשית א, ב"));
+        let full = pairs(links.to_str().unwrap(), &cache, &[("רשי על בראשית".into(), "בראשית".into()), ("רשי על בראשית".into(), "שמות".into())]).unwrap();
+        assert_eq!(full[0]["l1"], json!([3, 4]));
+        assert_eq!(full[0]["l2"], json!([5, 6]));
+        assert_eq!(full[0]["ty"], json!([0, 0]));
+        assert_eq!(full[1]["he"], json!([""]));
+        assert_eq!(full[1]["ty"], json!([4]));
+        // a second call uses the cache; a changed folder rebuilds it
+        std::fs::write(links.join("תוספות_links.json"), r#"[{"path_2":"שבת.txt","line_index_1":1,"line_index_2":2,"type":"commentary","heRef_2":"שבת ב., א"}]"#).unwrap();
+        let s2 = summary(t.path().to_str().unwrap(), &cache).unwrap();
+        assert_eq!(s2["links"], 4);
+    }
 }

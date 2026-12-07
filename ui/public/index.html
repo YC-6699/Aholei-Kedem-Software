@@ -4249,7 +4249,8 @@ async function fxOpenLibrary(){
   if ((await addedFiles()).length && !LIB.roots.some(r => r.idb)) LIB.roots.push({ name: ADDED_ROOT, idb: true, mine: true });
   // Otzaria links (commentaries ↔ sources) are read once from the Otzaria folder
   const oz = LIB.roots.find(r => r.otzBase);
-  if (oz) { await IDB.set('otzDir', oz.otzBase); const saved = await IDB.get('otzLinks'); if (!saved || !saved.pairs) setTimeout(async () => { try { await otzBuildFromFiles(await otzFilesFromHandle(oz.otzBase)); if (OTZ.ready) otzApply(); } catch(e) { console.warn('otz links', e); } }, 4000); }
+  // (in the desktop program the links come from the program itself: see otzLoadSaved there)
+  if (oz && !(typeof DESK !== 'undefined' && DESK)) { await IDB.set('otzDir', oz.otzBase); const saved = await IDB.get('otzLinks'); if (!saved || !saved.pairs) setTimeout(async () => { try { await otzBuildFromFiles(await otzFilesFromHandle(oz.otzBase)); if (OTZ.ready) otzApply(); } catch(e) { console.warn('otz links', e); } }, 4000); }
   await scanLibrary(); afterScan(); fxStartInbox();
 }
 // --- inbox: new files are picked up by themselves ---
@@ -4751,29 +4752,123 @@ if (DESK) {
     return Promise.race([readTitle0(file), new Promise(r => setTimeout(() => r(''), 6000))]);
   };
 }
-// Otzaria links: the program reads the whole links folder itself (in parallel), the window stays free
+// Otzaria links (desktop): the program keeps them in its own small database (built once, in the
+// background). The window gets only a short summary – which book links to which – and the full
+// line links only of the books that are opened. Receiving all the links at once froze the window.
 if (DESK) {
-  const ofh0 = otzFilesFromHandle0;
-  otzFilesFromHandle0 = async function(dir){ return dir instanceof DESK.DDirHandle ? Object.assign([], { deskDir: dir.path }) : ofh0(dir); };
-  const obf0 = otzBuildFromFiles;
-  otzBuildFromFiles = async function(list){
-    if (!list || !list.deskDir) return obf0(list);
-    if ($('#otzStat')) $('#otzStat').textContent = 'קורא את קישורי אוצריא…';
-    let r;
-    try { r = await DESK.call('otz_links', { path: list.deskDir }); } catch(e) { toast('קריאת קישורי אוצריא נכשלה: ' + (e.message || e), 6000); return false; }
-    if (!r.files) { toast('לא נמצאו קובצי ‎_links.json בתיקייה שנבחרה'); return false; }
-    OTZ.pairs = [];
+  IDB.del('kv', 'otzLinks'); // a full copy saved by an older version is too big to read back
+  const OTZD = { asked: new Set(), names: null, namesN: -1 };
+  const otzDirPath = async () => {
+    const r = LIB.roots.find(x => x.otzBase && x.otzBase.path);
+    if (r) return r.otzBase.path;
+    const d = await IDB.get('otzDir'); return d && d.path ? d.path : null;
+  };
+  // names of the books in the library, to fetch only links that can be shown
+  const libNames = () => {
+    if (OTZD.names && OTZD.namesN === LIB.files.length) return OTZD.names;
+    const s = new Set(); for (const f of LIB.files) if (f.supported) { s.add(norm(f.name)); s.add(norm(f.title)); }
+    OTZD.names = s; OTZD.namesN = LIB.files.length; return s;
+  };
+  const E32 = new Int32Array(0), E8 = new Uint8Array(0);
+  async function otzSummary(path){
+    const slow = setTimeout(() => toast('קורא את קישורי אוצריא (בפעם הראשונה זה לוקח כמה דקות; אפשר להמשיך לעבוד)', 8000), 3000);
+    let r; try { r = await DESK.call('otz_summary', { path }); } finally { clearTimeout(slow); }
+    OTZ.pairs = new Array(r.pairs.length);
     for (let i = 0; i < r.pairs.length; i++) {
-      const p = r.pairs[i];
-      OTZ.pairs.push({ src: p.src, tgt: p.tgt, l1: Int32Array.from(p.l1), l2: Int32Array.from(p.l2), ty: Uint8Array.from(p.ty), he: p.he });
-      if (i % 2000 === 0) await sleep(0);
+      const [src, tgt, n, comm, targ, daf] = r.pairs[i];
+      OTZ.pairs[i] = { src, tgt, n, comm, targ, daf, part: true, l1: E32, l2: E32, ty: E8, he: [] };
     }
-    OTZ.stat = { files: r.files, links: r.links, t: Date.now() };
-    await sleep(0); otzIndexPairs(); await sleep(0);
-    try { await IDB.set('otzLinks', { pairs: OTZ.pairs, stat: OTZ.stat }); } catch(e) { console.warn('otz save', e); }
+    OTZ.stat = { files: r.files, links: r.links, t: r.built || Date.now() };
+    OTZD.asked.clear();
+    otzIndexPairs();
+    return r;
+  }
+  // the full links of every pair that touches this book (as commentary or as base text)
+  async function otzEnsure(meta){
+    if (!OTZ.ready || S.otzOff || !meta) return;
+    const names = libNames(), want = [];
+    for (const nm of new Set([norm(meta.name), norm(meta.title)])) {
+      for (const p of OTZ.byTgt.get(nm) || []) if (p.part && names.has(p.ns)) want.push(p);
+      const m = OTZ.bySrc.get(nm); if (m) for (const p of m.values()) if (p.part && names.has(p.nt)) want.push(p);
+    }
+    const todo = [...new Set(want)].filter(p => !OTZD.asked.has(p));
+    if (!todo.length) return;
+    todo.forEach(p => OTZD.asked.add(p));
+    const path = await otzDirPath(); if (!path) return;
+    for (let i = 0; i < todo.length; i += 40) {
+      const part = todo.slice(i, i + 40);
+      let res; try { res = await DESK.call('otz_pairs', { path, keys: part.map(p => [p.src, p.tgt]) }); } catch(e) { part.forEach(p => OTZD.asked.delete(p)); console.warn('otz pairs', e); return; }
+      res.forEach((x, j) => { const p = part[j]; p.l1 = Int32Array.from(x.l1); p.l2 = Int32Array.from(x.l2); p.ty = Uint8Array.from(x.ty); p.he = x.he; p.part = false; });
+      await sleep(0);
+    }
+    OTZ.valid.clear(); for (const b of CACHE.values()) b.mapCache && b.mapCache.clear();
+  }
+  otzLoadSaved = async function(){
+    const path = await otzDirPath(); if (!path || S.otzOff) return;
+    try { await otzSummary(path); } catch(e) { console.warn('otz summary', e); return; }
+    if (ST.bookId != null) await otzEnsure(LIB.files[ST.bookId]);
+  };
+  otzFilesFromHandle0 = async function(dir){ return Object.assign([], { deskDir: dir.path }); };
+  otzPick = async function(){
+    const p = await DESK.pick(true, 'תיקיית הקישורים של אוצריא'); if (!p) return;
+    await IDB.set('otzDir', { path: p });
+    await otzBuildFromFiles({ deskDir: p }); openOtzPanel();
+  };
+  otzRefresh = async function(){
+    const p = await otzDirPath(); if (!p) return otzPick();
+    await otzBuildFromFiles({ deskDir: p }); openOtzPanel();
+  };
+  otzBuildFromFiles = async function(list){
+    if ($('#otzStat')) $('#otzStat').textContent = 'קורא את קישורי אוצריא…';
+    let r; try { r = await otzSummary(list.deskDir); } catch(e) { toast('קריאת קישורי אוצריא נכשלה: ' + (e.message || e), 6000); return false; }
+    if (!r.files) { toast('לא נמצאו קובצי ‎_links.json בתיקייה שנבחרה'); return false; }
+    if (ST.bookId != null) await otzEnsure(LIB.files[ST.bookId]);
     otzApply();
     toast(`נטענו ${r.links.toLocaleString()} קישורים של אוצריא`, 4000);
     return true;
+  };
+  // pairs known only by their summary: counts instead of the full lists
+  otzAugment = function(){
+    if (!OTZ.ready || S.otzOff) return;
+    let added = 0;
+    for (const p of OTZ.pairs) {
+      const cnt = p.part ? p.n : p.ty.length; if (cnt < 3) continue;
+      let comm = 0, targ = 0;
+      if (p.part) { comm = p.comm; targ = p.targ; } else for (let j = 0; j < cnt; j++) { const t = p.ty[j]; if (t === 0 || t === 2 || t === 3) comm++; else if (t === 1) targ++; }
+      if ((comm + targ) / cnt < 0.6) continue;
+      const srcs = otzFilesNamed(p.ns); const src = srcs[0]; if (!src || src.role === 'version' || (S.overrides || {})[src.path] !== undefined) continue;
+      const tgt = otzPickTarget(p); if (!tgt || tgt === src || tgt.target === src.id || src.target === tgt.id) continue;
+      if (src.target != null) { const old = LIB.files[src.target]; old.children = old.children.filter(x => x !== src.id); }
+      src.target = tgt.id; src.role = targ > comm ? 'trans' : 'comm'; src.otz = true;
+      let lab = src.title.replace(new RegExp('\\s+על\\s+' + tgt.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '').replace(new RegExp('\\s+על\\s+' + tgt.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '');
+      src.label = lab || src.title; src.group = src.group && src.group !== 'פירושים' ? src.group : 'קישורי אוצריא';
+      tgt.children.push(src.id); added++;
+    }
+    OTZ.added = added;
+  };
+  // finding a book by name, once per pass over the library (not 51,000 files for every pair)
+  const named0 = otzFilesNamed; let namedIdx = null, namedN = -1;
+  otzFilesNamed = function(nm){
+    if (!namedIdx || namedN !== LIB.files.length) {
+      namedIdx = new Map(); namedN = LIB.files.length;
+      for (const f of LIB.files) if (f.supported) for (const k of new Set([norm(f.name), norm(f.title)])) { if (!namedIdx.has(k)) namedIdx.set(k, []); namedIdx.get(k).push(f); }
+    }
+    const out = (namedIdx.get(nm) || []).slice();
+    return out.sort((a, b) => (/אוצריא|otzaria/i.test(b.path) ? 1 : 0) - (/אוצריא|otzaria/i.test(a.path) ? 1 : 0) || (a.name.length - b.name.length));
+  };
+  const pick0 = otzPickTarget;
+  otzPickTarget = function(p){
+    if (!p.part) return pick0(p);
+    const c = otzFilesNamed(p.nt); if (c.length <= 1) return c[0] || null;
+    if (p.daf) { const t = c.find(f => /בבלי|תלמוד/.test(f.path)); if (t) return t; }
+    return c[0];
+  };
+  // a book is shown only after its Otzaria links are here
+  const load0 = loadBook;
+  loadBook = async function(id){
+    const b = await load0(id);
+    try { await otzEnsure(LIB.files[id]); } catch(e) { console.warn('otz ensure', e); }
+    return b;
   };
 }
 

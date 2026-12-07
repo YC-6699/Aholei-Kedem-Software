@@ -88,7 +88,12 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // ---- direct file access for the reader
         "fs_list" => fsx::list(s(a, "path")?)?,
         "fs_stat" => fsx::stat(s(a, "path")?),
-        "otz_links" => crate::otzlinks::build(s(a, "path")?)?,
+        // Otzaria links: a short summary for the whole library, full links only per book
+        "otz_summary" => crate::otzlinks::summary(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"))?,
+        "otz_pairs" => {
+            let keys: Vec<(String, String)> = serde_json::from_value(a.get("keys").cloned().unwrap_or_default())?;
+            crate::otzlinks::pairs(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"), &keys)?
+        }
         "fs_walk" => fsx::walk(s(a, "path")?)?,
         "fs_heads" => {
             let paths: Vec<String> = serde_json::from_value(a.get("paths").cloned().unwrap_or_default())?;

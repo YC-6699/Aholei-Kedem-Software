@@ -41,3 +41,96 @@ pub fn read_range(path: &str, start: u64, end: Option<u64>) -> Result<Vec<u8>> {
     f.read_exact(&mut buf)?;
     Ok(buf)
 }
+
+/// A file whose contents are only in the cloud (OneDrive / Dropbox "online only"):
+/// reading it starts a download and can block for a long time, so it is not read in the background.
+pub fn is_cloud(m: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const OFFLINE: u32 = 0x1000;
+        const RECALL_ON_OPEN: u32 = 0x40000;
+        const RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+        m.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = m;
+        false
+    }
+}
+
+/// All files under a folder in one call: [{p: "sub/dir/name.ext", size, mtime, cloud}].
+pub fn walk(path: &str) -> Result<Value> {
+    let root = std::path::Path::new(path);
+    let mut out = vec![];
+    for e in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(|e| e.ok())
+    {
+        if !e.file_type().is_file() {
+            continue;
+        }
+        let Ok(rel) = e.path().strip_prefix(root) else { continue };
+        let rel = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
+        let m = e.metadata().ok();
+        out.push(json!({
+            "p": rel,
+            "size": m.as_ref().map(|m| m.len()).unwrap_or(0),
+            "mtime": m.as_ref().map(ms).unwrap_or(0),
+            "cloud": m.as_ref().map(is_cloud).unwrap_or(false),
+        }));
+    }
+    Ok(Value::Array(out))
+}
+
+/// The beginning of many files at once (for book titles). Files that are only in the cloud,
+/// or that do not answer within the time limit, come back as null instead of stopping everything.
+pub fn heads(paths: Vec<String>, n: usize) -> Value {
+    use rayon::prelude::*;
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel::<(usize, Option<String>)>();
+    let total = paths.len();
+    let list = paths.clone();
+    std::thread::spawn(move || {
+        list.par_iter().enumerate().for_each_with(tx, |tx, (i, p)| {
+            let r = (|| -> Option<String> {
+                let m = std::fs::metadata(p).ok()?;
+                if is_cloud(&m) {
+                    return None;
+                }
+                let mut f = std::fs::File::open(p).ok()?;
+                let mut buf = vec![0u8; n];
+                let mut got = 0;
+                while got < n {
+                    match f.read(&mut buf[got..]) {
+                        Ok(0) => break,
+                        Ok(k) => got += k,
+                        Err(_) => return None,
+                    }
+                }
+                buf.truncate(got);
+                Some(String::from_utf8_lossy(&buf).to_string())
+            })();
+            let _ = tx.send((i, r));
+        });
+    });
+    let mut out: Vec<Value> = vec![Value::Null; total];
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut done = 0;
+    while done < total {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok((i, r)) => {
+                if let Some(s) = r {
+                    out[i] = Value::String(s);
+                }
+                done += 1;
+            }
+            Err(_) => break, // a file that hangs (e.g. a stuck cloud download) does not stop the scan
+        }
+    }
+    Value::Array(out)
+}

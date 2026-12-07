@@ -174,3 +174,39 @@ if (DESK) window.__deskOpenPath = async function(diskPath){
   }
   try { await DESK.call('open', { path: diskPath }); } catch(e) { toast(String(e.message || e), 6000); }
 };
+// a whole folder is listed in one call, and the beginnings of the text files (for their titles) in a few calls;
+// a file that is only in the cloud or does not answer is skipped instead of stopping the loading
+if (DESK) {
+  const walk0 = walkHandle;
+  walkHandle = async function(dir, prefix, out){
+    if (!(dir instanceof DESK.DDirHandle)) return walk0(dir, prefix, out);
+    $('#libstat').textContent = `סורק את ${prefix}…`;
+    const list = await DESK.call('fs_walk', { path: dir.path });
+    const cache = (await IDB.get('titles')) || {};
+    const need = [];
+    for (const e of list) {
+      const p = prefix + '/' + e.p;
+      const name = e.p.split('/').pop();
+      if (e.p.split('/').some(s => s.startsWith('.'))) continue;
+      const sep = dir.path.includes('\\') ? '\\' : '/';
+      const disk = dir.path.replace(/[\\/]+$/, '') + sep + e.p.split('/').join(sep);
+      const rec = { path: p, name, cloud: e.cloud, getFile: async () => { const b = await new DESK.DFileHandle(disk, name, e.size, e.mtime).getFile(); b.cloud = e.cloud; if (rec.head !== undefined) b.head = rec.head; return b; } };
+      out.push(rec);
+      if (/\.txt$/i.test(name) && cache[p + '|' + e.size + '|' + e.mtime] === undefined) { if (e.cloud) rec.head = null; else need.push([rec, disk]); }
+    }
+    for (let i = 0; i < need.length; i += 400) {
+      $('#libstat').textContent = `קורא כותרות ${prefix}: ${i}/${need.length}…`;
+      const part = need.slice(i, i + 400);
+      let heads = [];
+      try { heads = await DESK.call('fs_heads', { paths: part.map(x => x[1]), n: 1500 }); } catch(err) { console.warn('heads', err); }
+      part.forEach((x, k) => { x[0].head = heads[k] == null ? null : heads[k]; });
+    }
+  };
+  const readTitle0 = readTitle;
+  readTitle = async function(file){
+    if (file && file.head !== undefined) { const m = (file.head || '').match(/<h1[^>]*>([\s\S]*?)<\/h1>/i); return m ? stripTags(m[1]).trim() : ''; }
+    if (file && file.cloud) return '';
+    // anything else: give it 6 seconds at most
+    return Promise.race([readTitle0(file), new Promise(r => setTimeout(() => r(''), 6000))]);
+  };
+}

@@ -332,6 +332,9 @@ impl Engine {
                     continue;
                 }
                 if let Ok(m) = e.metadata() {
+                    if crate::fsx::is_cloud(&m) {
+                        continue; // "online only" files are not downloaded in the background
+                    }
                     on_disk.insert(e.path().to_string_lossy().to_string(), (r.path.clone(), mtime_of(&m), m.len()));
                 }
                 let n = on_disk.len();

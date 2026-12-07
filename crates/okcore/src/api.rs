@@ -88,6 +88,11 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // ---- direct file access for the reader
         "fs_list" => fsx::list(s(a, "path")?)?,
         "fs_stat" => fsx::stat(s(a, "path")?),
+        "fs_walk" => fsx::walk(s(a, "path")?)?,
+        "fs_heads" => {
+            let paths: Vec<String> = serde_json::from_value(a.get("paths").cloned().unwrap_or_default())?;
+            fsx::heads(paths, a.get("n").and_then(|v| v.as_u64()).unwrap_or(1500) as usize)
+        }
         "otzdb_open" => otzdb::open(s(a, "path")?)?,
         "otzdb_book" => json!(otzdb::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), a.get("lines").and_then(|v| v.as_i64()))?),
         "save_text" => {

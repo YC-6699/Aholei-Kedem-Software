@@ -382,6 +382,8 @@ src=src[:a]+src[b:]
 NEW3=open(__import__("os").path.join(__import__("os").path.dirname(__file__), "newcode3.js"),encoding="utf-8").read()
 rep("""// test hook: load a list of File objects as a library root""", NEW3 + """
 // test hook: load a list of File objects as a library root""")
+rep("title: '', mine: f.mine !== false };","title: '', mine: f.mine !== false, cloud: !!f.cloud };")
+rep("const readText = f => f ? getBookText(f).catch(e => { throw e; }) : null;","const readText = f => !f ? null : (typeof DESK !== 'undefined' && DESK) ? (f.cloud ? Promise.reject(new Error('online-only file')) : Promise.race([getBookText(f), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 30000))])) : getBookText(f);")
 rep("const n = f.children.length + f.versions.length;","const n = (f.children || []).length + (f.versions || []).length;")
 NEW4=open(__import__("os").path.join(__import__("os").path.dirname(__file__), "newcode4.js"),encoding="utf-8").read()
 k=src.rindex("\nstart();")

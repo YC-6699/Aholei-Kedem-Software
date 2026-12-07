@@ -2,7 +2,7 @@
 //! The Tauri app and the development server both use it, so they behave identically.
 
 use crate::engine::{Engine, SearchOpts, Settings};
-use crate::{ocr, platform};
+use crate::{fsx, ocr, otzdb, platform};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -84,6 +84,15 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             let b64 = s(a, "png")?;
             let bytes = b64_decode(b64)?;
             json!(ocr::recognize_png(&bytes)?)
+        }
+        // ---- direct file access for the reader
+        "fs_list" => fsx::list(s(a, "path")?)?,
+        "fs_stat" => fsx::stat(s(a, "path")?),
+        "otzdb_open" => otzdb::open(s(a, "path")?)?,
+        "otzdb_book" => json!(otzdb::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), a.get("lines").and_then(|v| v.as_i64()))?),
+        "save_text" => {
+            std::fs::write(s(a, "path")?, s(a, "text")?)?;
+            json!(true)
         }
         _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     })

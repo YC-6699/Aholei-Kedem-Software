@@ -156,6 +156,10 @@ async function act(what, h = pvHit) {
     try { await navigator.clipboard.writeText(h.path); toast('הנתיב הועתק'); } catch { prompt('הנתיב:', h.path); }
     return;
   }
+  if (what === 'reader') {
+    try { await window.__TAURI_INTERNALS__.invoke('open_in_reader', { path: h.path }); } catch (e) { toast(String(e)); }
+    return;
+  }
   if (what === 'fav') {
     const on = !S.favs.has(h.path);
     await safe(call('touch', { which: 'favorites', path: h.path, on }));
@@ -352,6 +356,8 @@ function wire() {
   $('#pNext').onclick = () => previewNav.next();
   $('#pPrev').onclick = () => previewNav.prev();
   $('#pOpen').onclick = () => act('open');
+  $('#pReader').onclick = () => act('reader');
+  $('#pReader').hidden = !isApp;
   $('#pWord').onclick = () => act('word');
   $('#pReveal').onclick = () => act('reveal');
   $('#pCopy').onclick = () => act('copy');

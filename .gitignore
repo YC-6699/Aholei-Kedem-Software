@@ -6,3 +6,4 @@ testlib/
 shots/
 src-tauri/gen/
 *.py
+!reader/tools/*.py

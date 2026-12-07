@@ -1,0 +1,14 @@
+{
+  "name": "ohalei-kedem-search-ui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "build": "vite build", "dev": "vite" },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "docx-preview": "0.4.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": { "vite": "^7.0.0" }
+}

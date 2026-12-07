@@ -1,0 +1,116 @@
+//! One entry point for the user interface: `call(command, args) -> JSON`.
+//! The Tauri app and the development server both use it, so they behave identically.
+
+use crate::engine::{Engine, SearchOpts, Settings};
+use crate::{ocr, platform};
+use anyhow::{anyhow, Result};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
+    a.get(k).and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הפרמטר {k}"))
+}
+
+pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
+    Ok(match cmd {
+        "settings" => serde_json::to_value(e.settings())?,
+        "save_settings" => {
+            let st: Settings = serde_json::from_value(a.get("settings").cloned().unwrap_or_default())?;
+            e.save_settings(st)?;
+            serde_json::to_value(e.settings())?
+        }
+        "status" => serde_json::to_value(e.progress())?,
+        "stats" => e.stats(),
+        "scan" => {
+            e.start_scan();
+            json!(true)
+        }
+        "stop" => {
+            e.stop();
+            json!(true)
+        }
+        "rebuild" => {
+            e.rebuild()?;
+            json!(true)
+        }
+        "search" => {
+            let o: SearchOpts = serde_json::from_value(a.clone())?;
+            serde_json::to_value(e.search(&o))?
+        }
+        "text" => json!(e.text_of(s(a, "path")?)?),
+        "info" => e.file_info(s(a, "path")?).unwrap_or(Value::Null),
+        "open" => {
+            let p = s(a, "path")?;
+            platform::open_default(p)?;
+            e.touch("recent", p, true)?;
+            json!(true)
+        }
+        "open_word" => {
+            let p = s(a, "path")?;
+            platform::open_in_word(p)?;
+            e.touch("recent", p, true)?;
+            json!(true)
+        }
+        "reveal" => {
+            platform::reveal(s(a, "path")?)?;
+            json!(true)
+        }
+        "has_word" => json!(platform::has_word()),
+        "history_add" => {
+            e.add_history(s(a, "q")?, a.get("opts").unwrap_or(&Value::Null))?;
+            json!(true)
+        }
+        "list" => e.list(s(a, "which")?)?,
+        "touch" => {
+            e.touch(s(a, "which")?, s(a, "path")?, a.get("on").and_then(|v| v.as_bool()).unwrap_or(true))?;
+            json!(true)
+        }
+        "clear" => {
+            e.clear(s(a, "which")?)?;
+            json!(true)
+        }
+        "export" => {
+            let o: SearchOpts = serde_json::from_value(a.get("opts").cloned().unwrap_or_default())?;
+            json!(e.export(&o, s(a, "file")?)?)
+        }
+        "scanned" => json!(e.scanned_files()),
+        "set_text" => {
+            e.set_text(s(a, "path")?, s(a, "text")?, a.get("status").and_then(|v| v.as_str()).unwrap_or("ocr"))?;
+            json!(true)
+        }
+        "ocr_available" => json!(ocr::available()),
+        "ocr_image" => {
+            // a page image (PNG, base64) drawn by the viewer
+            let b64 = s(a, "png")?;
+            let bytes = b64_decode(b64)?;
+            json!(ocr::recognize_png(&bytes)?)
+        }
+        _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
+    })
+}
+
+fn b64_decode(s: &str) -> Result<Vec<u8>> {
+    let s = s.split(',').next_back().unwrap_or(s);
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0;
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => return Err(anyhow!("base64 לא תקין")),
+        } as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+            buf &= (1 << bits) - 1;
+        }
+    }
+    Ok(out)
+}

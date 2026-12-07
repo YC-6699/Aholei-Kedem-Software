@@ -1,0 +1,12 @@
+//! אהלי קדם – חיפוש בקבצים: the engine behind the desktop app.
+pub mod api;
+pub mod engine;
+pub mod extract;
+pub mod hebrew;
+pub mod ocr;
+pub mod platform;
+pub mod query;
+pub mod schema;
+pub mod snippet;
+
+pub use engine::Engine;

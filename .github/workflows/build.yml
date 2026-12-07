@@ -1,0 +1,61 @@
+name: build-windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Build the user interface
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Test the search engine on Windows
+        run: cargo test -p okcore --release
+
+      - name: Build the app and the installers
+        working-directory: src-tauri
+        run: |
+          npm install -g @tauri-apps/cli@2.13.0
+          tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ohalei-kedem-search-installers
+          path: |
+            target/release/bundle/msi/*.msi
+            target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+      - name: Publish a release with the installers
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: אהלי קדם – חיפוש בקבצים 1.0.${{ github.run_number }}
+          body: קובצי ההתקנה ל-Windows. ‏ohalei-kedem-search_…_x64-setup.exe מתקין למשתמש הנוכחי בלי הרשאות מנהל; קובץ ה-msi מתקין לכל המשתמשים.
+          files: |
+            target/release/bundle/msi/*.msi
+            target/release/bundle/nsis/*.exe

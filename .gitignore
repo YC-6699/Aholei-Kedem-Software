@@ -1,0 +1,8 @@
+target/
+ui/node_modules/
+ui/dist/
+devdata/
+testlib/
+shots/
+src-tauri/gen/
+*.py

@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/okcore", "crates/devserver", "src-tauri"]
+default-members = ["crates/okcore", "crates/devserver"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>אהלי קדם – חיפוש בקבצים</title>
+  <link rel="icon" href="/logo.png" />
+</head>
+<body>
+  <header id="top">
+    <div class="brand"><img src="/logo.png" alt="" /><span>אהלי קדם<small>חיפוש בקבצים</small></span></div>
+    <div class="searchwrap">
+      <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="חיפוש בכל הקבצים…   (Ctrl+F)" aria-label="חיפוש" />
+      <button id="qHelp" class="ghost" title="תחביר החיפוש">?</button>
+    </div>
+    <nav class="tools" aria-label="כלים">
+      <button data-drawer="history" title="היסטוריית חיפושים">🕘<span>היסטוריה</span></button>
+      <button data-drawer="favorites" title="מועדפים">★<span>מועדפים</span></button>
+      <button data-drawer="recent" title="קבצים אחרונים">📄<span>אחרונים</span></button>
+      <button id="bExport" title="ייצוא התוצאות ל-Excel או CSV">⬇<span>ייצוא</span></button>
+      <button data-drawer="settings" title="הגדרות">⚙<span>הגדרות</span></button>
+    </nav>
+  </header>
+
+  <section id="opts" aria-label="אפשרויות חיפוש">
+    <label class="chk" title="למצוא את המילה גם עם ו, ה, ב, כ, ל, מ, ש בתחילתה"><input type="checkbox" id="oPfx" checked /> כולל תחיליות</label>
+    <label class="chk" title="כל המילים בקרבה זו לזו"><input type="checkbox" id="oNear" /> בקרבה של עד</label>
+    <input type="number" id="oNearN" min="1" max="200" value="5" aria-label="מספר מילים" /> מילים
+    <span class="sep"></span>
+    <label>מיון <select id="oSort"><option value="rel">רלוונטיות</option><option value="name">שם</option><option value="date">תאריך (חדש לישן)</option><option value="date_asc">תאריך (ישן לחדש)</option></select></label>
+    <span class="sep"></span>
+    <div id="fRoots" class="chips" aria-label="תיקיות"></div>
+    <div id="fTypes" class="chips" aria-label="סוגי קבצים"></div>
+    <label>מתאריך <input type="date" id="fFrom" /></label>
+    <label>עד <input type="date" id="fTo" /></label>
+    <button id="fClear" class="ghost small">ניקוי סינון</button>
+  </section>
+
+  <main id="main">
+    <section id="results" aria-label="תוצאות">
+      <div id="rhead"></div>
+      <div id="rlist" role="listbox" tabindex="0" aria-label="רשימת תוצאות"></div>
+    </section>
+    <div id="split" title="גרירה לשינוי הרוחב"></div>
+    <section id="preview" aria-label="תצוגה מקדימה">
+      <div id="pvbar">
+        <div id="pvtitle"></div>
+        <div class="pvbtns">
+          <button id="pPrev" title="המופע הקודם (Shift+F3)">‹ הקודם</button>
+          <span id="pCount">0/0</span>
+          <button id="pNext" title="המופע הבא (F3)">הבא ›</button>
+          <span class="sep"></span>
+          <button id="pWord" title="פתיחה ב-Word (Ctrl+Enter)">פתח ב-Word</button>
+          <button id="pOpen" title="פתיחה בתוכנת ברירת המחדל (Enter)">פתח</button>
+          <button id="pReveal" title="פתיחת התיקייה, עם הקובץ מסומן">פתח מיקום</button>
+          <button id="pCopy" title="העתקת הנתיב המלא">העתק נתיב</button>
+          <button id="pFav" title="הוספה למועדפים">☆</button>
+        </div>
+      </div>
+      <div id="pvbody"><div class="pv-empty">בחרו תוצאה כדי לראות את הקובץ כאן</div></div>
+    </section>
+  </main>
+
+  <footer id="status">
+    <div id="sText"></div>
+    <div id="sBar"><div></div></div>
+    <button id="sStop" class="ghost small" hidden>עצור</button>
+  </footer>
+
+  <aside id="drawer" hidden><div class="dhead"><h2 id="dTitle"></h2><button id="dClose" class="ghost" aria-label="סגירה">✕</button></div><div id="dBody"></div></aside>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

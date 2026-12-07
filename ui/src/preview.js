@@ -1,0 +1,162 @@
+// Side-panel preview: PDF (pdf.js), Word .docx (docx-preview), and the extracted text of every other format.
+// Each view marks the searched words and supports next / previous.
+
+import { call, fileUrl } from './api.js';
+import { markDom, matcher, rawTerms } from './he.js';
+
+let pdfMod = null, viewerMod = null;
+async function pdfjs() {
+  if (!pdfMod) {
+    pdfMod = await import('pdfjs-dist');
+    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+    pdfMod.GlobalWorkerOptions.workerSrc = workerUrl;
+    globalThis.pdfjsLib = pdfMod;
+    viewerMod = await import('pdfjs-dist/web/pdf_viewer.mjs');
+    await import('pdfjs-dist/web/pdf_viewer.css');
+  }
+  return { pdfjsLib: pdfMod, V: viewerMod };
+}
+
+let current = null; // { destroy(), next(), prev(), info() }
+
+export function clearPreview(body) {
+  if (current) try { current.destroy(); } catch {}
+  current = null;
+  body.innerHTML = '';
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/** a controller over a list of <mark> elements */
+function markNav(marks, onChange) {
+  let i = -1;
+  const go = (k) => {
+    if (!marks.length) return;
+    if (i >= 0) marks[i].classList.remove('cur');
+    i = (k + marks.length) % marks.length;
+    marks[i].classList.add('cur');
+    marks[i].scrollIntoView({ block: 'center', behavior: 'instant' });
+    onChange(i + 1, marks.length);
+  };
+  return { next: () => go(i + 1), prev: () => go(i - 1), first: () => (marks.length ? go(0) : onChange(0, 0)), count: () => marks.length };
+}
+
+export async function showPreview(body, hit, search, onCount) {
+  clearPreview(body);
+  const token = {};
+  current = { destroy() {}, next() {}, prev() {}, token };
+  const ext = (hit.ext || '').toLowerCase();
+  const match = matcher(search.highlight, search.prefixes);
+  const stale = () => current?.token !== token;
+  body.innerHTML = '<div class="pv-loading">טוען…</div>';
+  try {
+    if (ext === 'pdf') {
+      await showPdf(body, hit, search, onCount, stale);
+    } else if (ext === 'docx') {
+      const url = await fileUrl(hit.path);
+      const buf = await (await fetch(url)).arrayBuffer();
+      if (stale()) return;
+      const { renderAsync } = await import('docx-preview');
+      body.innerHTML = '<div class="docx-host" dir="rtl"></div>';
+      const host = body.firstChild;
+      try {
+        await renderAsync(buf, host, undefined, { inWrapper: true, ignoreLastRenderedPageBreak: true, breakPages: true, renderHeaders: true, renderFooters: true, renderFootnotes: true, useBase64URL: true });
+      } catch (err) {
+        // a document the viewer cannot draw: show its text instead
+        if (stale()) return;
+        return showText(body, hit, match, onCount, stale, 'לא ניתן להציג את עיצוב המסמך – מוצג הטקסט שלו');
+      }
+      if (stale()) return;
+      const nav = markNav(markDom(host, match), onCount);
+      Object.assign(current, nav);
+      nav.first();
+    } else {
+      await showText(body, hit, match, onCount, stale);
+    }
+  } catch (e) {
+    if (!stale()) body.innerHTML = `<div class="pv-note err">לא ניתן להציג את הקובץ: ${esc(e.message || e)}</div>`;
+  }
+}
+
+async function showText(body, hit, match, onCount, stale, note) {
+  const text = await call('text', { path: hit.path });
+  if (stale()) return;
+  const shown = text.length > 3_000_000 ? text.slice(0, 3_000_000) : text;
+  body.innerHTML = `<div class="textview" dir="auto"></div>${text.length > shown.length ? '<div class="pv-note">הקובץ ארוך – מוצגים 3 מיליון התווים הראשונים</div>' : ''}`;
+  const host = body.firstChild;
+  // paragraphs, with the page markers of extracted PDFs shown as small headers
+  const frag = document.createDocumentFragment();
+  for (const para of shown.split(/\n/)) {
+    const m = para.match(/^\f\[(.*)\]$/);
+    const el = document.createElement(m ? 'h4' : 'p');
+    el.textContent = m ? m[1] : para;
+    if (!para.trim() && !m) el.className = 'empty';
+    frag.appendChild(el);
+  }
+  host.appendChild(frag);
+  const nav = markNav(markDom(host, match), onCount);
+  Object.assign(current, nav);
+  nav.first();
+  if (note) body.insertAdjacentHTML('afterbegin', `<div class="pv-note">${esc(note)}</div>`);
+  if (!text.trim()) body.insertAdjacentHTML('afterbegin', `<div class="pv-note">${hit.status === 'scanned' ? 'קובץ סרוק – אין בו שכבת טקסט.' : 'לא נמצא טקסט בקובץ.'}</div>`);
+}
+
+async function showPdf(body, hit, search, onCount, stale) {
+  const { pdfjsLib, V } = await pdfjs();
+  const url = await fileUrl(hit.path);
+  body.innerHTML = '<div class="pdf-outer"><div class="pdfViewer"></div></div>';
+  const container = body.firstChild;
+  const eventBus = new V.EventBus();
+  const linkService = new V.PDFLinkService({ eventBus });
+  const findController = new V.PDFFindController({ eventBus, linkService, updateMatchesCountOnProgress: true });
+  const viewer = new V.PDFViewer({ container, eventBus, linkService, findController, removePageBorders: false, textLayerMode: 1 });
+  linkService.setViewer(viewer);
+  // big files are read in parts (range requests), never all at once
+  const task = pdfjsLib.getDocument({ url, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, isEvalSupported: false });
+  const doc = await task.promise;
+  if (stale()) { doc.destroy(); return; }
+  viewer.setDocument(doc);
+  linkService.setDocument(doc, null);
+  eventBus.on('pagesinit', () => { viewer.currentScaleValue = 'page-width'; });
+  const terms = rawTerms(search.q);
+  let total = 0;
+  const base = { caseSensitive: false, entireWord: false, highlightAll: true, matchDiacritics: false, query: terms };
+  eventBus.on('updatefindmatchescount', ({ matchesCount }) => { total = matchesCount.total; onCount(matchesCount.current, matchesCount.total); });
+  eventBus.on('updatefindcontrolstate', ({ matchesCount }) => { if (matchesCount) onCount(matchesCount.current, matchesCount.total); });
+  // the find controller gets the document only after the first page is drawn
+  if (terms.length) {
+    (async () => {
+      for (let k = 0; k < 200 && findController._pdfDocument !== doc; k++) await new Promise((r) => setTimeout(r, 50));
+      if (!stale()) eventBus.dispatch('find', { source: null, type: '', findPrevious: false, ...base });
+    })();
+  } else onCount(0, 0);
+  const current0 = { destroy: () => { try { viewer.setDocument(null); } catch {} doc.destroy(); },
+    next: () => eventBus.dispatch('find', { source: null, type: 'again', findPrevious: false, ...base }),
+    prev: () => eventBus.dispatch('find', { source: null, type: 'again', findPrevious: true, ...base }) };
+  Object.assign(current, current0);
+  if (hit.status === 'scanned') body.insertAdjacentHTML('afterbegin', '<div class="pv-note">קובץ סרוק – אפשר לקרוא אותו כאן, אבל אין בו טקסט לחיפוש (אלא אם הופעל זיהוי טקסט – OCR).</div>');
+}
+
+export const previewNav = { next: () => current?.next?.(), prev: () => current?.prev?.() };
+
+/** draw one PDF page to a PNG (for OCR) */
+export async function renderPdfPages(path, onPage, stop) {
+  const { pdfjsLib } = await pdfjs();
+  const url = await fileUrl(path);
+  const doc = await pdfjsLib.getDocument({ url, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true }).promise;
+  try {
+    for (let p = 1; p <= doc.numPages; p++) {
+      if (stop()) break;
+      const page = await doc.getPage(p);
+      const vp = page.getViewport({ scale: 2 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(vp.width, 4000);
+      canvas.height = Math.min(vp.height, 5600);
+      await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      await onPage(p, doc.numPages, canvas.toDataURL('image/png'));
+      page.cleanup();
+    }
+  } finally {
+    doc.destroy();
+  }
+}

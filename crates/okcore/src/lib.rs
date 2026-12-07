@@ -6,6 +6,7 @@ pub mod fsx;
 pub mod hebrew;
 pub mod ocr;
 pub mod otzdb;
+pub mod otzlinks;
 pub mod platform;
 pub mod query;
 pub mod schema;

@@ -4751,6 +4751,31 @@ if (DESK) {
     return Promise.race([readTitle0(file), new Promise(r => setTimeout(() => r(''), 6000))]);
   };
 }
+// Otzaria links: the program reads the whole links folder itself (in parallel), the window stays free
+if (DESK) {
+  const ofh0 = otzFilesFromHandle0;
+  otzFilesFromHandle0 = async function(dir){ return dir instanceof DESK.DDirHandle ? Object.assign([], { deskDir: dir.path }) : ofh0(dir); };
+  const obf0 = otzBuildFromFiles;
+  otzBuildFromFiles = async function(list){
+    if (!list || !list.deskDir) return obf0(list);
+    if ($('#otzStat')) $('#otzStat').textContent = 'קורא את קישורי אוצריא…';
+    let r;
+    try { r = await DESK.call('otz_links', { path: list.deskDir }); } catch(e) { toast('קריאת קישורי אוצריא נכשלה: ' + (e.message || e), 6000); return false; }
+    if (!r.files) { toast('לא נמצאו קובצי ‎_links.json בתיקייה שנבחרה'); return false; }
+    OTZ.pairs = [];
+    for (let i = 0; i < r.pairs.length; i++) {
+      const p = r.pairs[i];
+      OTZ.pairs.push({ src: p.src, tgt: p.tgt, l1: Int32Array.from(p.l1), l2: Int32Array.from(p.l2), ty: Uint8Array.from(p.ty), he: p.he });
+      if (i % 2000 === 0) await sleep(0);
+    }
+    OTZ.stat = { files: r.files, links: r.links, t: Date.now() };
+    await sleep(0); otzIndexPairs(); await sleep(0);
+    try { await IDB.set('otzLinks', { pairs: OTZ.pairs, stat: OTZ.stat }); } catch(e) { console.warn('otz save', e); }
+    otzApply();
+    toast(`נטענו ${r.links.toLocaleString()} קישורים של אוצריא`, 4000);
+    return true;
+  };
+}
 
 start();
 </script>

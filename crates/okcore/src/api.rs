@@ -88,6 +88,7 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // ---- direct file access for the reader
         "fs_list" => fsx::list(s(a, "path")?)?,
         "fs_stat" => fsx::stat(s(a, "path")?),
+        "otz_links" => crate::otzlinks::build(s(a, "path")?)?,
         "fs_walk" => fsx::walk(s(a, "path")?)?,
         "fs_heads" => {
             let paths: Vec<String> = serde_json::from_value(a.get("paths").cloned().unwrap_or_default())?;

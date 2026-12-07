@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 pub const SUPPORTED: &[&str] = &["txt", "md", "docx", "doc", "odt", "rtf", "pdf"];
 /// PDFs larger than this are listed by name only (the whole file would have to be loaded into memory).
-pub const MAX_PDF_BYTES: u64 = 400 * 1024 * 1024;
+pub const MAX_PDF_BYTES: u64 = 200 * 1024 * 1024;
 pub const MAX_OTHER_BYTES: u64 = 200 * 1024 * 1024;
 const PDF_TIME_BUDGET: Duration = Duration::from_secs(90);
 

@@ -9,7 +9,6 @@
 
 use anyhow::{anyhow, Result};
 use parking_lot::Mutex;
-use rayon::prelude::*;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -150,24 +149,20 @@ fn decode(b: &[u8], l1: &mut Vec<i32>, l2: &mut Vec<i32>, ty: &mut Vec<u8>, he: 
     Ok(())
 }
 
-fn read_file(name: &str, p: &Path) -> Vec<Chunk> {
-    let Ok(bytes) = std::fs::read(p) else { return vec![] };
-    let Ok(arr) = serde_json::from_slice::<Vec<L>>(&bytes) else { return vec![] };
-    drop(bytes);
-    let src = base(name);
-    struct P {
-        l1: Vec<i32>,
-        l2: Vec<i32>,
-        ty: Vec<u8>,
-        he: Vec<String>,
-    }
-    let mut by: HashMap<String, P> = HashMap::new();
-    let mut order = vec![];
-    for l in arr {
+/// Links of one source book, collected by target book, written out in portions.
+struct Acc {
+    src: String,
+    by: HashMap<String, (Vec<i32>, Vec<i32>, Vec<u8>, Vec<String>)>,
+    order: Vec<String>,
+    count: usize,
+}
+
+impl Acc {
+    fn add(&mut self, l: L) {
         let tgt = base(l.path_2.as_deref().unwrap_or(""));
         let (a, b) = (l.line_index_1.unwrap_or(0.0), l.line_index_2.unwrap_or(0.0));
         if tgt.is_empty() || !(a > 0.0) || !(b > 0.0) {
-            continue;
+            return;
         }
         let t = l.t1.or(l.t2).or(l.t3).unwrap_or_default().to_lowercase();
         let ty = TYPES.iter().position(|x| *x == t).unwrap_or(5) as u8;
@@ -176,25 +171,71 @@ fn read_file(name: &str, p: &Path) -> Vec<Chunk> {
             Some(Value::Null) | None => String::new(),
             Some(v) => v.to_string().replace('\u{1f}', " "),
         };
-        let p = by.entry(tgt.clone()).or_insert_with(|| {
+        let order = &mut self.order;
+        let p = self.by.entry(tgt.clone()).or_insert_with(|| {
             order.push(tgt);
-            P { l1: vec![], l2: vec![], ty: vec![], he: vec![] }
+            (vec![], vec![], vec![], vec![])
         });
-        p.l1.push(a as i32);
-        p.l2.push(b as i32);
-        p.ty.push(ty);
-        p.he.push(he);
+        p.0.push(a as i32);
+        p.1.push(b as i32);
+        p.2.push(ty);
+        p.3.push(he);
+        self.count += 1;
     }
-    order
-        .into_iter()
-        .map(|tgt| {
-            let p = by.remove(&tgt).unwrap();
-            let comm = p.ty.iter().filter(|&&t| t == 0 || t == 2 || t == 3).count() as i64;
-            let targ = p.ty.iter().filter(|&&t| t == 1).count() as i64;
-            let he20 = p.he.iter().take(20).cloned().collect::<Vec<_>>().join("\u{1f}");
-            Chunk { src: src.clone(), tgt, n: p.l1.len() as i64, comm, targ, he20, data: encode(&p.l1, &p.l2, &p.ty, &p.he) }
-        })
-        .collect()
+    fn take(&mut self) -> Vec<Chunk> {
+        self.count = 0;
+        let order = std::mem::take(&mut self.order);
+        order
+            .into_iter()
+            .filter_map(|tgt| {
+                let (l1, l2, ty, he) = self.by.remove(&tgt)?;
+                let comm = ty.iter().filter(|&&t| t == 0 || t == 2 || t == 3).count() as i64;
+                let targ = ty.iter().filter(|&&t| t == 1).count() as i64;
+                let he20 = he.iter().take(20).cloned().collect::<Vec<_>>().join("\u{1f}");
+                Some(Chunk { src: self.src.clone(), tgt, n: l1.len() as i64, comm, targ, he20, data: encode(&l1, &l2, &ty, &he) })
+            })
+            .collect()
+    }
+}
+
+/// Links per portion: memory stays small even for a links file of hundreds of megabytes.
+const PORTION: usize = 200_000;
+
+/// Reads one "_links.json" as a stream (never the whole file in memory) and hands over portions.
+fn read_file(name: &str, p: &Path, out: &mut dyn FnMut(Vec<Chunk>) -> Result<()>) -> Result<()> {
+    use serde::de::{Deserializer, SeqAccess, Visitor};
+    struct V<'a> {
+        acc: &'a mut Acc,
+        out: &'a mut dyn FnMut(Vec<Chunk>) -> Result<()>,
+    }
+    impl<'de, 'a> Visitor<'de> for V<'a> {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a list of links")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<(), A::Error> {
+            loop {
+                // an entry in an unexpected shape is skipped, not the whole file
+                match seq.next_element::<Option<L>>() {
+                    Ok(Some(Some(l))) => self.acc.add(l),
+                    Ok(Some(None)) => {}
+                    Ok(None) => break,
+                    Err(e) => return Err(e),
+                }
+                if self.acc.count >= PORTION {
+                    (self.out)(self.acc.take()).map_err(serde::de::Error::custom)?;
+                }
+            }
+            Ok(())
+        }
+    }
+    let f = std::fs::File::open(p)?;
+    let mut de = serde_json::Deserializer::from_reader(std::io::BufReader::with_capacity(1 << 20, f));
+    let mut acc = Acc { src: base(name), by: HashMap::new(), order: vec![], count: 0 };
+    let r = (&mut de).deserialize_seq(V { acc: &mut acc, out: &mut *out });
+    // what was read before an error in the file is kept
+    out(acc.take())?;
+    r.map_err(|e| anyhow!("{e}"))
 }
 
 fn open_db(cache: &Path) -> Result<Connection> {
@@ -215,21 +256,32 @@ fn meta(c: &Connection, k: &str) -> Option<String> {
     c.query_row("SELECT v FROM meta WHERE k=?1", [k], |r| r.get(0)).optional().ok().flatten()
 }
 
-fn rebuild(c: &mut Connection, files: &[(String, PathBuf)], sig: &str) -> Result<()> {
+fn rebuild(c: &mut Connection, files: &[(String, PathBuf)], sig: &str, data_dir: &Path) -> Result<()> {
     c.execute_batch("DELETE FROM chunk; DELETE FROM meta;")?;
-    // a few files at a time, so memory stays small even with very large link files
-    let batch = rayon::current_num_threads().clamp(2, 8);
-    for group in files.chunks(batch) {
-        let chunks: Vec<Chunk> = group.par_iter().flat_map_iter(|(n, p)| read_file(n, p)).collect();
-        let tx = c.transaction()?;
-        {
-            let mut st = tx.prepare("INSERT INTO chunk(src,tgt,n,comm,targ,he20,data) VALUES (?1,?2,?3,?4,?5,?6,?7)")?;
-            for k in chunks {
-                st.execute(params![k.src, k.tgt, k.n, k.comm, k.targ, k.he20, k.data])?;
-            }
+    let guard = crate::guard::Guard::new(data_dir);
+    let skip = skipped(data_dir);
+    for (name, p) in files {
+        let ps = p.to_string_lossy().to_string();
+        if skip.contains(&ps) {
+            continue;
         }
-        tx.commit()?;
+        guard.doing("otz", &[ps.as_str()]);
+        let mut write = |chunks: Vec<Chunk>| -> Result<()> {
+            let tx = c.transaction()?;
+            {
+                let mut st = tx.prepare_cached("INSERT INTO chunk(src,tgt,n,comm,targ,he20,data) VALUES (?1,?2,?3,?4,?5,?6,?7)")?;
+                for k in chunks {
+                    st.execute(params![k.src, k.tgt, k.n, k.comm, k.targ, k.he20, k.data])?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        };
+        if let Err(e) = read_file(name, p, &mut write) {
+            log::warn!("otz links {name}: {e:#}");
+        }
     }
+    guard.doing("otz", &[]);
     let tx = c.transaction()?;
     tx.execute("INSERT OR REPLACE INTO meta(k,v) VALUES ('files', ?1)", [files.len().to_string()])?;
     tx.execute("INSERT OR REPLACE INTO meta(k,v) VALUES ('built', ?1)", [std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0).to_string()])?;
@@ -238,13 +290,27 @@ fn rebuild(c: &mut Connection, files: &[(String, PathBuf)], sig: &str) -> Result
     Ok(())
 }
 
+/// Links files that closed the program while they were read (see guard.rs): never read again.
+fn skipped(data_dir: &Path) -> std::collections::HashSet<String> {
+    std::fs::read_to_string(data_dir.join("otz-skip.txt")).map(|t| t.lines().map(|l| l.to_string()).collect()).unwrap_or_default()
+}
+
+pub fn add_skipped(data_dir: &Path, path: &str) {
+    let mut t = std::fs::read_to_string(data_dir.join("otz-skip.txt")).unwrap_or_default();
+    t.push_str(path);
+    t.push('\n');
+    let _ = std::fs::write(data_dir.join("otz-skip.txt"), t);
+}
+
 /// Builds the cache if the links folder changed. Returns the open cache.
 fn ready(dir: &str, cache: &Path) -> Result<Connection> {
     let ld = links_dir(dir);
+    let data_dir = cache.parent().unwrap_or(Path::new("."));
     let (files, sig) = link_files(&ld)?;
+    let sig = format!("{sig}|skip{}", skipped(data_dir).len());
     let mut c = open_db(cache)?;
     if meta(&c, "sig").as_deref() != Some(sig.as_str()) {
-        rebuild(&mut c, &files, &sig)?;
+        rebuild(&mut c, &files, &sig, data_dir)?;
     }
     Ok(c)
 }

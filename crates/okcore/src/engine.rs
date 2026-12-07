@@ -22,6 +22,21 @@ use tantivy::schema::{IndexRecordOption, Value};
 use tantivy::{doc, DocAddress, Index, IndexReader, IndexWriter, ReloadPolicy, TantivyDocument, Term};
 
 const INDEX_VERSION: u32 = 1;
+/// Files above this size are read one at a time (a big PDF can take several times its size in memory).
+const ALONE_BYTES: u64 = 16 * 1024 * 1024;
+/// Some parsers go very deep on unusual files; a stack overflow would close the whole program.
+const BIG_STACK: usize = 512 * 1024 * 1024;
+/// Status of a file that closed the program while it was read (it is not read again until it changes).
+pub const CRASH_STATUS: &str = "error: הקובץ גרם לסגירת התוכנה ולכן דולג";
+
+/// The threads that read small files: few, each with a large stack.
+fn extract_pool() -> &'static rayon::ThreadPool {
+    static P: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 6);
+        rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(64 * 1024 * 1024).thread_name(|i| format!("extract-{i}")).build().expect("thread pool")
+    })
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Root {
@@ -135,6 +150,7 @@ pub struct Engine {
     progress: Mutex<Progress>,
     cancel: AtomicBool,
     jobs: Sender<Job>,
+    pub guard: crate::guard::Guard,
     watcher: Mutex<Option<notify_debouncer_full::Debouncer<notify_debouncer_full::notify::RecommendedWatcher, notify_debouncer_full::RecommendedCache>>>,
 }
 
@@ -172,8 +188,37 @@ impl Engine {
              CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, root TEXT, mtime INTEGER, size INTEGER, status TEXT, pages INTEGER, chars INTEGER, at INTEGER);
              CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, q TEXT, opts TEXT, t INTEGER);
              CREATE TABLE IF NOT EXISTS favorites(path TEXT PRIMARY KEY, t INTEGER);
-             CREATE TABLE IF NOT EXISTS recent(path TEXT PRIMARY KEY, t INTEGER);",
+             CREATE TABLE IF NOT EXISTS recent(path TEXT PRIMARY KEY, t INTEGER);
+             CREATE TABLE IF NOT EXISTS suspect(path TEXT PRIMARY KEY, t INTEGER);",
         )?;
+        // the program was closed in the middle of something: never let the same file do it again
+        let guard = crate::guard::Guard::new(data_dir);
+        let crash = guard.start();
+        if crash.happened && !crash.items.is_empty() {
+            let idx: Vec<&String> = crash.items.iter().filter(|(w, _)| w == "index").map(|(_, i)| i).collect();
+            if idx.len() == 1 {
+                // the one file that was being read: listed as faulty, not read again until it changes
+                let p = idx[0];
+                if let Ok(m) = std::fs::metadata(p) {
+                    db.execute(
+                        "INSERT OR REPLACE INTO files(path, root, mtime, size, status, pages, chars, at) VALUES (?1,'',?2,?3,?4,0,0,?5)",
+                        params![p, mtime_of(&m), m.len() as i64, CRASH_STATUS, now_s()],
+                    )?;
+                }
+                db.execute("DELETE FROM suspect WHERE path = ?1", params![p])?;
+            } else {
+                // several files were being read together: each of them is read again alone
+                for p in idx {
+                    db.execute("INSERT OR REPLACE INTO suspect(path, t) VALUES (?1, ?2)", params![p, now_s()])?;
+                }
+            }
+            for (_, p) in crash.items.iter().filter(|(w, _)| w == "otz") {
+                crate::otzlinks::add_skipped(data_dir, p);
+            }
+            guard.save_report(&crate::guard::report(&crash));
+        } else if crash.happened {
+            crate::guard::log_line(data_dir, "the previous run ended without a normal exit (nothing risky was running)");
+        }
         let settings: Settings = std::fs::read_to_string(data_dir.join("settings.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let (tx, rx) = unbounded();
         let eng = Arc::new(Engine {
@@ -187,6 +232,7 @@ impl Engine {
             progress: Mutex::new(Progress::default()),
             cancel: AtomicBool::new(false),
             jobs: tx,
+            guard,
             watcher: Mutex::new(None),
         });
         {
@@ -260,6 +306,7 @@ impl Engine {
         self.progress.lock().clone()
     }
     pub fn shutdown(&self) {
+        self.guard.stop();
         self.cancel.store(true, Ordering::SeqCst);
         let _ = self.jobs.send(Job::Shutdown);
         *self.watcher.lock() = None;
@@ -443,20 +490,58 @@ impl Engine {
     fn index_files(&self, todo: Vec<(String, String)>, phase: &str) -> Result<()> {
         self.set_phase(phase, todo.len());
         let mut last_commit = Instant::now();
-        let chunk = (rayon::current_num_threads() * 4).max(8);
-        for part in todo.chunks(chunk) {
+        let suspects: HashSet<String> = {
+            let db = self.db.lock();
+            let mut st = db.prepare("SELECT path FROM suspect")?;
+            let v: Vec<String> = st.query_map([], |r| r.get(0))?.filter_map(|r| r.ok()).collect();
+            v.into_iter().collect()
+        };
+        // small files are read several at a time; big files, and files that were being read
+        // when the program was closed, are read alone (memory) on a thread with a large stack
+        let (mut small, mut alone): (Vec<(String, String)>, Vec<(String, String)>) = (vec![], vec![]);
+        for t in todo {
+            let size = std::fs::metadata(&t.0).map(|m| m.len()).unwrap_or(0);
+            if size > ALONE_BYTES || suspects.contains(&t.0) {
+                alone.push(t);
+            } else {
+                small.push(t);
+            }
+        }
+        let pool = extract_pool();
+        let chunk = (pool.current_num_threads() * 4).max(8);
+        let mut batches: Vec<Vec<(String, String)>> = small.chunks(chunk).map(|c| c.to_vec()).collect();
+        batches.extend(alone.into_iter().map(|t| vec![t]));
+        for part in batches {
             if self.cancel.load(Ordering::SeqCst) {
                 break;
             }
-            let results: Vec<(String, String, Option<std::fs::Metadata>, extract::Extracted)> = part
-                .par_iter()
-                .map(|(p, r)| {
-                    let path = Path::new(p);
+            let names: Vec<&str> = part.iter().map(|(p, _)| p.as_str()).collect();
+            self.guard.doing("index", &names);
+            let results: Vec<(String, String, Option<std::fs::Metadata>, extract::Extracted)> = if part.len() == 1 {
+                let (p, r) = part[0].clone();
+                let h = std::thread::Builder::new().name("extract-one".into()).stack_size(BIG_STACK).spawn(move || {
+                    let path = Path::new(&p);
                     let m = std::fs::metadata(path).ok();
                     let ex = extract::extract(path);
-                    (p.clone(), r.clone(), m, ex)
+                    (p, r, m, ex)
+                })?;
+                match h.join() {
+                    Ok(x) => vec![x],
+                    Err(_) => vec![],
+                }
+            } else {
+                pool.install(|| {
+                    part.par_iter()
+                        .map(|(p, r)| {
+                            let path = Path::new(p);
+                            let m = std::fs::metadata(path).ok();
+                            let ex = extract::extract(path);
+                            (p.clone(), r.clone(), m, ex)
+                        })
+                        .collect()
                 })
-                .collect();
+            };
+            self.guard.doing("index", &[]);
             {
                 let w = self.writer.lock();
                 let db = self.db.lock();
@@ -468,6 +553,7 @@ impl Engine {
                         "INSERT OR REPLACE INTO files(path, root, mtime, size, status, pages, chars, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
                         params![p, r, mtime_of(&m), m.len() as i64, st, ex.pages, ex.text.len() as i64, now_s()],
                     )?;
+                    db.execute("DELETE FROM suspect WHERE path = ?1", params![p])?;
                     let mut pr = self.progress.lock();
                     pr.done += 1;
                     if matches!(ex.status, Status::Error(_)) {

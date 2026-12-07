@@ -66,6 +66,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            let _ = std::fs::create_dir_all(&dir);
+            okcore::guard::install_panic_log(&dir);
             let eng = okcore::Engine::open(&dir).map_err(|e| e.to_string())?;
             eng.restart_watcher();
             if !eng.settings().roots.is_empty() {

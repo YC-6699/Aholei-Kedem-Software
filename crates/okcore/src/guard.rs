@@ -1,0 +1,146 @@
+//! Crash safety: some files can make a parser use up all the memory or the stack, and that
+//! closes the whole program at once (nothing can catch it). So before every risky step the
+//! program writes down what it is about to do. If it was closed in the middle, the next start
+//! finds the note, skips the file that did it, and tells the user – no endless crashing.
+//!
+//! Files in the data folder:
+//!   running.marker  – exists while the program runs; removed on a normal exit
+//!   activity-*.txt  – what each worker is doing right now (one line per item)
+//!   last_crash.json – the report of the last abnormal end, until the window shows it
+//!   crash.log       – every report, and every Rust panic, kept for diagnosis
+
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub struct Guard {
+    dir: PathBuf,
+}
+
+/// What was being done when the program ended abnormally.
+#[derive(Default, Debug)]
+pub struct Crash {
+    pub happened: bool,
+    /// (worker, item) pairs, e.g. ("index", "C:\…\big.pdf")
+    pub items: Vec<(String, String)>,
+}
+
+impl Guard {
+    pub fn new(dir: &Path) -> Guard {
+        Guard { dir: dir.to_path_buf() }
+    }
+
+    fn activity_file(&self, worker: &str) -> PathBuf {
+        self.dir.join(format!("activity-{worker}.txt"))
+    }
+
+    /// Called once at start: reads the notes of an abnormal end, then starts a new run.
+    pub fn start(&self) -> Crash {
+        let marker = self.dir.join("running.marker");
+        let mut c = Crash { happened: marker.exists(), items: vec![] };
+        if let Ok(rd) = std::fs::read_dir(&self.dir) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if let Some(worker) = name.strip_prefix("activity-").and_then(|s| s.strip_suffix(".txt")) {
+                    if c.happened {
+                        if let Ok(t) = std::fs::read_to_string(e.path()) {
+                            for l in t.lines().filter(|l| !l.trim().is_empty()) {
+                                c.items.push((worker.to_string(), l.to_string()));
+                            }
+                        }
+                    }
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        let _ = std::fs::write(&marker, std::process::id().to_string());
+        c
+    }
+
+    /// A normal exit.
+    pub fn stop(&self) {
+        let _ = std::fs::remove_file(self.dir.join("running.marker"));
+    }
+
+    /// "This worker is now working on these items" (an empty list: idle).
+    pub fn doing(&self, worker: &str, items: &[&str]) {
+        let p = self.activity_file(worker);
+        if items.is_empty() {
+            let _ = std::fs::write(&p, "");
+        } else {
+            let _ = std::fs::write(&p, items.join("\n"));
+        }
+    }
+
+    pub fn save_report(&self, report: &Value) {
+        let _ = std::fs::write(self.dir.join("last_crash.json"), report.to_string());
+        log_line(&self.dir, &format!("abnormal end: {report}"));
+    }
+
+    /// The report of the last abnormal end, once.
+    pub fn take_report(&self) -> Value {
+        let p = self.dir.join("last_crash.json");
+        let v = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+        let _ = std::fs::remove_file(&p);
+        v
+    }
+}
+
+/// One line in crash.log (kept small: the oldest half is dropped past 1 MB).
+pub fn log_line(dir: &Path, line: &str) {
+    let p = dir.join("crash.log");
+    if let Ok(m) = std::fs::metadata(&p) {
+        if m.len() > 1024 * 1024 {
+            if let Ok(t) = std::fs::read_to_string(&p) {
+                let half = t.len() / 2;
+                let cut = t[half..].find('\n').map(|i| half + i + 1).unwrap_or(half);
+                let _ = std::fs::write(&p, &t[cut..]);
+            }
+        }
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = writeln!(f, "[{t}] {line}");
+    }
+}
+
+/// Rust panics (normally caught, but kept for diagnosis) go to crash.log too.
+pub fn install_panic_log(dir: &Path) {
+    let dir = dir.to_path_buf();
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let th = std::thread::current();
+        let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        log_line(&dir, &format!("panic in thread '{}' at {at}: {msg}", th.name().unwrap_or("?")));
+        prev(info);
+    }));
+}
+
+pub fn report(c: &Crash) -> Value {
+    json!({
+        "t": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+        "items": c.items.iter().map(|(w, i)| json!({ "worker": w, "item": i })).collect::<Vec<_>>(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_what_was_running() {
+        let t = tempfile::tempdir().unwrap();
+        let g = Guard::new(t.path());
+        assert!(!g.start().happened);
+        g.doing("index", &["a.pdf"]);
+        // the program dies here: no stop()
+        let g2 = Guard::new(t.path());
+        let c = g2.start();
+        assert!(c.happened);
+        assert_eq!(c.items, vec![("index".to_string(), "a.pdf".to_string())]);
+        g2.stop();
+        let c3 = Guard::new(t.path()).start();
+        assert!(!c3.happened && c3.items.is_empty());
+    }
+}

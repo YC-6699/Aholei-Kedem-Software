@@ -82,6 +82,7 @@ if (DESK) {
     const missing = FIXED.filter(s => !FX.handles[s.key]);
     if (missing.length) toast(`לא נמצאו: ${missing.map(s => s.label).join(', ')} (⚙ ספרייה ← המאגר הקבוע)`, 7000);
     deskSyncSearchRoots();
+    deskCrashNotice();
   };
   // more folders, added by hand
   addRoot = async function(){
@@ -114,6 +115,21 @@ if (DESK) {
   };
 }
 
+// if the program was closed in the middle of reading a file, say which file (it is skipped from now on)
+async function deskCrashNotice(){
+  try {
+    const c = await DESK.call('last_crash', {});
+    if (!c || !c.items || !c.items.length) return;
+    const one = c.items.length === 1, it = c.items[0];
+    const name = DESK.baseName(it.item);
+    const what = it.worker === 'otz' ? 'קובץ הקישורים של אוצריא' : 'הקובץ';
+    const msg = one
+      ? `בפעם הקודמת התוכנה נסגרה בזמן קריאת ${what} "${name}". הקובץ לא ייקרא שוב (אלא אם ישתנה), כדי שזה לא יחזור.`
+      : `בפעם הקודמת התוכנה נסגרה בזמן קריאת ${c.items.length} קבצים יחד. הם ייקראו שוב אחד־אחד, וקובץ שיגרום לסגירה ידולג.`;
+    toast(msg, 15000);
+    console.warn('last crash', c);
+  } catch(e) {}
+}
 /** the real path of a library file on the disk (desktop only) */
 function deskPathOf(f){
   if (!DESK || !f) return null;

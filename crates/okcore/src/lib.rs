@@ -3,6 +3,7 @@ pub mod api;
 pub mod engine;
 pub mod extract;
 pub mod fsx;
+pub mod guard;
 pub mod hebrew;
 pub mod ocr;
 pub mod otzdb;

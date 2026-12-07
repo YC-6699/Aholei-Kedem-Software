@@ -20,6 +20,8 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             serde_json::to_value(e.settings())?
         }
         "status" => serde_json::to_value(e.progress())?,
+        // what the program was doing when it was closed abnormally last time (once)
+        "last_crash" => e.guard.take_report(),
         "stats" => e.stats(),
         "scan" => {
             e.start_scan();

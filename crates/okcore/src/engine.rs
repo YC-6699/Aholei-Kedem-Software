@@ -215,9 +215,23 @@ impl Engine {
             for (_, p) in crash.items.iter().filter(|(w, _)| w == "otz") {
                 crate::otzlinks::add_skipped(data_dir, p);
             }
+            // a file the window was reading: the window will not ask for it again
+            let ipc: Vec<&String> = crash.items.iter().filter(|(w, _)| w == "ipc").map(|(_, i)| i).collect();
+            for i in &ipc {
+                let f: Vec<&str> = i.split('\t').collect();
+                // only when it was the one heavy request running, or a whole-file read
+                if ipc.len() == 1 || f.first() == Some(&"read") {
+                    if let Some(key) = f.get(1) {
+                        if !key.is_empty() {
+                            guard.add_bad_file(key);
+                        }
+                    }
+                }
+            }
             guard.save_report(&crate::guard::report(&crash));
         } else if crash.happened {
             crate::guard::log_line(data_dir, "the previous run ended without a normal exit (nothing risky was running)");
+            guard.save_report(&serde_json::json!({ "items": [], "unknown": true }));
         }
         let settings: Settings = std::fs::read_to_string(data_dir.join("settings.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let (tx, rx) = unbounded();

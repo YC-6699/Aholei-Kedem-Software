@@ -27,9 +27,12 @@ fn call(app: tauri::AppHandle, state: tauri::State<'_, AppState>, cmd: String, a
 
 /// Part of a file, for the reader (large PDFs are read piece by piece, never whole).
 #[tauri::command(async)]
-fn read_bytes(path: String, start: u64, end: Option<u64>) -> Result<tauri::ipc::Response, String> {
+fn read_bytes(state: tauri::State<'_, AppState>, path: String, start: u64, end: Option<u64>) -> Result<tauri::ipc::Response, String> {
     let end = end.filter(|&e| e > 0);
-    okcore::fsx::read_range(&path, start, end).map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"))
+    let id = state.0.guard.begin(format!("read\t{path}"));
+    let r = okcore::fsx::read_range(&path, start, end).map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"));
+    state.0.guard.end(id);
+    r
 }
 
 /// The full-text search window (opened from the reader; one window only).

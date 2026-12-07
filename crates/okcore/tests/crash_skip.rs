@@ -79,3 +79,27 @@ fn several_files_together_are_read_again_one_by_one() {
     assert_eq!(e.file_info(&b.to_string_lossy()).unwrap()["status"], "ok");
     e.shutdown();
 }
+
+#[test]
+fn a_file_the_window_was_reading_is_blocked() {
+    let t = tempfile::tempdir().unwrap();
+    let data = t.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("running.marker"), "1 0").unwrap();
+    std::fs::write(data.join("activity-ipc.txt"), "call otz_pairs\tC:\\Otzaria\nread\tC:\\big.json").unwrap();
+    let e = Engine::open(&data).unwrap();
+    let bad = okcore::api::call(&e, "bad_files", &serde_json::json!({})).unwrap();
+    assert_eq!(bad, serde_json::json!(["C:\\big.json"]));
+    let rep = okcore::api::call(&e, "last_crash", &serde_json::json!({})).unwrap();
+    assert_eq!(rep["items"].as_array().unwrap().len(), 2);
+    // a heavy request is noted while it runs, and removed after
+    okcore::api::call(&e, "fs_walk", &serde_json::json!({ "path": t.path().to_string_lossy() })).unwrap();
+    assert_eq!(std::fs::read_to_string(data.join("activity-ipc.txt")).unwrap(), "");
+    // one read never takes more than MAX_READ
+    let big = t.path().join("big.bin");
+    let f = std::fs::File::create(&big).unwrap();
+    f.set_len(okcore::fsx::MAX_READ + 10).unwrap();
+    assert!(okcore::fsx::read_range(&big.to_string_lossy(), 0, None).is_err());
+    assert_eq!(okcore::fsx::read_range(&big.to_string_lossy(), 0, Some(100)).unwrap().len(), 100);
+    e.shutdown();
+}

@@ -31,11 +31,18 @@ pub fn stat(path: &str) -> Value {
     }
 }
 
+/// The largest single read the window may ask for.
+pub const MAX_READ: u64 = 200 * 1024 * 1024;
+
 pub fn read_range(path: &str, start: u64, end: Option<u64>) -> Result<Vec<u8>> {
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
     let end = end.unwrap_or(len).min(len);
     let start = start.min(end);
+    // one request never takes more than this much memory (the reader reads big files in parts)
+    if end - start > MAX_READ {
+        anyhow::bail!("הקובץ גדול מדי לקריאה בבת אחת ({} מ\"ב)", (end - start) / (1024 * 1024));
+    }
     f.seek(SeekFrom::Start(start))?;
     let mut buf = vec![0u8; (end - start) as usize];
     f.read_exact(&mut buf)?;

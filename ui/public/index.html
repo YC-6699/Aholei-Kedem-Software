@@ -4551,7 +4551,11 @@ const DESK = (() => {
   if (!T && !dev) return null;
   const call = T ? (cmd, args) => T.invoke('call', { cmd, args: args || {} })
     : async (cmd, args) => { const r = await fetch('/api/' + cmd, { method: 'POST', body: JSON.stringify(args || {}) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'שגיאה'); return j; };
-  const readRange = T ? async (path, start, end) => { const r = await T.invoke('read_bytes', { path, start, end }); return r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer; }
+  // files that closed the program when they were read: not read again (the program keeps the list)
+  const BAD = new Set();
+  if (T) T.invoke('call', { cmd: 'bad_files', args: {} }).then(l => (l || []).forEach(x => BAD.add(x))).catch(() => {});
+  const badErr = () => new Error('הקובץ הזה גרם בעבר לסגירת התוכנה, ולכן הוא לא נקרא');
+  const readRange = T ? async (path, start, end) => { if (BAD.has(path)) throw badErr(); const r = await T.invoke('read_bytes', { path, start, end }); return r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer; }
     : async (path, start, end) => { const r = await fetch('/file?path=' + encodeURIComponent(path), { headers: { Range: `bytes=${start}-${end > start ? end - 1 : ''}` } }); return end <= start ? new ArrayBuffer(0) : r.arrayBuffer(); };
   const sepOf = p => (p.includes('\\') ? '\\' : '/');
   const join = (a, b) => a.replace(/[\\/]+$/, '') + sepOf(a) + b;
@@ -4581,7 +4585,7 @@ const DESK = (() => {
   };
   const saveAs = async (name) => T ? T.invoke('plugin:dialog|save', { options: { defaultPath: name } }) : prompt('שמירה בשם:', '/tmp/' + name);
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('ok-desk-' + k)); } catch(e) { return null; } }, set: (k, v) => localStorage.setItem('ok-desk-' + k, JSON.stringify(v)) };
-  return { T, dev, call, readRange, DDirHandle, DFileHandle, pick, saveAs, store, join, baseName };
+  return { T, dev, call, readRange, BAD, badErr, DDirHandle, DFileHandle, pick, saveAs, store, join, baseName };
 })();
 
 if (DESK) {
@@ -4645,7 +4649,7 @@ if (DESK) {
     const cur = OTZDB.get(name);
     if (cur && cur.sig === sig) return cur;
     const info = await DESK.call('otzdb_open', { path });
-    const c = { sig, info, w: { terminate(){} }, call: (op, a) => op === 'book' ? DESK.call('otzdb_book', { path, id: a.id, lines: a.lines }) : Promise.resolve(null) };
+    const c = { sig, info, w: { terminate(){} }, call: (op, a) => op !== 'book' ? Promise.resolve(null) : DESK.BAD.has('otzdb#' + a.id) ? Promise.reject(DESK.badErr()) : DESK.call('otzdb_book', { path, id: a.id, lines: a.lines }) };
     OTZDB.set(name, c);
     return c;
   };
@@ -4661,16 +4665,37 @@ if (DESK) {
 async function deskCrashNotice(){
   try {
     const c = await DESK.call('last_crash', {});
-    if (!c || !c.items || !c.items.length) return;
-    const one = c.items.length === 1, it = c.items[0];
-    const name = DESK.baseName(it.item);
-    const what = it.worker === 'otz' ? 'קובץ הקישורים של אוצריא' : 'הקובץ';
-    const msg = one
-      ? `בפעם הקודמת התוכנה נסגרה בזמן קריאת ${what} "${name}". הקובץ לא ייקרא שוב (אלא אם ישתנה), כדי שזה לא יחזור.`
-      : `בפעם הקודמת התוכנה נסגרה בזמן קריאת ${c.items.length} קבצים יחד. הם ייקראו שוב אחד־אחד, וקובץ שיגרום לסגירה ידולג.`;
-    toast(msg, 15000);
-    console.warn('last crash', c);
+    if (!c || !c.items) return;
+    console.warn('last crash', JSON.stringify(c));
+    const nameOf = it => {
+      const f = String(it.item).split('\t');
+      const key = f.length > 1 ? f[1] : f[0];
+      if (/^otzdb#/.test(key)) return `ספר ממאגר אוצריא (מס' ${key.slice(6)})`;
+      return `"${DESK.baseName(key)}"`;
+    };
+    let msg;
+    if (!c.items.length) msg = 'בפעם הקודמת התוכנה נסגרה באופן לא תקין, בלי שנרשמה סיבה. אם זה קורה שוב, ספרו מתי בדיוק.';
+    else {
+      const it = c.items.find(x => x.worker !== 'panic') || c.items[0];
+      const one = c.items.filter(x => x.worker !== 'panic').length <= 1;
+      if (it.worker === 'panic') msg = 'בפעם הקודמת התוכנה נסגרה בגלל תקלה פנימית: ' + String(it.item).replace(/^\[\d+\]\s*/, '').slice(0, 300);
+      else if (it.worker === 'otz') msg = `בפעם הקודמת התוכנה נסגרה בזמן קריאת קובץ הקישורים של אוצריא ${nameOf(it)}. הוא לא ייקרא שוב.`;
+      else if (it.worker === 'ipc') msg = `בפעם הקודמת התוכנה נסגרה בזמן קריאת ${nameOf(it)}. הקובץ לא ייקרא שוב, כדי שזה לא יחזור.`;
+      else msg = one ? `בפעם הקודמת התוכנה נסגרה בזמן קריאת הקובץ ${nameOf(it)} לחיפוש. הוא לא ייקרא שוב (אלא אם ישתנה).`
+        : `בפעם הקודמת התוכנה נסגרה בזמן קריאת ${c.items.length} קבצים יחד לחיפוש. הם ייקראו שוב אחד־אחד, וקובץ שיגרום לסגירה ידולג.`;
+    }
+    deskNotice(msg);
   } catch(e) {}
+}
+// a notice that stays until it is closed (a toast can be missed)
+function deskNotice(msg){
+  const d = document.createElement('div');
+  d.setAttribute('role', 'alert');
+  d.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;max-width:720px;background:#fff8e1;color:#4a3b00;border:1px solid #e0b84a;border-radius:8px;padding:10px 40px 10px 14px;box-shadow:0 4px 18px rgba(0,0,0,.18);font-size:15px;line-height:1.5;direction:rtl';
+  d.textContent = '⚠ ' + msg;
+  const x = document.createElement('button'); x.textContent = '✕'; x.title = 'סגירה';
+  x.style.cssText = 'position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit';
+  x.onclick = () => d.remove(); d.appendChild(x); document.body.appendChild(d);
 }
 /** the real path of a library file on the disk (desktop only) */
 function deskPathOf(f){

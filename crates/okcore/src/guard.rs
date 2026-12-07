@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 
 pub struct Guard {
     dir: PathBuf,
+    /// requests from the window that are running now (for the "ipc" activity file)
+    inflight: parking_lot::Mutex<std::collections::BTreeMap<u64, String>>,
+    seq: std::sync::atomic::AtomicU64,
 }
 
 /// What was being done when the program ended abnormally.
@@ -27,7 +30,7 @@ pub struct Crash {
 
 impl Guard {
     pub fn new(dir: &Path) -> Guard {
-        Guard { dir: dir.to_path_buf() }
+        Guard { dir: dir.to_path_buf(), inflight: Default::default(), seq: Default::default() }
     }
 
     fn activity_file(&self, worker: &str) -> PathBuf {
@@ -38,6 +41,18 @@ impl Guard {
     pub fn start(&self) -> Crash {
         let marker = self.dir.join("running.marker");
         let mut c = Crash { happened: marker.exists(), items: vec![] };
+        // panics written to crash.log during the run that ended abnormally
+        if c.happened {
+            let since: u64 = std::fs::read_to_string(&marker).ok().and_then(|t| t.split_whitespace().nth(1).and_then(|x| x.parse().ok())).unwrap_or(0);
+            if let Ok(log) = std::fs::read_to_string(self.dir.join("crash.log")) {
+                for l in log.lines() {
+                    let t: u64 = l.strip_prefix('[').and_then(|r| r.split(']').next()).and_then(|x| x.parse().ok()).unwrap_or(0);
+                    if t >= since && l.contains("panic") {
+                        c.items.push(("panic".into(), l.to_string()));
+                    }
+                }
+            }
+        }
         if let Ok(rd) = std::fs::read_dir(&self.dir) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
@@ -53,7 +68,8 @@ impl Guard {
                 }
             }
         }
-        let _ = std::fs::write(&marker, std::process::id().to_string());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let _ = std::fs::write(&marker, format!("{} {now}", std::process::id()));
         c
     }
 
@@ -70,6 +86,38 @@ impl Guard {
         } else {
             let _ = std::fs::write(&p, items.join("\n"));
         }
+    }
+
+    /// A heavy request from the window starts: noted until `end` (see the "ipc" activity file).
+    pub fn begin(&self, what: String) -> u64 {
+        let id = self.seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut m = self.inflight.lock();
+        m.insert(id, what);
+        let lines: Vec<&str> = m.values().map(|s| s.as_str()).collect();
+        self.doing("ipc", &lines);
+        id
+    }
+
+    pub fn end(&self, id: u64) {
+        let mut m = self.inflight.lock();
+        m.remove(&id);
+        let lines: Vec<&str> = m.values().map(|s| s.as_str()).collect();
+        self.doing("ipc", &lines);
+    }
+
+    /// Files (or Otzaria-db books) that closed the program while the window read them.
+    pub fn bad_files(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.join("bad-files.txt")).map(|t| t.lines().filter(|l| !l.is_empty()).map(|l| l.to_string()).collect()).unwrap_or_default()
+    }
+
+    pub fn add_bad_file(&self, key: &str) {
+        let mut t = std::fs::read_to_string(self.dir.join("bad-files.txt")).unwrap_or_default();
+        if t.lines().any(|l| l == key) {
+            return;
+        }
+        t.push_str(key);
+        t.push('\n');
+        let _ = std::fs::write(self.dir.join("bad-files.txt"), t);
     }
 
     pub fn save_report(&self, report: &Value) {

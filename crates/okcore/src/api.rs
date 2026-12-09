@@ -75,6 +75,14 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             platform::reveal(s(a, "path")?)?;
             json!(true)
         }
+        "open_url" => {
+            platform::open_url(s(a, "url")?)?;
+            json!(true)
+        }
+        "wipe" => {
+            e.wipe()?;
+            json!(true)
+        }
         "has_word" => json!(platform::has_word()),
         "history_add" => {
             e.add_history(s(a, "q")?, a.get("opts").unwrap_or(&Value::Null))?;

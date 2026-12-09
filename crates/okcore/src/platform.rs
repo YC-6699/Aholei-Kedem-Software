@@ -24,6 +24,24 @@ pub fn open_default(path: &str) -> Result<()> {
     }
 }
 
+/// Opens a web address in the default browser (only http/https addresses).
+pub fn open_url(url: &str) -> Result<()> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains('"') {
+        return Err(anyhow!("כתובת לא תקינה"));
+    }
+    #[cfg(windows)]
+    {
+        const NO_WINDOW: u32 = 0x0800_0000;
+        Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).creation_flags(NO_WINDOW).spawn()?;
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new("xdg-open").arg(url).spawn()?;
+        Ok(())
+    }
+}
+
 pub fn reveal(path: &str) -> Result<()> {
     #[cfg(windows)]
     {

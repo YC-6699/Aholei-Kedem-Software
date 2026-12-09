@@ -340,6 +340,27 @@ impl Engine {
         Ok(())
     }
 
+    /// Forgets the whole index and the list of folders. The user's files are not touched.
+    pub fn wipe(self: &Arc<Self>) -> Result<()> {
+        self.cancel.store(true, Ordering::SeqCst);
+        {
+            let mut w = self.writer.lock();
+            w.delete_all_documents()?;
+            w.commit()?;
+            self.db.lock().execute("DELETE FROM files", [])?;
+        }
+        self.reader.reload()?;
+        {
+            let mut p = self.progress.lock();
+            p.indexed_files = 0;
+        }
+        let mut st = self.settings();
+        st.roots.clear();
+        self.save_settings(st)?;
+        *self.watcher.lock() = None;
+        Ok(())
+    }
+
     fn job_loop(self: Arc<Self>, rx: Receiver<Job>) {
         while let Ok(job) = rx.recv() {
             let r = match job {

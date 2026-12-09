@@ -387,6 +387,8 @@ rep("const readText = f => f ? getBookText(f).catch(e => { throw e; }) : null;",
 rep("const n = f.children.length + f.versions.length;","const n = (f.children || []).length + (f.versions || []).length;")
 NEW4=open(__import__("os").path.join(__import__("os").path.dirname(__file__), "newcode4.js"),encoding="utf-8").read()
 k=src.rindex("\nstart();")
-src=src[:k]+"\n"+NEW4+src[k:]
+NEW5=open(__import__("os").path.join(__import__("os").path.dirname(__file__), "newcode5.js"),encoding="utf-8").read()
+src=src[:k]+"\n"+NEW4+"\n"+NEW5+src[k:]
+rep("ST.mode = p.m || S.mode[corpusOf(f)] || 'mgv';", "ST.mode = p.m || S.mode[corpusOf(f)] || 'mg';")
 open(sys.argv[2],"w",encoding="utf-8").write(src)
 print("ok8")

@@ -73,3 +73,24 @@ test('search in the library finds a word', async ({ page }) => {
   await page.getByRole('button', { name: 'חפש!' }).click();
   await expect(page.locator('#view')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
+
+test('a new version is announced, and one click installs it', async ({ page }) => {
+  await openLibrary(page, [lib.lib]);
+  // the desktop program's update commands, played by the test
+  await page.evaluate(() => {
+    window.__installed = false;
+    DESK.T = { invoke: async cmd => {
+      if (cmd === 'update_check') return { current: '2.0.0', version: '2.1.0', notes: 'חיפוש מהיר יותר' };
+      if (cmd === 'update_install') { window.__okUpdateProgress(5 * 1048576, 10 * 1048576); window.__installed = true; return null; }
+    } };
+    return updCheck().then(u => updBanner(u));
+  });
+  await expect(page.locator('#updBar')).toContainText('2.1.0');
+  if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/update-banner.png' });
+  await page.locator('#updWhat').click();
+  await expect(page.locator('#updBody')).toContainText('חיפוש מהיר יותר');
+  await page.locator('#updGo').click();
+  await expect(page.locator('#updTxt')).toContainText('5.0 מתוך 10.0');
+  if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/update-panel.png' });
+  expect(await page.evaluate(() => window.__installed)).toBe(true);
+});

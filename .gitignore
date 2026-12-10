@@ -9,3 +9,4 @@ shots/
 src-tauri/gen/
 node_modules/
 test-results/
+release/

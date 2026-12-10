@@ -1,4 +1,4 @@
-// אהלי קדם – חיפוש בקבצים: the Windows desktop app.
+// אהלי קדם: the Windows desktop app (the reader, the file search and the updates).
 // All the work is done by `okcore`; this file only connects it to the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -64,9 +64,50 @@ fn open_in_reader(app: tauri::AppHandle, path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The version that is running, and whether a newer one was published.
+/// (Only checks: nothing is downloaded until the user asks for it.)
+#[tauri::command]
+async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = app.package_info().version.to_string();
+    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    Ok(match found {
+        Some(u) => serde_json::json!({ "current": current, "version": u.version, "notes": u.body, "date": u.date.map(|d| d.to_string()) }),
+        None => serde_json::json!({ "current": current, "version": null }),
+    })
+}
+
+/// Downloads the new version (its signature is verified), installs it and starts the program again.
+/// The reader window is told about the progress (window.__okUpdateProgress(done, total)).
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?.ok_or("אין גרסה חדשה")?;
+    let mut done: u64 = 0;
+    let a = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                done += chunk as u64;
+                if let Some(w) = a.get_webview_window("main") {
+                    let _ = w.eval(&format!("window.__okUpdateProgress && window.__okUpdateProgress({done},{})", total.unwrap_or(0)));
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    // the index is closed properly before the new version starts
+    if let Some(s) = app.try_state::<AppState>() {
+        s.0.shutdown();
+    }
+    app.restart();
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let _ = std::fs::create_dir_all(&dir);
@@ -81,7 +122,7 @@ fn main() {
             app.manage(AppState(eng));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, read_bytes, open_search, open_in_reader])
+        .invoke_handler(tauri::generate_handler![call, read_bytes, open_search, open_in_reader, update_check, update_install])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

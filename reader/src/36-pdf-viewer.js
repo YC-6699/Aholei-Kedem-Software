@@ -260,4 +260,3 @@ async function renderPdfView(f, token){
   if (typeof afterScanQuiet === 'function') { const aq6 = afterScanQuiet; afterScanQuiet = function(){ const r = aq6.apply(this, arguments); setTimeout(prep, 2500); return r; }; }
 }
 
-start();

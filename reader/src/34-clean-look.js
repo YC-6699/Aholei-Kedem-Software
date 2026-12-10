@@ -690,11 +690,12 @@ function openSettings5(){
     <button data-s="links"><b>🔗 קישורים בין ספרים</b><small>ניהול פירושים ותרגומים שמקושרים לספרים</small></button>
     <button data-s="bm"><b>🔖 סימניות והיסטוריה</b><small>מקומות שמורים והערות אישיות</small></button>
     ${DESK ? `<button data-s="files"><b>🔎 חיפוש בקובצי Word ו־PDF</b><small>חלון החיפוש המלא בכל הקבצים שבתיקיות</small></button>` : ''}
+    ${DESK && DESK.T ? `<button data-s="update"><b>⬇ עדכון התוכנה</b><small>בדיקה אם יצאה גרסה חדשה, והתקנה בלחיצה</small></button>` : ''}
     <button data-s="site"><b>🌐 אתר אהלי קדם</b><small>aholeikedem.org</small></button>
     <button data-s="help"><b>⌨ קיצורי מקלדת</b><small>כל הקיצורים במקום אחד</small></button>
     <button data-s="wipe" class="danger"><b>🗑 מחיקת האינדקס והספרים מהתוכנה</b><small>הקבצים במחשב לא נמחקים ולא משתנים</small></button>
   </div>`);
-  const acts = { view: openView, lib: openLibSettings, add: () => openAddBooks(), links: () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks()), bm: openBookmarks, files: () => deskSearchWindow(), site: () => { closePanel(); okOpenUrl(SITE); }, help: openHelp, wipe: wipeLibrary };
+  const acts = { view: openView, lib: openLibSettings, add: () => openAddBooks(), links: () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks()), bm: openBookmarks, files: () => deskSearchWindow(), site: () => { closePanel(); okOpenUrl(SITE); }, help: openHelp, wipe: wipeLibrary, update: () => openUpdatePanel() };
   $$('[data-s]', body).forEach(b => b.onclick = () => acts[b.dataset.s]());
 }
 async function wipeLibrary(){

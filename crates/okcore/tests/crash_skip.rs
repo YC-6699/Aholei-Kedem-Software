@@ -93,7 +93,7 @@ fn a_file_the_window_was_reading_is_blocked() {
     let rep = okcore::api::call(&e, "last_crash", &serde_json::json!({})).unwrap();
     assert_eq!(rep["items"].as_array().unwrap().len(), 2);
     // a heavy request is noted while it runs, and removed after
-    okcore::api::call(&e, "fs_walk", &serde_json::json!({ "path": t.path().to_string_lossy() })).unwrap();
+    let _ = okcore::api::call(&e, "text", &serde_json::json!({ "path": t.path().join("none.pdf").to_string_lossy() }));
     assert_eq!(std::fs::read_to_string(data.join("activity-ipc.txt")).unwrap(), "");
     // one read never takes more than MAX_READ
     let big = t.path().join("big.bin");

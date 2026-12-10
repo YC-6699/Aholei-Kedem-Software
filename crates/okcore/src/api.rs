@@ -14,7 +14,7 @@ fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
-    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned"];
+    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads"];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
     }

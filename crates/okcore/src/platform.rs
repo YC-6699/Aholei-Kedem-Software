@@ -24,6 +24,15 @@ pub fn open_default(path: &str) -> Result<()> {
     }
 }
 
+/// The calling thread gives way to the window: background reading and indexing never make a click wait.
+pub fn background_thread() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
 /// Opens a web address in the default browser (only http/https addresses).
 pub fn open_url(url: &str) -> Result<()> {
     if !(url.starts_with("https://") || url.starts_with("http://")) || url.contains('"') {

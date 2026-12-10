@@ -390,5 +390,59 @@ k=src.rindex("\nstart();")
 NEW5=open(__import__("os").path.join(__import__("os").path.dirname(__file__), "newcode5.js"),encoding="utf-8").read()
 src=src[:k]+"\n"+NEW4+"\n"+NEW5+src[k:]
 rep("ST.mode = p.m || S.mode[corpusOf(f)] || 'mgv';", "ST.mode = p.m || S.mode[corpusOf(f)] || 'mg';")
+# ---- P11: PDF document view inside the reader; the user's clicks come before background work
+NEW6=open(__import__("os").path.join(__import__("os").path.dirname(__file__), "newcode6.js"),encoding="utf-8").read()
+k=src.rindex("\nstart();")
+src=src[:k]+"\n"+NEW6+src[k:]
+rep("ST.mode = p.m || S.mode[corpusOf(f)] || 'mg';\n  await showBook();", """ST.mode = p.m || (f.ext === 'pdf' ? (S.pdfMode || 'pdf') : null) || S.mode[corpusOf(f)] || 'mg';
+  if (ST.mode === 'pdf' && f.ext !== 'pdf') ST.mode = S.mode[corpusOf(f)] || 'mg';
+  ST.pg = p.pg != null ? +p.pg : null;
+  await showBook();""")
+rep("""async function route(){
+  const p = parseHash();
+  if (!LIB.ready) return;""", """async function route(){
+  const p = parseHash();
+  if (!LIB.ready) return;
+  pdfTeardown();""")
+rep("function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign({ p: f.path, u: ST.unit, m: ST.mode !== 'mgv' ? ST.mode : null, k: ST.sel }, extra); }",
+    "function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign({ p: f.path, u: ST.unit, m: ST.mode !== 'mgv' ? ST.mode : null, k: ST.sel, pg: ST.mode === 'pdf' && ST.pg ? ST.pg : null }, extra); }")
+rep("""  const f = LIB.files[ST.bookId];
+  markTree(f);
+  $('#view').innerHTML = `<div id="content"><div class="loading">טוען את ${esc(f.title)}…</div></div>`;""", """  const f = LIB.files[ST.bookId];
+  markTree(f);
+  if (ST.mode === 'pdf' && f.ext === 'pdf') { await renderPdfView(f, token); return; } // the original document, page by page
+  $('#view').innerHTML = `<div id="content"><div class="loading">טוען את ${esc(f.title)}…</div></div>`;""")
+rep("function stepUnit(d){ const b = CACHE.get(ST.bookId);", "function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(PDFV.cur + d); return; } const b = CACHE.get(ST.bookId);")
+rep("const zoom = d => { S.fs =", "const zoom = d => { if (ST.mode === 'pdf' && $('.pdfv')) { pdfZoomStep(d > 0 ? 1 : -1); return; } S.fs =")
+# PDF.js: private background workers (closing one document no longer stops the shared worker of the others)
+rep("""    lib.GlobalWorkerOptions.workerSrc = url; lib.GlobalWorkerOptions.workerPort = new Worker(url);
+  }""", """    lib.GlobalWorkerOptions.workerSrc = url; lib.GlobalWorkerOptions.workerPort = new Worker(url);
+    PDFW.url = url;
+  }""")
+rep("""async function pdfToText(file, meta){
+  const lib = await ensurePdfJs(); if (!lib) throw new Error('רכיב ה־PDF לא נטען');
+  const base = { isEvalSupported: false, disableFontFace: true, useSystemFonts: false };""", """const PDFW = { url: null };
+function pdfWorker(kind){
+  const lib = window.pdfjsLib; if (!lib || !PDFW.url || !lib.PDFWorker) return undefined;
+  if (!PDFW[kind] || PDFW[kind].destroyed) { try { PDFW[kind] = new lib.PDFWorker({ port: new Worker(PDFW.url) }); } catch(e) { return undefined; } }
+  return PDFW[kind];
+}
+const PDF_GATE = { n: 0, q: [] }; // at most two PDFs are converted at a time
+async function pdfToText(file, meta){
+  if (PDF_GATE.n >= 2) await new Promise(r => PDF_GATE.q.push(r));
+  PDF_GATE.n++;
+  try { return await pdfToText0(file, meta); } finally { PDF_GATE.n--; const nx = PDF_GATE.q.shift(); if (nx) nx(); }
+}
+async function pdfToText0(file, meta){
+  const lib = await ensurePdfJs(); if (!lib) throw new Error('רכיב ה־PDF לא נטען');
+  const base = { isEvalSupported: false, disableFontFace: true, useSystemFonts: false };
+  const pw = pdfWorker('text'); if (pw) base.worker = pw;""")
+# background index building waits while the user is working
+rep("""    const f = list[fi];
+    if (INDEX.stop) break;
+    const cur = nextP;""", """    const f = list[fi];
+    if (INDEX.stop) break;
+    await bgPause();
+    const cur = nextP;""")
 open(sys.argv[2],"w",encoding="utf-8").write(src)
 print("ok8")

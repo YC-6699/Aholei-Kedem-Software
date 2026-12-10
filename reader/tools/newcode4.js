@@ -7,14 +7,25 @@ const DESK = (() => {
   const T = window.__TAURI_INTERNALS__;
   const dev = !T && /[?&]desk=1/.test(location.search); // test mode against the development server
   if (!T && !dev) return null;
-  const call = T ? (cmd, args) => T.invoke('call', { cmd, args: args || {} })
+  const call0 = T ? (cmd, args) => T.invoke('call', { cmd, args: args || {} })
     : async (cmd, args) => { const r = await fetch('/api/' + cmd, { method: 'POST', body: JSON.stringify(args || {}) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'שגיאה'); return j; };
+  // requests to the program: what the user just asked for goes first. Reading books in the background
+  // (for the index) waits its turn and never takes all the window's connections, so a click is answered at once.
+  const Q = { n: 0, q: [], last: 0 };
+  for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { Q.last = performance.now(); }, { capture: true, passive: true });
+  const fg = () => performance.now() - Q.last < 2500;
+  const pump = () => { const max = fg() ? 1 : 3; while (Q.n < max && Q.q.length) { const [fn, res, rej] = Q.q.shift(); Q.n++; Promise.resolve().then(fn).then(res, rej).finally(() => { Q.n--; pump(); }); } };
+  setInterval(() => { if (Q.q.length) pump(); }, 400);
+  const sched = fn => fg() ? fn() : new Promise((res, rej) => { Q.q.push([fn, res, rej]); pump(); });
+  const HEAVY = new Set(['otzdb_book', 'fs_heads', 'text', 'otz_pairs']);
+  const call = (cmd, args) => HEAVY.has(cmd) ? sched(() => call0(cmd, args)) : call0(cmd, args);
   // files that closed the program when they were read: not read again (the program keeps the list)
   const BAD = new Set();
   if (T) T.invoke('call', { cmd: 'bad_files', args: {} }).then(l => (l || []).forEach(x => BAD.add(x))).catch(() => {});
   const badErr = () => new Error('הקובץ הזה גרם בעבר לסגירת התוכנה, ולכן הוא לא נקרא');
-  const readRange = T ? async (path, start, end) => { if (BAD.has(path)) throw badErr(); const r = await T.invoke('read_bytes', { path, start, end }); return r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer; }
+  const readRange0 = T ? async (path, start, end) => { if (BAD.has(path)) throw badErr(); const r = await T.invoke('read_bytes', { path, start, end }); return r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer; }
     : async (path, start, end) => { const r = await fetch('/file?path=' + encodeURIComponent(path), { headers: { Range: `bytes=${start}-${end > start ? end - 1 : ''}` } }); return end <= start ? new ArrayBuffer(0) : r.arrayBuffer(); };
+  const readRange = (path, start, end) => sched(() => readRange0(path, start, end));
   const sepOf = p => (p.includes('\\') ? '\\' : '/');
   const join = (a, b) => a.replace(/[\\/]+$/, '') + sepOf(a) + b;
   const baseName = p => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop();

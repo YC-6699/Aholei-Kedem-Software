@@ -47,14 +47,15 @@ jobs:
           path: |
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*.exe
+            target/release/ohalei-kedem-search.exe
           if-no-files-found: error
 
       - name: Publish a release with the installers
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.${{ github.run_number }}
-          name: אהלי קדם 1.2.${{ github.run_number }}
+          tag_name: v1.3.${{ github.run_number }}
+          name: אהלי קדם 1.3.${{ github.run_number }}
           body: קובצי ההתקנה ל-Windows. ‏ohalei-kedem-search_…_x64-setup.exe מתקין למשתמש הנוכחי בלי הרשאות מנהל; קובץ ה-msi מתקין לכל המשתמשים.
           files: |
             target/release/bundle/msi/*.msi

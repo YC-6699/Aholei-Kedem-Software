@@ -34,7 +34,7 @@ fn extract_pool() -> &'static rayon::ThreadPool {
     static P: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
     P.get_or_init(|| {
         let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 6);
-        rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(64 * 1024 * 1024).thread_name(|i| format!("extract-{i}")).build().expect("thread pool")
+        rayon::ThreadPoolBuilder::new().num_threads(n).stack_size(64 * 1024 * 1024).thread_name(|i| format!("extract-{i}")).start_handler(|_| crate::platform::background_thread()).build().expect("thread pool")
     })
 }
 
@@ -251,7 +251,10 @@ impl Engine {
         });
         {
             let e = eng.clone();
-            std::thread::Builder::new().name("indexer".into()).spawn(move || e.job_loop(rx))?;
+            std::thread::Builder::new().name("indexer".into()).spawn(move || {
+                crate::platform::background_thread();
+                e.job_loop(rx)
+            })?;
         }
         eng.progress.lock().indexed_files = eng.count_files();
         Ok(eng)
@@ -555,6 +558,7 @@ impl Engine {
             let results: Vec<(String, String, Option<std::fs::Metadata>, extract::Extracted)> = if part.len() == 1 {
                 let (p, r) = part[0].clone();
                 let h = std::thread::Builder::new().name("extract-one".into()).stack_size(BIG_STACK).spawn(move || {
+                    crate::platform::background_thread();
                     let path = Path::new(&p);
                     let m = std::fs::metadata(path).ok();
                     let ex = extract::extract(path);

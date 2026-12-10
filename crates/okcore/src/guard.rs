@@ -18,6 +18,9 @@ pub struct Guard {
     /// requests from the window that are running now (for the "ipc" activity file)
     inflight: parking_lot::Mutex<std::collections::BTreeMap<u64, String>>,
     seq: std::sync::atomic::AtomicU64,
+    /// the "ipc" note: (version written last); writes never hold `inflight`, so requests never wait on the disk for each other
+    written: parking_lot::Mutex<u64>,
+    version: std::sync::atomic::AtomicU64,
 }
 
 /// What was being done when the program ended abnormally.
@@ -30,7 +33,7 @@ pub struct Crash {
 
 impl Guard {
     pub fn new(dir: &Path) -> Guard {
-        Guard { dir: dir.to_path_buf(), inflight: Default::default(), seq: Default::default() }
+        Guard { dir: dir.to_path_buf(), inflight: Default::default(), seq: Default::default(), written: Default::default(), version: Default::default() }
     }
 
     fn activity_file(&self, worker: &str) -> PathBuf {
@@ -91,18 +94,33 @@ impl Guard {
     /// A heavy request from the window starts: noted until `end` (see the "ipc" activity file).
     pub fn begin(&self, what: String) -> u64 {
         let id = self.seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let mut m = self.inflight.lock();
-        m.insert(id, what);
-        let lines: Vec<&str> = m.values().map(|s| s.as_str()).collect();
-        self.doing("ipc", &lines);
+        self.note(|m| {
+            m.insert(id, what);
+        });
         id
     }
 
     pub fn end(&self, id: u64) {
-        let mut m = self.inflight.lock();
-        m.remove(&id);
-        let lines: Vec<&str> = m.values().map(|s| s.as_str()).collect();
-        self.doing("ipc", &lines);
+        self.note(|m| {
+            m.remove(&id);
+        });
+    }
+
+    /// Changes the list of running requests and writes it down. The list lock is held only for the
+    /// change itself; the file is written afterwards, and an older state never overwrites a newer one.
+    fn note(&self, change: impl FnOnce(&mut std::collections::BTreeMap<u64, String>)) {
+        use std::sync::atomic::Ordering;
+        let (ver, text) = {
+            let mut m = self.inflight.lock();
+            change(&mut m);
+            let ver = self.version.fetch_add(1, Ordering::SeqCst) + 1;
+            (ver, m.values().map(|s| s.as_str()).collect::<Vec<_>>().join("\n"))
+        };
+        let mut w = self.written.lock();
+        if ver > *w {
+            let _ = std::fs::write(self.activity_file("ipc"), text);
+            *w = ver;
+        }
     }
 
     /// Files (or Otzaria-db books) that closed the program while the window read them.

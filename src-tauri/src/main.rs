@@ -28,11 +28,11 @@ fn call(app: tauri::AppHandle, state: tauri::State<'_, AppState>, cmd: String, a
 /// Part of a file, for the reader (large PDFs are read piece by piece, never whole).
 #[tauri::command(async)]
 fn read_bytes(state: tauri::State<'_, AppState>, path: String, start: u64, end: Option<u64>) -> Result<tauri::ipc::Response, String> {
+    // only bytes are read here (no parsing, at most MAX_READ at a time), so this cannot close the program
+    // and is not noted on the disk: the window reads many books in the background and every click waited for those notes
+    let _ = &state;
     let end = end.filter(|&e| e > 0);
-    let id = state.0.guard.begin(format!("read\t{path}"));
-    let r = okcore::fsx::read_range(&path, start, end).map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"));
-    state.0.guard.end(id);
-    r
+    okcore::fsx::read_range(&path, start, end).map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"))
 }
 
 /// The full-text search window (opened from the reader; one window only).

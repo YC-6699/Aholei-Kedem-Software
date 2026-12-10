@@ -18,6 +18,26 @@ export async function call(cmd, args = {}) {
   return j;
 }
 
+/** part of a file, read by the program itself (works for every file in the folders, with any name) */
+export async function readBytes(path, start, end) {
+  if (isApp) {
+    const { invoke } = await tauriCore();
+    const r = await invoke('read_bytes', { path, start, end });
+    return r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer;
+  }
+  if (end <= start) return new ArrayBuffer(0);
+  const r = await fetch('/file?path=' + encodeURIComponent(path), { headers: { Range: `bytes=${start}-${end - 1}` } });
+  return r.arrayBuffer();
+}
+
+/** the whole file (small files), or null when it is too big to read at once */
+export async function readFile(path, max = 64 * 1024 * 1024) {
+  const st = await call('fs_stat', { path });
+  if (!st.exists) throw new Error('הקובץ לא נמצא');
+  if (st.size > max) return null;
+  return readBytes(path, 0, st.size);
+}
+
 /** a URL the viewer can read the file from (supports partial reads, for big PDFs) */
 export async function fileUrl(path) {
   if (isApp) {

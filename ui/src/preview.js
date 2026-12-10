@@ -1,7 +1,7 @@
 // Side-panel preview: PDF (pdf.js), Word .docx (docx-preview), and the extracted text of every other format.
 // Each view marks the searched words and supports next / previous.
 
-import { call, fileUrl } from './api.js';
+import { call, readBytes, readFile } from './api.js';
 import { markDom, matcher, rawTerms } from './he.js';
 
 let pdfMod = null, viewerMod = null;
@@ -23,6 +23,17 @@ export function clearPreview(body) {
   if (current) try { current.destroy(); } catch {}
   current = null;
   body.innerHTML = '';
+}
+
+/** what pdf.js needs to open a file: small files whole, big ones part by part – always read by the program itself */
+async function pdfSource(pdfjsLib, path) {
+  const st = await call('fs_stat', { path });
+  if (!st.exists) throw new Error('הקובץ לא נמצא');
+  if (st.size <= 48 * 1024 * 1024) return { data: new Uint8Array(await readBytes(path, 0, st.size)) };
+  const first = new Uint8Array(await readBytes(path, 0, 1 << 20));
+  const tr = new pdfjsLib.PDFDataRangeTransport(st.size, first);
+  tr.requestDataRange = (b, e) => { readBytes(path, b, e).then((buf) => tr.onDataRange(b, new Uint8Array(buf))); };
+  return { range: tr, length: st.size };
 }
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -53,9 +64,9 @@ export async function showPreview(body, hit, search, onCount) {
     if (ext === 'pdf') {
       await showPdf(body, hit, search, onCount, stale);
     } else if (ext === 'docx') {
-      const url = await fileUrl(hit.path);
-      const buf = await (await fetch(url)).arrayBuffer();
+      const buf = await readFile(hit.path);
       if (stale()) return;
+      if (!buf) return showText(body, hit, match, onCount, stale, 'המסמך גדול מאוד – מוצג הטקסט שלו');
       const { renderAsync } = await import('docx-preview');
       body.innerHTML = '<div class="docx-host" dir="rtl"></div>';
       const host = body.firstChild;
@@ -103,7 +114,8 @@ async function showText(body, hit, match, onCount, stale, note) {
 
 async function showPdf(body, hit, search, onCount, stale) {
   const { pdfjsLib, V } = await pdfjs();
-  const url = await fileUrl(hit.path);
+  const src = await pdfSource(pdfjsLib, hit.path);
+  if (stale()) return;
   body.innerHTML = '<div class="pdf-outer"><div class="pdfViewer"></div></div>';
   const container = body.firstChild;
   const eventBus = new V.EventBus();
@@ -112,7 +124,7 @@ async function showPdf(body, hit, search, onCount, stale) {
   const viewer = new V.PDFViewer({ container, eventBus, linkService, findController, removePageBorders: false, textLayerMode: 1 });
   linkService.setViewer(viewer);
   // big files are read in parts (range requests), never all at once
-  const task = pdfjsLib.getDocument({ url, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, isEvalSupported: false });
+  const task = pdfjsLib.getDocument({ ...src, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, isEvalSupported: false });
   const doc = await task.promise;
   if (stale()) { doc.destroy(); return; }
   viewer.setDocument(doc);
@@ -142,8 +154,8 @@ export const previewNav = { next: () => current?.next?.(), prev: () => current?.
 /** draw one PDF page to a PNG (for OCR) */
 export async function renderPdfPages(path, onPage, stop) {
   const { pdfjsLib } = await pdfjs();
-  const url = await fileUrl(path);
-  const doc = await pdfjsLib.getDocument({ url, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true }).promise;
+  const src = await pdfSource(pdfjsLib, path);
+  const doc = await pdfjsLib.getDocument({ ...src, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true }).promise;
   try {
     for (let p = 1; p <= doc.numPages; p++) {
       if (stop()) break;

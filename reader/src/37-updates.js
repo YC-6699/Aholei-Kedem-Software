@@ -17,7 +17,7 @@ function updBanner(u){
   if ($('#updBar') || S.updSkip === u.version) return;
   const d = document.createElement('div'); d.id = 'updBar'; d.setAttribute('role', 'status');
   d.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99998;max-width:720px;background:var(--paper);color:var(--ink);border:1px solid var(--gold);border-radius:10px;padding:10px 14px;box-shadow:0 6px 22px rgba(0,0,0,.22);font-size:15px;display:flex;gap:10px;align-items:center;direction:rtl';
-  d.innerHTML = `<span>⬇ יצאה גרסה חדשה של @@APP_NAME@@: <b>${esc(u.version)}</b> <small style="color:var(--muted)">(מותקנת: ${esc(u.current)})</small></span><button class="pbtn pri" id="updNow">עדכון עכשיו</button><button class="pbtn" id="updWhat">מה חדש?</button><button class="pbtn" id="updLater">אחר כך</button>`;
+  d.innerHTML = `<span>יצאה גרסה חדשה של @@APP_NAME@@: <b>${esc(u.version)}</b> <small style="color:var(--muted)">(מותקנת: ${esc(u.current)})</small></span><button class="pbtn pri" id="updNow">עדכון עכשיו</button><button class="pbtn" id="updWhat">מה חדש?</button><button class="pbtn" id="updLater">אחר כך</button>`;
   document.body.appendChild(d);
   $('#updNow').onclick = () => { d.remove(); openUpdatePanel(true); };
   $('#updWhat').onclick = () => { d.remove(); openUpdatePanel(); };
@@ -31,12 +31,12 @@ async function openUpdatePanel(startNow){
   catch(e) { box.innerHTML = `<div class="notice">לא ניתן היה לבדוק עדכונים (אין חיבור לאינטרנט?).<br><small>${esc(String(e.message || e))}</small></div><div class="row"><button class="pbtn" id="updRetry">ניסיון נוסף</button></div>`; $('#updRetry').onclick = () => openUpdatePanel(); return; }
   const auto = `<label class="chk"><input type="checkbox" id="updAuto" ${S.updAuto === false ? '' : 'checked'}> לבדוק לבד בכל הפעלה אם יצאה גרסה חדשה</label>`;
   if (!u || !u.version) {
-    box.innerHTML = `<div class="notice">✔ התוכנה מעודכנת. הגרסה המותקנת: <b>${esc(u ? u.current : '')}</b></div>${auto}`;
+    box.innerHTML = `<div class="notice">התוכנה מעודכנת. הגרסה המותקנת: <b>${esc(u ? u.current : '')}</b></div>${auto}`;
   } else {
     box.innerHTML = `<div class="notice">יצאה גרסה חדשה: <b>${esc(u.version)}</b> · מותקנת אצלך: ${esc(u.current)}</div>${updNotes(u.notes)}
       <div class="notice" style="font-size:13px">העדכון מוריד את הגרסה החדשה, מתקין אותה ופותח את התוכנה מחדש. הספרים, הסימניות, ההערות וההגדרות נשארים כמו שהם.</div>
       <div id="updProg" style="display:none"><div style="height:10px;border:1px solid var(--line);border-radius:6px;overflow:hidden"><div id="updFill" style="height:100%;width:0;background:var(--accent)"></div></div><div id="updTxt" style="font-size:13px;color:var(--muted);margin-top:4px"></div></div>
-      <div class="row"><button class="pbtn pri" id="updGo">⬇ עדכון עכשיו</button><button class="pbtn" id="updSkip">לדלג על הגרסה הזאת</button></div>${auto}`;
+      <div class="row"><button class="pbtn pri" id="updGo">עדכון עכשיו</button><button class="pbtn" id="updSkip">לדלג על הגרסה הזאת</button></div>${auto}`;
     $('#updGo').onclick = () => updInstall();
     $('#updSkip').onclick = () => { S.updSkip = u.version; save(); closePanel(); toast('לא תוצג שוב הודעה על גרסה ' + u.version); };
     if (startNow) updInstall();

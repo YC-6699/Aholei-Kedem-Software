@@ -33,13 +33,13 @@ async function renderMGV(f, b, token){
       <div class="bigverse" id="baseText"><span class="v sel" data-k="${esc(key)}" data-i="${idx}"><span class="bvn">(${heb(e.ord)})</span> ${render(e.html, { hl: ST.hl })}</span></div>
       <div class="vnav">
         <button class="pbtn" id="vPrev">‹ ${isDaf ? 'קטע' : 'פסוק'} קודם</button>
-        <button class="pbtn" id="vAll">★ כל המפרשים לפסוק</button>
-        <button class="pbtn" id="vSrc" ${nref ? '' : 'disabled'} title="מקומות בספרייה שמצטטים את הפסוק (דורש אינדקס)">📎 מצוטט ב־${nref}${INDEX.ready ? '' : '?'}</button>
+        <button class="pbtn" id="vAll">כל המפרשים לפסוק</button>
+        <button class="pbtn" id="vSrc" ${nref ? '' : 'disabled'} title="מקומות בספרייה שמצטטים את הפסוק (דורש אינדקס)">מצוטט ב־${nref}${INDEX.ready ? '' : '?'}</button>
         <button class="pbtn" id="vCopy">העתק</button>
-        <button class="pbtn" id="vBm">🔖</button>
+        <button class="pbtn" id="vBm" title="הוסף סימניה">${ICON('bookmark')}</button>
         <button class="pbtn" id="vNext">${isDaf ? 'קטע' : 'פסוק'} הבא ›</button>
       </div>
-      <div class="vnav small"><button class="pbtn" id="vMore" title="הצג אילו מפרשים נוספים מפרשים את הפסוק, ולחצו כדי להוסיף">＋ מפרשים נוספים לפסוק</button><button class="pbtn" id="vExp">⤢ הרחב הכל</button><button class="pbtn" id="vMin">— מזער הכל</button><button class="pbtn" id="vChap" title="פתח את כל הפרק עם המפרשים">▦ כל הפרק</button><button class="pbtn" id="vNote">📝 הערה</button>${synInfoFor(f, b, u) ? '<button class="pbtn" id="vSyn">📜 כתבי יד</button>' : ''}</div>
+      <div class="vnav small"><button class="pbtn" id="vMore" title="הצג אילו מפרשים נוספים מפרשים את הפסוק, ולחצו כדי להוסיף">＋ מפרשים נוספים לפסוק</button><button class="pbtn" id="vExp">⤢ הרחב הכל</button><button class="pbtn" id="vMin">— מזער הכל</button><button class="pbtn" id="vChap" title="פתח את כל הפרק עם המפרשים">כל הפרק</button><button class="pbtn" id="vNote">הערה</button>${synInfoFor(f, b, u) ? '<button class="pbtn" id="vSyn">כתבי יד</button>' : ''}</div>
       <div id="vchips"></div>
       <div id="vsyn"></div>
       <div class="vcols" id="vcols">${Array.from({ length: S.vcols }, () => '<div class="vcol"></div>').join('')}</div>
@@ -71,7 +71,7 @@ async function renderMGV(f, b, token){
   };
   $$('#vstrip a').forEach(a => a.onclick = () => go(place({ k: a.dataset.k, l: null })));
   const cur = $('#vstrip a.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
-  if (!kids.length) { $('#vempty').innerHTML = 'לא נבחרו מפרשים. לחצו על <b>✔ מפרשים</b> או <b>★ כל המפרשים</b> בסרגל.'; return; }
+  if (!kids.length) { $('#vempty').innerHTML = 'לא נבחרו מפרשים. לחצו על <b>מפרשים</b> או <b>כל המפרשים</b> בסרגל.'; return; }
   $('#vempty').innerHTML = `<span class="loading">טוען ${kids.length} מפרשים…</span>`;
   const got = new Map(); let done = 0;
   await pool(kids, 5, async k => {

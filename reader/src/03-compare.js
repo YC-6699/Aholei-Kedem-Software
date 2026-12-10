@@ -36,7 +36,7 @@ async function renderCmp(f, b, token){
     <div class="row" style="justify-content:center">${sel('cmpA', S.cmpA)} <b>⇄</b> ${sel('cmpB', S.cmpB)}
       <label class="chk"><input type="checkbox" id="cmpI" ${S.cmpIgnore ? 'checked' : ''}> התעלם מניקוד ופיסוק</label>
       <label class="chk"><input type="checkbox" id="cmpP" ${S.cmpPlene ? 'checked' : ''}> התעלם מכתיב מלא/חסר</label>
-      <label class="chk"><input type="checkbox" id="cmpO" ${S.cmpOnly ? 'checked' : ''}> רק שורות עם הבדלים</label> <button class="pbtn" id="cmpSyn" title="כל הנוסחים והתרגומים זה מתחת לזה, מילה מול מילה">▤ סינופסיס של כל הנוסחים</button></div>
+      <label class="chk"><input type="checkbox" id="cmpO" ${S.cmpOnly ? 'checked' : ''}> רק שורות עם הבדלים</label> <button class="pbtn" id="cmpSyn" title="כל הנוסחים והתרגומים זה מתחת לזה, מילה מול מילה">סינופסיס של כל הנוסחים</button></div>
     <div class="notice" style="text-align:center"><del>מחוק</del> = קיים רק בטור הימני · <ins>מודגש</ins> = קיים רק בטור השמאלי</div>
     <div id="cmpBody" class="loading">משווה…</div>`;
   const upd = () => { S.cmpA = $('#cmpA').value; S.cmpB = $('#cmpB').value; S.cmpIgnore = $('#cmpI').checked; S.cmpPlene = $('#cmpP').checked; S.cmpOnly = $('#cmpO').checked; save(); showBook(); };

@@ -20,6 +20,7 @@ const fill = {
   PDFJS_MAIN: read('vendor/pdf.js'),
   OTZDB_WORKER: read('vendor/otzdb-worker.min.js'),
   APP: app,
+  DESIGN_CSS: read('design.css'),
 };
 let html = read('shell.html');
 for (const [k, v] of Object.entries(fill)) {

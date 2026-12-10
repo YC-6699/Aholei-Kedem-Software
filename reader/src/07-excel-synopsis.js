@@ -159,7 +159,7 @@ async function synopsisHtmlFor(info, b, e){
 async function renderSyn(f, b, token){
   const u = b.units[ST.unit]; const info = synInfoFor(f, b, u);
   const c = $('#content');
-  if (!info) { c.innerHTML = '<div class="notice">לא נמצא סינופסיס לפרק/לדף זה. הוסיפו את תיקיית הסינופסיס (פרויקט פרידברג) לספרייה דרך ⚙ ספרייה.</div>'; return; }
+  if (!info) { c.innerHTML = '<div class="notice">לא נמצא סינופסיס לפרק/לדף זה. הוסיפו את תיקיית הסינופסיס (פרויקט פרידברג) לספרייה דרך ספרייה.</div>'; return; }
   c.innerHTML = `<div class="unit-h">כתבי יד ודפוסים – ${esc(f.title)} ${esc(u.title || '')}</div>${synLegend()}<div id="synb" class="loading">טוען…</div>`;
   const html = await synopsisHtmlFor(info, b, null);
   if (token !== ST.loadingToken) return;

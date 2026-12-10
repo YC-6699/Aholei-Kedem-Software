@@ -181,7 +181,7 @@ async function renderPdfView(f, token){
   try { doc = await pdfOpenDoc(f); }
   catch(e) {
     if (token !== ST.loadingToken) return;
-    view.innerHTML = `<div id="content"><div class="notice">לא ניתן להציג את מסמך ה־PDF: ${esc(e.message || e)}<br><button class="pbtn" id="pTextOnly">¶ הצגת הטקסט שלו</button></div></div>`;
+    view.innerHTML = `<div id="content"><div class="notice">לא ניתן להציג את מסמך ה־PDF: ${esc(e.message || e)}<br><button class="pbtn" id="pTextOnly">הצגת הטקסט שלו</button></div></div>`;
     $('#pTextOnly').onclick = () => go({ p: f.path, m: 'plain' });
     return;
   }
@@ -204,13 +204,13 @@ async function renderPdfView(f, token){
     <button class="bt" id="pNext" title="העמוד הבא (←)">הבא ›</button>
     <span class="grow"></span>
     <button class="bt" id="pZo" title="הקטנה (−)">−</button><select id="pZoom" title="גודל התצוגה"></select><button class="bt" id="pZi" title="הגדלה (+)">+</button>
-    <button class="bt on" title="המסמך המקורי">📄 מסמך PDF</button>
-    <button class="bt" id="pText" title="הטקסט שחולץ מהמסמך (לחיפוש, העתקה וקישורים)">¶ טקסט</button>
-    <button class="bt" id="bFind" title="חיפוש בספר זה">🔍 בספר</button>
+    <button class="bt on" title="המסמך המקורי">מסמך PDF</button>
+    <button class="bt" id="pText" title="הטקסט שחולץ מהמסמך (לחיפוש, העתקה וקישורים)">טקסט</button>
+    <button class="bt" id="bFind" title="חיפוש בספר זה">בספר</button>
     <button class="bt" id="pExt" title="פתיחה בתוכנת ה־PDF של המחשב (להדפסה ולשמירה)">⇗ פתח בתוכנה</button>
-    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">⇥ ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא ⇤</button>
+    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא ⇤</button>
     <button class="bt" id="bNewWin" title="פתח בלשונית חדשה">⧉</button>
-    <button class="bt" id="pMark" title="הוסף סימניה">🔖</button>`;
+    <button class="bt" id="pMark" title="הוסף סימניה">${ICON('bookmark')}</button>`;
   view.innerHTML = ''; view.appendChild(bar);
   const c = document.createElement('div'); c.id = 'content'; c.className = 'pdfcontent';
   c.innerHTML = `<div class="pdfv" id="pdfv">${Array.from({ length: n }, (_, k) => `<div class="pdfp" data-n="${k + 1}"><span class="pdfnum">${k + 1}</span></div>`).join('')}</div>`;

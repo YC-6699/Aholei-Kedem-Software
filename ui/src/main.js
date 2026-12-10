@@ -45,10 +45,15 @@ async function safe(p) {
 // ---------------------------------------------------------------- appearance
 function applyUi() {
   const ui = S.settings?.ui || {};
-  document.documentElement.dataset.theme = ui.dark ? 'dark' : 'light';
+  // the colors follow the theme chosen in the reader (same storage); the old dark switch is the fallback
+  let theme = null;
+  try { theme = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}').theme || null; } catch (e) {}
+  document.documentElement.dataset.theme = theme || (ui.dark ? 'dark' : 'light');
   document.documentElement.style.setProperty('--fs', (ui.fontSize || 15) + 'px');
   if (ui.split) document.documentElement.style.setProperty('--split', ui.split + 'px');
 }
+// a theme changed in the reader window applies here at once
+window.addEventListener('storage', (e) => { if (e.key === 'ohalei-kedem' && S.settings) applyUi(); });
 async function saveUi(patch) {
   S.settings.ui = Object.assign({}, S.settings.ui || {}, patch);
   applyUi();
@@ -58,7 +63,7 @@ async function saveUi(patch) {
 // ---------------------------------------------------------------- filters
 function drawFilters() {
   const roots = S.settings.roots || [];
-  $('#fRoots').innerHTML = roots.length > 1 ? roots.map((r) => `<button class="chip ${S.roots.has(r.path) ? 'on' : ''}" data-root="${esc(r.path)}" title="${esc(r.path)}">📁 ${esc(r.name)}</button>`).join('') : '';
+  $('#fRoots').innerHTML = roots.length > 1 ? roots.map((r) => `<button class="chip ${S.roots.has(r.path) ? 'on' : ''}" data-root="${esc(r.path)}" title="${esc(r.path)}">${esc(r.name)}</button>`).join('') : '';
   $('#fTypes').innerHTML = TYPES.map((t) => `<button class="chip ${S.types.has(t.id) ? 'on' : ''}" data-type="${t.id}">${t.label}</button>`).join('');
   $$('[data-root]').forEach((b) => (b.onclick = () => { S.roots.has(b.dataset.root) ? S.roots.delete(b.dataset.root) : S.roots.add(b.dataset.root); drawFilters(); search(); }));
   $$('[data-type]').forEach((b) => (b.onclick = () => { S.types.has(b.dataset.type) ? S.types.delete(b.dataset.type) : S.types.add(b.dataset.type); drawFilters(); search(); }));
@@ -226,11 +231,11 @@ async function drawSettings(body) {
   const ocrAv = (await safe(call('ocr_available', {}))) || {};
   body.innerHTML = `
     <h3>תיקיות לחיפוש</h3>
-    <div class="roots">${st.roots.map((r, i) => `<div class="root"><div><b>📁 ${esc(r.name)}</b><small>${esc(r.path)} · ${per(r.path).toLocaleString()} קבצים</small></div><button class="ghost small" data-rm="${i}" title="הסרת התיקייה מהחיפוש (הקבצים עצמם לא נמחקים)">הסרה</button></div>`).join('') || '<div class="empty">עוד לא נבחרו תיקיות</div>'}</div>
-    <div class="row"><button id="sAdd">➕ הוספת תיקייה</button><button id="sScan" class="ghost">⟳ סריקה עכשיו</button><button id="sRebuild" class="ghost">בנייה מחדש מאפס</button></div>
+    <div class="roots">${st.roots.map((r, i) => `<div class="root"><div><b>${esc(r.name)}</b><small>${esc(r.path)} · ${per(r.path).toLocaleString()} קבצים</small></div><button class="ghost small" data-rm="${i}" title="הסרת התיקייה מהחיפוש (הקבצים עצמם לא נמחקים)">הסרה</button></div>`).join('') || '<div class="empty">עוד לא נבחרו תיקיות</div>'}</div>
+    <div class="row"><button id="sAdd">הוספת תיקייה</button><button id="sScan" class="ghost">⟳ סריקה עכשיו</button><button id="sRebuild" class="ghost">בנייה מחדש מאפס</button></div>
     <label class="chk"><input type="checkbox" id="sWatch" ${st.watch ? 'checked' : ''}> מעקב אוטומטי אחרי שינויים בתיקיות</label>
     <h3>תצוגה</h3>
-    <label class="chk"><input type="checkbox" id="sDark" ${st.ui?.dark ? 'checked' : ''}> מצב כהה</label>
+    <div style="font-size:.9em;color:var(--muted)">ערכת הצבעים נקבעת בהגדרות התצוגה של חלון הקריאה.</div>
     <label>גודל גופן <input type="range" id="sFont" min="12" max="22" value="${st.ui?.fontSize || 15}"> <span id="sFontV">${st.ui?.fontSize || 15}</span></label>
     <label class="chk"><input type="checkbox" id="sPfx" ${st.prefixes ? 'checked' : ''}> ברירת מחדל: חיפוש כולל תחיליות</label>
     <h3>זיהוי טקסט בקבצים סרוקים (OCR)</h3>
@@ -260,7 +265,6 @@ async function drawSettings(body) {
   $('#sScan').onclick = () => { call('scan', {}); toast('סריקה התחילה'); };
   $('#sRebuild').onclick = async () => { if (confirm('לבנות את האינדקס מחדש מאפס? זה עלול לקחת זמן.')) { await safe(call('rebuild', {})); toast('הבנייה מחדש התחילה'); } };
   $('#sWatch').onchange = (e) => { S.settings.watch = e.target.checked; saveSt(); };
-  $('#sDark').onchange = (e) => saveUi({ dark: e.target.checked });
   $('#sFont').oninput = (e) => { $('#sFontV').textContent = e.target.value; document.documentElement.style.setProperty('--fs', e.target.value + 'px'); };
   $('#sFont').onchange = (e) => saveUi({ fontSize: +e.target.value });
   $('#sPfx').onchange = (e) => { S.settings.prefixes = e.target.checked; $('#oPfx').checked = e.target.checked; saveSt(); };
@@ -321,7 +325,7 @@ async function pollStatus() {
 
 // ---------------------------------------------------------------- welcome
 function drawWelcome() {
-  $('#rlist').innerHTML = `<div class="welcome"><img src="/logo.png" alt=""><h2>ברוכים הבאים</h2><p>בחרו את התיקיות שבהן תרצו לחפש. התוכנה תיצור אינדקס ברקע, ואחר כך כל חיפוש ייקח שבריר שנייה.</p><button id="wAdd" class="big">➕ הוספת תיקייה</button><p class="note">אפשר להוסיף כמה תיקיות, ולהסיר אותן מתי שרוצים בהגדרות.</p></div>`;
+  $('#rlist').innerHTML = `<div class="welcome"><img src="/logo.png" alt=""><h2>ברוכים הבאים</h2><p>בחרו את התיקיות שבהן תרצו לחפש. התוכנה תיצור אינדקס ברקע, ואחר כך כל חיפוש ייקח שבריר שנייה.</p><button id="wAdd" class="big">הוספת תיקייה</button><p class="note">אפשר להוסיף כמה תיקיות, ולהסיר אותן מתי שרוצים בהגדרות.</p></div>`;
   $('#wAdd').onclick = async () => {
     const p = await pickFolder();
     if (!p) return;

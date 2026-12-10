@@ -78,28 +78,28 @@ async function fxStart(){
 function fxWelcomeBack(need){
   $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>@@APP_NAME@@</h1><div style="color:var(--muted)">הספרייה שלך</div></div></div>
    <p>הדפדפן מבקש אישור לקרוא את מקומות הספרייה. לחיצה אחת פותחת את כולם:</p>
-   <ul>${need.map(h => `<li>${h.kind === 'file' ? '🗄' : '📁'} ${esc(h.name)}</li>`).join('')}</ul>
-   <button class="big" id="fxOpen">📚 פתיחת הספרייה</button>
-   <div class="notice" style="margin-top:14px">💡 בחלון האישור של הדפדפן בחרו <b>"אפשר בכל ביקור"</b> (Allow on every visit) אם האפשרות מופיעה – ואז התוכנה תיפתח מעכשיו ישר לספרייה, בלי לשאול.</div>
-   <p><a href="#" id="fxSet">⚙ שינוי מקומות הספרייה</a></p></div>`;
+   <ul>${need.map(h => `<li>${h.kind === 'file' ? '' : ''} ${esc(h.name)}</li>`).join('')}</ul>
+   <button class="big" id="fxOpen">פתיחת הספרייה</button>
+   <div class="notice" style="margin-top:14px">בחלון האישור של הדפדפן בחרו <b>"אפשר בכל ביקור"</b> (Allow on every visit) אם האפשרות מופיעה – ואז התוכנה תיפתח מעכשיו ישר לספרייה, בלי לשאול.</div>
+   <p><a href="#" id="fxSet">שינוי מקומות הספרייה</a></p></div>`;
   $('#fxOpen').onclick = async () => { for (const h of need) await fxPerm(h, true); await fxOpenLibrary(); fxOpened(); };
   $('#fxSet').onclick = e => { e.preventDefault(); fxSetup(); };
 }
-// the first screen of a new installation, and later "⚙ מקומות הספרייה": the user's folders and (optionally) Otzaria
+// the first screen of a new installation, and later "מקומות הספרייה": the user's folders and (optionally) Otzaria
 function fxSetup(){
   const first = !LIB.ready;
-  const dirRows = FX.dirs.map((h, i) => `<tr><td>📁 <b>${esc(h.name)}</b>${h.path ? `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>` : ''}</td><td><button class="pbtn" data-fxrm="${i}">הסרה</button></td></tr>`).join('');
-  const otzRows = FIXED.map(s => { const h = FX.handles[s.key]; return `<tr><td>${s.kind === 'file' ? '🗄' : '📁'} <b>${esc(s.label)}</b><br><small>${h ? `<bdi dir="ltr">${esc(fxWhere(h))}</bdi>` : esc(s.hint)}</small></td><td>${h ? `<button class="pbtn" data-fx="${s.key}">שינוי</button> <button class="pbtn" data-fxoff="${s.key}">הסרה</button>` : `<button class="pbtn" data-fx="${s.key}">בחירה</button>`}</td></tr>`; }).join('');
+  const dirRows = FX.dirs.map((h, i) => `<tr><td><b>${esc(h.name)}</b>${h.path ? `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>` : ''}</td><td><button class="pbtn" data-fxrm="${i}">הסרה</button></td></tr>`).join('');
+  const otzRows = FIXED.map(s => { const h = FX.handles[s.key]; return `<tr><td>${s.kind === 'file' ? '' : ''} <b>${esc(s.label)}</b><br><small>${h ? `<bdi dir="ltr">${esc(fxWhere(h))}</bdi>` : esc(s.hint)}</small></td><td>${h ? `<button class="pbtn" data-fx="${s.key}">שינוי</button> <button class="pbtn" data-fxoff="${s.key}">הסרה</button>` : `<button class="pbtn" data-fx="${s.key}">בחירה</button>`}</td></tr>`; }).join('');
   $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>${first ? 'ברוכים הבאים ל@@APP_NAME@@' : 'מקומות הספרייה'}</h1><div style="color:var(--muted)">בחירת התיקיות שבהן נמצאים הספרים שלך</div></div></div>
    <p>התוכנה מציגה את הספרים והמסמכים <b>מהמחשב שלך</b>: קובצי טקסט, Word ו־PDF. בחרו תיקייה אחת או יותר; אפשר להוסיף ולהסיר תיקיות בכל עת.</p>
    <div class="notice">התוכנה רק <b>קוראת</b> מהתיקיות – היא לא משנה, לא מוחקת ולא מזיזה שום קובץ.</div>
    <h3>התיקיות שלי</h3>
    <table class="links" id="fxDirs">${dirRows || '<tr><td style="color:var(--muted)">עוד לא נבחרה תיקייה</td></tr>'}</table>
-   <div class="row"><button class="big ${FX.dirs.length ? 'sec' : ''}" id="fxAdd">➕ הוספת תיקייה</button></div>
+   <div class="row"><button class="big ${FX.dirs.length ? 'sec' : ''}" id="fxAdd">הוספת תיקייה</button></div>
    <h3>ספריית אוצריא <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
    <p style="font-size:13px;color:var(--muted);margin:0 0 6px">מי שתוכנת אוצריא מותקנת אצלו יכול לצרף את הספרים שלה ואת הקישורים בין הספרים.</p>
    <table class="links">${otzRows}</table>
-   <div class="row" style="margin-top:14px"><button class="big" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>📚 פתיחת הספרייה</button></div></div>`;
+   <div class="row" style="margin-top:14px"><button class="big" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button></div></div>`;
   $('#fxAdd').onclick = async () => { if (await fxAddDir()) fxSetup(); };
   $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); fxSetup(); });
   $$('[data-fx]').forEach(b => b.onclick = async () => { if (await fxPick(FIXED.find(s => s.key === b.dataset.fx))) fxSetup(); });

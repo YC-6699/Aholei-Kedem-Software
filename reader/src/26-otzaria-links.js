@@ -189,11 +189,11 @@ refsFor = function(f, b, e){
 /* --- panel --- */
 function openOtzPanel(){
   const st = OTZ.stat;
-  const body = openPanel('🔗 קישורים בין ספרים', `<h4>קישורי אוצריא</h4>
+  const body = openPanel('קישורים בין ספרים', `<h4>קישורי אוצריא</h4>
    <div class="notice">אוצריא מגיעה עם קובצי קישורים מוכנים: איזה פירוש שייך לאיזו שורה בספר, ואיזה ספר מצטט שורה מסוימת. התוכנה קוראת אותם פעם אחת ושומרת אינדקס. אחר כך:<br>• פירושים מאוצריא (למשל "קובץ שיטות קמאי על ביצה") מתחברים במקראות גדולות לשורה המדויקת;<br>• הכפתור "מצוטט ב…" ליד כל פסוק או שורה מציג גם את ההפניות של אוצריא.<br>הקישורים מדויקים לספרים במהדורת אוצריא. התוכנה בודקת לכל ספר שמספרי השורות מתאימים, ואם לא – משתמשת בקישור הרגיל.</div>
    <div id="otzStat" class="sstat">${st ? `באינדקס: ${st.files.toLocaleString()} קבצים · ${st.links.toLocaleString()} קישורים · ${OTZ.pairs.length.toLocaleString()} זוגות ספרים · ${OTZ.added || 0} פירושים חוברו לספרייה · עודכן ${new Date(st.t).toLocaleDateString('he-IL')}` : 'עדיין לא נטענו קישורים.'}</div>
-   <div class="row"><button class="pbtn pri" id="otzPick">📁 בחירת תיקיית הקישורים של אוצריא</button>${st ? '<button class="pbtn" id="otzRe">🔄 עדכון מהתיקייה</button>' : ''}</div>
-   <div class="notice" style="font-size:12px">התיקייה במחשב שלך: <b dir="ltr">C:\\Otzaria\\otzaria_latest\\links</b> (אפשר לבחור גם את C:\\Otzaria – התוכנה תמצא את links בעצמה).<br>כדי שהקישורים יעבדו על כל ספרי אוצריא, הוסיפו גם את תיקיית הספרים <b dir="ltr">C:\\Otzaria\\otzaria_latest\\אוצריא</b> לספרייה (⚙ ספרייה ← הוספת תיקייה).</div>
+   <div class="row"><button class="pbtn pri" id="otzPick">בחירת תיקיית הקישורים של אוצריא</button>${st ? '<button class="pbtn" id="otzRe">עדכון מהתיקייה</button>' : ''}</div>
+   <div class="notice" style="font-size:12px">התיקייה במחשב שלך: <b dir="ltr">C:\\Otzaria\\otzaria_latest\\links</b> (אפשר לבחור גם את C:\\Otzaria – התוכנה תמצא את links בעצמה).<br>כדי שהקישורים יעבדו על כל ספרי אוצריא, הוסיפו גם את תיקיית הספרים <b dir="ltr">C:\\Otzaria\\otzaria_latest\\אוצריא</b> לספרייה (ספרייה ← הוספת תיקייה).</div>
    <label class="chk"><input type="checkbox" id="otzOff" ${S.otzOff ? 'checked' : ''}> השבתת קישורי אוצריא</label>
    <h4>קישורים ידניים</h4><div class="row"><button class="pbtn" id="otzMan">ניהול קישורים ידני…</button></div>`);
   $('#otzPick').onclick = otzPick; if ($('#otzRe')) $('#otzRe').onclick = otzRefresh;
@@ -215,7 +215,7 @@ async function start(){
     const ok = [];
     for (const h of handles) { try { if ((await h.queryPermission({ mode: 'read' })) === 'granted') ok.push(h); } catch(e){} }
     if (ok.length === handles.length) { LIB.roots = handles.map(h => ({ name: h.kind === 'file' ? dbRootName(h.name) : h.name, handle: h })); addIdb(); await scanLibrary(); afterScan(); return; }
-    $('#view').innerHTML = `<div id="welcome"><h1>@@APP_NAME@@</h1><p>ברוכים השבים. הדפדפן מבקש אישור מחדש לקרוא את תיקיות הספרים:</p><p>${handles.map(h => (h.kind === 'file' ? '🗄 ' : '📁 ') + esc(h.name)).join('<br>')}</p><button class="big" id="reperm">פתח את הספרייה</button> <button class="big sec" id="newroot">בחירת תיקייה אחרת</button></div>`;
+    $('#view').innerHTML = `<div id="welcome"><h1>@@APP_NAME@@</h1><p>ברוכים השבים. הדפדפן מבקש אישור מחדש לקרוא את תיקיות הספרים:</p><p>${handles.map(h => (h.kind === 'file' ? '' : '') + esc(h.name)).join('<br>')}</p><button class="big" id="reperm">פתח את הספרייה</button> <button class="big sec" id="newroot">בחירת תיקייה אחרת</button></div>`;
     $('#reperm').onclick = async () => { const got = []; for (const h of handles) { try { if ((await h.requestPermission({ mode: 'read' })) === 'granted') got.push(h); } catch(e){} } if (!got.length) { toast('לא ניתנה הרשאה'); return; } LIB.roots = got.map(h => ({ name: h.kind === 'file' ? dbRootName(h.name) : h.name, handle: h })); addIdb(); await scanLibrary(); afterScan(); };
     $('#newroot').onclick = async () => { await IDB.set('roots', []); LIB.roots = []; addRoot(); };
     return;
@@ -223,7 +223,7 @@ async function start(){
   $('#view').innerHTML = `<div id="welcome"><h1>@@APP_NAME@@</h1>
     <p>ברוכים הבאים! התוכנה מציגה את הספרים <b>מהמחשב שלך</b>, בלי אינטרנט: מקראות גדולות, מפרשי המשנה והגמרא, קישורים בין מקומות, חיפוש וסימניות.</p>
     <p>כדי להתחיל, בחרו את התיקייה הראשית של הספרים (למשל <b>ספרים אישיים לאוצריא</b>). אפשר להוסיף עוד תיקיות אחר כך.</p>
-    <button class="big" id="pick">📁 בחירת תיקיית הספרים</button> <button class="big sec" id="pickdb">🗄 פתיחת מאגר אוצריא (‎.db‎)</button>
+    <button class="big" id="pick">בחירת תיקיית הספרים</button> <button class="big sec" id="pickdb">פתיחת מאגר אוצריא (‎.db‎)</button>
     <p style="font-size:13px;color:var(--muted)">הכי טוב לפתוח את הקובץ ב־Microsoft Edge או ב־Google Chrome – שם התוכנה זוכרת את התיקייה בין הפעלות. בדפדפנים אחרים תתבקשו לבחור את התיקייה בכל פתיחה. שום דבר לא נשלח החוצה; הכל נקרא ישירות מהדיסק.</p></div>`;
   $('#pick').onclick = addRoot; $('#pickdb').onclick = addDbRoot;
   if (hasAdded) { addIdb(); await scanLibrary(); afterScan(); }

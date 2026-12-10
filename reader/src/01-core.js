@@ -187,7 +187,7 @@ async function scanLibrary(opts = {}){
     const ext = (f.name.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
     const parts = f.path.split('/');
     const rec = { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), ext, dirs: parts.slice(0, -1), getFile: f.getFile, supported: SUPPORTED.test(f.name), title: '', mine: f.mine !== false, cloud: !!f.cloud };
-    if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; if (f.author) rec._author = f.author; }
+    if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; rec.dbPath = f.dbPath; rec.dbId = f.dbId; rec.dbLines = f.dbLines; if (f.author) rec._author = f.author; }
     else if (rec.supported) {
       try {
         const file = await f.getFile();

@@ -34,7 +34,7 @@ async function dbRootEntries(r, raw){
     if (used.has(p)) p += ' (' + b.id + ')';
     used.add(p);
     const nm = p.split('/').pop() + '.txt';
-    raw.push({ path: p + '.txt', name: nm, db: true, title: b.title, size: b.lines || 0, mtime: file.lastModified, author: b.authors.join(', '),
+    raw.push({ path: p + '.txt', name: nm, db: true, dbPath: file.path || null, dbId: b.id, dbLines: b.lines, title: b.title, size: b.lines || 0, mtime: file.lastModified, author: b.authors.join(', '),
       getFile: async () => new File([await c.call('book', { id: b.id, lines: b.lines })], nm, { type: 'text/plain', lastModified: file.lastModified }) });
   }
 }

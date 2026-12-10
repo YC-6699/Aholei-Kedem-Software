@@ -1,5 +1,6 @@
 //! אהלי קדם – חיפוש בקבצים: the engine behind the desktop app.
 pub mod api;
+pub mod corpus;
 pub mod engine;
 pub mod extract;
 pub mod fsx;

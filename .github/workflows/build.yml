@@ -1,4 +1,5 @@
-# Every push and pull request: the tests, and a build of the program for Windows (nothing is published).
+# Every push and pull request: the tests, a build of the program and its installer for Windows,
+# and a test of the installer on a clean Windows machine (nothing is published).
 name: build
 
 on:
@@ -50,14 +51,17 @@ jobs:
           npx playwright install chromium
           npm run e2e
 
-      - name: Build the program (without an installer)
+      - name: Build the program and an installer (not signed for updates)
         working-directory: src-tauri
         run: |
           npm install -g @tauri-apps/cli@2.13.0
-          tauri build --no-bundle
+          tauri build --config tauri.local.conf.json
+
+      - name: Test the installer (replaces a copy installed under a former name, keeps the settings)
+        run: powershell -ExecutionPolicy Bypass -File scripts/test-installer.ps1
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ohalei-kedem-exe
-          path: target/release/ohalei-kedem-search.exe
+          name: installer-for-testing
+          path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error

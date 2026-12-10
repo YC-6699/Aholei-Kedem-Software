@@ -4,7 +4,7 @@ The owner of this repository (ידידיה, GitHub `YC-6699`) writes in Hebrew; 
 
 **The program is general software, not one person's tool.** Nothing in it may depend on one computer: no fixed paths, no user names, no private folder names. Every place the program reads from is chosen by the user in the program and kept in its settings.
 
-**The program's name is defined once, in `app.json`** (`name` Hebrew, `nameEn` English, `site`). Never write the name in code or UI text: in `reader/` and `ui/` write `@@APP_NAME@@` / `@@APP_NAME_EN@@` / `@@APP_SITE@@` / `@@APP_SITE_SHORT@@` (filled in at build time), in Rust use `env!("OK_APP_NAME")`. After changing `app.json` run `node scripts/apply-name.mjs` (updates `src-tauri/tauri.conf.json`) and commit. Internal ids are NOT the name and must never change, or users lose their settings: `identifier` (`org.aholeikedem.search`), `mainBinaryName`, the crate name, the `ohalei-kedem*` localStorage / IndexedDB keys. Changing `nameEn` changes the Windows installation folder and uninstall entry, so an installed copy under the old name stays beside the new one until the user removes it.
+**The program's name is defined once, in `app.json`** (`name` Hebrew, `nameEn` English, `site`). Never write the name in code or UI text: in `reader/` and `ui/` write `@@APP_NAME@@` / `@@APP_NAME_EN@@` / `@@APP_SITE@@` / `@@APP_SITE_SHORT@@` (filled in at build time), in Rust use `env!("OK_APP_NAME")`. After changing `app.json` run `node scripts/apply-name.mjs` (updates `src-tauri/tauri.conf.json`) and commit. Internal ids are NOT the name and must never change, or users lose their settings: `identifier` (`org.aholeikedem.search`), `mainBinaryName`, the crate name, the `ohalei-kedem*` localStorage / IndexedDB keys. Changing `nameEn` changes the Windows installation folder and uninstall entry: when you change it, add the old English name to `formerNamesEn`, and the installer (`src-tauri/windows/installer-hooks.nsh`, generated) silently uninstalls a copy installed under that name, keeping the settings. `scripts/test-installer.ps1` (run in build.yml) checks this on Windows.
 
 ## What this is
 A Windows desktop app (Tauri 2) for Torah study and research, with two windows:
@@ -31,7 +31,7 @@ The program must NEVER modify, move or delete the user's files. Duplicates are h
 - The search window reads files via `read_bytes` (`api.js readBytes`), not the asset protocol.
 
 ## Build, release, update
-- `.github/workflows/build.yml` – every push / pull request: engine tests, browser tests, and a Windows build without an installer. Nothing is published.
+- `.github/workflows/build.yml` – every push / pull request: engine tests, browser tests, a Windows build with an (unsigned) installer, and `scripts/test-installer.ps1`. Nothing is published.
 - `.github/workflows/release.yml` – started by hand only (Actions → release → Run workflow → version + notes). Sets the version (`scripts/set-version.mjs`), builds and signs the NSIS installer, and publishes release `v<version>` with the installer and `latest.json` (`scripts/release-files.mjs`).
 - In-app update: `tauri-plugin-updater` reads `releases/latest/download/latest.json` of this repository (`src-tauri/tauri.conf.json` → `plugins.updater`). The public key is in that file; the private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY` (no password). If the key is ever replaced, installed copies can no longer update, so never regenerate it.
 - Keep `identifier` unchanged so installs keep their settings. `productName` comes from `app.json` (see above).

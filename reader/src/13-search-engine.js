@@ -115,6 +115,38 @@ async function runCorpusSearch(){
   const parBig = isPar ? new Set(parWords.slice(0, -1).map((w, i) => looseW(w) + ' ' + looseW(parWords[i + 1]))) : null;
   const NWC = new Map(); const nwOf = w => { let r = NWC.get(w); if (r === undefined) { r = normW(w); if (NWC.size < 400000) NWC.set(w, r); } return r; };
   const readText = f => f ? getBookText(f).catch(() => null) : null;
+  // one line of one book: does it match? (shared by the fast path and the scan)
+  const testLine = (f, i, L, refOf) => {
+    let plain = q.notes ? stripTags(L) : stripTags(L.replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, ''));
+    if (!plain.trim()) return false;
+    if (!isPar) { const nl = normLine(plain); if (!terms.every(t => !t.lineRe || t.lineRe.test(nl))) return false; }
+    const words = plain.split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean); const nw = words.map(nwOf);
+    let hitIdx = null, score = 0;
+    if (isPar) {
+      let sc = 0; const hits = new Set();
+      for (let k = 0; k + 1 < nw.length; k++) if (parBig.has(looseW(nw[k]) + ' ' + looseW(nw[k + 1]))) { sc++; hits.add(k); hits.add(k + 1); }
+      if (sc < 2) return false; hitIdx = [...hits]; score = sc;
+    } else {
+      const pos = terms.map(t => { const a = []; for (let k = 0; k < nw.length; k++) if (t.test(nw[k])) a.push(k); return a; });
+      if (pos.some(a => !a.length)) return false;
+      if (notT.length && nw.some(w => notT.some(t => t.test(w)))) return false;
+      hitIdx = proximity(pos, q.dist, q.order); if (!hitIdx) return false;
+    }
+    const lo = Math.max(0, Math.min(...hitIdx) - 12), hi = Math.min(words.length, Math.max(...hitIdx) + 13);
+    const hs = new Set(hitIdx);
+    const snip = (lo > 0 ? '… ' : '') + words.slice(lo, hi).map((w, k) => hs.has(lo + k) ? `<mark>${esc(w)}</mark>` : esc(w)).join(' ') + (hi < words.length ? ' …' : '');
+    const cat = categoryOf(f);
+    if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());
+    const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);
+    g.get(f.id).push({ i, ref: refOf(), snip, score, words: hitIdx.map(k => words[k]) });
+    return true;
+  };
+  // the fast index (desktop): the books it holds are searched there, only the rest are read here
+  let fast = null;
+  if (!isPar && typeof fastSearch === 'function') {
+    fast = await fastSearch(q, list, catSet, testLine, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
+    if (fast) { total = fast.total; list = fast.rest; }
+  }
   let nextP = readText(list[0]), lastDraw = performance.now(); SLICE.t = performance.now();
   for (let fi = 0; fi < list.length; fi++) {
     const f = list[fi];
@@ -128,34 +160,11 @@ async function runCorpusSearch(){
       if ((i & 31) === 0) { await maybeYield(); if (SRCH.stop) break; }
       const L = lines[i]; const hm = L.match(/^\s*<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/i);
       if (hm) { const lv = +hm[1]; head[lv] = stripTags(hm[2]).trim(); for (let k = lv + 1; k <= 6; k++) delete head[k]; continue; }
-      let plain = q.notes ? stripTags(L) : stripTags(L.replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, ''));
-      if (!plain.trim()) continue;
-      if (!isPar) { const nl = normLine(plain); if (!terms.every(t => !t.lineRe || t.lineRe.test(nl))) continue; }
-      const words = plain.split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean); const nw = words.map(nwOf);
-      let hitIdx = null, score = 0;
-      if (isPar) {
-        let sc = 0; const hits = new Set();
-        for (let k = 0; k + 1 < nw.length; k++) if (parBig.has(looseW(nw[k]) + ' ' + looseW(nw[k + 1]))) { sc++; hits.add(k); hits.add(k + 1); }
-        if (sc < 2) continue; hitIdx = [...hits]; score = sc;
-      } else {
-        const pos = terms.map(t => { const a = []; for (let k = 0; k < nw.length; k++) if (t.test(nw[k])) a.push(k); return a; });
-        if (pos.some(a => !a.length)) continue;
-        if (notT.length && nw.some(w => notT.some(t => t.test(w)))) continue;
-        hitIdx = proximity(pos, q.dist, q.order); if (!hitIdx) continue;
-      }
-      total++;
-      const lo = Math.max(0, Math.min(...hitIdx) - 12), hi = Math.min(words.length, Math.max(...hitIdx) + 13);
-      const hs = new Set(hitIdx);
-      const snip = (lo > 0 ? '… ' : '') + words.slice(lo, hi).map((w, k) => hs.has(lo + k) ? `<mark>${esc(w)}</mark>` : esc(w)).join(' ') + (hi < words.length ? ' …' : '');
-      const ref = [2, 3, 4, 5].map(l => head[l]).filter(Boolean).join(' · ');
-      const cat = categoryOf(f);
-      if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());
-      const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);
-      g.get(f.id).push({ i, ref, snip, score, words: hitIdx.map(k => words[k]) });
+      if (testLine(f, i, L, () => [2, 3, 4, 5].map(l => head[l]).filter(Boolean).join(' · '))) total++;
     }
   }
   SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!';
-  SRCH.stat = `${total.toLocaleString()}${total >= MAX ? '+' : ''} תוצאות ב־${[...SRCH.groups.values()].reduce((a, g) => a + g.size, 0).toLocaleString()} חיבורים ב־${SRCH.groups.size} מאגרים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${skipped ? ` · האינדקס חסך קריאה של ${skipped.toLocaleString()} ספרים` : INDEX.ready ? '' : ' · (בניית אינדקס תאיץ מאוד את החיפוש)'}${SRCH.stop ? ' · נעצר' : ''}`;
+  SRCH.stat = `${total.toLocaleString()}${total >= MAX ? '+' : ''} תוצאות ב־${[...SRCH.groups.values()].reduce((a, g) => a + g.size, 0).toLocaleString()} חיבורים ב־${SRCH.groups.size} מאגרים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${fast ? ' · אינדקס מהיר' : (typeof fastNote === 'function' && fastNote() ? ' · ' + fastNote() : '')}${skipped ? ` · האינדקס חסך קריאה של ${skipped.toLocaleString()} ספרים` : INDEX.ready ? '' : ' · (בניית אינדקס תאיץ מאוד את החיפוש)'}${SRCH.stop ? ' · נעצר' : ''}`;
   if ($('#sStat')) { $('#sStat').innerHTML = SRCH.stat + ` <button class="pbtn" id="sExpW">ייצוא לוורד</button> <button class="pbtn" id="sExpC">ייצוא לאקסל (CSV)</button>`; $('#sExpW').onclick = () => exportResults('doc'); $('#sExpC').onclick = () => exportResults('csv'); }
   drawSearchResults();
 }

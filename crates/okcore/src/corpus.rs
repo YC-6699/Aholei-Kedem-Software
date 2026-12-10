@@ -1,0 +1,761 @@
+//! Fast search in the reader's library ("חיפוש בספרייה").
+//!
+//! One Tantivy document per line of text, in a separate index (`<data>/corpus`). The reader keeps its
+//! own exact rules (prefixes, full/defective spelling, suffixes, distance between the words, order):
+//! this index only finds the CANDIDATE lines, quickly, and must never miss a line that the reader's
+//! rules would accept. So every word is indexed in a loose "skeleton" form (see `skel`) together with
+//! the forms without each prefix the reader knows, and a query asks for the skeleton of each word
+//! (or for words that begin with it, when suffixes are allowed). The reader then checks each candidate
+//! line with its own matcher, exactly as it did when it read every book.
+//!
+//! A book is a key chosen by the reader (its path in the library) and a source: a text file on the disk,
+//! or a book in an Otzaria .db. Only texts the reader shows line by line, as they are (books in the Otzaria
+//! text format, with <h1>…<h6> headings), are indexed: line numbers then match the reader's. Other books
+//! are reported as skipped and the reader searches them itself. Keeping the source behind `Source` lets a
+//! future book pack be added as one more kind of source.
+
+use crate::{otzdb, platform};
+use anyhow::{anyhow, Result};
+use parking_lot::{Condvar, Mutex, RwLock};
+use rusqlite::{params, Connection};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+use tantivy::collector::{Collector, SegmentCollector};
+use tantivy::columnar::Column;
+use tantivy::query::{BooleanQuery, Occur, Query, RegexQuery, TermQuery};
+use tantivy::schema::{Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions, Value as _, FAST, INDEXED, STORED};
+use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
+use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
+
+/// Raise when the way lines are indexed changes: every book is indexed again.
+const VERSION: u32 = 2;
+const TOKENIZER: &str = "ok_ws";
+
+// ---------------------------------------------------------------- words, as the reader sees them
+
+/// The reader's PREFIXES (reader/src/13-search-engine.js): one of them may be taken off the start of a word.
+const PREFIXES: &[&str] = &["ו", "ה", "ב", "כ", "ל", "מ", "ש", "וה", "וב", "וכ", "ול", "ומ", "וש", "שה", "שב", "שכ", "של", "שמ", "מה", "לה", "כה", "בה", "ושה", "ושב", "ושל", "ומה", "וכש", "כש", "לכש", "ולכש", "דה", "ד", "וד", "ודה", "א"];
+
+/// A character the reader keeps inside a word (`/[^֐-׿a-zA-Z0-9"'׳״]+/` splits between words).
+/// The maqaf also splits here: the reader joins "a־b" and then turns the maqaf into a space, so such a
+/// word can never match a single search word there anyway.
+fn word_char(c: char) -> bool {
+    (('\u{0590}'..='\u{05FF}').contains(&c) && c != '\u{05BE}') || c.is_ascii_alphanumeric() || matches!(c, '"' | '\'')
+}
+
+/// The reader's normW: no niqqud or cantillation, no quote marks, final letters as ordinary letters.
+pub fn norm_w(w: &str) -> String {
+    w.chars()
+        .filter_map(|c| match c {
+            '\u{0591}'..='\u{05C7}' => None,
+            '"' | '\'' | '׳' | '״' | '`' => None,
+            'ך' => Some('כ'),
+            'ם' => Some('מ'),
+            'ן' => Some('נ'),
+            'ף' => Some('פ'),
+            'ץ' => Some('צ'),
+            c => Some(c),
+        })
+        .collect()
+}
+
+/// The first letter and then the rest without ו and י. Whenever the reader's looseW of two forms is
+/// equal, their skeletons are equal too, and the skeleton of a word that ends with a suffix begins
+/// with the skeleton of the word without it, so asking for skeletons never misses a match.
+pub fn skel(w: &str) -> String {
+    let mut it = w.chars();
+    let Some(first) = it.next() else { return String::new() };
+    let mut s = String::with_capacity(w.len());
+    s.push(first);
+    s.extend(it.filter(|&c| c != 'ו' && c != 'י'));
+    s
+}
+
+/// The indexed forms of one normalised word: its skeleton, and the skeletons without each prefix.
+fn forms(w: &str, out: &mut Vec<String>) {
+    let n = w.chars().count();
+    out.push(skel(w));
+    for p in PREFIXES {
+        if n > p.chars().count() + 1 && w.starts_with(p) {
+            out.push(skel(&w[p.len()..]));
+        }
+    }
+}
+
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The space-separated forms of every word of a line (the text of footnotes included).
+fn line_terms(plain: &str) -> String {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut buf = Vec::new();
+    for raw in plain.split(|c: char| !word_char(c)) {
+        if raw.is_empty() {
+            continue;
+        }
+        let w = norm_w(raw);
+        if w.is_empty() || w.chars().count() > 60 {
+            continue;
+        }
+        buf.clear();
+        forms(&w, &mut buf);
+        for f in buf.drain(..) {
+            if !f.is_empty() {
+                seen.insert(f);
+            }
+        }
+    }
+    let mut v: Vec<String> = seen.into_iter().collect();
+    v.sort_unstable();
+    v.join(" ")
+}
+
+/// `<hN …>text</hN>` at the start of a line (the reader's heading pattern): the level and the text.
+fn heading(line: &str) -> Option<(usize, String)> {
+    let t = line.trim_start();
+    let b = t.as_bytes();
+    if b.len() < 4 || b[0] != b'<' || !(b[1] == b'h' || b[1] == b'H') || !(b'1'..=b'6').contains(&b[2]) {
+        return None;
+    }
+    let lv = (b[2] - b'0') as usize;
+    let rest = &t[3..];
+    let gt = rest.find('>')?;
+    if !(gt == 0 || rest[..1].chars().all(|c| c.is_whitespace())) {
+        return None;
+    }
+    let inner = &rest[gt + 1..];
+    let close = format!("</h{lv}>");
+    let end = inner.to_ascii_lowercase().find(&close)?;
+    Some((lv, strip_tags(&inner[..end]).trim().to_string()))
+}
+
+/// Is this text shown line by line, as it is? (The reader's getBookText: a heading near the beginning.)
+fn is_structured(text: &str) -> bool {
+    let head: String = text.chars().take(20000).collect::<String>().to_ascii_lowercase();
+    let b = head.as_bytes();
+    (0..b.len().saturating_sub(3)).any(|i| b[i] == b'<' && b[i + 1] == b'h' && (b'1'..=b'6').contains(&b[i + 2]) && (b[i + 3] == b'>' || b[i + 3].is_ascii_whitespace()))
+}
+
+// ---------------------------------------------------------------- books
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Source {
+    /// a book in an Otzaria .db
+    Db { db: String, id: i64, #[serde(default)] n: Option<i64> },
+    /// a text file on the disk
+    File { p: String },
+}
+
+impl Source {
+    fn sig(&self) -> Option<String> {
+        let path = match self {
+            Source::File { p } => p,
+            Source::Db { db, .. } => db,
+        };
+        let m = std::fs::metadata(path).ok()?;
+        let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        Some(format!("{VERSION}|{}|{mt}", m.len()))
+    }
+    /// The book's text, and where it begins in the file (after a BOM): line positions are kept, not the text.
+    fn text(&self) -> Result<(String, u64)> {
+        Ok(match self {
+            Source::File { p } => {
+                // a file that is not UTF-8 is left to the reader, which knows the other encodings
+                let s = String::from_utf8(std::fs::read(p)?)?;
+                match s.strip_prefix('\u{FEFF}') {
+                    Some(r) => (r.to_string(), 3),
+                    None => (s, 0),
+                }
+            }
+            Source::Db { db, id, n } => (otzdb::book_text(db, *id, *n)?, 0),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct BookIn {
+    k: String,
+    #[serde(flatten)]
+    src: Source,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum State {
+    Pending,
+    Ok,
+    Skip,
+}
+
+struct Book {
+    ord: u64,
+    src: Source,
+    sig: String,
+    state: State,
+}
+
+#[derive(Default)]
+struct Books {
+    by_key: HashMap<String, Book>,
+    keys: HashMap<u64, String>,
+    next: u64,
+}
+
+#[derive(Clone, Copy)]
+struct F {
+    book: Field,
+    line: Field,
+    words: Field,
+    off: Field,
+    len: Field,
+    reference: Field,
+}
+
+struct Cached {
+    key: String,
+    hits: Vec<Hit>,
+}
+
+/// a matching line: book, line number, where its bytes are in the book, and its document
+#[derive(Clone, Copy)]
+struct Hit {
+    book: u64,
+    line: u64,
+    off: u64,
+    len: u64,
+    addr: DocAddress,
+}
+
+pub struct Corpus {
+    _index: Index,
+    reader: IndexReader,
+    writer: Mutex<IndexWriter>,
+    f: F,
+    db: Mutex<Connection>,
+    books: RwLock<Books>,
+    queue: Mutex<VecDeque<String>>,
+    wake: Condvar,
+    busy: AtomicBool,
+    done: AtomicUsize,
+    last: Mutex<Option<Cached>>,
+}
+
+fn schema() -> (Schema, F) {
+    let mut b = Schema::builder();
+    let words = TextOptions::default().set_indexing_options(TextFieldIndexing::default().set_tokenizer(TOKENIZER).set_index_option(IndexRecordOption::Basic));
+    let f = F {
+        book: b.add_u64_field("book", INDEXED | FAST),
+        line: b.add_u64_field("line", FAST),
+        words: b.add_text_field("words", words),
+        off: b.add_u64_field("off", FAST),
+        len: b.add_u64_field("len", FAST),
+        reference: b.add_text_field("ref", STORED),
+    };
+    (b.build(), f)
+}
+
+static OPEN: OnceLock<Mutex<HashMap<PathBuf, Arc<Corpus>>>> = OnceLock::new();
+
+/// The library index of this data folder (opened, and its worker started, the first time).
+pub fn get(data_dir: &Path) -> Result<Arc<Corpus>> {
+    let mut m = OPEN.get_or_init(|| Mutex::new(HashMap::new())).lock();
+    if let Some(c) = m.get(data_dir) {
+        return Ok(c.clone());
+    }
+    let c = Corpus::open(data_dir)?;
+    m.insert(data_dir.to_path_buf(), c.clone());
+    Ok(c)
+}
+
+impl Corpus {
+    fn open(data_dir: &Path) -> Result<Arc<Corpus>> {
+        let dir = data_dir.join("corpus");
+        std::fs::create_dir_all(&dir)?;
+        let (sch, f) = schema();
+        let index = match Index::open_in_dir(&dir) {
+            Ok(i) if i.schema() == sch => i,
+            _ => {
+                // a new index, or one written by an older version: start again
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir)?;
+                let _ = std::fs::remove_file(data_dir.join("corpus.sqlite"));
+                Index::create_in_dir(&dir, sch)?
+            }
+        };
+        index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
+        let reader = index.reader_builder().reload_policy(ReloadPolicy::OnCommitWithDelay).try_into()?;
+        let writer = index.writer_with_num_threads(1, 64_000_000)?;
+        let db = Connection::open(data_dir.join("corpus.sqlite"))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS books(key TEXT PRIMARY KEY, ord INTEGER NOT NULL, src TEXT NOT NULL, sig TEXT NOT NULL, state TEXT NOT NULL);")?;
+        let mut books = Books::default();
+        {
+            let mut st = db.prepare("SELECT key, ord, src, sig, state FROM books")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
+            for r in rows.flatten() {
+                let Ok(src) = serde_json::from_str::<Source>(&r.2) else { continue };
+                let state = match r.4.as_str() {
+                    "ok" => State::Ok,
+                    "skip" => State::Skip,
+                    _ => State::Pending,
+                };
+                let ord = r.1 as u64;
+                books.next = books.next.max(ord + 1);
+                books.keys.insert(ord, r.0.clone());
+                books.by_key.insert(r.0, Book { ord, src, sig: r.3, state });
+            }
+        }
+        let pending: VecDeque<String> = books.by_key.iter().filter(|(_, b)| b.state == State::Pending).map(|(k, _)| k.clone()).collect();
+        let c = Arc::new(Corpus {
+            _index: index,
+            reader,
+            writer: Mutex::new(writer),
+            f,
+            db: Mutex::new(db),
+            books: RwLock::new(books),
+            queue: Mutex::new(pending),
+            wake: Condvar::new(),
+            busy: AtomicBool::new(false),
+            done: AtomicUsize::new(0),
+            last: Mutex::new(None),
+        });
+        let w = c.clone();
+        std::thread::Builder::new().name("corpus".into()).spawn(move || w.work())?;
+        Ok(c)
+    }
+
+    /// The reader's list of books: new and changed ones are indexed in the background, removed ones are dropped.
+    pub fn sync(&self, a: &Value) -> Result<Value> {
+        let list: Vec<BookIn> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
+        let mut want: HashMap<String, (Source, Option<String>)> = HashMap::with_capacity(list.len());
+        for b in list {
+            let sig = b.src.sig();
+            want.insert(b.k, (b.src, sig));
+        }
+        let mut gone: Vec<(String, u64)> = vec![];
+        let mut todo: Vec<String> = vec![];
+        {
+            let mut bs = self.books.write();
+            let db = self.db.lock();
+            let tx = db.unchecked_transaction()?;
+            for (k, b) in bs.by_key.iter() {
+                if !want.contains_key(k) {
+                    gone.push((k.clone(), b.ord));
+                }
+            }
+            for (k, ord) in &gone {
+                bs.by_key.remove(k);
+                bs.keys.remove(ord);
+                tx.execute("DELETE FROM books WHERE key = ?1", params![k])?;
+            }
+            for (k, (src, sig)) in want {
+                let Some(sig) = sig else {
+                    // not on the disk right now: nothing to index
+                    if let Some(b) = bs.by_key.remove(&k) {
+                        bs.keys.remove(&b.ord);
+                        gone.push((k.clone(), b.ord));
+                        tx.execute("DELETE FROM books WHERE key = ?1", params![k])?;
+                    }
+                    continue;
+                };
+                let same = bs.by_key.get(&k).map(|b| b.sig == sig && b.src == src && b.state != State::Pending).unwrap_or(false);
+                if same {
+                    continue;
+                }
+                let ord = match bs.by_key.get(&k) {
+                    Some(b) => b.ord,
+                    None => {
+                        let o = bs.next;
+                        bs.next += 1;
+                        o
+                    }
+                };
+                tx.execute("INSERT OR REPLACE INTO books(key, ord, src, sig, state) VALUES (?1, ?2, ?3, ?4, 'pending')", params![k, ord as i64, src_json(&src), sig])?;
+                bs.keys.insert(ord, k.clone());
+                bs.by_key.insert(k.clone(), Book { ord, src, sig, state: State::Pending });
+                todo.push(k);
+            }
+            tx.commit()?;
+        }
+        if !gone.is_empty() {
+            let w = self.writer.lock();
+            for (_, ord) in &gone {
+                w.delete_term(Term::from_field_u64(self.f.book, *ord));
+            }
+        }
+        if !gone.is_empty() || !todo.is_empty() {
+            let mut q = self.queue.lock();
+            q.retain(|k| !gone.iter().any(|(g, _)| g == k));
+            for k in todo {
+                if !q.contains(&k) {
+                    q.push_back(k);
+                }
+            }
+            self.wake.notify_all();
+        }
+        if !gone.is_empty() && self.queue.lock().is_empty() {
+            let _ = self.writer.lock().commit();
+        }
+        Ok(self.status())
+    }
+
+    /// How far the index is: books ready, waiting, and the keys of books the reader must search itself.
+    pub fn status(&self) -> Value {
+        let bs = self.books.read();
+        let (mut ok, mut pending) = (0usize, 0usize);
+        let mut skip: Vec<&String> = vec![];
+        for (k, b) in &bs.by_key {
+            match b.state {
+                State::Ok => ok += 1,
+                State::Pending => pending += 1,
+                State::Skip => skip.push(k),
+            }
+        }
+        json!({ "books": bs.by_key.len(), "ok": ok, "pending": pending, "skip": skip, "ready": pending == 0 && !bs.by_key.is_empty() })
+    }
+
+    fn work(self: Arc<Self>) {
+        platform::background_thread();
+        let mut last_commit = Instant::now();
+        let mut done: Vec<(String, State)> = vec![];
+        loop {
+            let next = {
+                let mut q = self.queue.lock();
+                if q.is_empty() {
+                    if !done.is_empty() {
+                        drop(q);
+                        self.commit(&mut done);
+                        last_commit = Instant::now();
+                        continue;
+                    }
+                    self.busy.store(false, Ordering::SeqCst);
+                    self.wake.wait(&mut q);
+                    continue;
+                }
+                self.busy.store(true, Ordering::SeqCst);
+                q.pop_front()
+            };
+            let Some(k) = next else { continue };
+            let job = self.books.read().by_key.get(&k).map(|b| (b.ord, b.src.clone()));
+            let Some((ord, src)) = job else { continue };
+            let state = self.index_book(ord, &src);
+            done.push((k, state));
+            self.done.fetch_add(1, Ordering::Relaxed);
+            if done.len() >= 300 || last_commit.elapsed() > Duration::from_secs(4) {
+                self.commit(&mut done);
+                last_commit = Instant::now();
+            }
+        }
+    }
+
+    fn index_book(&self, ord: u64, src: &Source) -> State {
+        let w = self.writer.lock();
+        w.delete_term(Term::from_field_u64(self.f.book, ord));
+        let Ok((text, base)) = src.text() else { return State::Skip };
+        if !is_structured(&text) {
+            return State::Skip;
+        }
+        let mut head: [String; 7] = Default::default();
+        let mut pos = base;
+        for (i, raw) in text.split('\n').enumerate() {
+            let off = pos;
+            pos += raw.len() as u64 + 1;
+            let line = raw.strip_suffix('\r').unwrap_or(raw);
+            if let Some((lv, t)) = heading(line) {
+                head[lv] = t;
+                for h in head.iter_mut().skip(lv + 1) {
+                    h.clear();
+                }
+                continue;
+            }
+            let plain = strip_tags(line);
+            if plain.trim().is_empty() {
+                continue;
+            }
+            let terms = line_terms(&plain);
+            if terms.is_empty() {
+                continue;
+            }
+            let reference = head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+            let _ = w.add_document(doc!(self.f.book => ord, self.f.line => i as u64, self.f.words => terms, self.f.off => off, self.f.len => line.len() as u64, self.f.reference => reference));
+        }
+        State::Ok
+    }
+
+    fn commit(&self, done: &mut Vec<(String, State)>) {
+        if self.writer.lock().commit().is_err() {
+            return;
+        }
+        let _ = self.reader.reload();
+        *self.last.lock() = None;
+        let mut bs = self.books.write();
+        let db = self.db.lock();
+        let Ok(tx) = db.unchecked_transaction() else { return };
+        for (k, st) in done.drain(..) {
+            if let Some(b) = bs.by_key.get_mut(&k) {
+                // changed again while it was being read: it is in the queue again, and stays pending
+                if b.state == State::Pending && !self.queue.lock().contains(&k) {
+                    b.state = st;
+                    let _ = tx.execute("UPDATE books SET state = ?1 WHERE key = ?2", params![if st == State::Ok { "ok" } else { "skip" }, k]);
+                }
+            }
+        }
+        let _ = tx.commit();
+    }
+
+    /// Candidate lines for the reader's search words. `terms`: [{ alts: [normalised word, …], suf }];
+    /// a word with * or ? is not narrowed here. Answers one page: { total, items: [{ k, l, r, t }] }.
+    pub fn search(&self, a: &Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        struct TermIn {
+            alts: Vec<String>,
+            #[serde(default)]
+            suf: bool,
+        }
+        let terms: Vec<TermIn> = serde_json::from_value(a.get("terms").cloned().unwrap_or_default())?;
+        let offset = a.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let limit = a.get("limit").and_then(|v| v.as_u64()).unwrap_or(2000).clamp(1, 20000) as usize;
+        let t0 = Instant::now();
+        let mut musts: Vec<(Occur, Box<dyn Query>)> = vec![];
+        for t in &terms {
+            if t.alts.is_empty() || t.alts.iter().any(|x| x.contains('*') || x.contains('?')) {
+                continue;
+            }
+            let mut shoulds: Vec<(Occur, Box<dyn Query>)> = vec![];
+            for alt in &t.alts {
+                let alt = norm_w(alt);
+                let s = skel(&alt);
+                if s.is_empty() {
+                    continue;
+                }
+                let mut stems = vec![s];
+                // the reader also accepts the word without a final ה/ת, when suffixes are allowed
+                if t.suf && (alt.ends_with('ה') || alt.ends_with('ת')) && alt.chars().count() > 1 {
+                    let mut cut = alt.clone();
+                    cut.pop();
+                    stems = vec![skel(&cut)];
+                }
+                for st in stems {
+                    let q: Box<dyn Query> = if t.suf {
+                        Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?)
+                    } else {
+                        Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic))
+                    };
+                    shoulds.push((Occur::Should, q));
+                }
+            }
+            if !shoulds.is_empty() {
+                musts.push((Occur::Must, Box::new(BooleanQuery::new(shoulds))));
+            }
+        }
+        if musts.is_empty() {
+            return Err(anyhow!("no word to look for"));
+        }
+        let key = serde_json::to_string(&terms.iter().map(|t| (&t.alts, t.suf)).collect::<Vec<_>>())?;
+        let searcher = self.reader.searcher();
+        let mut last = self.last.lock();
+        if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
+            let q = BooleanQuery::new(musts);
+            let mut hits = searcher.search(&q, &LinesCollector)?;
+            hits.sort_unstable_by_key(|h| (h.book, h.line));
+            *last = Some(Cached { key, hits });
+        }
+        let cached = last.as_ref().unwrap();
+        let total = cached.hits.len();
+        let page: Vec<Hit> = cached.hits.iter().skip(offset).take(limit).copied().collect();
+        drop(last);
+        let jobs: Vec<(u64, Option<(String, Source, String)>)> = {
+            let bs = self.books.read();
+            let mut seen = HashSet::new();
+            page.iter().filter(|h| seen.insert(h.book)).map(|h| (h.book, bs.keys.get(&h.book).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone()))))).collect()
+        };
+        let mut items = Vec::with_capacity(page.len());
+        let mut stale = vec![];
+        for (ord, job) in jobs {
+            let Some((k, src, sig)) = job else { continue };
+            // changed since it was indexed: the reader reads this book itself
+            let Some(text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(&src).ok() } else { None }) else {
+                stale.push(k);
+                continue;
+            };
+            let mut text = text;
+            for h in page.iter().filter(|h| h.book == ord) {
+                let Ok(line) = text.line(h.off, h.len) else { continue };
+                let d: TantivyDocument = searcher.doc(h.addr)?;
+                let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                items.push(json!({ "k": k, "l": h.line, "r": r, "t": line }));
+            }
+        }
+        Ok(json!({ "total": total, "items": items, "stale": stale, "ms": t0.elapsed().as_millis() as u64 }))
+    }
+}
+
+fn src_json(s: &Source) -> String {
+    match s {
+        Source::File { p } => json!({ "p": p }).to_string(),
+        Source::Db { db, id, n } => json!({ "db": db, "id": id, "n": n }).to_string(),
+    }
+}
+
+fn regex_escape(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 4);
+    for c in s.chars() {
+        if "\\.+*?()|[]{}^$#&-~\"'<>@".contains(c) {
+            o.push('\\');
+        }
+        o.push(c);
+    }
+    o
+}
+
+/// The text of one book, for reading its matching lines.
+enum BookBytes {
+    File(std::fs::File),
+    Text(String),
+}
+impl BookBytes {
+    fn open(src: &Source) -> Result<Self> {
+        Ok(match src {
+            Source::File { p } => BookBytes::File(std::fs::File::open(p)?),
+            Source::Db { db, id, n } => BookBytes::Text(otzdb::book_text(db, *id, *n)?),
+        })
+    }
+    fn line(&mut self, off: u64, len: u64) -> Result<String> {
+        use std::io::{Read, Seek, SeekFrom};
+        match self {
+            BookBytes::File(f) => {
+                let mut b = vec![0u8; len as usize];
+                f.seek(SeekFrom::Start(off))?;
+                f.read_exact(&mut b)?;
+                Ok(String::from_utf8(b)?)
+            }
+            BookBytes::Text(s) => Ok(s.get(off as usize..(off + len) as usize).ok_or_else(|| anyhow!("line out of range"))?.to_string()),
+        }
+    }
+}
+
+/// Every matching line, read from the fast columns (no stored document is opened).
+struct LinesCollector;
+struct LinesSeg {
+    seg: SegmentOrdinal,
+    book: Column<u64>,
+    line: Column<u64>,
+    off: Column<u64>,
+    len: Column<u64>,
+    out: Vec<Hit>,
+}
+impl Collector for LinesCollector {
+    type Fruit = Vec<Hit>;
+    type Child = LinesSeg;
+    fn for_segment(&self, seg: SegmentOrdinal, r: &SegmentReader) -> tantivy::Result<LinesSeg> {
+        let ff = r.fast_fields();
+        Ok(LinesSeg { seg, book: ff.u64("book")?, line: ff.u64("line")?, off: ff.u64("off")?, len: ff.u64("len")?, out: vec![] })
+    }
+    fn requires_scoring(&self) -> bool {
+        false
+    }
+    fn merge_fruits(&self, parts: Vec<Vec<Hit>>) -> tantivy::Result<Self::Fruit> {
+        Ok(parts.into_iter().flatten().collect())
+    }
+}
+impl SegmentCollector for LinesSeg {
+    type Fruit = Vec<Hit>;
+    fn collect(&mut self, doc: DocId, _: Score) {
+        if let (Some(book), Some(line), Some(off), Some(len)) = (self.book.first(doc), self.line.first(doc), self.off.first(doc), self.len.first(doc)) {
+            self.out.push(Hit { book, line, off, len, addr: DocAddress::new(self.seg, doc) });
+        }
+    }
+    fn harvest(self) -> Self::Fruit {
+        self.out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_like_the_reader() {
+        assert_eq!(norm_w("בְּרֵאשִׁית"), "בראשית");
+        assert_eq!(norm_w("ר\"ת"), "רת");
+        assert_eq!(norm_w("שָׁלוֹם"), "שלומ");
+        assert_eq!(skel("שלומ"), "שלמ");
+        assert_eq!(skel("בי"), "ב");
+        let mut v = vec![];
+        forms("והשמימ", &mut v);
+        assert!(v.contains(&skel("שמימ")), "{v:?}");
+        assert!(v.contains(&skel("השמימ")));
+    }
+
+    #[test]
+    fn headings_and_structure() {
+        assert_eq!(heading("<h2>פרק א</h2>"), Some((2, "פרק א".into())));
+        assert_eq!(heading("  <H3 class=x>פסוק <b>ב</b></h3> סוף"), Some((3, "פסוק ב".into())));
+        assert_eq!(heading("<hr>"), None);
+        assert!(is_structured("<h1>ספר</h1>\nטקסט"));
+        assert!(!is_structured("טקסט בלי כותרות"));
+    }
+
+    #[test]
+    fn finds_candidate_lines_and_drops_removed_books() {
+        let tmp = tempfile::tempdir().unwrap();
+        let book = tmp.path().join("b.txt");
+        std::fs::write(&book, "\u{FEFF}<h1>ספר</h1>\n<h2>פרק א</h2>\nבְּרֵאשִׁית בָּרָא אֱלֹהִים\r\nוְהָאָרֶץ הָיְתָה תֹהוּ\n<h2>פרק ב</h2>\nוַיְכֻלּוּ הַשָּׁמַיִם\n").unwrap();
+        let plain = tmp.path().join("plain.txt");
+        std::fs::write(&plain, "שורה בלי כותרות, הארץ\n").unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = Corpus::open(&data).unwrap();
+        let st = c.sync(&json!({ "books": [{ "k": "lib/b.txt", "p": book.to_string_lossy() }, { "k": "lib/plain.txt", "p": plain.to_string_lossy() }] })).unwrap();
+        assert_eq!(st["books"], 2);
+        let t0 = Instant::now();
+        while !c.status()["ready"].as_bool().unwrap() {
+            assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(c.status()["skip"], json!(["lib/plain.txt"]));
+        // "והארץ" with prefixes and full spelling; line numbers as the reader counts them (the file's lines)
+        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"], "suf": false }] })).unwrap();
+        assert_eq!(r["total"], 1);
+        assert_eq!(r["items"][0]["l"], 3);
+        assert_eq!(r["items"][0]["r"], "פרק א");
+        assert_eq!(r["items"][0]["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
+        // a suffix: "שמ" finds "השמים"
+        let r = c.search(&json!({ "terms": [{ "alts": ["שמ"], "suf": true }] })).unwrap();
+        assert_eq!(r["items"][0]["l"], 5);
+        assert_eq!(r["items"][0]["t"], "וַיְכֻלּוּ הַשָּׁמַיִם");
+        assert_eq!(r["items"][0]["r"], "פרק ב");
+        // two words that are not on the same line
+        let r = c.search(&json!({ "terms": [{ "alts": ["בראשית"] }, { "alts": ["תהו"] }] })).unwrap();
+        assert_eq!(r["total"], 0);
+        // the book changed after it was indexed: the reader is told to read it itself
+        std::thread::sleep(Duration::from_millis(1100));
+        std::fs::write(&book, "<h1>ספר</h1>\nוְהָאָרֶץ\n").unwrap();
+        *c.last.lock() = None;
+        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"], "suf": false }] })).unwrap();
+        assert_eq!(r["stale"], json!(["lib/b.txt"]));
+        assert_eq!(r["items"], json!([]));
+        // the book is removed from the library
+        c.sync(&json!({ "books": [] })).unwrap();
+        c.writer.lock().commit().unwrap();
+        c.reader.reload().unwrap();
+        *c.last.lock() = None;
+        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"] }] })).unwrap();
+        assert_eq!(r["total"], 0);
+    }
+}

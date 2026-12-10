@@ -8,7 +8,8 @@
     "prebuild": "node ../reader/build.mjs",
     "build": "vite build",
     "predev": "node ../reader/build.mjs",
-    "dev": "vite"
+    "dev": "vite",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

@@ -319,6 +319,7 @@ span.edm.flash{background:#fff59d}
 body.present #top,body.present #tabs,body.present #rail,body.present #lib,body.present #panel,body.present #pathbar{display:none!important}
 body.present #view{font-size:130%}
 </style>
+<style id="designcss">/*@@DESIGN_CSS@@*/</style>
 </head>
 <body>
 <div id="top">
@@ -326,23 +327,23 @@ body.present #view{font-size:130%}
     <span id="logoImg"></span><svg id="logoSvg" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 54 L32 10 L58 54 Z" fill="none" stroke="#d9b679" stroke-width="4" stroke-linejoin="round"/><path d="M32 10 L32 54" stroke="#d9b679" stroke-width="3"/><path d="M24 54 Q32 36 40 54" fill="#d9b679"/><circle cx="32" cy="8" r="3" fill="#f5ead6"/></svg>
     <span>@@APP_NAME@@</span>
   </div>
-  <button class="tb" id="bLib" title="הצג/הסתר את רשימת הספרים">📚 ספרייה</button>
+  <button class="tb" id="bLib" title="הצג/הסתר את רשימת הספרים">ספרייה</button>
   <button class="tb" id="bBack" title="אחורה">→</button>
   <button class="tb" id="bFwd" title="קדימה">←</button>
   <input id="refbox" placeholder="מעבר למקום: בראשית א ג · משנה ביצה א ב · בבלי ביצה ג.  (או חיפוש שם ספר)" autocomplete="off">
   <div class="sep"></div>
-  <button class="tb" id="bAdd" title="הוספת ספרים (Word, PDF, טקסט) – אפשר גם לגרור קבצים לחלון">➕ הוספת ספרים</button>
-  <button class="tb" id="bNavTop" title="ניווט מהיר (G)">🧭 ניווט</button>
-  <button class="tb" id="bSearch" title="חיפוש בטקסט (Ctrl+Shift+F)">🔍 חיפוש</button>
-  <button class="tb" id="bBm" title="סימניות והיסטוריה">🔖 סימניות</button>
+  <button class="tb" id="bAdd" title="הוספת ספרים (Word, PDF, טקסט) – אפשר גם לגרור קבצים לחלון">הוספת ספרים</button>
+  <button class="tb" id="bNavTop" title="ניווט מהיר (G)">ניווט</button>
+  <button class="tb" id="bSearch" title="חיפוש בטקסט (Ctrl+Shift+F)">חיפוש</button>
+  <button class="tb" id="bBm" title="סימניות והיסטוריה">סימניות</button>
   <button class="tb" id="bView" title="הגדרות תצוגה">Aא תצוגה</button>
-  <button class="tb hide-rail" id="bLinks" title="ניהול קישורים בין ספרים">🔗 קישורים</button>
-  <button class="tb" id="bLibSet" title="ניהול תיקיות הספרייה">⚙ ספרייה</button>
+  <button class="tb hide-rail" id="bLinks" title="ניהול קישורים בין ספרים">קישורים</button>
+  <button class="tb" id="bLibSet" title="ניהול תיקיות הספרייה">ספרייה</button>
   <button class="tb" id="bZoomOut" title="הקטנת טקסט (−)">A−</button><button class="tb" id="bZoomIn" title="הגדלת טקסט (+)">A+</button>
-  <button class="tb hide-rail" id="bNb" title="מחברת מחקר – קטעים עם מקורות">📓 מחברת</button>
-  <button class="tb hide-rail" id="bTools" title="המרת שנים, גימטריה, תעתיק ערבית">🧮 כלים</button>
-  <button class="tb hide-rail" id="bGuide" title="מדריך לתוכנה">📖 מדריך</button>
-  <a class="tb" id="bSite" href="@@APP_SITE@@" target="_blank" title="לאתר @@APP_NAME@@">🌐 האתר</a>
+  <button class="tb hide-rail" id="bNb" title="מחברת מחקר – קטעים עם מקורות">מחברת</button>
+  <button class="tb hide-rail" id="bTools" title="המרת שנים, גימטריה, תעתיק ערבית">כלים</button>
+  <button class="tb hide-rail" id="bGuide" title="מדריך לתוכנה">מדריך</button>
+  <a class="tb" id="bSite" href="@@APP_SITE@@" target="_blank" title="לאתר @@APP_NAME@@">האתר</a>
   <button class="tb" id="bHelp" title="קיצורי מקלדת ועזרה">?</button>
 </div>
 <div id="tabs"></div>
@@ -352,7 +353,7 @@ body.present #view{font-size:130%}
   <aside id="lib">
     <div id="libhead">
       <input id="libfilter" placeholder="סינון ספרים לפי שם…" autocomplete="off">
-      <div id="libmode" class="row" style="margin:0"><button class="pbtn" data-tm="cat">לפי מאגרים</button><button class="pbtn" data-tm="dir">לפי תיקיות</button><button class="pbtn" id="libCats" title="ניהול מאגרים">⚙</button></div>
+      <div id="libmode" class="row" style="margin:0"><button class="pbtn" data-tm="cat">לפי מאגרים</button><button class="pbtn" data-tm="dir">לפי תיקיות</button><button class="pbtn" id="libCats" title="ניהול מאגרים"></button></div>
       <div id="libstat" style="font-size:12px;color:var(--muted)"></div>
     </div>
     <div id="tree"></div>

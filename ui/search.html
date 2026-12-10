@@ -11,14 +11,14 @@
     <div class="brand"><img src="/logo.png" alt="" /><span>@@APP_NAME@@<small>חיפוש בקבצים</small></span></div>
     <div class="searchwrap">
       <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="חיפוש בכל הקבצים…   (Ctrl+F)" aria-label="חיפוש" />
-      <button id="qHelp" class="ghost" title="תחביר החיפוש">?</button>
+      <button id="qHelp" class="ghost" title="תחביר החיפוש" aria-label="תחביר החיפוש"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .9-1 1.6v.4"/><path d="M12 17h.01"/></svg></button>
     </div>
     <nav class="tools" aria-label="כלים">
-      <button data-drawer="history" title="היסטוריית חיפושים">🕘<span>היסטוריה</span></button>
-      <button data-drawer="favorites" title="מועדפים">★<span>מועדפים</span></button>
-      <button data-drawer="recent" title="קבצים אחרונים">📄<span>אחרונים</span></button>
-      <button id="bExport" title="ייצוא התוצאות ל-Excel או CSV">⬇<span>ייצוא</span></button>
-      <button data-drawer="settings" title="הגדרות">⚙<span>הגדרות</span></button>
+      <button data-drawer="history" title="היסטוריית חיפושים"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>היסטוריה</span></button>
+      <button data-drawer="favorites" title="מועדפים"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg><span>מועדפים</span></button>
+      <button data-drawer="recent" title="קבצים אחרונים"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span>אחרונים</span></button>
+      <button id="bExport" title="ייצוא התוצאות ל-Excel או CSV"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>ייצוא</span></button>
+      <button data-drawer="settings" title="הגדרות"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>הגדרות</span></button>
     </nav>
   </header>
 
@@ -50,7 +50,7 @@
           <span id="pCount">0/0</span>
           <button id="pNext" title="המופע הבא (F3)">הבא ›</button>
           <span class="sep"></span>
-          <button id="pReader" title="פתיחה בחלון הקריאה של @@APP_NAME@@ (מקראות גדולות, מפרשים וקישורים)">📖 בקורא</button>
+          <button id="pReader" title="פתיחה בחלון הקריאה של @@APP_NAME@@ (מקראות גדולות, מפרשים וקישורים)">בקורא</button>
           <button id="pWord" title="פתיחה ב-Word (Ctrl+Enter)">פתח ב-Word</button>
           <button id="pOpen" title="פתיחה בתוכנת ברירת המחדל (Enter)">פתח</button>
           <button id="pReveal" title="פתיחת התיקייה, עם הקובץ מסומן">פתח מיקום</button>

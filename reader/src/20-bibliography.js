@@ -93,7 +93,7 @@ function locusOf(f, b, idx){
 function openBiblio(f){
   const b = bibOf(f); const a = autoBib(f);
   const fld = (k, t, ph) => `<div class="row"><label>${t}</label><input data-b="${k}" value="${esc(b[k] || '')}" placeholder="${esc(a[k] || ph || '')}" style="flex:1"></div>`;
-  const body = openPanel('📖 פרטי מהדורה – ' + f.title, `<div class="notice">הפרטים משמשים ל"העתקה עם ציטוט ביבליוגרפי". חלקם מולאו אוטומטית (ממטא־נתונים של הקובץ, מנתוני אוצריא, או מרשימת מהדורות מוכרות). אפשר לתקן ולהשלים; התיקונים נשמרים.</div>
+  const body = openPanel('פרטי מהדורה – ' + f.title, `<div class="notice">הפרטים משמשים ל"העתקה עם ציטוט ביבליוגרפי". חלקם מולאו אוטומטית (ממטא־נתונים של הקובץ, מנתוני אוצריא, או מרשימת מהדורות מוכרות). אפשר לתקן ולהשלים; התיקונים נשמרים.</div>
    ${fld('author','מחבר')}${fld('title','כותר')}${fld('edition','מהדורה / מהדיר','מהדורת …')}${fld('place','מקום')}${fld('publisher','הוצאה')}${fld('year','שנה')}${fld('series','סדרה / כתב עת')}
    <h4>תצוגה מקדימה</h4><div class="notice" id="bPrev">${esc(bibString(f, 'פרק א:א'))}</div>
    <div class="row"><button class="pbtn pri" id="bSave">שמירה</button><button class="pbtn" id="bReset">חזרה לאוטומטי</button></div>`);

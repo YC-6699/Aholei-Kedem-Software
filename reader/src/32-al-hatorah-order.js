@@ -21,7 +21,7 @@ function drawCatTree(){
     const cnt = n => n.files.filter(f => f.supported).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
     const rec = n => { let x = ''; for (const d of [...n.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, 'he'))) { const o = openDirs.has(d.path); x += `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(d.path)}">${esc(d.name)} <span class="badge">${cnt(d)}</span></div>`; if (o) x += `<div class="kids">${rec(d)}</div>`; } for (const f of n.files.filter(f => f.supported).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true }))) x += fileNode(f); return x; };
     const o = openDirs.has(mroot.path);
-    h += `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(mroot.path)}">🏛 ${esc(MACHON)} <span class="badge">${cnt(mroot)}</span></div>`;
+    h += `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(mroot.path)}">${esc(MACHON)} <span class="badge">${cnt(mroot)}</span></div>`;
     if (o) h += `<div class="kids">${rec(mroot)}</div>`;
   }
   for (const c of cats) {

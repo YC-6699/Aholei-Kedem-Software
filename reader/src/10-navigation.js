@@ -1,7 +1,7 @@
 /* =====================================================================
    ניווט: לשוניות, פירורי לחם, ספר קודם/הבא, ניווט בטבלה, קיצורים
    ===================================================================== */
-function tabTitle(params){ if (params.search) return '🔍 חיפוש'; if (params.guide) return '📖 מדריך'; const f = LIB.byPath.get(params.p); if (!f) return 'בית'; const b = CACHE.get(f.id); const u = b && b.units[+params.u || 0]; return f.title + (u && u.title ? ' ' + u.title : ''); }
+function tabTitle(params){ if (params.search) return 'חיפוש'; if (params.guide) return 'מדריך'; const f = LIB.byPath.get(params.p); if (!f) return 'בית'; const b = CACHE.get(f.id); const u = b && b.units[+params.u || 0]; return f.title + (u && u.title ? ' ' + u.title : ''); }
 function syncTab(){
   S.tabs = S.tabs && S.tabs.length ? S.tabs : [{ params: {} }];
   if (S.tabIdx == null || S.tabIdx >= S.tabs.length) S.tabIdx = 0;
@@ -37,7 +37,7 @@ async function openNavigator(){
   const tan = TANAKH.map(n => LIB.keyMap.get(norm(n))).filter(id => id != null).map(id => LIB.files[id]);
   if (tan.length) { groups.push(['תורה', tan.slice(0, 5)], ['נביאים', tan.filter(f => TANAKH.slice(5, 26).map(norm).includes(norm(f.name)))], ['כתובים', tan.filter(f => TANAKH.slice(26).map(norm).includes(norm(f.name)))]); }
   for (const c of ['משנה', 'תוספתא', 'בבלי', 'ירושלמי']) { const fs = LIB.files.filter(x => x.supported && x.coll === c && x.role == null && MAS_N.includes(norm(x.name))).sort((a, b) => MAS_N.indexOf(norm(a.name)) - MAS_N.indexOf(norm(b.name))); const seen = new Set(); const uniq = fs.filter(x => !seen.has(norm(x.name)) && seen.add(norm(x.name))); if (uniq.length) groups.push([c, uniq]); }
-  const body = openPanel('🧭 ניווט מהיר', `<div id="navs">${groups.map(([g, fs]) => `<h4>${esc(g)}</h4><div class="grid">${fs.map(f => `<a data-id="${f.id}">${esc(f.name)}</a>`).join('')}</div>`).join('') || '<div class="empty">לא נמצאו ספרי תנ״ך / משנה / תלמוד</div>'}</div><div id="nav2"></div>`);
+  const body = openPanel('ניווט מהיר', `<div id="navs">${groups.map(([g, fs]) => `<h4>${esc(g)}</h4><div class="grid">${fs.map(f => `<a data-id="${f.id}">${esc(f.name)}</a>`).join('')}</div>`).join('') || '<div class="empty">לא נמצאו ספרי תנ״ך / משנה / תלמוד</div>'}</div><div id="nav2"></div>`);
   $$('#navs a', body).forEach(a => a.onclick = async () => {
     const f = LIB.files[+a.dataset.id]; const b = await loadBook(f.id);
     $('#navs').style.display = 'none';

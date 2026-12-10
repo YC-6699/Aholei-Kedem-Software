@@ -14,7 +14,7 @@ if (S.chzVerse == null) S.chzVerse = false;
 #top{flex-wrap:nowrap;gap:6px}
 #top #refbox{flex:1;min-width:180px}
 #bAdd,#bQuick,#bFileSearch,#bBm,#bView,#bLinks,#bLibSet,#bZoomOut,#bZoomIn,#bSite,#bNb,#bTools,#bGuide{display:none!important}
-#bLib{font-size:0}#bLib::before{content:'📚';font-size:15px}
+#bLib{font-size:0}#bLib::before{content:'';font-size:15px}
 /* central windows instead of the side panel */
 #panel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(900px,94vw);max-height:86vh;z-index:900;border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.35);overflow:hidden}
 #panel #panelhead{background:var(--box);font-size:17px;color:var(--accent)}
@@ -230,7 +230,7 @@ copyVerse = function(v){
 /* ---------- home page: everything on one screen ---------- */
 (function(){
   const want = ['mikra', 'targum', 'mishna', 'bavli', 'tosefta', 'yerushalmi', 'midrashH', 'midrash', 'bayit2', 'geonim', 'rishonim', 'acharonim', 'modern'];
-  const extra = { bavli: { id: 'bavli', name: 'תלמוד בבלי', icon: '📚', desc: '' }, tosefta: { id: 'tosefta', name: 'תוספתא', icon: '📘', desc: '' }, yerushalmi: { id: 'yerushalmi', name: 'תלמוד ירושלמי', icon: '📚', desc: '' } };
+  const extra = { bavli: { id: 'bavli', name: 'תלמוד בבלי', icon: '', desc: '' }, tosefta: { id: 'tosefta', name: 'תוספתא', icon: '', desc: '' }, yerushalmi: { id: 'yerushalmi', name: 'תלמוד ירושלמי', icon: '', desc: '' } };
   const byId = new Map(HOME_SECTIONS.map(s => [s.id, s]));
   if (byId.get('mishna')) byId.get('mishna').name = 'משנה';
   const chrono = want.map(id => byId.get(id) || extra[id]).filter(Boolean);
@@ -381,7 +381,7 @@ function unitMarks(b){
     for (const x of kids) {
       if (x.dataset && x.dataset.mode) { if (['mg', 'plain'].includes(x.dataset.mode)) { x.remove(); continue; } x.textContent = MODE_NAME[x.dataset.mode] || x.textContent; }
       if (x.id === 'bNav') { x.remove(); continue; }
-      const LBL = { bNewWin: '⧉ פתיחה בלשונית חדשה', bMark: '🔖 הוספת סימניה', bPrint: '🖨 הדפסה', bToc: '☷ תוכן עניינים', bFind: '🔍 חיפוש בספר' };
+      const LBL = { bNewWin: 'פתיחה בלשונית חדשה', bMark: 'הוספת סימניה', bPrint: 'הדפסה', bToc: 'תוכן עניינים', bFind: 'חיפוש בספר' };
       if (LBL[x.id]) x.textContent = LBL[x.id];
       more.appendChild(x);
     }
@@ -466,7 +466,7 @@ async function renderDbl(f, b, token){
       <div class="pb" id="baseText">${renderBaseUnit(b, u)}</div></section>
     <section class="pane pane-comm"><div class="ph"><button class="phn" id="dblWho" data-popkeep title="בחירת מפרש">${cur ? `<span class="whoTag" style="--hue:${hueOf(cur.label)}">${esc(cur.label)}</span>` : 'בחרו מפרש'} ▾</button><span class="grow"></span>
       <button id="dblUp" title="הפירוש הקודם">▲</button><button id="dblDown" title="הפירוש הבא">▼</button>
-      ${pair ? `<button id="dblGlobe" title="שפת התצוגה: ${g === 'he' ? 'עברית' : g === 'both' ? 'ערבית־יהודית מול עברית' : 'ערבית־יהודית'}">🌐</button>` : ''}
+      ${pair ? `<button id="dblGlobe" title="שפת התצוגה: ${g === 'he' ? 'עברית' : g === 'both' ? 'ערבית־יהודית מול עברית' : 'ערבית־יהודית'}">שפה</button>` : ''}
       ${cur ? `<button id="dblOpen" title="פתיחת הפירוש כספר">↗</button>` : ''}</div>
       <div class="pb" id="dblBody"><div class="loading">טוען…</div></div></section></div>`;
   $('#dblBook').onclick = () => openNavigator();
@@ -657,7 +657,7 @@ document.addEventListener('mouseup', ev => {
     const r = sel.getRangeAt(0).getBoundingClientRect();
     showCtx(r.left, r.bottom + 6, si);
     const m = $('#ctx'); m.classList.add('selmenu'); K5.lastSi = si;
-    m.innerHTML = `<a data-a="copyword">📋 העתק לוורד</a><a data-a="copybib">🎓 העתק עם מידע ביבליוגרפי מלא</a><a data-a="copytitle">📌 העתק עם כותרת</a><hr><a data-a="hlall">🖍 הדגש את כל המופעים</a>${ST.bookId != null && corpOfFile(LIB.files[ST.bookId]) === 'tanakh' ? '<a data-a="conc">📖 קונקורדנציה</a>' : ''}<a data-a="dict">📚 מילון</a><a data-a="search">🔍 חיפוש בכל הספרייה</a>`;
+    m.innerHTML = `<a data-a="copyword">העתק לוורד</a><a data-a="copybib">העתק עם מידע ביבליוגרפי מלא</a><a data-a="copytitle">העתק עם כותרת</a><hr><a data-a="hlall">הדגש את כל המופעים</a>${ST.bookId != null && corpOfFile(LIB.files[ST.bookId]) === 'tanakh' ? '<a data-a="conc">קונקורדנציה</a>' : ''}<a data-a="dict">מילון</a><a data-a="search">חיפוש בכל הספרייה</a>`;
     const w = m.offsetWidth, h = m.offsetHeight;
     m.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 6)) + 'px';
     m.style.top = (r.bottom + h + 10 > innerHeight ? Math.max(6, r.top - h - 6) : r.bottom + 6) + 'px';
@@ -685,15 +685,15 @@ $('#ctx').addEventListener('click', async ev => {
 function openSettings5(){
   const body = openPanel('הגדרות', `<div class="setm">
     <button data-s="view"><b>Aא תצוגה</b><small>גופן, גודל, ערכת צבעים, ניקוד וטעמים, הערות שוליים</small></button>
-    <button data-s="lib"><b>📁 תיקיות הספרייה</b><small>הוספה והסרה של תיקיות, אוצריא, סריקה מחדש, אינדקס</small></button>
-    <button data-s="add"><b>➕ הוספת ספרים</b><small>Word, PDF או טקסט – גם בגרירה לחלון</small></button>
-    <button data-s="links"><b>🔗 קישורים בין ספרים</b><small>ניהול פירושים ותרגומים שמקושרים לספרים</small></button>
-    <button data-s="bm"><b>🔖 סימניות והיסטוריה</b><small>מקומות שמורים והערות אישיות</small></button>
-    ${DESK ? `<button data-s="files"><b>🔎 חיפוש בקובצי Word ו־PDF</b><small>חלון החיפוש המלא בכל הקבצים שבתיקיות</small></button>` : ''}
-    ${DESK && DESK.T ? `<button data-s="update"><b>⬇ עדכון התוכנה</b><small>בדיקה אם יצאה גרסה חדשה, והתקנה בלחיצה</small></button>` : ''}
-    <button data-s="site"><b>🌐 אתר @@APP_NAME@@</b><small>@@APP_SITE_SHORT@@</small></button>
+    <button data-s="lib"><b>תיקיות הספרייה</b><small>הוספה והסרה של תיקיות, אוצריא, סריקה מחדש, אינדקס</small></button>
+    <button data-s="add"><b>הוספת ספרים</b><small>Word, PDF או טקסט – גם בגרירה לחלון</small></button>
+    <button data-s="links"><b>קישורים בין ספרים</b><small>ניהול פירושים ותרגומים שמקושרים לספרים</small></button>
+    <button data-s="bm"><b>סימניות והיסטוריה</b><small>מקומות שמורים והערות אישיות</small></button>
+    ${DESK ? `<button data-s="files"><b>חיפוש בקובצי Word ו־PDF</b><small>חלון החיפוש המלא בכל הקבצים שבתיקיות</small></button>` : ''}
+    ${DESK && DESK.T ? `<button data-s="update"><b>עדכון התוכנה</b><small>בדיקה אם יצאה גרסה חדשה, והתקנה בלחיצה</small></button>` : ''}
+    <button data-s="site"><b>אתר @@APP_NAME@@</b><small>@@APP_SITE_SHORT@@</small></button>
     <button data-s="help"><b>⌨ קיצורי מקלדת</b><small>כל הקיצורים במקום אחד</small></button>
-    <button data-s="wipe" class="danger"><b>🗑 מחיקת האינדקס והספרים מהתוכנה</b><small>הקבצים במחשב לא נמחקים ולא משתנים</small></button>
+    <button data-s="wipe" class="danger"><b>מחיקת האינדקס והספרים מהתוכנה</b><small>הקבצים במחשב לא נמחקים ולא משתנים</small></button>
   </div>`);
   const acts = { view: openView, lib: openLibSettings, add: () => openAddBooks(), links: () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks()), bm: openBookmarks, files: () => deskSearchWindow(), site: () => { closePanel(); okOpenUrl(SITE); }, help: openHelp, wipe: wipeLibrary, update: () => openUpdatePanel() };
   $$('[data-s]', body).forEach(b => b.onclick = () => acts[b.dataset.s]());
@@ -702,7 +702,7 @@ async function wipeLibrary(){
   const body = openPanel('מחיקת האינדקס והספרים מהתוכנה', `<div class="notice">הפעולה מוחקת מתוך התוכנה בלבד:
     <ul><li>את האינדקס (של החיפוש בספרייה ושל החיפוש בקבצים)</li><li>את רשימת הספרים והתיקיות שבתוכנה, וטקסטים מומרים שנשמרו</li><li>ספרים שהוספתם לתוכנה בכפתור "הוספת ספרים" (עותקים פנימיים)</li></ul>
     <b>הקבצים שבמחשב שלך לא נמחקים, לא מוזזים ולא משתנים.</b> סימניות, הערות אישיות והגדרות התצוגה נשמרים.<br>
-    אחרי המחיקה התוכנה תיפתח בלי ספרים. כדי להחזיר אותם: ⚙ הגדרות ← תיקיות הספרייה ← מקומות הספרייה.</div>
+    אחרי המחיקה התוכנה תיפתח בלי ספרים. כדי להחזיר אותם: הגדרות ← תיקיות הספרייה ← מקומות הספרייה.</div>
     <label class="chk"><input type="checkbox" id="wpOk"> הבנתי, למחוק מהתוכנה</label>
     <div class="row"><button class="pbtn pri" id="wpGo" disabled>מחיקה</button><button class="pbtn" id="wpNo">ביטול</button></div>`);
   $('#wpOk').onchange = e => $('#wpGo').disabled = !e.target.checked;
@@ -723,7 +723,7 @@ async function wipeLibrary(){
   };
 }
 drawRail = function(){
-  const items = [['home', '🏠', 'בית', () => go({})], ['nav', '🧭', 'בחירת טקסט', () => openNavigator()], ['lib', '📚', 'ספרייה', () => go({ libpage: 1 })], ['find', '🔎', 'איתור', () => go({ find: 1 })], ['read', '📖', 'עיון', () => { const t = S.lastPlace; t && LIB.byPath.get(t.p) ? go(t) : go({ libpage: 1 }); }], ['bm', '🔖', 'סימניות', () => openBookmarks()], ['nb', '📓', 'מחברת', () => openNotebook()], ['ed', '✍', 'מהדורה', () => go({ editor: 1 })], ['study', '📅', 'לימוד', () => openStudy()], ['tools', '🧮', 'כלים', () => openTools()], ['guide', '❔', 'מדריך', () => go({ guide: 1 })], ['set', '⚙', 'הגדרות', () => openSettings5()]];
+  const items = [['home', '', 'בית', () => go({})], ['nav', '', 'בחירת טקסט', () => openNavigator()], ['lib', '', 'ספרייה', () => go({ libpage: 1 })], ['find', '', 'איתור', () => go({ find: 1 })], ['read', '', 'עיון', () => { const t = S.lastPlace; t && LIB.byPath.get(t.p) ? go(t) : go({ libpage: 1 }); }], ['bm', '', 'סימניות', () => openBookmarks()], ['nb', '', 'מחברת', () => openNotebook()], ['ed', '', 'מהדורה', () => go({ editor: 1 })], ['study', '', 'לימוד', () => openStudy()], ['tools', '', 'כלים', () => openTools()], ['guide', '', 'מדריך', () => go({ guide: 1 })], ['set', '', 'הגדרות', () => openSettings5()]];
   $('#rail').innerHTML = items.map(([k, ic, t]) => `<a data-r="${k}" title="${t}"><span>${ic}</span>${t}</a>`).join('');
   $$('#rail a').forEach((a, i) => a.onclick = items[i][3]);
 };
@@ -734,12 +734,12 @@ drawRail = function(){
     rsp0(run);
     if (!DESK || $('#fs5')) return;
     const v = $('#view').firstElementChild; if (!v) return;
-    v.insertAdjacentHTML('afterbegin', `<div class="notice" id="fs5" style="display:flex;align-items:center;gap:10px">החיפוש כאן הוא בספרי הספרייה. לחיפוש מלא בתוך כל קובצי ה־Word וה־PDF שבתיקיות (גם קבצים שאינם ספרים, כולל סריקות):<button class="pbtn pri" id="fs5b">🔎 חיפוש בקבצים</button></div>`);
+    v.insertAdjacentHTML('afterbegin', `<div class="notice" id="fs5" style="display:flex;align-items:center;gap:10px">החיפוש כאן הוא בספרי הספרייה. לחיפוש מלא בתוך כל קובצי ה־Word וה־PDF שבתיקיות (גם קבצים שאינם ספרים, כולל סריקות):<button class="pbtn pri" id="fs5b">חיפוש בקבצים</button></div>`);
     $('#fs5b').onclick = () => deskSearchWindow();
   };
 }
-$('#bSearch').textContent = '🔍 חיפוש';
-$('#bNavTop').textContent = '🧭 בחירת טקסט';
+$('#bSearch').textContent = 'חיפוש';
+$('#bNavTop').textContent = 'בחירת טקסט';
 $('#bNavTop').onclick = () => openNavigator();
 window.addEventListener('hashchange', closePops);
 openView = (function(ov){ return function(){ ov(); const sel = $('#panelbody [data-s="fnMode"]'); if (sel && !sel.querySelector('option[value=pane]')) { sel.insertAdjacentHTML('afterbegin', `<option value="pane" ${S.fnMode === 'pane' ? 'selected' : ''}>בתחתית כל טקסט, עם גלילה נפרדת (כמו על התורה)</option>`); if (S.fnMode === 'pane') sel.value = 'pane'; } }; })(openView);

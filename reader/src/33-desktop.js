@@ -97,13 +97,13 @@ if (DESK) {
   const rmDir0 = fxRemoveDir;
   fxRemoveDir = async function(i){ const p = FX.dirs[i] && FX.dirs[i].path; await rmDir0(i); if (p) deskSearchRoot(p, false); };
   fxOpened = function(){
-    if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (⚙ הגדרות ← תיקיות הספרייה)`, 7000);
+    if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (הגדרות ← תיקיות הספרייה)`, 7000);
     deskSyncSearchRoots();
     deskCrashNotice();
   };
   fxSetupExtras = function(){
     const w = $('#welcome'); if (!w) return;
-    if (FX.gone && FX.gone.length) $('#fxDirs').insertAdjacentHTML('beforeend', FX.gone.map((p, i) => `<tr><td style="color:var(--muted)">📁 <b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-fxgone="${i}">הסרה</button></td></tr>`).join(''));
+    if (FX.gone && FX.gone.length) $('#fxDirs').insertAdjacentHTML('beforeend', FX.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-fxgone="${i}">הסרה</button></td></tr>`).join(''));
     $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxSetup(); });
     // after "מחיקת האינדקס והספרים מהתוכנה": one click brings the places back
     if (DESK.store.get('cleared') && !fxPlaces().length) {
@@ -161,7 +161,7 @@ function deskNotice(msg){
   const d = document.createElement('div');
   d.setAttribute('role', 'alert');
   d.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;max-width:720px;background:#fff8e1;color:#4a3b00;border:1px solid #e0b84a;border-radius:8px;padding:10px 40px 10px 14px;box-shadow:0 4px 18px rgba(0,0,0,.18);font-size:15px;line-height:1.5;direction:rtl';
-  d.textContent = '⚠ ' + msg;
+  d.textContent = '' + msg;
   const x = document.createElement('button'); x.textContent = '✕'; x.title = 'סגירה';
   x.style.cssText = 'position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit';
   x.onclick = () => d.remove(); d.appendChild(x); document.body.appendChild(d);
@@ -203,7 +203,7 @@ async function deskSearchRoot(path, on){
 }
 if (DESK) {
   (function(){
-    const b = document.createElement('button'); b.className = 'tb'; b.id = 'bFileSearch'; b.title = 'חיפוש מלא בכל קובצי Word ו־PDF שבתיקיות'; b.textContent = '🔎 חיפוש בקבצים';
+    const b = document.createElement('button'); b.className = 'tb'; b.id = 'bFileSearch'; b.title = 'חיפוש מלא בכל קובצי Word ו־PDF שבתיקיות'; b.textContent = 'חיפוש בקבצים';
     b.onclick = deskSearchWindow; const s = $('#bSearch'); if (s) s.parentNode.insertBefore(b, s.nextSibling);
     // every file in the folder tree opens: books in the reader, the rest with their own program
     $('#tree').addEventListener('click', e => {
@@ -215,7 +215,7 @@ if (DESK) {
     const add = () => {
       const bar = $('#bar'); if (!bar || bar.querySelector('#bOrig')) return;
       const f = ST.bookId != null ? LIB.files[ST.bookId] : null; if (!f || !deskPathOf(f)) return;
-      bar.insertAdjacentHTML('beforeend', `<button class="bt" id="bOrig" title="פתיחת הקובץ המקורי בתוכנה שלו (Word, PDF…)">📂 קובץ מקורי</button><button class="bt" id="bReveal" title="פתיחת התיקייה, עם הקובץ מסומן">📁 מיקום</button>`);
+      bar.insertAdjacentHTML('beforeend', `<button class="bt" id="bOrig" title="פתיחת הקובץ המקורי בתוכנה שלו (Word, PDF…)">קובץ מקורי</button><button class="bt" id="bReveal" title="פתיחת התיקייה, עם הקובץ מסומן">מיקום</button>`);
       $('#bOrig').onclick = () => deskOpen(f, f.ext === 'docx' || f.ext === 'doc' || f.ext === 'rtf' ? 'open_word' : 'open');
       $('#bReveal').onclick = () => deskOpen(f, 'reveal');
     };

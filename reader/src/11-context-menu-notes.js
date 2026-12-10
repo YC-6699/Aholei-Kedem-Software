@@ -17,10 +17,10 @@ document.addEventListener('contextmenu', ev => {
 function showCtx(x, y, si){
   const m = $('#ctx'); const short = si.text.length > 25 ? si.text.slice(0, 25) + '…' : si.text;
   m.innerHTML = `<div class="ctxh">"${esc(short)}"</div>
-   <a data-a="copy">📋 העתק</a><a data-a="copyref">📋 העתק עם מקור</a><a data-a="copyword">📋 העתק לוורד (עם עיצוב)</a><a data-a="copybib">🎓 העתק עם ציטוט ביבליוגרפי</a><a data-a="bibonly">🎓 העתק ציטוט בלבד</a><a data-a="bibedit">📖 פרטי המהדורה…</a><hr>
-   <a data-a="hlall">🖍 הדגש את כל המופעים</a><a data-a="search">🔍 חיפוש בכל הספרייה</a><a data-a="searchbook">🔍 חיפוש בספר הזה ובמפרשיו</a><a data-a="conc">📖 קונקורדנציה (בתנ״ך)</a><a data-a="dict">📚 מילון</a><hr>
-   <a data-a="clip">📎 הוספה למחברת המחקר</a><a data-a="parsrch">🔁 חיפוש מקבילות וציטוטים</a><a data-a="ja">ع הצגה באותיות ערביות</a><a data-a="gloss">📕 הוספה למילון האישי</a><a data-a="speak">🔊 הקראה</a><hr>
-   ${si.k ? `<div class="ctxcolors">צבע הדגשה: ${['#fff176','#a5d6a7','#90caf9','#f48fb1','#ffcc80'].map(c => `<span data-col="${c}" style="background:${c}"></span>`).join('')}</div><a data-a="note">📝 הערה אישית לפסוק</a>` : ''}`;
+   <a data-a="copy">העתק</a><a data-a="copyref">העתק עם מקור</a><a data-a="copyword">העתק לוורד (עם עיצוב)</a><a data-a="copybib">העתק עם ציטוט ביבליוגרפי</a><a data-a="bibonly">העתק ציטוט בלבד</a><a data-a="bibedit">פרטי המהדורה…</a><hr>
+   <a data-a="hlall">הדגש את כל המופעים</a><a data-a="search">חיפוש בכל הספרייה</a><a data-a="searchbook">חיפוש בספר הזה ובמפרשיו</a><a data-a="conc">קונקורדנציה (בתנ״ך)</a><a data-a="dict">מילון</a><hr>
+   <a data-a="clip">הוספה למחברת המחקר</a><a data-a="parsrch">חיפוש מקבילות וציטוטים</a><a data-a="ja">ع הצגה באותיות ערביות</a><a data-a="gloss">הוספה למילון האישי</a><a data-a="speak">הקראה</a><hr>
+   ${si.k ? `<div class="ctxcolors">צבע הדגשה: ${['#fff176','#a5d6a7','#90caf9','#f48fb1','#ffcc80'].map(c => `<span data-col="${c}" style="background:${c}"></span>`).join('')}</div><a data-a="note">הערה אישית לפסוק</a>` : ''}`;
   m.style.display = 'block';
   m.style.left = Math.min(x, window.innerWidth - 240) + 'px'; m.style.top = Math.min(y, window.innerHeight - m.offsetHeight - 10) + 'px';
   m.onclick = async ev => {
@@ -53,7 +53,7 @@ function userMarks(path, k){ return ((S.notes || {})[path] || {})[k] || []; }
 function addUserMark(path, k, m){ S.notes = S.notes || {}; S.notes[path] = S.notes[path] || {}; (S.notes[path][k] = S.notes[path][k] || []).push(Object.assign({ t: Date.now() }, m)); save(); }
 function editNote(path, k, quote){
   const cur = userMarks(path, k).find(x => x.note != null);
-  const body = openPanel('📝 הערה אישית', `<div class="notice">${quote ? esc(quote) : ''}</div><textarea id="noteT" style="width:100%;height:160px;font-size:15px;font-family:var(--cfont)">${esc(cur ? cur.note : '')}</textarea><div class="row"><button class="pbtn pri" id="noteS">שמירה</button>${cur ? '<button class="pbtn" id="noteD">מחיקה</button>' : ''}</div>`);
+  const body = openPanel('הערה אישית', `<div class="notice">${quote ? esc(quote) : ''}</div><textarea id="noteT" style="width:100%;height:160px;font-size:15px;font-family:var(--cfont)">${esc(cur ? cur.note : '')}</textarea><div class="row"><button class="pbtn pri" id="noteS">שמירה</button>${cur ? '<button class="pbtn" id="noteD">מחיקה</button>' : ''}</div>`);
   $('#noteT').focus();
   $('#noteS').onclick = () => { const t = $('#noteT').value.trim(); if (cur) { cur.note = t; cur.t = Date.now(); save(); } else if (t) addUserMark(path, k, { note: t, quote }); closePanel(); rerender(); };
   if ($('#noteD')) $('#noteD').onclick = () => { S.notes[path][k] = S.notes[path][k].filter(x => x !== cur); save(); closePanel(); rerender(); };
@@ -64,7 +64,7 @@ function decorateUser(f){
     const list = marks[v.dataset.k]; if (!list || !list.length || v.dataset.dec) return; v.dataset.dec = 1;
     for (const m of list) if (m.text) { const before = $$('mark', v).length; highlightIn(v, { text: m.text, opts: { ignoreMarks: true } }); $$('mark', v).slice(before).forEach(x => { x.className = 'uhl'; x.style.background = m.color; x.title = 'הדגשה אישית (לחיצה ימנית למחיקה)'; x.oncontextmenu = ev => { ev.preventDefault(); ev.stopPropagation(); if (confirm('למחוק את ההדגשה?')) { S.notes[f.path][v.dataset.k] = list.filter(y => y !== m); save(); rerender(); } }; }); }
     const n = list.find(m => m.note);
-    if (n) { const ic = document.createElement('span'); ic.className = 'noteic'; ic.textContent = '📝'; ic.title = n.note; ic.onclick = ev => { ev.stopPropagation(); editNote(f.path, v.dataset.k, n.quote); }; v.appendChild(ic); }
+    if (n) { const ic = document.createElement('span'); ic.className = 'noteic'; ic.innerHTML = ICON('note'); ic.title = n.note; ic.onclick = ev => { ev.stopPropagation(); editNote(f.path, v.dataset.k, n.quote); }; v.appendChild(ic); }
   });
 }
 /* dictionary: entries of the dictionary books in the library (bold head-words) */
@@ -92,7 +92,7 @@ async function buildDict(){
 }
 async function openDict(word){
   const w0 = stripAllMarks(word).replace(/["'׳״.,:;–\-()\[\]?!]/g, ' ').trim().split(/\s+/)[0] || '';
-  const body = openPanel('📚 מילון – ' + w0, `<div id="dictb" class="loading">מחפש…</div>`);
+  const body = openPanel('מילון – ' + w0, `<div id="dictb" class="loading">מחפש…</div>`);
   await buildDict();
   if (!DICT.books.length) { $('#dictb').innerHTML = '<div class="empty">לא נמצאו בספרייה ספרי מילון (ספרים בתיקייה ששמה כולל "מילון", "ערוך", "שרשים" וכו׳).</div>'; return; }
   const W = w0.replace(/[ךםןףץ]/g, c => FINAL[c]);
@@ -111,7 +111,7 @@ document.addEventListener('dblclick', ev => { if (!S.dictClick || !ev.target.clo
 /* box "more" menu */
 function boxMenu(btn, k, b){
   const m = $('#ctx'); const r = btn.getBoundingClientRect();
-  m.innerHTML = `<div class="ctxh">${esc(k.label)}</div><a data-a="about">ℹ אודות הספר</a><a data-a="open">↗ פתח את הספר במקום זה</a><a data-a="search">🔍 חיפוש בספר הזה</a><a data-a="copy">📋 העתק את הפירוש</a><a data-a="link">🔗 תיקון קישור</a><a data-a="only">◎ הצג רק מפרש זה</a><a data-a="bib">🎓 פרטי מהדורה וציטוט</a>`;
+  m.innerHTML = `<div class="ctxh">${esc(k.label)}</div><a data-a="about">ℹ אודות הספר</a><a data-a="open">↗ פתח את הספר במקום זה</a><a data-a="search">חיפוש בספר הזה</a><a data-a="copy">העתק את הפירוש</a><a data-a="link">תיקון קישור</a><a data-a="only">הצג רק מפרש זה</a><a data-a="bib">פרטי מהדורה וציטוט</a>`;
   m.style.display = 'block'; m.style.left = Math.max(5, r.left - 180) + 'px'; m.style.top = (r.bottom + 4) + 'px';
   m.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; m.style.display = 'none';
     if (a === 'open') openChildAt(k.id, b);

@@ -94,3 +94,20 @@ test('a new version is announced, and one click installs it', async ({ page }) =
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/update-panel.png' });
   expect(await page.evaluate(() => window.__installed)).toBe(true);
 });
+
+test('one clean top row: the tabs sit in it, the side bar has line icons, no emoji, themes switch', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  // the tabs are inside the top row, and the row is a single line
+  await expect(page.locator('#top #tabs .tab').first()).toBeVisible();
+  expect(await page.locator('#top').evaluate(e => e.getBoundingClientRect().height)).toBeLessThanOrEqual(44);
+  // line icons, no pictures
+  await expect(page.locator('#rail a svg.ic').first()).toBeVisible();
+  const text = await page.evaluate(() => document.querySelector('#top').innerText + document.querySelector('#rail').innerText + document.querySelector('#view').innerText);
+  expect(text).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+  // every theme in the list applies
+  for (const t of ['clear', 'dark', 'navy']) {
+    await page.evaluate(t => { S.theme = t; applySettings(); }, t);
+    expect(await page.evaluate(() => document.body.className)).toContain('theme-' + t);
+  }
+});

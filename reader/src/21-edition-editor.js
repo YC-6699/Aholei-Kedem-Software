@@ -4,7 +4,7 @@
 function edProjects(){ S.ed = S.ed || { list: [] }; return S.ed; }
 function renderEditorHome(){
   const ed = edProjects();
-  $('#view').innerHTML = `<div class="libpage"><div class="lphead"><h2>✍ המהדורות שלי</h2><button class="pbtn pri" id="edNew">＋ מהדורה חדשה</button></div>
+  $('#view').innerHTML = `<div class="libpage"><div class="lphead"><h2>המהדורות שלי</h2><button class="pbtn pri" id="edNew">＋ מהדורה חדשה</button></div>
    <div class="notice">כל מהדורה היא פרויקט: טקסט מתוקן שאפשר לערוך, ועליו שלוש שכבות הערות – <b>שינויי נוסח</b> (מנגנון), <b>מקורות</b> ו<b>ביאור</b>. מסמנים מילה או קטע ובוחרים סוג הערה. "זיהוי מובאות" מאתר פסוקים מהתנ״ך ומשניות. ייצוא לוורד – עם הערות שוליים ומנגנון בסוף. כאן גם מעקב התקדמות.</div>
    <table class="links edlist">${ed.list.map((p, i) => `<tr><td><a data-open="${i}" style="cursor:pointer;font-weight:bold">${esc(p.name)}</a><br><small>${esc(p.desc || '')}</small></td><td>${['טיוטה','בתרגום','תורגם','בהגהה','מוכן'].map(s => `<label class="chk" style="display:inline-flex"><input type="radio" name="st${i}" data-st="${i}" value="${s}" ${p.status === s ? 'checked' : ''}>${s}</label>`).join(' ')}</td><td><small>${(p.notes || []).length} הערות · ${new Date(p.t || Date.now()).toLocaleDateString('he-IL')}</small></td><td><button class="pbtn" data-del="${i}">מחיקה</button></td></tr>`).join('') || '<tr><td class="empty">עדיין אין מהדורות</td></tr>'}</table></div>`;
   $('#edNew').onclick = () => { const n = prompt('שם המהדורה (למשל: תשובות רב האי גאון – קטע T-S 12.1)'); if (!n) return; ed.list.push({ name: n, desc: '', html: '<p>הדביקו או הקלידו כאן את הטקסט…</p>', notes: [], witnesses: ['א', 'ב'], status: 'טיוטה', t: Date.now() }); save(); go({ editor: 1, ep: ed.list.length - 1 }); };
@@ -16,7 +16,7 @@ function renderEditor(i){
   const ed = edProjects(); const p = ed.list[i]; if (!p) return renderEditorHome();
   $('#view').innerHTML = `<div class="edpage"><div class="edbar"><a href="#editor=1">‹ המהדורות</a><b>${esc(p.name)}</b>
      <button class="pbtn" id="eVar" title="שינוי נוסח למילה/קטע המסומן">⟨נ⟩ שינוי נוסח</button><button class="pbtn" id="eSrc" title="הערת מקור">⟨מ⟩ מקור</button><button class="pbtn" id="eNote" title="הערת ביאור">⟨ב⟩ ביאור</button>
-     <button class="pbtn" id="eQuote" title="זיהוי מובאות מהתנ״ך ומהמשנה">🔎 זיהוי מובאות</button><button class="pbtn" id="eImport" title="ייבוא טקסט מהספר הפתוח האחרון או מקובץ">📥 ייבוא</button><button class="pbtn" id="eWit">עדי נוסח</button><button class="pbtn pri" id="eWord">ייצוא לוורד</button></div>
+     <button class="pbtn" id="eQuote" title="זיהוי מובאות מהתנ״ך ומהמשנה">זיהוי מובאות</button><button class="pbtn" id="eImport" title="ייבוא טקסט מהספר הפתוח האחרון או מקובץ">ייבוא</button><button class="pbtn" id="eWit">עדי נוסח</button><button class="pbtn pri" id="eWord">ייצוא לוורד</button></div>
    <div class="edwrap"><div class="edtext" id="edT" contenteditable="true" spellcheck="false">${p.html}</div><div class="ednotes" id="edN"></div></div></div>`;
   const T = $('#edT');
   const saveP = () => { p.html = T.innerHTML; p.t = Date.now(); save(); };

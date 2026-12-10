@@ -10,7 +10,7 @@ function dafYomi(date){
 }
 function openStudy(){
   const dy = dafYomi(new Date()); const plans = S.plans || [];
-  const body = openPanel('📅 לימוד יומי', `<h4>דף יומי – היום</h4><div class="row"><b>${dy ? `${dy.t} ${heb(dy.daf)}` : ''}</b> <button class="pbtn pri" id="dyGo">פתח</button></div>
+  const body = openPanel('לימוד יומי', `<h4>דף יומי – היום</h4><div class="row"><b>${dy ? `${dy.t} ${heb(dy.daf)}` : ''}</b> <button class="pbtn pri" id="dyGo">פתח</button></div>
    <h4>התכניות שלי</h4>${plans.map((p, i) => { const days = Math.floor((Date.now() - p.start) / 864e5); const u = p.from + days * p.per; return `<div class="res" data-pl="${i}"><span class="rt">${esc(p.title)}</span> – היום: ${p.per > 1 ? `יחידות ${u + 1}–${u + p.per}` : `יחידה ${u + 1}`} <button class="pbtn" data-plx="${i}" style="float:left">✕</button></div>`; }).join('') || '<div class="empty">אין תכניות</div>'}
    <div class="row"><button class="pbtn" id="plAdd">＋ תכנית לימוד לספר הפתוח</button></div>
    <h4>מסלולי לימוד</h4><div class="notice" style="font-size:12px">מסלול = רשימת מקומות לשיעור או למחקר, שעוברים עליה בכפתורים "הבא/הקודם".</div>${Object.keys(S.paths || {}).map(n => `<div class="res" data-path="${esc(n)}"><span class="rt">${esc(n)}</span> (${S.paths[n].length} מקומות)</div>`).join('') || '<div class="empty">אין מסלולים</div>'}
@@ -26,7 +26,7 @@ function drawPathBar(){
   const el = $('#pathbar'); if (!el) return; const cp = S.curPath; const P = cp && (S.paths || {})[cp.n];
   if (!P || !P.length) { el.style.display = 'none'; return; }
   el.style.display = 'flex';
-  el.innerHTML = `<b>🧭 מסלול: ${esc(cp.n)}</b> <button class="pbtn" id="pbPrev">‹ הקודם</button><span>${cp.i + 1} / ${P.length}: ${esc(P[cp.i].title || '')}</span><button class="pbtn" id="pbNext">הבא ›</button><button class="pbtn" id="pbX">✕ סגור</button>`;
+  el.innerHTML = `<b>מסלול: ${esc(cp.n)}</b> <button class="pbtn" id="pbPrev">‹ הקודם</button><span>${cp.i + 1} / ${P.length}: ${esc(P[cp.i].title || '')}</span><button class="pbtn" id="pbNext">הבא ›</button><button class="pbtn" id="pbX">✕ סגור</button>`;
   $('#pbPrev').onclick = () => { if (cp.i > 0) { cp.i--; save(); go(P[cp.i].params); drawPathBar(); } };
   $('#pbNext').onclick = () => { if (cp.i < P.length - 1) { cp.i++; save(); go(P[cp.i].params); drawPathBar(); } };
   $('#pbX').onclick = () => { S.curPath = null; save(); drawPathBar(); };

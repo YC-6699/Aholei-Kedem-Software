@@ -80,11 +80,11 @@ function qkBuild(q){
     const hist = (S.history || []).slice(0, 8);
     if (hist.length) { items.push({ group: 'נקראו לאחרונה' }); for (const h of hist) items.push({ kind: 'hist', title: h.title, sub: h.label || '', run: nt => nt ? openInNewTab(h.params) : go(h.params) }); }
     const bm = (S.bookmarks || []).slice(0, 5);
-    if (bm.length) { items.push({ group: 'סימניות' }); for (const h of bm) items.push({ kind: 'bm', title: '🔖 ' + h.title, sub: h.label || '', run: nt => nt ? openInNewTab(h.params) : go(h.params) }); }
+    if (bm.length) { items.push({ group: 'סימניות' }); for (const h of bm) items.push({ kind: 'bm', title: '' + h.title, sub: h.label || '', run: nt => nt ? openInNewTab(h.params) : go(h.params) }); }
     items.push({ group: 'פעולות' });
-    items.push({ kind: 'cmd', title: '🔍 חיפוש בכל הספרייה', sub: 'Ctrl+Shift+F', run: () => go({ search: 1 }) });
-    items.push({ kind: 'cmd', title: '🧹 ניקוי כפולים', sub: 'הסתרה מהתוכנה בלבד, בלי לגעת בקבצים', run: () => go({ dups: 1 }) });
-    items.push({ kind: 'cmd', title: '⚙ מקומות הספרייה', sub: 'התיקיות שהתוכנה מציגה, ואוצריא', run: () => fxSetup() });
+    items.push({ kind: 'cmd', title: 'חיפוש בכל הספרייה', sub: 'Ctrl+Shift+F', run: () => go({ search: 1 }) });
+    items.push({ kind: 'cmd', title: 'ניקוי כפולים', sub: 'הסתרה מהתוכנה בלבד, בלי לגעת בקבצים', run: () => go({ dups: 1 }) });
+    items.push({ kind: 'cmd', title: 'מקומות הספרייה', sub: 'התיקיות שהתוכנה מציגה, ואוצריא', run: () => fxSetup() });
     return items;
   }
   const rf = qkRefTarget(q);
@@ -92,8 +92,8 @@ function qkBuild(q){
   const books = qkBooks(q);
   if (books.length) { items.push({ group: `ספרים (${books.length}${books.length >= 40 ? '+' : ''})` }); for (const f of books) items.push(book(f)); }
   items.push({ group: 'פעולות' });
-  items.push({ kind: 'cmd', title: `🔍 חיפוש "${q}" בכל הספרייה`, sub: 'עם קידומות, מלא וחסר וסיומות', run: () => { const words = q.split(/\s+/).filter(Boolean); SRCH.q = { mode: 'basic', terms: words.map(w => ({ text: w, pre: true, plene: true, suf: true })), not: '', dist: 5, order: false, notes: false, cats: (SRCH.q && SRCH.q.cats) || null }; S.lastSearch = SRCH.q; save(); SRCH.pendingRun = true; if (/search=/.test(location.hash) || (S.tabs && S.tabs[S.tabIdx] && S.tabs[S.tabIdx].params && S.tabs[S.tabIdx].params.search)) { SRCH.pendingRun = false; renderSearchPage(true); } else go({ search: 1 }); } });
-  if (!LIB.ready) items.push({ kind: 'cmd', title: '📁 פתיחת הספרייה', sub: '', run: () => addRoot() });
+  items.push({ kind: 'cmd', title: `חיפוש "${q}" בכל הספרייה`, sub: 'עם קידומות, מלא וחסר וסיומות', run: () => { const words = q.split(/\s+/).filter(Boolean); SRCH.q = { mode: 'basic', terms: words.map(w => ({ text: w, pre: true, plene: true, suf: true })), not: '', dist: 5, order: false, notes: false, cats: (SRCH.q && SRCH.q.cats) || null }; S.lastSearch = SRCH.q; save(); SRCH.pendingRun = true; if (/search=/.test(location.hash) || (S.tabs && S.tabs[S.tabIdx] && S.tabs[S.tabIdx].params && S.tabs[S.tabIdx].params.search)) { SRCH.pendingRun = false; renderSearchPage(true); } else go({ search: 1 }); } });
+  if (!LIB.ready) items.push({ kind: 'cmd', title: 'פתיחת הספרייה', sub: '', run: () => addRoot() });
   return items;
 }
 function qkDraw(){
@@ -133,5 +133,5 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K' || e.key === 'ל' || e.code === 'KeyK')) { e.preventDefault(); e.stopPropagation(); QK.open ? qkClose() : qkOpen(); }
 }, true);
 
-(function(){ const b = document.createElement('button'); b.className = 'tb'; b.id = 'bQuick'; b.title = 'פתיחה מהירה (Ctrl+K)'; b.textContent = '⚡'; b.setAttribute('aria-label', 'פתיחה מהירה'); b.onclick = qkOpen; const s = $('#bSearch'); if (s) s.parentNode.insertBefore(b, s); })();
+(function(){ const b = document.createElement('button'); b.className = 'tb'; b.id = 'bQuick'; b.title = 'פתיחה מהירה (Ctrl+K)'; b.innerHTML = ICON('command'); b.setAttribute('aria-label', 'פתיחה מהירה'); b.onclick = qkOpen; const s = $('#bSearch'); if (s) s.parentNode.insertBefore(b, s); })();
 

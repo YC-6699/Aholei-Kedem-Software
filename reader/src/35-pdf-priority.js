@@ -17,7 +17,7 @@ async function bgPause(){ // called by background loops between books
   renderBar = function(f, b, hasMG){
     rb6(f, b, hasMG);
     if (f.ext !== 'pdf' || !$('#bar') || $('#bPdfView')) return;
-    const bt = document.createElement('button'); bt.className = 'bt'; bt.id = 'bPdfView'; bt.title = 'הצגת מסמך ה־PDF המקורי, עמוד אחר עמוד'; bt.textContent = '📄 מסמך PDF';
+    const bt = document.createElement('button'); bt.className = 'bt'; bt.id = 'bPdfView'; bt.title = 'הצגת מסמך ה־PDF המקורי, עמוד אחר עמוד'; bt.textContent = 'מסמך PDF';
     bt.onclick = () => { const u = b.units[ST.unit]; const pg = u && /^\d+$/.test(String(u.val)) ? +u.val : pdfPageOfUnitTitle(u); S.pdfMode = 'pdf'; save(); ST.mode = 'pdf'; go(place({ m: 'pdf', pg: pg || 1, k: null, l: null })); };
     const t = $('#bar .title'); if (t && t.nextSibling) t.parentNode.insertBefore(bt, t.nextSibling); else $('#bar').appendChild(bt);
   };

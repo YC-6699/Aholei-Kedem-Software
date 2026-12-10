@@ -32,8 +32,8 @@ function notebook(){ S.nb = S.nb || { cur: 'מחברת ראשית', books: { 'מ
 function addClip(text, src){ const nb = notebook(); nb.books[nb.cur].push({ text, src, t: Date.now(), note: '' }); save(); toast('נוסף למחברת "' + nb.cur + '"'); }
 function openNotebook(){
   const nb = notebook(); const clips = nb.books[nb.cur];
-  const body = openPanel('📓 מחברת מחקר', `<div class="row"><select id="nbSel" style="flex:1">${Object.keys(nb.books).map(k => `<option ${k === nb.cur ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select><button class="pbtn" id="nbNew">מחברת חדשה</button></div>
-   <div class="notice">סמנו טקסט בכל ספר ← לחיצה ימנית ← "📎 הוספה למחברת". כל קטע נשמר עם המקור המדויק (כולל עמוד הדפוס, אם יש). אפשר לכתוב הערה לכל קטע, לשנות סדר, ולייצא לוורד – המקורות יוצאים כהערות שוליים.</div>
+  const body = openPanel('מחברת מחקר', `<div class="row"><select id="nbSel" style="flex:1">${Object.keys(nb.books).map(k => `<option ${k === nb.cur ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select><button class="pbtn" id="nbNew">מחברת חדשה</button></div>
+   <div class="notice">סמנו טקסט בכל ספר ← לחיצה ימנית ← "הוספה למחברת". כל קטע נשמר עם המקור המדויק (כולל עמוד הדפוס, אם יש). אפשר לכתוב הערה לכל קטע, לשנות סדר, ולייצא לוורד – המקורות יוצאים כהערות שוליים.</div>
    <div id="nbList">${clips.map((c, i) => `<div class="clip"><div class="clipsrc"><a data-go="${i}">${esc(c.src.cite)}</a><span><button class="pbtn" data-u="${i}">▲</button><button class="pbtn" data-d="${i}">▼</button><button class="pbtn" data-x="${i}">✕</button></span></div><div class="cliptxt">${esc(c.text)}</div><textarea data-n="${i}" placeholder="הערה / תרגום / ביאור…">${esc(c.note || '')}</textarea></div>`).join('') || '<div class="empty">המחברת ריקה</div>'}</div>
    <div class="row"><button class="pbtn pri" id="nbWord">ייצוא לוורד (עם הערות שוליים)</button><button class="pbtn" id="nbCopy">העתקת הכל</button><button class="pbtn" id="nbDel">מחיקת המחברת</button></div>`);
   $('#nbSel').onchange = e => { nb.cur = e.target.value; save(); openNotebook(); };
@@ -56,7 +56,7 @@ function hebYearToCE(am){ return am - 3760; }
 function hijriToCE(h){ return Math.round(h * 0.970229 + 621.5643); }
 function ceToHijri(ce){ return Math.round((ce - 621.5643) / 0.970229); }
 function openTools(){
-  const body = openPanel('🧮 כלים', `<h4>המרת שנים</h4>
+  const body = openPanel('כלים', `<h4>המרת שנים</h4>
    <div class="row"><label>שנה לבריאה</label><input id="tAM" type="number" placeholder="4750" style="width:90px"><label>או באותיות</label><input id="tAMh" placeholder='ד"תשנ' style="width:90px"></div>
    <div class="row"><label>שנה לספירה</label><input id="tCE" type="number" style="width:90px"></div>
    <div class="row"><label>שטרות (לסלבקוס)</label><input id="tSel" type="number" style="width:90px"></div>

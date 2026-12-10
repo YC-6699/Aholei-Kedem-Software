@@ -585,23 +585,23 @@ function renderHome(msg){
   $('#view').innerHTML = `<div id="welcome">
     <div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('84px')}<div><h1>@@APP_NAME@@</h1>
     <div style="color:var(--muted)">ספריית המקורות שלך — אופליין, עם מקראות גדולות וקישורים בין הספרים</div>
-    <div style="margin-top:4px"><a href="${SITE}" target="_blank">🌐 @@APP_SITE_SHORT@@</a> · <a href="#guide=1">📖 מדריך לתוכנה</a> · <a href="#search=1">🔍 חיפוש בכל הספרייה</a></div></div></div><br>
+    <div style="margin-top:4px"><a href="${SITE}" target="_blank">@@APP_SITE_SHORT@@</a> · <a href="#guide=1">מדריך לתוכנה</a> · <a href="#search=1">חיפוש בכל הספרייה</a></div></div></div><br>
     ${msg ? `<div class="notice">${esc(msg)}</div>` : ''}
     ${LIB.ready ? `<div class="notice"><b>${LIB.files.filter(f=>f.supported).length.toLocaleString()}</b> ספרים בספרייה, מתוכם <b>${LIB.files.filter(f=>f.role==='comm'||f.role==='trans').length.toLocaleString()}</b> פירושים ותרגומים ו־<b>${LIB.files.filter(f=>f.role==='version').length.toLocaleString()}</b> נוסחים מקבילים שקושרו אוטומטית.</div>` : ''}
     ${LIB.ready ? homeTilesHtml() : ''}
     <h3>התחלה מהירה</h3>
     <div class="row">${['בראשית א','שמות כ','תהלים כג','משנה ברכות א','משנה ביצה א','בבלי ביצה ב.'].map(r=>`<button class="pbtn" data-go="${r}">${r}</button>`).join('')}</div>
-    ${S.lastPlace && LIB.byPath.get(S.lastPlace.p) ? `<div class="row"><button class="big" id="hCont">▶ המשך מהמקום שבו הפסקתי: ${esc(LIB.byPath.get(S.lastPlace.p).title)}</button> <button class="big sec" id="hAdd">➕ הוספת ספרים</button> <button class="big sec" id="hNav">🧭 ניווט מהיר</button></div>` : ''}
+    ${S.lastPlace && LIB.byPath.get(S.lastPlace.p) ? `<div class="row"><button class="big" id="hCont">▶ המשך מהמקום שבו הפסקתי: ${esc(LIB.byPath.get(S.lastPlace.p).title)}</button> <button class="big sec" id="hAdd">הוספת ספרים</button> <button class="big sec" id="hNav">ניווט מהיר</button></div>` : ''}
     ${recent.length ? `<h3>נקראו לאחרונה</h3>${recent.map((h,i)=>`<div class="res" data-hist="${i}"><span class="rt">${esc(h.title)}</span> ${esc(h.label||'')}</div>`).join('')}` : ''}
     <h3>טיפים</h3>
     <ul>
       <li>הקלידו מקום בתיבה שלמעלה (למשל <b>בראשית יב ג</b>) ולחצו Enter.</li>
       <li>במקראות גדולות: לחיצה על פסוק מסמנת אותו בכל המפרשים; הכפתור <b>כל המפרשים</b> מציג בלחיצה אחת את כל הפירושים לפסוק.</li>
       <li>חיצים ← → מעבירים פרק, ↑ ↓ מעבירים פסוק. <b>/</b> קופץ לתיבת המעבר.</li>
-      <li><b>⇄ השוואה</b> מציגה שני נוסחים (או שני מפרשים) זה מול זה, וההבדלים מסומנים בצבע.</li>
-      <li>אחרי בניית אינדקס (⚙ ספרייה) החיפוש מהיר, וליד כל פסוק מופיע <b>📎 מצוטט ב…</b>.</li>
+      <li><b>השוואה</b> מציגה שני נוסחים (או שני מפרשים) זה מול זה, וההבדלים מסומנים בצבע.</li>
+      <li>אחרי בניית אינדקס (ספרייה) החיפוש מהיר, וליד כל פסוק מופיע <b>מצוטט ב…</b>.</li>
       <li>גם קובצי Word ‏(docx) ו־PDF עם טקסט מוצגים בספרייה.</li>
-      <li>להוספת חיבורים: שימו קובצי txt בפורמט אוצריא (או Word / PDF) בתוך תיקיית הספרייה ולחצו <b>⚙ ספרייה ← סריקה מחדש</b>. ספר ששמו "X על Y" או שנמצא בתיקיית "מפרשי…" יתחבר אוטומטית לספר Y.</li>
+      <li>להוספת חיבורים: שימו קובצי txt בפורמט אוצריא (או Word / PDF) בתוך תיקיית הספרייה ולחצו <b>ספרייה ← סריקה מחדש</b>. ספר ששמו "X על Y" או שנמצא בתיקיית "מפרשי…" יתחבר אוטומטית לספר Y.</li>
     </ul></div>`;
   $$('[data-go]').forEach(b => b.onclick = () => gotoRef(b.dataset.go));
   $$('[data-hist]').forEach(d => d.onclick = () => { const h = S.history[+d.dataset.hist]; go(h.params); });
@@ -655,23 +655,23 @@ function renderBar(f, b, hasMG){
     <button class="bt" id="uNext" title="הבא (←)">הבא ›</button>
     ${parsha}
     <span class="grow"></span>
-    ${hasMG ? `<button class="bt ${ST.mode==='mgv'?'on':''}" data-mode="mgv" title="פסוק מוגדל וכל המפרשים בשני טורים מתחתיו (↑ ↓ למעבר פסוק)">▤ מקראות גדולות</button>
-    <button class="bt ${ST.mode==='mg'?'on':''}" data-mode="mg" title="כל הפרק עם טורי מפרשים">▦ פרק</button>
-    <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת נוסחים ומפרשים – ההבדלים מסומנים">⇄ השוואה</button>
-    <button class="bt ${ST.mode==='verse'?'on':''}" data-mode="verse" title="פסוק אחר פסוק עם פירושיו">☰ פסוק-פסוק</button>
-    <button class="bt ${ST.mode==='plain'?'on':''}" data-mode="plain" title="טקסט בלבד">¶ טקסט</button>
-    <button class="bt" id="bComms" title="בחירת מפרשים">✔ מפרשים (${f.children.length + f.versions.length})</button>
-    <button class="bt" id="bAll" title="הצג את כל המפרשים בלחיצה אחת">★ כל המפרשים</button>` : ''}
-    <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">⇆ מקור ותרגום</button>
-    ${synInfoFor(f, b, b.units[ST.unit]) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">📜 כ״י</button>` : ''}
-    ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">↰ ${esc(parent.title)}</button>` : ''}
-    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">⇥ ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא ⇤</button>
-    <button class="bt" id="bNav" title="ניווט מהיר: ספר ← פרק ← פסוק (G)">🧭</button>
-    <button class="bt" id="bNewWin" title="פתח בלשונית חדשה">⧉</button>
-    <button class="bt" id="bToc" title="תוכן עניינים">☷ תוכן</button>
-    <button class="bt" id="bFind" title="חיפוש בספר זה">🔍 בספר</button>
-    <button class="bt" id="bMark" title="הוסף סימניה">🔖</button>
-    <button class="bt" id="bPrint" title="הדפסה">🖨</button>`;
+    ${hasMG ? `<button class="bt ${ST.mode==='mgv'?'on':''}" data-mode="mgv" title="פסוק מוגדל וכל המפרשים בשני טורים מתחתיו (↑ ↓ למעבר פסוק)">מקראות גדולות</button>
+    <button class="bt ${ST.mode==='mg'?'on':''}" data-mode="mg" title="כל הפרק עם טורי מפרשים">פרק</button>
+    <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת נוסחים ומפרשים – ההבדלים מסומנים">השוואה</button>
+    <button class="bt ${ST.mode==='verse'?'on':''}" data-mode="verse" title="פסוק אחר פסוק עם פירושיו">פסוק-פסוק</button>
+    <button class="bt ${ST.mode==='plain'?'on':''}" data-mode="plain" title="טקסט בלבד">טקסט</button>
+    <button class="bt" id="bComms" title="בחירת מפרשים">מפרשים (${f.children.length + f.versions.length})</button>
+    <button class="bt" id="bAll" title="הצג את כל המפרשים בלחיצה אחת">כל המפרשים</button>` : ''}
+    <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
+    ${synInfoFor(f, b, b.units[ST.unit]) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
+    ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
+    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא ⇤</button>
+    <button class="bt" id="bNav" title="ניווט מהיר: ספר ← פרק ← פסוק (G)">${ICON('compass')}</button>
+    <button class="bt" id="bNewWin" title="פתח בלשונית חדשה">${ICON('plus')}</button>
+    <button class="bt" id="bToc" title="תוכן עניינים">תוכן</button>
+    <button class="bt" id="bFind" title="חיפוש בספר זה">בספר</button>
+    <button class="bt" id="bMark" title="הוסף סימניה">${ICON('bookmark')}</button>
+    <button class="bt" id="bPrint" title="הדפסה">${ICON('printer')}</button>`;
   $('#view').innerHTML = ''; $('#view').appendChild(bar);
   const c = document.createElement('div'); c.id = 'content'; $('#view').appendChild(c);
   $('#selUnit').onchange = e => go(place({ u: +e.target.value, k: null }));
@@ -729,7 +729,7 @@ async function renderMG(f, b, token){
       boxes.forEach((h, i) => (i % 3 === 0 ? R : i % 3 === 1 ? L : B).push(h));
       content.innerHTML = `<div class="mg around"><div class="mgcol">${R.join('')}</div><div class="mgcol">${baseDiv}${B.join('')}</div><div class="mgcol">${L.join('')}</div></div>`;
     } else {
-      content.innerHTML = baseDiv + (kids.length ? `<div class="mg">${boxes.join('')}</div>` : `<div class="notice">לא נבחרו מפרשים. לחצו על <b>✔ מפרשים</b> או <b>★ כל המפרשים</b>.</div>`);
+      content.innerHTML = baseDiv + (kids.length ? `<div class="mg">${boxes.join('')}</div>` : `<div class="notice">לא נבחרו מפרשים. לחצו על <b>מפרשים</b> או <b>כל המפרשים</b>.</div>`);
     }
     wireBase(f, b);
     $$('.box').forEach(box => {
@@ -811,7 +811,7 @@ function selectKey(k, user, scrollBase){
   if (vs[0] && S.vtools) {
     const t = document.createElement('span'); t.className = 'vtools';
     const bb = CACHE.get(ST.bookId); const ee = bb && bb.E[+vs[0].dataset.i]; const nr = bb ? refsFor(LIB.files[ST.bookId], bb, ee).length : 0;
-    t.innerHTML = `<button data-a="all">★ כל המפרשים</button>${nr ? `<button data-a="src">📎 מצוטט ב־${nr}</button>` : ''}<button data-a="copy">העתק</button><button data-a="bm">סימניה</button>`;
+    t.innerHTML = `<button data-a="all">כל המפרשים</button>${nr ? `<button data-a="src">מצוטט ב־${nr}</button>` : ''}<button data-a="copy">העתק</button><button data-a="bm">סימניה</button>`;
     vs[0].appendChild(t);
     t.onclick = ev => { const a = ev.target.dataset.a; ev.stopPropagation(); if (a === 'all') openVerseComms(); else if (a === 'src') openSources(LIB.files[ST.bookId], bb, ee); else if (a === 'copy') copyVerse(vs[0]); else if (a === 'bm') addBookmark(); };
   }
@@ -945,8 +945,8 @@ function addBookmark(){
 }
 function openBookmarks(){
   const bm = S.bookmarks || [], hi = S.history || [];
-  const body = openPanel('סימניות והיסטוריה', `<h4>סימניות</h4>${bm.length ? bm.map((x, i) => `<div class="res" data-b="${i}"><span class="rt">${esc(x.title)}</span> ${esc(x.label || '')} <button class="pbtn" data-del="${i}" style="float:left;font-size:11px">מחק</button></div>`).join('') : '<div class="empty">אין סימניות עדיין (כפתור 🔖 בסרגל הספר)</div>'}
-   <h4 style="margin-top:16px">הערות והדגשות אישיות</h4>${Object.entries(S.notes || {}).flatMap(([p, o]) => Object.entries(o).flatMap(([k, arr]) => arr.map(m => ({ p, k, m })))).sort((a, b) => b.m.t - a.m.t).slice(0, 200).map(x => `<div class="res" data-np="${esc(x.p)}" data-nk="${esc(x.k)}"><span class="rt">${esc((LIB.byPath.get(x.p) || { title: x.p }).title)} ${esc(x.k.replace('#', ':'))}</span> ${x.m.note ? '📝 ' + esc(x.m.note.slice(0, 120)) : `<mark style="background:${x.m.color}">${esc(x.m.text.slice(0, 80))}</mark>`}</div>`).join('') || '<div class="empty">אין עדיין (סמנו טקסט ולחצו לחיצה ימנית)</div>'}
+  const body = openPanel('סימניות והיסטוריה', `<h4>סימניות</h4>${bm.length ? bm.map((x, i) => `<div class="res" data-b="${i}"><span class="rt">${esc(x.title)}</span> ${esc(x.label || '')} <button class="pbtn" data-del="${i}" style="float:left;font-size:11px">מחק</button></div>`).join('') : '<div class="empty">אין סימניות עדיין (כפתור בסרגל הספר)</div>'}
+   <h4 style="margin-top:16px">הערות והדגשות אישיות</h4>${Object.entries(S.notes || {}).flatMap(([p, o]) => Object.entries(o).flatMap(([k, arr]) => arr.map(m => ({ p, k, m })))).sort((a, b) => b.m.t - a.m.t).slice(0, 200).map(x => `<div class="res" data-np="${esc(x.p)}" data-nk="${esc(x.k)}"><span class="rt">${esc((LIB.byPath.get(x.p) || { title: x.p }).title)} ${esc(x.k.replace('#', ':'))}</span> ${x.m.note ? '' + esc(x.m.note.slice(0, 120)) : `<mark style="background:${x.m.color}">${esc(x.m.text.slice(0, 80))}</mark>`}</div>`).join('') || '<div class="empty">אין עדיין (סמנו טקסט ולחצו לחיצה ימנית)</div>'}
    <h4 style="margin-top:16px">היסטוריה</h4>${hi.map((x, i) => `<div class="res" data-h="${i}"><span class="rt">${esc(x.title)}</span> ${esc(x.label || '')}</div>`).join('') || '<div class="empty">ריק</div>'}
    <div class="row"><button class="pbtn" id="bmExp">ייצוא סימניות</button><button class="pbtn" id="hiClr">ניקוי היסטוריה</button></div>`);
   $$('[data-b]', body).forEach(d => d.onclick = ev => { if (ev.target.dataset.del) return; go(bm[+d.dataset.b].params); });
@@ -1010,15 +1010,15 @@ $('#dirpick').onchange = async e => {
 function openLibSettings(){
   const body = openPanel('תיקיות הספרייה', `
     <div class="notice">הספרייה נקראת ישירות מהתיקיות במחשב שלך. כדי להוסיף חיבורים: העתיקו קובצי txt (בפורמט אוצריא: &lt;h1&gt; לשם הספר, &lt;h2&gt;/&lt;h3&gt; לפרקים ולפסוקים) לתוך אחת התיקיות ולחצו "סריקה מחדש". קובץ בשם "X על Y", או קובץ בתוך תיקייה ששמה מתחיל ב"מפרשי…"/"פרשני…"/"תרגומים", מתקשר אוטומטית לספר Y.</div>
-    ${LIB.roots.map((r, i) => `<div class="res">${r.handle && r.handle.kind === 'file' || r.dbFile ? '🗄' : '📁'} ${esc(r.name)} ${r.handle ? '' : '<small>(נטענה באופן זמני)</small>'} <button class="pbtn" data-rm="${i}" style="float:left">הסר</button></div>`).join('') || '<div class="empty">אין תיקיות</div>'}
-    <div class="row"><button class="pbtn pri" id="lsFixed">⚙ מקומות הספרייה</button><button class="pbtn" id="lsDups">🧹 ניקוי כפולים</button></div>
-    <div class="row"><button class="pbtn" id="lsAdd">➕ הוספת תיקייה נוספת</button><button class="pbtn" id="lsAddDb">🗄 הוספת מאגר אוצריא (‎.db‎)</button><button class="pbtn" id="lsRescan">⟳ סריקה מחדש</button></div>
+    ${LIB.roots.map((r, i) => `<div class="res">${r.handle && r.handle.kind === 'file' || r.dbFile ? '' : ''} ${esc(r.name)} ${r.handle ? '' : '<small>(נטענה באופן זמני)</small>'} <button class="pbtn" data-rm="${i}" style="float:left">הסר</button></div>`).join('') || '<div class="empty">אין תיקיות</div>'}
+    <div class="row"><button class="pbtn pri" id="lsFixed">מקומות הספרייה</button><button class="pbtn" id="lsDups">ניקוי כפולים</button></div>
+    <div class="row"><button class="pbtn" id="lsAdd">הוספת תיקייה נוספת</button><button class="pbtn" id="lsAddDb">הוספת מאגר אוצריא (‎.db‎)</button><button class="pbtn" id="lsRescan">⟳ סריקה מחדש</button></div>
     <h4>תיקיית קליטה (קליטה אוטומטית)</h4>
     <div class="notice">סמנו תיקייה אחת או יותר. כל קובץ שיועתק אליהן (טקסט, Word, PDF…) ייקלט לבד, ישויך למאגר ויתווסף לאינדקס – בלי לחיצה נוספת. הבדיקה נעשית כל ${S.watchSec || 20} שניות כשהתוכנה פתוחה. מומלץ ליצור תיקייה קטנה ייעודית (למשל "קליטה") ולהוסיף אותה כתיקייה בספרייה.</div>
-    ${LIB.roots.filter(r => r.handle && r.handle.kind !== 'file').map(r => `<label class="chk"><input type="checkbox" data-watch="${esc(r.name)}" ${(S.watch || []).includes(r.name) ? 'checked' : ''}> 📁 ${esc(r.name)}</label>`).join('') || '<div class="empty">אין תיקיות שנבחרו מהמחשב</div>'}
+    ${LIB.roots.filter(r => r.handle && r.handle.kind !== 'file').map(r => `<label class="chk"><input type="checkbox" data-watch="${esc(r.name)}" ${(S.watch || []).includes(r.name) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('') || '<div class="empty">אין תיקיות שנבחרו מהמחשב</div>'}
     <label class="chk"><input type="checkbox" id="lsAutoIdx" ${S.autoIndex ? 'checked' : ''}> לאנדקס אוטומטית כל ספר חדש או שהשתנה</label>
     <h4>אינדקס חיפוש ומקורות מצטטים</h4>
-    <div class="notice">האינדקס מאיץ מאוד את החיפוש בכל הספרייה ומאפשר לראות ליד כל פסוק <b>"📎 מצוטט ב…"</b> – כל המקומות בספרייה שמפנים אליו. בנייה ראשונה לוקחת כמה דקות (אפשר להמשיך לקרוא בינתיים); אחר כך מתעדכנים רק ספרים חדשים או שהשתנו.<br>מצב: <b>${INDEX.ready ? `מוכן (${INDEX.blooms.size.toLocaleString()} ספרים${INDEX.stale ? `, ${INDEX.stale} ממתינים לעדכון` : ''})` : 'לא נבנה'}</b> <span id="idxProg"></span></div>
+    <div class="notice">האינדקס מאיץ מאוד את החיפוש בכל הספרייה ומאפשר לראות ליד כל פסוק <b>"מצוטט ב…"</b> – כל המקומות בספרייה שמפנים אליו. בנייה ראשונה לוקחת כמה דקות (אפשר להמשיך לקרוא בינתיים); אחר כך מתעדכנים רק ספרים חדשים או שהשתנו.<br>מצב: <b>${INDEX.ready ? `מוכן (${INDEX.blooms.size.toLocaleString()} ספרים${INDEX.stale ? `, ${INDEX.stale} ממתינים לעדכון` : ''})` : 'לא נבנה'}</b> <span id="idxProg"></span></div>
     <div class="row"><button class="pbtn pri" id="lsIdx">${INDEX.building ? 'עצור בנייה' : INDEX.ready ? 'עדכון האינדקס' : 'בניית אינדקס'}</button><button class="pbtn" id="lsIdxRe">בנייה מחדש מאפס</button></div>
     <h4>הפעלה כאפליקציה</h4>
     <div class="notice">לפתיחה בחלון נפרד בלי סרגלי דפדפן: הריצו פעם אחת את הקובץ <b>"התקנת @@APP_NAME@@.bat"</b> שנמצא ליד הקובץ הזה. הוא יוצר קיצור דרך בשולחן העבודה ובתפריט התחל, עם סמל משלו.</div>
@@ -1049,7 +1049,7 @@ function openLinks(){
     if (q) list = list.filter(f => norm(f.path).includes(q) || norm(f.title).includes(q));
     list = list.slice(0, 150);
     $('#lkl').innerHTML = mode === 'bases' ? list.map(f => `<div class="res" data-open="${f.id}"><span class="rt">${esc(f.title)}</span> – ${f.children.length} פירושים, ${f.versions.length} נוסחים</div>`).join('')
-      : `<table class="links">${list.map(f => `<tr><td><b>${esc(f.title)}</b><br><small style="color:var(--muted)">${esc(f.path)}</small><br>${f.target != null ? `↰ ${esc(LIB.files[f.target].title)} · <i>${esc(f.label)}</i> · ${f.role === 'version' ? 'נוסח' : f.role === 'trans' ? 'תרגום' : 'פירוש'}` : '<span style="color:var(--muted)">לא מקושר</span>'}</td><td style="width:60px"><button class="pbtn" data-edit="${f.id}">ערוך</button></td></tr>`).join('')}</table>`;
+      : `<table class="links">${list.map(f => `<tr><td><b>${esc(f.title)}</b><br><small style="color:var(--muted)">${esc(f.path)}</small><br>${f.target != null ? `${esc(LIB.files[f.target].title)} · <i>${esc(f.label)}</i> · ${f.role === 'version' ? 'נוסח' : f.role === 'trans' ? 'תרגום' : 'פירוש'}` : '<span style="color:var(--muted)">לא מקושר</span>'}</td><td style="width:60px"><button class="pbtn" data-edit="${f.id}">ערוך</button></td></tr>`).join('')}</table>`;
     $$('[data-open]', body).forEach(d => d.onclick = () => go({ p: LIB.files[+d.dataset.open].path }));
     $$('[data-edit]', body).forEach(b => b.onclick = () => editLink(LIB.files[+b.dataset.edit], b.closest('td').previousElementSibling));
   };
@@ -1094,7 +1094,7 @@ function openSearch(scope){
     <label class="chk"><input type="checkbox" id="sim" checked> התעלם מניקוד וטעמים</label>
     <label class="chk"><input type="checkbox" id="swh"> מילה שלמה</label>
     <label class="chk"><input type="checkbox" id="srx"> ביטוי רגולרי (מתקדם)</label>
-    <label class="chk"><input type="checkbox" id="sidx" ${S.useIndex ? 'checked' : ''} ${INDEX.ready ? '' : 'disabled'}> חיפוש מהיר באינדקס ${INDEX.ready ? '<small>(מילים שלמות, כולל אותיות השימוש)</small>' : '<small>(האינדקס עוד לא נבנה – ⚙ ספרייה)</small>'}</label>
+    <label class="chk"><input type="checkbox" id="sidx" ${S.useIndex ? 'checked' : ''} ${INDEX.ready ? '' : 'disabled'}> חיפוש מהיר באינדקס ${INDEX.ready ? '<small>(מילים שלמות, כולל אותיות השימוש)</small>' : '<small>(האינדקס עוד לא נבנה – ספרייה)</small>'}</label>
     <div id="sstat" style="color:var(--muted);font-size:12px;margin:6px 0"></div><div id="sres"></div>`);
   if (!SEARCH.folder && f) SEARCH.folder = f.dirs.join('/');
   $('#sq').focus();
@@ -1196,7 +1196,7 @@ $('#tree').onclick = e => {
   const d = e.target.closest('[data-dir]');
   if (d) { const p = d.dataset.dir; openDirs.has(p) ? openDirs.delete(p) : openDirs.add(p); localStorage.setItem('ok-open', JSON.stringify([...openDirs])); SEARCH.folder = p; drawTree(); return; }
   const fl = e.target.closest('[data-file]');
-  if (fl) { const f = LIB.files[+fl.dataset.file]; if (!f.supported) { toast(f.synKey ? 'זהו קובץ סינופסיס – הוא מוצג בכפתור 📜 כ״י בתוך הספר עצמו' : 'סוג הקובץ אינו נתמך'); return; } ST.hl = null; if (e.ctrlKey || e.metaKey) openInNewTab({ p: f.path }); else go({ p: f.path }); }
+  if (fl) { const f = LIB.files[+fl.dataset.file]; if (!f.supported) { toast(f.synKey ? 'זהו קובץ סינופסיס – הוא מוצג בכפתור כ״י בתוך הספר עצמו' : 'סוג הקובץ אינו נתמך'); return; } ST.hl = null; if (e.ctrlKey || e.metaKey) openInNewTab({ p: f.path }); else go({ p: f.path }); }
 };
 $$('#libmode [data-tm]').forEach(b => b.onclick = () => { S.treeMode = b.dataset.tm; save(); drawTree(); });
 $('#libCats').onclick = () => LIB.ready && openCatManager();

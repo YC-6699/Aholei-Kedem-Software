@@ -247,7 +247,7 @@ renderHome = function(msg){
   const last = S.lastPlace && LIB.byPath.get(S.lastPlace.p);
   const recent = (S.history || []).slice(0, 8);
   $('#view').innerHTML = `<div id="home5">
-    <div class="hh">${LOGO_IMG('54px')}<h1>אהלי קדם</h1><span class="grow"></span>
+    <div class="hh">${LOGO_IMG('54px')}<h1>@@APP_NAME@@</h1><span class="grow"></span>
       ${last ? `<button class="big" id="hCont">▶ המשך: ${esc(last.title)}</button>` : ''}</div>
     ${msg ? `<div class="notice">${esc(msg)}</div>` : ''}
     ${LIB.ready ? `<div class="grid5">${chrono.map(tile).join('')}</div>${topic.length ? `<h3>לפי נושא</h3><div class="grid5">${topic.map(tile).join('')}</div>` : ''}` : '<div class="loading">טוען את הספרייה…</div>'}
@@ -691,7 +691,7 @@ function openSettings5(){
     <button data-s="bm"><b>🔖 סימניות והיסטוריה</b><small>מקומות שמורים והערות אישיות</small></button>
     ${DESK ? `<button data-s="files"><b>🔎 חיפוש בקובצי Word ו־PDF</b><small>חלון החיפוש המלא בכל הקבצים שבתיקיות</small></button>` : ''}
     ${DESK && DESK.T ? `<button data-s="update"><b>⬇ עדכון התוכנה</b><small>בדיקה אם יצאה גרסה חדשה, והתקנה בלחיצה</small></button>` : ''}
-    <button data-s="site"><b>🌐 אתר אהלי קדם</b><small>aholeikedem.org</small></button>
+    <button data-s="site"><b>🌐 אתר @@APP_NAME@@</b><small>@@APP_SITE_SHORT@@</small></button>
     <button data-s="help"><b>⌨ קיצורי מקלדת</b><small>כל הקיצורים במקום אחד</small></button>
     <button data-s="wipe" class="danger"><b>🗑 מחיקת האינדקס והספרים מהתוכנה</b><small>הקבצים במחשב לא נמחקים ולא משתנים</small></button>
   </div>`);

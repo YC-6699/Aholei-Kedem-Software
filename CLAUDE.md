@@ -4,6 +4,8 @@ The owner of this repository (ידידיה, GitHub `YC-6699`) writes in Hebrew; 
 
 **The program is general software, not one person's tool.** Nothing in it may depend on one computer: no fixed paths, no user names, no private folder names. Every place the program reads from is chosen by the user in the program and kept in its settings.
 
+**The program's name is defined once, in `app.json`** (`name` Hebrew, `nameEn` English, `site`). Never write the name in code or UI text: in `reader/` and `ui/` write `@@APP_NAME@@` / `@@APP_NAME_EN@@` / `@@APP_SITE@@` / `@@APP_SITE_SHORT@@` (filled in at build time), in Rust use `env!("OK_APP_NAME")`. After changing `app.json` run `node scripts/apply-name.mjs` (updates `src-tauri/tauri.conf.json`) and commit. Internal ids are NOT the name and must never change, or users lose their settings: `identifier` (`org.aholeikedem.search`), `mainBinaryName`, the crate name, the `ohalei-kedem*` localStorage / IndexedDB keys. Changing `nameEn` changes the Windows installation folder and uninstall entry, so an installed copy under the old name stays beside the new one until the user removes it.
+
 ## What this is
 A Windows desktop app (Tauri 2) for Torah study and research, with two windows:
 1. **main – the reader "אהלי קדם"** (built from `reader/` into `ui/public/index.html`, ~2.8MB single page): library tree by categories (סדר הדורות / על התורה style) or by folders, מקראות גדולות view, commentaries and Otzaria links, toolbars, search in books, notebook, bookmarks, duplicates tool, Ctrl+K quick open.
@@ -32,6 +34,6 @@ The program must NEVER modify, move or delete the user's files. Duplicates are h
 - `.github/workflows/build.yml` – every push / pull request: engine tests, browser tests, and a Windows build without an installer. Nothing is published.
 - `.github/workflows/release.yml` – started by hand only (Actions → release → Run workflow → version + notes). Sets the version (`scripts/set-version.mjs`), builds and signs the NSIS installer, and publishes release `v<version>` with the installer and `latest.json` (`scripts/release-files.mjs`).
 - In-app update: `tauri-plugin-updater` reads `releases/latest/download/latest.json` of this repository (`src-tauri/tauri.conf.json` → `plugins.updater`). The public key is in that file; the private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY` (no password). If the key is ever replaced, installed copies can no longer update, so never regenerate it.
-- Keep `productName` / `identifier` unchanged so installs upgrade in place and keep their settings.
+- Keep `identifier` unchanged so installs keep their settings. `productName` comes from `app.json` (see above).
 - Local installer for a quick check: `build.ps1` (unsigned for updates, see README).
 - Test before pushing: `cargo test -p okcore`, `cd ui && npm run build && npm run e2e`.

@@ -76,7 +76,7 @@ async function fxStart(){
   await fxOpenLibrary(); fxOpened();
 }
 function fxWelcomeBack(need){
-  $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>אהלי קדם</h1><div style="color:var(--muted)">הספרייה שלך</div></div></div>
+  $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>@@APP_NAME@@</h1><div style="color:var(--muted)">הספרייה שלך</div></div></div>
    <p>הדפדפן מבקש אישור לקרוא את מקומות הספרייה. לחיצה אחת פותחת את כולם:</p>
    <ul>${need.map(h => `<li>${h.kind === 'file' ? '🗄' : '📁'} ${esc(h.name)}</li>`).join('')}</ul>
    <button class="big" id="fxOpen">📚 פתיחת הספרייה</button>
@@ -90,7 +90,7 @@ function fxSetup(){
   const first = !LIB.ready;
   const dirRows = FX.dirs.map((h, i) => `<tr><td>📁 <b>${esc(h.name)}</b>${h.path ? `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>` : ''}</td><td><button class="pbtn" data-fxrm="${i}">הסרה</button></td></tr>`).join('');
   const otzRows = FIXED.map(s => { const h = FX.handles[s.key]; return `<tr><td>${s.kind === 'file' ? '🗄' : '📁'} <b>${esc(s.label)}</b><br><small>${h ? `<bdi dir="ltr">${esc(fxWhere(h))}</bdi>` : esc(s.hint)}</small></td><td>${h ? `<button class="pbtn" data-fx="${s.key}">שינוי</button> <button class="pbtn" data-fxoff="${s.key}">הסרה</button>` : `<button class="pbtn" data-fx="${s.key}">בחירה</button>`}</td></tr>`; }).join('');
-  $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>${first ? 'ברוכים הבאים לאהלי קדם' : 'מקומות הספרייה'}</h1><div style="color:var(--muted)">בחירת התיקיות שבהן נמצאים הספרים שלך</div></div></div>
+  $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>${first ? 'ברוכים הבאים ל@@APP_NAME@@' : 'מקומות הספרייה'}</h1><div style="color:var(--muted)">בחירת התיקיות שבהן נמצאים הספרים שלך</div></div></div>
    <p>התוכנה מציגה את הספרים והמסמכים <b>מהמחשב שלך</b>: קובצי טקסט, Word ו־PDF. בחרו תיקייה אחת או יותר; אפשר להוסיף ולהסיר תיקיות בכל עת.</p>
    <div class="notice">התוכנה רק <b>קוראת</b> מהתיקיות – היא לא משנה, לא מוחקת ולא מזיזה שום קובץ.</div>
    <h3>התיקיות שלי</h3>

@@ -32,6 +32,9 @@ jobs:
         with:
           workspaces: ". -> target"
 
+      - name: Apply the program's name (app.json)
+        run: node scripts/apply-name.mjs
+
       - name: Build the user interface
         working-directory: ui
         run: |

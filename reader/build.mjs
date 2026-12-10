@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { fillName } from '../scripts/apply-name.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = p => readFileSync(join(here, p), 'utf8').replace(/\r\n/g, '\n');
@@ -27,5 +28,6 @@ for (const [k, v] of Object.entries(fill)) {
   if (html.split(mark).length !== 2) { console.error('shell.html must contain ' + mark + ' exactly once'); process.exit(1); }
   html = html.split(mark).join(v);
 }
+html = fillName(html); // the program's name comes from app.json
 if (!process.argv.includes('--check')) writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
 console.log(`reader: ${parts.length} parts, ${(html.length / 1048576).toFixed(1)} MB` + (process.argv.includes('--check') ? ' (checked only)' : ' -> ui/public/index.html'));

@@ -17,7 +17,7 @@ function updBanner(u){
   if ($('#updBar') || S.updSkip === u.version) return;
   const d = document.createElement('div'); d.id = 'updBar'; d.setAttribute('role', 'status');
   d.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99998;max-width:720px;background:var(--paper);color:var(--ink);border:1px solid var(--gold);border-radius:10px;padding:10px 14px;box-shadow:0 6px 22px rgba(0,0,0,.22);font-size:15px;display:flex;gap:10px;align-items:center;direction:rtl';
-  d.innerHTML = `<span>⬇ יצאה גרסה חדשה של אהלי קדם: <b>${esc(u.version)}</b> <small style="color:var(--muted)">(מותקנת: ${esc(u.current)})</small></span><button class="pbtn pri" id="updNow">עדכון עכשיו</button><button class="pbtn" id="updWhat">מה חדש?</button><button class="pbtn" id="updLater">אחר כך</button>`;
+  d.innerHTML = `<span>⬇ יצאה גרסה חדשה של @@APP_NAME@@: <b>${esc(u.version)}</b> <small style="color:var(--muted)">(מותקנת: ${esc(u.current)})</small></span><button class="pbtn pri" id="updNow">עדכון עכשיו</button><button class="pbtn" id="updWhat">מה חדש?</button><button class="pbtn" id="updLater">אחר כך</button>`;
   document.body.appendChild(d);
   $('#updNow').onclick = () => { d.remove(); openUpdatePanel(true); };
   $('#updWhat').onclick = () => { d.remove(); openUpdatePanel(); };

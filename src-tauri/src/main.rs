@@ -44,7 +44,7 @@ async fn open_search(app: tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
     tauri::WebviewWindowBuilder::new(&app, "search", tauri::WebviewUrl::App("search.html".into()))
-        .title("אהלי קדם – חיפוש בקבצים")
+        .title(concat!(env!("OK_APP_NAME"), " – חיפוש בקבצים"))
         .inner_size(1300.0, 840.0)
         .min_inner_size(900.0, 560.0)
         .disable_drag_drop_handler()

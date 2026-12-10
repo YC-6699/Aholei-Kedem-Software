@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.3.0",
   "type": "module",
-  "scripts": { "build": "vite build", "dev": "vite" },
+  "scripts": { "reader": "node ../reader/build.mjs", "prebuild": "node ../reader/build.mjs", "build": "vite build", "predev": "node ../reader/build.mjs", "dev": "vite" },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",

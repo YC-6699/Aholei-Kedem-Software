@@ -1,4 +1,3 @@
-
 /* =====================================================================
    חלוקה פנימית לפי סדר "על התורה" (רק בתוכנה – הקבצים לא זזים).
    התיקייה "מכון תורת הגאונים" מוצגת כמו שהיא, בלי חלוקה מחדש.
@@ -44,3 +43,8 @@ function drawCatTree(){
 }
 // the order of the categories changed: start from the new order once (hidden flags and the user's own assignments are kept)
 if (S.catsV !== 2) { const hid = new Set((S.cats || []).filter(c => c.hidden).map(c => c.name)); S.cats = CAT_DEFAULT.map(n => ({ name: n, hidden: hid.has(n) || undefined })); S.catsV = 2; save(); }
+
+// test hook: load a list of File objects as a library root
+window.__OK_loadFiles = async (name, files) => { LIB.roots = [{ name, files }]; await scanLibrary(); afterScan(); };
+window.__OK = { LIB, ST, S, CACHE, loadBook, mapOnto, parseHeading, norm, gem, heb };
+

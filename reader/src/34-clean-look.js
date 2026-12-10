@@ -1,4 +1,3 @@
-
 /* =====================================================================
    מראה נקי בסגנון "על התורה": חלונות במרכז המסך, בחירת טקסט,
    שלוש תצוגות (מקראות גדולות / חלונית כפולה / פרשן אחד),
@@ -762,3 +761,4 @@ $('#bNavTop').textContent = '🧭 בחירת טקסט';
 $('#bNavTop').onclick = () => openNavigator();
 window.addEventListener('hashchange', closePops);
 openView = (function(ov){ return function(){ ov(); const sel = $('#panelbody [data-s="fnMode"]'); if (sel && !sel.querySelector('option[value=pane]')) { sel.insertAdjacentHTML('afterbegin', `<option value="pane" ${S.fnMode === 'pane' ? 'selected' : ''}>בתחתית כל טקסט, עם גלילה נפרדת (כמו על התורה)</option>`); if (S.fnMode === 'pane') sel.value = 'pane'; } }; })(openView);
+

@@ -13,6 +13,10 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// The program's version, set by the app before the engine opens. A marker left by another
+/// version means the program was closed to be updated, not that it crashed.
+pub static APP_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 pub struct Guard {
     dir: PathBuf,
     /// requests from the window that are running now (for the "ipc" activity file)
@@ -42,8 +46,15 @@ impl Guard {
 
     /// Called once at start: reads the notes of an abnormal end, then starts a new run.
     pub fn start(&self) -> Crash {
+        self.start_as(APP_VERSION.get().map(String::as_str).unwrap_or(""))
+    }
+
+    fn start_as(&self, ver: &str) -> Crash {
         let marker = self.dir.join("running.marker");
-        let mut c = Crash { happened: marker.exists(), items: vec![] };
+        let left = std::fs::read_to_string(&marker).ok();
+        // "pid time version": a marker of another version (or of one that did not write it) was left by an update
+        let updated = !ver.is_empty() && left.as_deref().map(|t| t.split_whitespace().nth(2) != Some(ver)).unwrap_or(false);
+        let mut c = Crash { happened: left.is_some() && !updated, items: vec![] };
         // panics written to crash.log during the run that ended abnormally
         if c.happened {
             let since: u64 = std::fs::read_to_string(&marker).ok().and_then(|t| t.split_whitespace().nth(1).and_then(|x| x.parse().ok())).unwrap_or(0);
@@ -72,7 +83,7 @@ impl Guard {
             }
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let _ = std::fs::write(&marker, format!("{} {now}", std::process::id()));
+        let _ = std::fs::write(&marker, format!("{} {now} {ver}", std::process::id()));
         c
     }
 
@@ -208,5 +219,18 @@ mod tests {
         g2.stop();
         let c3 = Guard::new(t.path()).start();
         assert!(!c3.happened && c3.items.is_empty());
+    }
+
+    #[test]
+    fn an_update_is_not_a_crash() {
+        let d = tempfile::tempdir().unwrap();
+        // left by an older version, which the installer closed
+        std::fs::write(d.path().join("running.marker"), "123 456").unwrap();
+        std::fs::write(d.path().join("activity-index.txt"), "x.pdf\n").unwrap();
+        let c = Guard::new(d.path()).start_as("9.9.9");
+        assert!(!c.happened);
+        // left by this version: it really ended in the middle
+        let c = Guard::new(d.path()).start_as("9.9.9");
+        assert!(c.happened);
     }
 }

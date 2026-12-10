@@ -1,10 +1,11 @@
 // After `tauri build`: collects what a release publishes into ./release
-//   ohalei-kedem_<version>_x64-setup.exe   the installer (also what the in-app update downloads)
+//   <name>_<version>_x64-setup.exe        the installer (also what the in-app update downloads)
 //   latest.json                            what the program reads to know that a new version exists
 // Usage: node scripts/release-files.mjs <owner/repo> [notes]
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appInfo } from './apply-name.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = process.argv[2];
@@ -18,7 +19,7 @@ if (!exe) { console.error(`No installer of version ${version} in ${dir}: ${files
 if (!files.includes(exe + '.sig')) { console.error('The installer was not signed (no .sig file). Is the TAURI_SIGNING_PRIVATE_KEY secret set?'); process.exit(1); }
 const out = join(root, 'release'); mkdirSync(out, { recursive: true });
 // a name without spaces or Hebrew, so that the download address is exactly the file name
-const name = `ohalei-kedem_${version}_x64-setup.exe`;
+const name = `${appInfo().slug}_${version}_x64-setup.exe`;
 copyFileSync(join(dir, exe), join(out, name));
 const latest = {
   version,

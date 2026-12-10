@@ -3,6 +3,7 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
+node scripts/apply-name.mjs
 Write-Host '1/3  בונה את הממשק...' -ForegroundColor Cyan
 Push-Location ui
 npm ci

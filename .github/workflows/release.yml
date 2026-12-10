@@ -46,6 +46,9 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: node scripts/set-version.mjs "$env:VERSION"
 
+      - name: Apply the program's name (app.json)
+        run: node scripts/apply-name.mjs
+
       - name: Build the user interface
         working-directory: ui
         run: |
@@ -71,6 +74,11 @@ jobs:
           npm install -g @tauri-apps/cli@2.13.0
           tauri build
 
+      - name: Read the program's name
+        id: app
+        shell: bash
+        run: echo "name=$(node -p "require('./app.json').name")" >> "$GITHUB_OUTPUT"
+
       - name: Collect the release files
         env:
           NOTES: ${{ inputs.notes }}
@@ -81,11 +89,11 @@ jobs:
         with:
           tag_name: v${{ inputs.version }}
           target_commitish: ${{ github.sha }}
-          name: אהלי קדם ${{ inputs.version }}
+          name: ${{ steps.app.outputs.name }} ${{ inputs.version }}
           body: |
             ${{ inputs.notes }}
 
-            להתקנה ראשונה: מורידים את `ohalei-kedem_${{ inputs.version }}_x64-setup.exe` ומריצים (בלי הרשאות מנהל).
+            להתקנה ראשונה: מורידים את קובץ ה-setup.exe שלמטה ומריצים (בלי הרשאות מנהל).
             מי שהתוכנה כבר מותקנת אצלו מקבל הודעה בתוך התוכנה ומתעדכן בלחיצה.
           files: |
             release/*.exe

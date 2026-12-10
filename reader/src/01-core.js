@@ -1,6 +1,6 @@
 "use strict";
 /* =====================================================================
-   אהלי קדם — קורא ספרים אופליין לספריית טקסטים בפורמט אוצריא
+   @@APP_NAME@@ — קורא ספרים אופליין לספריית טקסטים בפורמט אוצריא
    קובץ יחיד; אין צורך באינטרנט. נבדק בכרום ובאדג'.
    ===================================================================== */
 const $ = (s, r = document) => r.querySelector(s);
@@ -583,9 +583,9 @@ function renderHome(msg){
   markTree(); setTimeout(syncTab, 0);
   const recent = (S.history || []).slice(0, 12);
   $('#view').innerHTML = `<div id="welcome">
-    <div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('84px')}<div><h1>אהלי קדם</h1>
+    <div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('84px')}<div><h1>@@APP_NAME@@</h1>
     <div style="color:var(--muted)">ספריית המקורות שלך — אופליין, עם מקראות גדולות וקישורים בין הספרים</div>
-    <div style="margin-top:4px"><a href="${SITE}" target="_blank">🌐 aholeikedem.org</a> · <a href="#guide=1">📖 מדריך לתוכנה</a> · <a href="#search=1">🔍 חיפוש בכל הספרייה</a></div></div></div><br>
+    <div style="margin-top:4px"><a href="${SITE}" target="_blank">🌐 @@APP_SITE_SHORT@@</a> · <a href="#guide=1">📖 מדריך לתוכנה</a> · <a href="#search=1">🔍 חיפוש בכל הספרייה</a></div></div></div><br>
     ${msg ? `<div class="notice">${esc(msg)}</div>` : ''}
     ${LIB.ready ? `<div class="notice"><b>${LIB.files.filter(f=>f.supported).length.toLocaleString()}</b> ספרים בספרייה, מתוכם <b>${LIB.files.filter(f=>f.role==='comm'||f.role==='trans').length.toLocaleString()}</b> פירושים ותרגומים ו־<b>${LIB.files.filter(f=>f.role==='version').length.toLocaleString()}</b> נוסחים מקבילים שקושרו אוטומטית.</div>` : ''}
     ${LIB.ready ? homeTilesHtml() : ''}
@@ -954,7 +954,7 @@ function openBookmarks(){
   $$('[data-h]', body).forEach(d => d.onclick = () => go(hi[+d.dataset.h].params));
   $$('[data-np]', body).forEach(d => d.onclick = async () => { const f = LIB.byPath.get(d.dataset.np); if (!f) return; const b = await loadBook(f.id); const e = b.E.find(x => !x.h && lineKey(b, x) === d.dataset.nk); go({ p: f.path, u: e ? unitIndexOfEntry(b, b.E.indexOf(e)) : 0, k: d.dataset.nk }); });
   $('#hiClr').onclick = () => { S.history = []; save(); openBookmarks(); };
-  $('#bmExp').onclick = () => { const blob = new Blob([JSON.stringify({ bookmarks: S.bookmarks, notes: S.notes }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'סימניות אהלי קדם.json'; a.click(); };
+  $('#bmExp').onclick = () => { const blob = new Blob([JSON.stringify({ bookmarks: S.bookmarks, notes: S.notes }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'סימניות @@APP_NAME@@.json'; a.click(); };
 }
 
 /* view settings */
@@ -1021,7 +1021,7 @@ function openLibSettings(){
     <div class="notice">האינדקס מאיץ מאוד את החיפוש בכל הספרייה ומאפשר לראות ליד כל פסוק <b>"📎 מצוטט ב…"</b> – כל המקומות בספרייה שמפנים אליו. בנייה ראשונה לוקחת כמה דקות (אפשר להמשיך לקרוא בינתיים); אחר כך מתעדכנים רק ספרים חדשים או שהשתנו.<br>מצב: <b>${INDEX.ready ? `מוכן (${INDEX.blooms.size.toLocaleString()} ספרים${INDEX.stale ? `, ${INDEX.stale} ממתינים לעדכון` : ''})` : 'לא נבנה'}</b> <span id="idxProg"></span></div>
     <div class="row"><button class="pbtn pri" id="lsIdx">${INDEX.building ? 'עצור בנייה' : INDEX.ready ? 'עדכון האינדקס' : 'בניית אינדקס'}</button><button class="pbtn" id="lsIdxRe">בנייה מחדש מאפס</button></div>
     <h4>הפעלה כאפליקציה</h4>
-    <div class="notice">לפתיחה בחלון נפרד בלי סרגלי דפדפן: הריצו פעם אחת את הקובץ <b>"התקנת אהלי קדם.bat"</b> שנמצא ליד הקובץ הזה. הוא יוצר קיצור דרך בשולחן העבודה ובתפריט התחל, עם סמל משלו.</div>
+    <div class="notice">לפתיחה בחלון נפרד בלי סרגלי דפדפן: הריצו פעם אחת את הקובץ <b>"התקנת @@APP_NAME@@.bat"</b> שנמצא ליד הקובץ הזה. הוא יוצר קיצור דרך בשולחן העבודה ובתפריט התחל, עם סמל משלו.</div>
     <div class="row"><button class="pbtn" id="lsExport">שמירת הגדרות לקובץ</button><label class="pbtn">טעינת הגדרות<input type="file" id="lsImport" accept=".json" style="display:none"></label></div>`);
   $('#lsAdd').onclick = addRoot; $('#lsFixed').onclick = () => { closePanel(); fxSetup(); }; $('#lsDups').onclick = () => { closePanel(); go({ dups: 1 }); }; $('#lsAddDb').onclick = () => { closePanel(); addDbRoot(); };
   $$('[data-watch]', body).forEach(c => c.onchange = () => { S.watch = $$('[data-watch]', body).filter(x => x.checked).map(x => x.dataset.watch); save(); startWatch(); toast(S.watch.length ? 'תיקיית הקליטה פעילה' : 'הקליטה האוטומטית כבויה'); });
@@ -1030,7 +1030,7 @@ function openLibSettings(){
   $('#lsIdxRe').onclick = async () => { if (INDEX.building) return; await IDB.clear('idx'); await IDB.clear('bloom'); buildIndex(false); setTimeout(openLibSettings, 300); };
   $('#lsRescan').onclick = async () => { CACHE.clear(); await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); };
   $$('[data-rm]', body).forEach(b => b.onclick = async () => { await removeRoot(LIB.roots[+b.dataset.rm]); openLibSettings(); });
-  $('#lsExport').onclick = () => { const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'הגדרות אהלי קדם.json'; a.click(); };
+  $('#lsExport').onclick = () => { const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'הגדרות @@APP_NAME@@.json'; a.click(); };
   $('#lsImport').onchange = async e => { try { const o = JSON.parse(await e.target.files[0].text()); Object.assign(S, o); save(); applySettings(); buildLinks(); buildTree(); toast('ההגדרות נטענו'); } catch(err) { toast('קובץ לא תקין'); } };
 }
 

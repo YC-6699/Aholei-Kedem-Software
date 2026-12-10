@@ -85,6 +85,7 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?.ok_or("אין גרסה חדשה")?;
     let mut done: u64 = 0;
     let a = app.clone();
+    let b = app.clone();
     update
         .download_and_install(
             move |chunk, total| {
@@ -93,7 +94,13 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
                     let _ = w.eval(&format!("window.__okUpdateProgress && window.__okUpdateProgress({done},{})", total.unwrap_or(0)));
                 }
             },
-            || {},
+            // on Windows the installer closes the program itself, so this is the last moment to
+            // close the index properly (and to note that this is not a crash)
+            move || {
+                if let Some(s) = b.try_state::<AppState>() {
+                    s.0.shutdown();
+                }
+            },
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -112,6 +119,7 @@ fn main() {
             let dir = app.path().app_data_dir()?;
             let _ = std::fs::create_dir_all(&dir);
             okcore::guard::install_panic_log(&dir);
+            let _ = okcore::guard::APP_VERSION.set(app.package_info().version.to_string());
             let eng = okcore::Engine::open(&dir).map_err(|e| e.to_string())?;
             eng.restart_watcher();
             if !eng.settings().roots.is_empty() {

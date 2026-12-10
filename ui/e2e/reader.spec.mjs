@@ -111,3 +111,25 @@ test('one clean top row: the tabs sit in it, the side bar has line icons, no emo
     expect(await page.evaluate(() => document.body.className)).toContain('theme-' + t);
   }
 });
+
+test('the settings window: a side bar of sections, switches that save at once, search in the settings', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  await page.locator('#rail a[data-r="set"]').click();
+  await expect(page.locator('#okSet .setwin')).toBeVisible();
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('מראה');
+  // a theme is chosen with one click
+  await page.locator('#okSet [data-theme="slate"]').click();
+  expect(await page.evaluate(() => document.body.classList.contains('theme-slate'))).toBe(true);
+  // a switch saves at once
+  await page.locator('#okSet .setnav button[data-sec="text"]').click();
+  const before = await page.evaluate(() => S.nikud);
+  await page.locator('#okSet .setsw[aria-label="ניקוד"]').click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ohalei-kedem')).nikud)).toBe(!before);
+  // search across all sections
+  await page.locator('#okSet .setq input').fill('מילון');
+  await expect(page.locator('#okSet .setrow')).toContainText(['מילון בלחיצה כפולה']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#okSet .setwin')).toBeHidden();
+});

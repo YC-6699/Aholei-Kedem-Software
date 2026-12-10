@@ -30,5 +30,8 @@ for (const [k, v] of Object.entries(fill)) {
   html = html.split(mark).join(v);
 }
 html = fillName(html); // the program's name comes from app.json
+// the program's version (set by scripts/set-version.mjs before a release build)
+const version = JSON.parse(read('../src-tauri/tauri.conf.json')).version;
+html = html.split('@@APP_VERSION@@').join(version);
 if (!process.argv.includes('--check')) writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
 console.log(`reader: ${parts.length} parts, ${(html.length / 1048576).toFixed(1)} MB` + (process.argv.includes('--check') ? ' (checked only)' : ' -> ui/public/index.html'));

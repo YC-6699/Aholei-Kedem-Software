@@ -2,10 +2,6 @@
    עיצוב נקי: שורה עליונה אחת (סמל, ניווט, לשוניות, מעבר למקום, כפתורי החלון),
    סרגל צד עם סמלים בקו דק, וערכות נושא.  הסגנון עצמו ב־reader/design.css.
    ===================================================================== */
-const THEMES = [
-  ['clear', 'בהיר'], ['light', 'קלף'], ['sepia', 'ספיה'], ['slate', 'אפור'],
-  ['dark', 'כהה'], ['brown', 'חום כהה'], ['navy', 'לילה כחול'],
-];
 const DARK_THEMES = new Set(['dark', 'brown', 'navy']);
 // the new look starts in the light theme; a theme the user chose stays
 if (!S.v6) { S.v6 = 1; if (!S.theme || S.theme === 'light') S.theme = 'clear'; save(); }
@@ -19,16 +15,6 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
     [...b].filter(c => c.startsWith('theme-')).forEach(c => b.remove(c));
     if (S.theme !== 'light') b.add('theme-' + S.theme);
     if (DARK_THEMES.has(S.theme) && S.theme !== 'dark') b.add('theme-dark'); // the shared dark rules
-  };
-}
-
-// the theme choice in the view settings
-{
-  const ov0 = openView;
-  openView = function(){
-    ov0();
-    const sel = $('#panelbody [data-s="theme"]');
-    if (sel) sel.innerHTML = THEMES.map(([v, n]) => `<option value="${v}" ${S.theme === v ? 'selected' : ''}>${n}</option>`).join('');
   };
 }
 

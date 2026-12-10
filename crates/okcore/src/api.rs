@@ -2,7 +2,7 @@
 //! The Tauri app and the development server both use it, so they behave identically.
 
 use crate::engine::{Engine, SearchOpts, Settings};
-use crate::{fsx, ocr, otzdb, platform};
+use crate::{fsx, ocr, okpack, otzdb, platform};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -20,6 +20,8 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     }
     let key = match cmd {
         "otzdb_book" => format!("otzdb#{}", a.get("id").and_then(|v| v.as_i64()).unwrap_or(0)),
+        "pack_book" => format!("pack#{}#{}", a.get("path").and_then(|v| v.as_str()).unwrap_or(""), a.get("id").and_then(|v| v.as_i64()).unwrap_or(0)),
+        "pack_catalog" => "pack_catalog".to_string(),
         _ => a.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string(),
     };
     let id = e.guard.begin(format!("call {cmd}\t{key}"));
@@ -129,6 +131,13 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         }
         "otzdb_open" => otzdb::open(s(a, "path")?)?,
         "otzdb_book" => json!(otzdb::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), a.get("lines").and_then(|v| v.as_i64()))?),
+        "pack_open" => okpack::open(s(a, "path")?)?,
+        "pack_catalog" => {
+            let paths: Vec<String> = serde_json::from_value(a.get("paths").cloned().unwrap_or_default())?;
+            okpack::catalog(&paths)?
+        }
+        "pack_book" => json!(okpack::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?),
+        "pack_sections" => okpack::sections(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
         "save_text" => {
             std::fs::write(s(a, "path")?, s(a, "text")?)?;
             json!(true)

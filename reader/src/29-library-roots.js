@@ -65,7 +65,7 @@ async function fxRoots(){
   }
   return roots;
 }
-const fxPlaces = () => FX.dirs.concat(FIXED.map(s => FX.handles[s.key]).filter(Boolean));
+function fxPlaces(){ return FX.dirs.concat(FIXED.map(s => FX.handles[s.key]).filter(Boolean)); }
 function fxOpened(){} // the desktop program adds its own steps here
 async function fxStart(){
   await fxLoad();

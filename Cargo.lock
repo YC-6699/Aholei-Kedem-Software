@@ -2992,6 +2992,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "packtool"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "okcore",
+ "serde_json",
+]
+
+[[package]]
 name = "pango"
 version = "0.22.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

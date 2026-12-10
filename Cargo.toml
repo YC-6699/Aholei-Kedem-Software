@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/okcore", "crates/devserver", "src-tauri"]
-default-members = ["crates/okcore", "crates/devserver"]
+members = ["crates/okcore", "crates/devserver", "crates/packtool", "src-tauri"]
+default-members = ["crates/okcore", "crates/devserver", "crates/packtool"]
 
 [profile.release]
 opt-level = 3

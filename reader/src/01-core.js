@@ -187,7 +187,7 @@ async function scanLibrary(opts = {}){
     const ext = (f.name.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
     const parts = f.path.split('/');
     const rec = { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), ext, dirs: parts.slice(0, -1), getFile: f.getFile, supported: SUPPORTED.test(f.name), title: '', mine: f.mine !== false, cloud: !!f.cloud };
-    if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; rec.dbPath = f.dbPath; rec.dbId = f.dbId; rec.dbLines = f.dbLines; if (f.author) rec._author = f.author; }
+    if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; rec.dbPath = f.dbPath; rec.dbId = f.dbId; rec.dbLines = f.dbLines; if (f.author) rec._author = f.author; if (f.pack) { rec.pack = f.pack; rec.packCat = f.packCat; rec.ord = f.ord; } }
     else if (rec.supported) {
       try {
         const file = await f.getFile();
@@ -1176,18 +1176,21 @@ function drawTree(){
   } else {
     const rec = (n) => {
       let h = '';
-      for (const d of [...n.dirs.values()].sort((a, b) => a.name.localeCompare(b.name, 'he'))) {
+      for (const d of [...n.dirs.values()].sort(treeDirCmp)) {
         const open = openDirs.has(d.path);
         h += `<div class="tn dir ${open ? 'open' : ''}" data-dir="${esc(d.path)}" title="${esc(d.path)}">${esc(d.name)}</div>`;
         if (open) h += `<div class="kids">${rec(d)}</div>`;
       }
-      for (const f of n.files.slice().sort((a, b) => a.name.localeCompare(b.name, 'he'))) h += fileNode(f);
+      for (const f of n.files.slice().sort(treeFileCmp)) h += fileNode(f);
       return h;
     };
     tree.innerHTML = rec(LIB.tree || { dirs: new Map(), files: [] });
   }
   markTree(ST.bookId != null ? LIB.files[ST.bookId] : null);
 }
+// the order of folders and books in the folder view (book packs give their own order)
+function treeDirCmp(a, b){ return a.name.localeCompare(b.name, 'he'); }
+function treeFileCmp(a, b){ return a.name.localeCompare(b.name, 'he'); }
 function fileNode(f, showPath){
   const n = (f.children || []).length + (f.versions || []).length;
   return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(f.path)}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : f.name)}${n ? `<span class="badge">(${n})</span>` : ''}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(f.dirs.slice(-2).join(' / '))}</div>` : ''}</div>`;

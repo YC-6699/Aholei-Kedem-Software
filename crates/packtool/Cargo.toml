@@ -1,0 +1,10 @@
+[package]
+name = "packtool"
+version = "1.0.0"
+edition = "2021"
+description = "Builds and inspects book packs (.okpack)"
+
+[dependencies]
+okcore = { path = "../okcore" }
+anyhow = "1"
+serde_json = "1"

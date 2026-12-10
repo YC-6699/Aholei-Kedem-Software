@@ -685,7 +685,7 @@ $('#ctx').addEventListener('click', async ev => {
 function openSettings5(){
   const body = openPanel('הגדרות', `<div class="setm">
     <button data-s="view"><b>Aא תצוגה</b><small>גופן, גודל, ערכת צבעים, ניקוד וטעמים, הערות שוליים</small></button>
-    <button data-s="lib"><b>📁 תיקיות הספרייה</b><small>המאגר הקבוע, תיקיות נוספות, סריקה מחדש, אינדקס</small></button>
+    <button data-s="lib"><b>📁 תיקיות הספרייה</b><small>הוספה והסרה של תיקיות, אוצריא, סריקה מחדש, אינדקס</small></button>
     <button data-s="add"><b>➕ הוספת ספרים</b><small>Word, PDF או טקסט – גם בגרירה לחלון</small></button>
     <button data-s="links"><b>🔗 קישורים בין ספרים</b><small>ניהול פירושים ותרגומים שמקושרים לספרים</small></button>
     <button data-s="bm"><b>🔖 סימניות והיסטוריה</b><small>מקומות שמורים והערות אישיות</small></button>
@@ -701,7 +701,7 @@ async function wipeLibrary(){
   const body = openPanel('מחיקת האינדקס והספרים מהתוכנה', `<div class="notice">הפעולה מוחקת מתוך התוכנה בלבד:
     <ul><li>את האינדקס (של החיפוש בספרייה ושל החיפוש בקבצים)</li><li>את רשימת הספרים והתיקיות שבתוכנה, וטקסטים מומרים שנשמרו</li><li>ספרים שהוספתם לתוכנה בכפתור "הוספת ספרים" (עותקים פנימיים)</li></ul>
     <b>הקבצים שבמחשב שלך לא נמחקים, לא מוזזים ולא משתנים.</b> סימניות, הערות אישיות והגדרות התצוגה נשמרים.<br>
-    אחרי המחיקה התוכנה תיפתח בלי ספרים. כדי להחזיר אותם: ⚙ הגדרות ← תיקיות הספרייה ← המאגר הקבוע.</div>
+    אחרי המחיקה התוכנה תיפתח בלי ספרים. כדי להחזיר אותם: ⚙ הגדרות ← תיקיות הספרייה ← מקומות הספרייה.</div>
     <label class="chk"><input type="checkbox" id="wpOk"> הבנתי, למחוק מהתוכנה</label>
     <div class="row"><button class="pbtn pri" id="wpGo" disabled>מחיקה</button><button class="pbtn" id="wpNo">ביטול</button></div>`);
   $('#wpOk').onchange = e => $('#wpGo').disabled = !e.target.checked;
@@ -713,32 +713,13 @@ async function wipeLibrary(){
     for (const st of ['idx', 'bloom', 'conv', 'files']) await IDB.clear(st);
     for (const k of ['titles', 'roots', 'fixed', 'otzLinks', 'otzPairs', 'meta', 'index', 'idxMeta']) { try { await IDB.del('kv', k); } catch(e) {} }
     try { await IDB.clear('kv'); } catch(e) {}
-    if (DESK) { try { await DESK.call('wipe', {}); } catch(e) { console.warn(e); } DESK.store.set('fixedBak', DESK.store.get('fixed') || {}); DESK.store.set('extraBak', DESK.store.get('extra') || []); DESK.store.set('fixed', {}); DESK.store.set('extra', []); DESK.store.set('cleared', true); }
+    if (DESK) { try { await DESK.call('wipe', {}); } catch(e) { console.warn(e); } DESK.store.set('fixedBak', DESK.store.get('fixed') || {}); DESK.store.set('extraBak', DESK.store.get('extra') || []); DESK.store.set('fixed', Object.fromEntries(FIXED.map(s => [s.key, '']))); DESK.store.set('extra', []); DESK.store.set('cleared', true); }
     S.lastPlace = null; S.tabs = null; save();
     LIB.roots = []; LIB.files = []; LIB.byPath = new Map(); CACHE.clear();
     if (typeof INDEX !== 'undefined') { INDEX.ready = false; INDEX.blooms && INDEX.blooms.clear && INDEX.blooms.clear(); }
     closePanel(); toast('האינדקס והספרים נמחקו מהתוכנה. הקבצים במחשב לא נגעו.', 6000);
     setTimeout(() => location.reload(), 900);
   };
-}
-if (DESK) {
-  const fl0 = fxLoad;
-  fxLoad = async function(){
-    if (!DESK.store.get('cleared')) return fl0();
-    const saved = DESK.store.get('fixed') || {}; FX.handles = {};
-    for (const s of FIXED) { const p = saved[s.key]; if (!p) continue; try { const st = await DESK.call('fs_stat', { path: p }); if (st.exists) FX.handles[s.key] = st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : new DESK.DDirHandle(p); } catch(e) {} }
-    return FX.handles;
-  };
-  const fs0 = fxSetup;
-  fxSetup = function(){
-    fs0();
-    if (!DESK.store.get('cleared') || $('#fxRestore')) return;
-    const w = $('#welcome'); if (!w) return;
-    w.insertAdjacentHTML('beforeend', `<div class="row" style="margin-top:10px"><button class="big sec" id="fxRestore">↺ החזרת כל המיקומים הקבועים</button></div>`);
-    $('#fxRestore').onclick = async () => { DESK.store.set('cleared', false); DESK.store.set('fixed', DESK.store.get('fixedBak') || {}); DESK.store.set('extra', DESK.store.get('extraBak') || []); await fxLoad(); fxSetup(); };
-  };
-  const fsv0 = fxSave;
-  fxSave = async function(){ await fsv0(); if (Object.keys(FX.handles).length) { DESK.store.set('cleared', false); const o = {}; for (const k in FX.handles) o[k] = FX.handles[k].path; DESK.store.set('fixed', o); } };
 }
 drawRail = function(){
   const items = [['home', '🏠', 'בית', () => go({})], ['nav', '🧭', 'בחירת טקסט', () => openNavigator()], ['lib', '📚', 'ספרייה', () => go({ libpage: 1 })], ['find', '🔎', 'איתור', () => go({ find: 1 })], ['read', '📖', 'עיון', () => { const t = S.lastPlace; t && LIB.byPath.get(t.p) ? go(t) : go({ libpage: 1 }); }], ['bm', '🔖', 'סימניות', () => openBookmarks()], ['nb', '📓', 'מחברת', () => openNotebook()], ['ed', '✍', 'מהדורה', () => go({ editor: 1 })], ['study', '📅', 'לימוד', () => openStudy()], ['tools', '🧮', 'כלים', () => openTools()], ['guide', '❔', 'מדריך', () => go({ guide: 1 })], ['set', '⚙', 'הגדרות', () => openSettings5()]];

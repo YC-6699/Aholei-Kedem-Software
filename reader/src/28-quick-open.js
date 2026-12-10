@@ -84,7 +84,7 @@ function qkBuild(q){
     items.push({ group: 'פעולות' });
     items.push({ kind: 'cmd', title: '🔍 חיפוש בכל הספרייה', sub: 'Ctrl+Shift+F', run: () => go({ search: 1 }) });
     items.push({ kind: 'cmd', title: '🧹 ניקוי כפולים', sub: 'הסתרה מהתוכנה בלבד, בלי לגעת בקבצים', run: () => go({ dups: 1 }) });
-    items.push({ kind: 'cmd', title: '⚙ המאגר הקבוע', sub: 'התיקיות שהתוכנה מציגה תמיד', run: () => fxSetup() });
+    items.push({ kind: 'cmd', title: '⚙ מקומות הספרייה', sub: 'התיקיות שהתוכנה מציגה, ואוצריא', run: () => fxSetup() });
     return items;
   }
   const rf = qkRefTarget(q);

@@ -1011,7 +1011,7 @@ function openLibSettings(){
   const body = openPanel('תיקיות הספרייה', `
     <div class="notice">הספרייה נקראת ישירות מהתיקיות במחשב שלך. כדי להוסיף חיבורים: העתיקו קובצי txt (בפורמט אוצריא: &lt;h1&gt; לשם הספר, &lt;h2&gt;/&lt;h3&gt; לפרקים ולפסוקים) לתוך אחת התיקיות ולחצו "סריקה מחדש". קובץ בשם "X על Y", או קובץ בתוך תיקייה ששמה מתחיל ב"מפרשי…"/"פרשני…"/"תרגומים", מתקשר אוטומטית לספר Y.</div>
     ${LIB.roots.map((r, i) => `<div class="res">${r.handle && r.handle.kind === 'file' || r.dbFile ? '🗄' : '📁'} ${esc(r.name)} ${r.handle ? '' : '<small>(נטענה באופן זמני)</small>'} <button class="pbtn" data-rm="${i}" style="float:left">הסר</button></div>`).join('') || '<div class="empty">אין תיקיות</div>'}
-    <div class="row"><button class="pbtn pri" id="lsFixed">⚙ המאגר הקבוע</button><button class="pbtn" id="lsDups">🧹 ניקוי כפולים</button></div>
+    <div class="row"><button class="pbtn pri" id="lsFixed">⚙ מקומות הספרייה</button><button class="pbtn" id="lsDups">🧹 ניקוי כפולים</button></div>
     <div class="row"><button class="pbtn" id="lsAdd">➕ הוספת תיקייה נוספת</button><button class="pbtn" id="lsAddDb">🗄 הוספת מאגר אוצריא (‎.db‎)</button><button class="pbtn" id="lsRescan">⟳ סריקה מחדש</button></div>
     <h4>תיקיית קליטה (קליטה אוטומטית)</h4>
     <div class="notice">סמנו תיקייה אחת או יותר. כל קובץ שיועתק אליהן (טקסט, Word, PDF…) ייקלט לבד, ישויך למאגר ויתווסף לאינדקס – בלי לחיצה נוספת. הבדיקה נעשית כל ${S.watchSec || 20} שניות כשהתוכנה פתוחה. מומלץ ליצור תיקייה קטנה ייעודית (למשל "קליטה") ולהוסיף אותה כתיקייה בספרייה.</div>
@@ -1029,7 +1029,7 @@ function openLibSettings(){
   $('#lsIdx').onclick = () => { buildIndex(true); setTimeout(openLibSettings, 300); };
   $('#lsIdxRe').onclick = async () => { if (INDEX.building) return; await IDB.clear('idx'); await IDB.clear('bloom'); buildIndex(false); setTimeout(openLibSettings, 300); };
   $('#lsRescan').onclick = async () => { CACHE.clear(); await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); };
-  $$('[data-rm]', body).forEach(b => b.onclick = async () => { LIB.roots.splice(+b.dataset.rm, 1); await IDB.set('roots', LIB.roots.filter(r => r.handle).map(r => r.handle)); CACHE.clear(); await scanLibrary(); afterScan(); openLibSettings(); });
+  $$('[data-rm]', body).forEach(b => b.onclick = async () => { await removeRoot(LIB.roots[+b.dataset.rm]); openLibSettings(); });
   $('#lsExport').onclick = () => { const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'הגדרות אהלי קדם.json'; a.click(); };
   $('#lsImport').onchange = async e => { try { const o = JSON.parse(await e.target.files[0].text()); Object.assign(S, o); save(); applySettings(); buildLinks(); buildTree(); toast('ההגדרות נטענו'); } catch(err) { toast('קובץ לא תקין'); } };
 }

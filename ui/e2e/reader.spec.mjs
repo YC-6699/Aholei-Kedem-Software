@@ -1,0 +1,75 @@
+import { test, expect } from '@playwright/test';
+
+const lib = JSON.parse(process.env.OK_E2E);
+const READER = '/index.html?desk=1';
+
+// in the browser the folder chooser is a prompt for a path
+async function answerPrompts(page, answers) {
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+}
+async function openLibrary(page, dirs) {
+  const answers = [...dirs];
+  await answerPrompts(page, answers);
+  // a new installation (not an upgrade that brings the folders of the file search with it)
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
+  for (const _ of dirs) await page.locator('#fxAdd').click();
+  await expect(page.locator('#fxDirs tr')).toHaveCount(dirs.length);
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test('a new installation asks for the folders and has no folder of its own', async ({ page }) => {
+  await page.goto(READER);
+  await expect(page.locator('#welcome')).toBeVisible();
+  await expect(page.locator('#fxDirs')).toContainText('עוד לא נבחרה תיקייה');
+  await expect(page.locator('#fxGo')).toBeDisabled();
+  if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/setup.png' });
+  expect(await page.evaluate(() => LIB.roots.length)).toBe(0);
+});
+
+test('the chosen folders open as the library and are remembered', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  const titles = await page.evaluate(() => LIB.files.filter(f => f.supported).map(f => f.title).sort());
+  expect(titles).toEqual(['בראשית', 'ספר נוסף', 'קונטרס הבדיקה']);
+  // after a restart the library opens by itself
+  await page.reload();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length === 3);
+  await expect(page.locator('#welcome')).toHaveCount(0);
+  // and the file search got the same folders
+  const roots = await page.evaluate(async () => (await DESK.call('settings', {})).roots.map(r => r.path));
+  expect(roots.sort()).toEqual([lib.lib, lib.second].sort());
+});
+
+test('after an upgrade, the folders the file search already had become the library', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready && LIB.files.length === 3);
+  expect(await page.evaluate(() => FX.dirs.map(h => h.path).sort())).toEqual([lib.lib, lib.second].sort());
+});
+
+test('a book opens and shows its text', async ({ page }) => {
+  await openLibrary(page, [lib.lib]);
+  const path = await page.evaluate(() => LIB.files.find(f => f.title === 'קונטרס הבדיקה').path);
+  await page.goto(READER + '#p=' + encodeURIComponent(path));
+  await expect(page.locator('#view')).toContainText('אבטיחון');
+});
+
+test('a folder can be removed, and its books leave the library', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.evaluate(() => removeRoot(LIB.roots.find(r => r.name === 'תיקייה שנייה')));
+  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 2);
+  await page.reload();
+  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 2);
+});
+
+test('search in the library finds a word', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.goto(READER + '#search=1');
+  await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('רימונית');
+  await page.getByRole('button', { name: 'חפש!' }).click();
+  await expect(page.locator('#view')).toContainText('ספר נוסף', { timeout: 30_000 });
+});

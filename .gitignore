@@ -1,9 +1,12 @@
 target/
 ui/node_modules/
 ui/dist/
+# built from reader/ by reader/build.mjs
+ui/public/index.html
 devdata/
 testlib/
 shots/
 src-tauri/gen/
-*.py
-!reader/tools/*.py
+node_modules/
+test-results/
+release/

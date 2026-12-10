@@ -1,4 +1,4 @@
-# בנייה של "אהלי קדם – חיפוש בקבצים" במחשב Windows.
+# בנייה של "אהלי קדם" במחשב Windows (קובץ התקנה לבדיקה מקומית, בלי חתימת עדכון).
 # דרישות (פעם אחת): Node.js 22, Rust (rustup), ו-Visual Studio Build Tools עם "Desktop development with C++".
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -14,7 +14,7 @@ npm install -g @tauri-apps/cli@2.13.0
 
 Write-Host '3/3  בונה את התוכנה ואת קובצי ההתקנה (בפעם הראשונה זה לוקח כמה דקות)...' -ForegroundColor Cyan
 Push-Location src-tauri
-tauri build
+tauri build --config tauri.local.conf.json
 Pop-Location
 
 $out = Resolve-Path 'target\release\bundle'

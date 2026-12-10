@@ -1,4 +1,3 @@
-
 /* =====================================================================
    הגרסה השולחנית (Tauri): גישה ישירה לתיקיות ולקבצים מהדיסק,
    בלי בחירת תיקייה ובלי בקשות אישור של הדפדפן
@@ -59,57 +58,58 @@ const DESK = (() => {
 
 if (DESK) {
   document.documentElement.classList.add('desk');
-  // the fixed places come straight from the disk; a place is chosen by hand only if it moved
+  // the library places are plain paths kept in the program's settings; nothing is asked twice
+  const deskHandle = async p => { try { const st = await DESK.call('fs_stat', { path: p }); if (!st.exists) return null; return st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : new DESK.DDirHandle(p); } catch(e) { return null; } };
   fxLoad = async function(){
-    const saved = DESK.store.get('fixed') || {};
+    let saved = DESK.store.get('fixed') || {}, dirs = DESK.store.get('extra') || [];
+    if (!DESK.store.get('places2')) {
+      // once, after an upgrade: folders an older version kept under fixed names, or gave to the file search, stay in the library
+      for (const k of Object.keys(saved)) if (!FIXED.some(s => s.key === k)) { if (saved[k] && !dirs.includes(saved[k])) dirs.push(saved[k]); delete saved[k]; }
+      if (!dirs.length && !DESK.store.get('cleared')) { try { for (const r of (await DESK.call('settings', {})).roots || []) if (r.path && !dirs.includes(r.path)) dirs.push(r.path); } catch(e) {} }
+      DESK.store.set('fixed', saved); DESK.store.set('extra', dirs); DESK.store.set('places2', true);
+    }
+    FX.dirs = []; FX.gone = [];
+    for (const p of dirs) { const h = await deskHandle(p); if (h && h.kind === 'directory') FX.dirs.push(h); else FX.gone.push(p); }
     FX.handles = {};
     for (const s of FIXED) {
-      const p = saved[s.key] || s.path;
-      try { const st = await DESK.call('fs_stat', { path: p }); if (st.exists) FX.handles[s.key] = st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : new DESK.DDirHandle(p); } catch(e) {}
+      // '' = removed by the user; nothing saved = look in the usual place
+      const cands = s.key in saved ? (saved[s.key] ? [saved[s.key]] : []) : (DESK.store.get('cleared') ? [] : s.guess || []);
+      for (const p of cands) { const h = await deskHandle(p); if (h && (h.kind === 'file') === (s.kind === 'file')) { FX.handles[s.key] = h; break; } }
+      if (s.key in saved && !saved[s.key]) FX.handles[s.key] = null;
     }
     return FX.handles;
   };
-  fxSave = async function(){ const o = {}; for (const k in FX.handles) o[k] = FX.handles[k].path; DESK.store.set('fixed', o); };
+  fxSave = async function(){
+    const o = {}; for (const s of FIXED) if (s.key in FX.handles) o[s.key] = FX.handles[s.key] ? FX.handles[s.key].path : '';
+    DESK.store.set('fixed', o);
+    // a folder that is not reachable right now (a disconnected drive) is kept
+    DESK.store.set('extra', FX.dirs.map(h => h.path).concat(FX.gone || []));
+    if (fxPlaces().length) DESK.store.set('cleared', false);
+  };
   fxPerm = async function(){ return true; };
-  fxPick = async function(s){
-    const p = await DESK.pick(s.kind === 'dir', 'בחירת ' + s.label, ['db']);
-    if (!p) return;
-    const st = await DESK.call('fs_stat', { path: p });
-    FX.handles[s.key] = st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : new DESK.DDirHandle(p);
-    await fxSave(); fxSetup();
+  fxPickDir = async function(){ const p = await DESK.pick(true, 'בחירת תיקיית ספרים'); return p ? deskHandle(p) : null; };
+  fxPickFixed = async function(s){ const p = await DESK.pick(s.kind === 'dir', 'בחירת ' + s.label, ['db', 'sqlite', 'sqlite3']); return p ? deskHandle(p) : null; };
+  const addDir0 = fxAddDir;
+  fxAddDir = async function(){
+    const n = FX.dirs.length; if (!(await addDir0())) return false;
+    deskSearchRoot(FX.dirs[n].path, true); return true;
   };
-  const fxRoots0 = fxRoots;
-  fxRoots = async function(){
-    const roots = [];
-    for (const s of FIXED) {
-      const h = FX.handles[s.key]; if (!h) continue;
-      if (s.kind === 'file') roots.push({ name: dbRootName(h.name), handle: h, mine: s.mine, key: s.key });
-      else if (s.otz) { const d = await fxOtzDirs(h); roots.push({ name: d.books.name === 'אוצריא' ? 'אוצריא' : d.books.name, handle: d.books, mine: false, key: s.key, otzBase: d.links }); }
-      else roots.push({ name: h.name, handle: h, mine: s.mine, key: s.key, inbox: s.inbox });
-    }
-    for (const p of DESK.store.get('extra') || []) { const h = new DESK.DDirHandle(p); if (!roots.some(r => r.name === h.name)) roots.push({ name: h.name, handle: h, mine: true, extra: true }); }
-    return roots;
-  };
-  fxStart = async function(){
-    await fxLoad();
-    if (!Object.keys(FX.handles).length) { fxSetup(); return; }
-    await fxOpenLibrary();
-    const missing = FIXED.filter(s => !FX.handles[s.key]);
-    if (missing.length) toast(`לא נמצאו: ${missing.map(s => s.label).join(', ')} (⚙ ספרייה ← המאגר הקבוע)`, 7000);
+  const rmDir0 = fxRemoveDir;
+  fxRemoveDir = async function(i){ const p = FX.dirs[i] && FX.dirs[i].path; await rmDir0(i); if (p) deskSearchRoot(p, false); };
+  fxOpened = function(){
+    if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (⚙ הגדרות ← תיקיות הספרייה)`, 7000);
     deskSyncSearchRoots();
     deskCrashNotice();
   };
-  // more folders, added by hand
-  addRoot = async function(){
-    const p = await DESK.pick(true, 'בחירת תיקיית ספרים'); if (!p) return;
-    const ex = DESK.store.get('extra') || []; if (!ex.includes(p)) ex.push(p); DESK.store.set('extra', ex);
-    const h = new DESK.DDirHandle(p);
-    if (!LIB.roots.some(r => r.name === h.name)) LIB.roots.push({ name: h.name, handle: h, mine: true, extra: true });
-    await scanLibrary(); afterScan();
-  };
-  addDbRoot = async function(){
-    const p = await DESK.pick(false, 'מאגר ספרים של אוצריא', ['db', 'sqlite', 'sqlite3']); if (!p) return;
-    FX.handles.otzdb = new DESK.DFileHandle(p); await fxSave(); await fxOpenLibrary();
+  fxSetupExtras = function(){
+    const w = $('#welcome'); if (!w) return;
+    if (FX.gone && FX.gone.length) $('#fxDirs').insertAdjacentHTML('beforeend', FX.gone.map((p, i) => `<tr><td style="color:var(--muted)">📁 <b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-fxgone="${i}">הסרה</button></td></tr>`).join(''));
+    $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxSetup(); });
+    // after "מחיקת האינדקס והספרים מהתוכנה": one click brings the places back
+    if (DESK.store.get('cleared') && !fxPlaces().length) {
+      w.insertAdjacentHTML('beforeend', `<div class="row" style="margin-top:10px"><button class="big sec" id="fxRestore">↺ החזרת מקומות הספרייה הקודמים</button></div>`);
+      $('#fxRestore').onclick = async () => { DESK.store.set('cleared', false); DESK.store.set('fixed', DESK.store.get('fixedBak') || {}); DESK.store.set('extra', DESK.store.get('extraBak') || []); await fxLoad(); fxSetup(); };
+    }
   };
   // Otzaria databases are read by the app itself (SQLite + zstd), not in the page
   otzdbOpen = async function(name, file){
@@ -187,9 +187,19 @@ async function deskSyncSearchRoots(){
   try {
     const st = await DESK.call('settings', {});
     if (st.roots && st.roots.length) return;
-    st.roots = FIXED.filter(s => s.mine && FX.handles[s.key] && FX.handles[s.key].kind === 'directory').map(s => ({ path: FX.handles[s.key].path, name: s.name }));
+    st.roots = FX.dirs.map(h => ({ path: h.path, name: h.name }));
     if (st.roots.length) await DESK.call('save_settings', { settings: st });
   } catch(e) { console.warn('search roots', e); }
+}
+// a folder added to (or removed from) the library is added to (removed from) the file search too
+async function deskSearchRoot(path, on){
+  try {
+    const st = await DESK.call('settings', {});
+    const has = (st.roots || []).some(r => r.path === path);
+    if (on === has) return;
+    st.roots = on ? (st.roots || []).concat([{ path, name: DESK.baseName(path) }]) : st.roots.filter(r => r.path !== path);
+    await DESK.call('save_settings', { settings: st });
+  } catch(e) { console.warn('search root', e); }
 }
 if (DESK) {
   (function(){
@@ -381,3 +391,5 @@ if (DESK) {
     return b;
   };
 }
+
+

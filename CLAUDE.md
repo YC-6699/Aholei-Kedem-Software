@@ -1,25 +1,26 @@
 # אהלי קדם – הקשר לעבודה על הפרויקט
 
-The user (ישי) writes in Hebrew; answer in Hebrew. He is not a programmer: deliver working builds, not code explanations.
+The owner of this repository (ידידיה, GitHub `YC-6699`) writes in Hebrew; answer in Hebrew. Deliver working builds, not code explanations. The project began as a fork of `a0556765100-dotcom/ohalei-kedem-search` (with permission).
+
+**The program is general software, not one person's tool.** Nothing in it may depend on one computer: no fixed paths, no user names, no private folder names. Every place the program reads from is chosen by the user in the program and kept in its settings.
 
 ## What this is
-A Windows desktop app (Tauri 2) with two windows:
-1. **main – the reader "אהלי קדם"** (`ui/public/index.html`, ~2.8MB single page): library tree by categories (סדר הדורות / על התורה style) or by folders, מקראות גדולות view, commentaries and Otzaria links, toolbars, search in books, notebook, bookmarks, duplicates tool, Ctrl+K quick open.
+A Windows desktop app (Tauri 2) for Torah study and research, with two windows:
+1. **main – the reader "אהלי קדם"** (built from `reader/` into `ui/public/index.html`, ~2.8MB single page): library tree by categories (סדר הדורות / על התורה style) or by folders, מקראות גדולות view, commentaries and Otzaria links, toolbars, search in books, notebook, bookmarks, duplicates tool, Ctrl+K quick open.
 2. **search – full-text search in files** (`ui/search.html` + `ui/src/*`): Tantivy index over Word/PDF/TXT/RTF/ODT, Hebrew-aware (niqqud, prefixes ו ה ב כ ל מ ש, AND/OR/NOT, NEAR), preview with pdf.js / docx-preview, open in Word, reveal in folder, Excel/CSV export, optional Windows OCR. A result can be opened in the reader ("📖 בקורא").
 
-## Fixed library (user's Windows paths)
-- `C:\Users\ישי\Documents\מכון תורת הגאונים` (keep its own folder order, never re-categorize)
-- `C:\Users\ישי\Documents\ספרי גאונים וראשונים`
-- `C:\Users\ישי\Documents\תוכנת אהלי קדם` (inbox subfolder `קבצים חדשים`, auto-synced)
-- Otzaria: `C:\Otzaria\otzaria_latest` and `C:\Users\ישי\Desktop\otzarya-unofficial-books.db` (SQLite, zstd + dictionary)
-The program must NEVER modify, move or delete the user's files. Duplicates are hidden only inside the program; user's own texts win over Otzaria's.
+No books are shipped inside the program. The library is the user's own folders, and optionally an installed Otzaria library (folder + `.db`, SQLite with zstd + dictionary).
+The program must NEVER modify, move or delete the user's files. Duplicates are hidden only inside the program; the user's own texts win over Otzaria's.
 
 ## Layout
-- `crates/okcore` – Rust engine: `engine.rs` (index, watcher, history), `extract.rs` (text from all formats), `hebrew.rs`, `query.rs`, `snippet.rs`, `ocr.rs`, `platform.rs` (open/reveal/Word), `fsx.rs` (directory listing + byte ranges for the reader), `otzdb.rs` (Otzaria db), `api.rs` (single `call(cmd,args)` dispatcher).
-- `src-tauri` – window glue: commands `call`, `read_bytes`, `open_search`, `open_in_reader`.
+- `crates/okcore` – Rust engine: `engine.rs` (index, watcher, history), `extract.rs` (text from all formats), `hebrew.rs`, `query.rs`, `snippet.rs`, `ocr.rs`, `platform.rs` (open/reveal/Word), `fsx.rs` (directory listing + byte ranges for the reader), `otzdb.rs` (Otzaria db), `otzlinks.rs`, `api.rs` (single `call(cmd,args)` dispatcher).
+- `src-tauri` – window glue: commands `call`, `read_bytes`, `open_search`, `open_in_reader`, `update_check`, `update_install`.
 - `crates/devserver` – the same API over HTTP for testing in a normal browser: `cargo run --release -p devserver -- <datadir> ui/dist 8791`, then `http://127.0.0.1:8791/index.html?desk=1` (reader) or `/search.html`.
-- `reader/` – the reader's sources: `orig.html` + `app.js` are the user's original program; `tools/patch.py` applies all changes (`newcode*.js`; `newcode4.js` = desktop bridge `DESK`: File System Access API shims over `fs_list`/`fs_stat`/`read_bytes`, fixed paths without permission prompts, original-file / folder buttons, and a request queue that serves the user's clicks before background reading; `newcode6.js` = PDF page viewer in the reader (mode `pdf`, hash `pg=`), background jobs pause during user input (`bgPause`), cached `norm`/`corpBooks`). **Edit `reader/tools/*`, then run `reader/build-reader.sh`** (writes `ui/public/index.html`). Do not hand-edit `ui/public/index.html`.
-- Reader settings live in the webview's localStorage/IndexedDB; fixed-path overrides in `localStorage['ok-desk-fixed']`, extra folders in `ok-desk-extra`.
+- `reader/` – the reader's sources: `shell.html` (page + CSS), `src/NN-name.js` (the program, joined in the order of the numbers into ONE script, so all files share one scope; `99-start.js` runs last), `vendor/` (pdf.js, the Otzaria db worker). `node reader/build.mjs` writes `ui/public/index.html`; it runs by itself before `npm run build` / `npm run dev` in `ui/`. The built page is not kept in git: never edit it.
+  - Many later files replace functions of earlier ones (`name = function…`, keeping the old one as `name0`). When changing a function, search all of `reader/src` for its name first.
+  - `29-library-roots.js` – the library places (`FX.dirs` = the user's folders, `FIXED` = the optional Otzaria places), the welcome/setup screen `fxSetup`. `33-desktop.js` – the desktop bridge `DESK` (File System Access API shims over `fs_list`/`fs_stat`/`read_bytes`, the request queue that serves clicks before background reading) and the desktop versions of the places functions. `36-pdf-viewer.js` – PDF pages in the reader. `37-updates.js` – the update notice and panel.
+- Reader settings live in the webview's localStorage/IndexedDB; library folders in `localStorage['ok-desk-extra']` (paths), Otzaria places in `ok-desk-fixed` (`''` = removed by the user).
+- `ui/e2e` – Playwright tests against the devserver (`cd ui && npm run build && npm run e2e`; set `OK_E2E_CHANNEL=chrome` to use an installed Chrome).
 
 ## Responsiveness rules (learned the hard way)
 - Never write to disk while holding a lock that IPC requests share (`guard.rs` writes the note after releasing it). Plain byte reads (`read_bytes`, `fs_walk`, `fs_heads`) are not guarded.
@@ -27,6 +28,10 @@ The program must NEVER modify, move or delete the user's files. Duplicates are h
 - The reader's background work must go through `DESK`'s queue (max 3 background requests; 1 while the user is active) and call `bgPause()` between items.
 - The search window reads files via `read_bytes` (`api.js readBytes`), not the asset protocol.
 
-## Build & release
-Builds run on GitHub Actions (`.github/workflows/build.yml`, windows-latest) → every push to `main` publishes a release (tag `v1.1.<run>`) with `.msi` and `-setup.exe`. For a bigger change bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `ui/package.json` and the tag prefix in the workflow. Keep `productName`/`identifier` unchanged so installs upgrade in place. Local build: `build.ps1` (see README).
-Test before pushing: `cargo test -p okcore`, `cd ui && npm run build`, and a Playwright run against the devserver.
+## Build, release, update
+- `.github/workflows/build.yml` – every push / pull request: engine tests, browser tests, and a Windows build without an installer. Nothing is published.
+- `.github/workflows/release.yml` – started by hand only (Actions → release → Run workflow → version + notes). Sets the version (`scripts/set-version.mjs`), builds and signs the NSIS installer, and publishes release `v<version>` with the installer and `latest.json` (`scripts/release-files.mjs`).
+- In-app update: `tauri-plugin-updater` reads `releases/latest/download/latest.json` of this repository (`src-tauri/tauri.conf.json` → `plugins.updater`). The public key is in that file; the private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY` (no password). If the key is ever replaced, installed copies can no longer update, so never regenerate it.
+- Keep `productName` / `identifier` unchanged so installs upgrade in place and keep their settings.
+- Local installer for a quick check: `build.ps1` (unsigned for updates, see README).
+- Test before pushing: `cargo test -p okcore`, `cd ui && npm run build && npm run e2e`.

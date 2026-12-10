@@ -1,0 +1,93 @@
+# Publishing a version. Runs only when started by hand:
+#   GitHub → Actions → "release" → Run workflow → the version number (for example 2.1.0) and what is new.
+# It builds the installer, signs it, and publishes a release. Installed copies of the program
+# see the new version the next time they start, and update with one click.
+# Needs the repository secret TAURI_SIGNING_PRIVATE_KEY (the update signing key).
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "מספר הגרסה, שלושה מספרים (למשל 2.1.0)"
+        required: true
+      notes:
+        description: "מה חדש בגרסה (יוצג למשתמשים בחלון העדכון)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Set the version number
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/set-version.mjs "$env:VERSION"
+
+      - name: Build the user interface
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Test the engine
+        run: cargo test -p okcore --release
+
+      - name: Test the program in a browser
+        working-directory: ui
+        run: |
+          npx playwright install chromium
+          npm run e2e
+
+      - name: Build and sign the installer
+        working-directory: src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "The repository secret TAURI_SIGNING_PRIVATE_KEY is missing (Settings → Secrets and variables → Actions)." }
+          npm install -g @tauri-apps/cli@2.13.0
+          tauri build
+
+      - name: Collect the release files
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: node scripts/release-files.mjs "${{ github.repository }}" "$env:NOTES"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: אהלי קדם ${{ inputs.version }}
+          body: |
+            ${{ inputs.notes }}
+
+            להתקנה ראשונה: מורידים את `ohalei-kedem_${{ inputs.version }}_x64-setup.exe` ומריצים (בלי הרשאות מנהל).
+            מי שהתוכנה כבר מותקנת אצלו מקבל הודעה בתוך התוכנה ומתעדכן בלחיצה.
+          files: |
+            release/*.exe
+            release/latest.json
+          fail_on_unmatched_files: true

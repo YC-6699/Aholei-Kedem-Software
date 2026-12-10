@@ -1,0 +1,31 @@
+// Builds the reader page (ui/public/index.html) from reader/shell.html, reader/src/*.js and reader/vendor/*.
+// Runs before every UI build (`npm run build` in ui/). Usage: node reader/build.mjs [--check]
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = p => readFileSync(join(here, p), 'utf8').replace(/\r\n/g, '\n');
+
+// the parts of the program, in the order of their numbers
+const parts = readdirSync(join(here, 'src')).filter(f => f.endsWith('.js')).sort();
+const app = parts.map(f => read(join('src', f))).join('');
+try { new vm.Script(app, { filename: 'reader/src (joined)' }); }
+catch (e) { console.error('The reader does not compile:\n' + (e.stack || e)); process.exit(1); }
+
+const fill = {
+  PDFJS_WORKER: read('vendor/pdf.worker.js'),
+  PDFJS_MAIN: read('vendor/pdf.js'),
+  OTZDB_WORKER: read('vendor/otzdb-worker.min.js'),
+  APP: app,
+};
+let html = read('shell.html');
+for (const [k, v] of Object.entries(fill)) {
+  if (/<\/script/i.test(v)) { console.error(k + ' contains a closing script tag'); process.exit(1); }
+  const mark = `/*@@${k}@@*/`;
+  if (html.split(mark).length !== 2) { console.error('shell.html must contain ' + mark + ' exactly once'); process.exit(1); }
+  html = html.split(mark).join(v);
+}
+if (!process.argv.includes('--check')) writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
+console.log(`reader: ${parts.length} parts, ${(html.length / 1048576).toFixed(1)} MB` + (process.argv.includes('--check') ? ' (checked only)' : ' -> ui/public/index.html'));

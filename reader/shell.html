@@ -100,6 +100,9 @@ body.novn .vn{display:none}
 .unit-h{font-family:var(--font);font-size:calc(var(--fs) * 1.1);color:var(--accent);text-align:center;margin:4px 0 10px;font-weight:bold}
 .plain{font-family:var(--font);font-size:var(--fs);line-height:var(--lh);max-width:980px;margin:0 auto;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:18px 28px}
 .plain p{margin:.25em 0}
+/* a long chapter: the first frame lays out only the paragraphs on the screen; layoutRest (01-core.js) lays out the rest right after, in small steps */
+.plain>p,.plain>div,.vm .vrow{content-visibility:auto;contain-intrinsic-size:auto 3.2em}
+.plain>.laid,.vm .vrow.laid{content-visibility:visible}
 .plain .ph2,.plain .ph3,.plain .ph4,.plain .ph5,.plain .ph6{color:var(--accent);font-weight:bold;margin:.8em 0 .3em}
 .plain .ph2{font-size:1.25em;text-align:center}.plain .ph3{font-size:1.1em}.plain .ph4,.plain .ph5,.plain .ph6{font-size:1em}
 .plain p.hit,.v.hit{background:var(--hl)}

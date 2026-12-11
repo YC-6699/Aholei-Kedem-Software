@@ -32,6 +32,7 @@ The program must NEVER modify, move or delete the user's files. Duplicates are h
 - Engine background threads run below normal priority (`platform::background_thread`).
 - The reader's background work must go through `DESK`'s queue (max 3 background requests; 1 while the user is active) and call `bgPause()` between items.
 - The search window reads files via `read_bytes` (`api.js readBytes`), not the asset protocol.
+- Moving inside an open book (the next chapter) must never wait for the engine: a book in `CACHE` is drawn at once, without the "טוען" screen; a `loadBook` wrapper may await the engine only the first time a book is opened, and refreshes later in the background (`47-cited-engine.js`). A long chapter (Otzaria's חק לישראל has ~170K letters a part) draws only the paragraphs on the screen (`content-visibility:auto` in `shell.html`), and `layoutRest` (`01-core.js`) lays out the rest right after, a few ms per frame.
 
 ## Build, release, update
 - `.github/workflows/build.yml` – every push / pull request: engine tests, browser tests, a Windows build with an (unsigned) installer, and `scripts/test-installer.ps1`. Nothing is published.

@@ -626,7 +626,8 @@ async function showBook(){
   const f = LIB.files[ST.bookId];
   markTree(f);
   if (ST.mode === 'pdf' && f.ext === 'pdf') { await renderPdfView(f, token); return; } // the original document, page by page
-  $('#view').innerHTML = `<div id="content"><div class="loading">טוען את ${esc(f.title)}…</div></div>`;
+  // a book already in memory (the next chapter) is drawn at once, without a "loading" flash
+  if (!CACHE.has(f.id)) $('#view').innerHTML = `<div id="content"><div class="loading">טוען את ${esc(f.title)}…</div></div>`;
   let b;
   try { b = await loadBook(f.id); } catch(e) { $('#view').innerHTML = `<div id="content"><div class="notice">שגיאה בקריאת הקובץ: ${esc(e.message)}</div></div>`; return; }
   if (token !== ST.loadingToken) return;
@@ -789,6 +790,7 @@ async function renderMG(f, b, token){
       parts.push(`<div class="vrow" data-k="${esc(key || '')}"><div class="vtext v" data-k="${esc(key || '')}" data-i="${i}">${S.vn ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })}</div>${secHtml || cm ? `<div class="vcomms">${secHtml}${cm}</div>` : ''}</div>`);
     }
     $('#vm').innerHTML = parts.join('') || '<div class="empty">אין טקסט</div>';
+    layoutRest($('#vm'));
     wireBase(f, b, $('#vm'));
     if (ST.sel) selectKey(ST.sel, false, true); else if (ST.hl) scrollToHit();
   }
@@ -847,6 +849,20 @@ function copyVerse(v){
   const ref = `(${f.title} ${u.title || ''}${e.ord ? ':' + heb(e.ord) : ''})`;
   navigator.clipboard.writeText(txt + ' ' + ref).then(() => toast('הועתק'), () => toast('ההעתקה נכשלה'));
 }
+/** A long chapter is shown at once: the screen draws only the paragraphs it shows (content-visibility in
+    shell.html), and right after that the rest are laid out in the background, a small part every frame, so
+    that scrolling fast later never meets text that is not ready and the scroll bar soon has its true length */
+function layoutRest(root){
+  if (!root) return;
+  const items = root.children; let i = 0;
+  const step = () => {
+    if (!root.isConnected) return;
+    const t = performance.now();
+    while (i < items.length && performance.now() - t < 4) { for (const end = Math.min(i + 10, items.length); i < end; i++) items[i].classList.add('laid'); items[i - 1].offsetHeight; }
+    if (i < items.length) requestAnimationFrame(() => setTimeout(step, 0));
+  };
+  requestAnimationFrame(() => setTimeout(step, 0));
+}
 function renderPlain(f, b){
   const u = b.units[ST.unit];
   const out = [];
@@ -859,6 +875,7 @@ function renderPlain(f, b){
   }
   const notice = isComm ? `<div class="notice">זהו ${f.role === 'version' ? 'נוסח מקביל של' : 'פירוש על'} <b>${esc(LIB.files[f.target].title)}</b>. לחיצה על קטע תפתח את המקום בספר המקורי במקראות גדולות.</div>` : '';
   $('#content').innerHTML = notice + `<div class="plain">${out.join('') || '<div class="empty">אין טקסט</div>'}</div>`;
+  layoutRest($('.plain'));
   if (S.infinite) {
     let next = ST.unit + 1; const main = $('#main');
     main.onscroll = () => { if (ST.mode !== 'plain' || next >= b.units.length || !$('.plain')) return; if (main.scrollTop + main.clientHeight < main.scrollHeight - 600) return;

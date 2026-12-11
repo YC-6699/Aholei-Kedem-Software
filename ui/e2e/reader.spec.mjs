@@ -58,6 +58,32 @@ test('a book opens and shows its text', async ({ page }) => {
   await expect(page.locator('#view')).toContainText('אבטיחון');
 });
 
+test('the next chapter of an open book is drawn at once: no waiting for the engine, no "loading"', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+  const path = await page.evaluate(() => LIB.files.find(f => f.title === 'קונטרס הבדיקה').path);
+  await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=plain');
+  await expect(page.locator('#view')).toContainText('אבטיחון');
+  const r = await page.evaluate(async () => {
+    const calls = []; const c0 = DESK.call;
+    DESK.call = function(cmd, a){ calls.push(cmd); return c0.call(this, cmd, a); };
+    let loading = false; const mo = new MutationObserver(() => { if (document.querySelector('#view .loading')) loading = true; });
+    mo.observe(document.querySelector('#view'), { childList: true, subtree: true });
+    const u0 = ST.unit; document.querySelector('#uNext').click();
+    for (let i = 0; i < 50 && ST.unit === u0; i++) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 300));
+    mo.disconnect(); DESK.call = c0;
+    const css = [...document.styleSheets].flatMap(ss => [...ss.cssRules].map(r => r.cssText)).join('\n');
+    return { calls, loading, moved: ST.unit !== u0, cv: /\.plain\s*>\s*p[^{]*\{[^}]*content-visibility:\s*auto/.test(css), laid: [...document.querySelectorAll('.plain > p')].every(p => p.classList.contains('laid')) };
+  });
+  expect(r.moved).toBe(true);
+  expect(r.loading).toBe(false);
+  expect(r.calls.filter(c => c !== 'corpus_status' && c !== 'update_check')).toEqual([]);
+  expect(r.cv).toBe(true); // the first frame lays out only the paragraphs on the screen,
+  expect(r.laid).toBe(true); // and the rest right after it, in the background
+  await expect(page.locator('#view')).toContainText('דבר שני');
+});
+
 test('a folder can be removed, and its books leave the library', async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.evaluate(() => removeRoot(LIB.roots.find(r => r.name === 'תיקייה שנייה')));

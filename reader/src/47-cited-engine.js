@@ -19,8 +19,9 @@ if (DESK) {
   async function citedLoad(f){
     if (!f || !f.supported) return;
     const at = FAST.st ? FAST.st.ok + '|' + FAST.st.pending : '';
-    if (CITED.get(f.path) === at) return;
-    CITED.set(f.path, at);
+    const was = CITED.get(f.path);
+    if (was && (was.at === at || (FAST.st && FAST.st.pending && Date.now() - was.t < 5000))) return; // while the library is being indexed, ask at most every few seconds
+    CITED.set(f.path, { at, t: Date.now() });
     let r; try { r = await DESK.call('refs_to', { path: f.path }); } catch(e) { CITED.delete(f.path); console.warn('refs_to', e); return; }
     const pre = f.path + '|';
     for (const k of [...INDEX.refs.keys()]) if (k.startsWith(pre)) INDEX.refs.delete(k);
@@ -31,9 +32,13 @@ if (DESK) {
   }
   BOOKENG.citedLoad = citedLoad;
   const load1 = loadBook;
+  // the first time a book is opened its citations are awaited; after that (the next chapter, coming back to it)
+  // the book is shown at once and a newer answer, if the index has grown, comes in the background
   loadBook = async function(id){
     const b = await load1(id);
-    try { await citedLoad(LIB.files[id]); } catch(e) { console.warn('cited', e); }
+    const f = LIB.files[id]; const first = !(f && CITED.has(f.path));
+    const p = citedLoad(f).catch(e => console.warn('cited', e));
+    if (first) await p;
     return b;
   };
 }

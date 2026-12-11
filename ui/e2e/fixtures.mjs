@@ -1,5 +1,6 @@
 // A small library in a temporary folder, in the Otzaria text format, for the tests.
-import { mkdirSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -37,5 +38,23 @@ function makePacks(base) {
   build(src('private', {
     'תנך/תורה/בראשית.txt': '<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא, בנוסח המדויק של החבילה הפרטית\n',
   }, []), privatePack, ['--id', 'private', '--name', 'חבילה פרטית', '--priority', '50', '--kind', 'private']);
-  return { openPack, privatePack };
+  // a library offered for download, and a second version of it (an update), served by pack-setup.spec's own small web server
+  // (not by the development server: it answers one request at a time, and the download is a request it makes itself)
+  const served = f => `http://127.0.0.1:8792/file?path=${encodeURIComponent(f)}`;
+  const manifest = join(base, 'manifest.json'), index = join(base, 'packs-index.json');
+  const dl1 = join(base, 'dl-1.okpack'), dl2 = join(base, 'dl-2.okpack');
+  const dlSrc = (extra) => src('dl' + (extra ? '2' : '1'), Object.assign({ 'משנה/פאה.txt': '<h1>פאה</h1>\n<h2>פרק א</h2>\nאלו דברים שאין להם שיעור, ובו המילה אגסית\n' }, extra || {}), []);
+  const dlArgs = v => ['--id', 'dl', '--name', 'ספרייה להורדה', '--priority', '10', '--version', v, '--update-url', served(manifest)];
+  build(dlSrc(null), dl1, dlArgs('1'));
+  build(dlSrc({ 'משנה/דמאי.txt': '<h1>דמאי</h1>\n<h2>פרק א</h2>\nהקלין שבדמאי, ובו המילה שזיפית\n' }), dl2, dlArgs('2'));
+  writeFileSync(index, JSON.stringify({ packs: [{ id: 'dl', name: 'ספרייה להורדה', kind: 'open', about: 'ספרייה לבדיקה', manifest: served(manifest) }] }));
+  writeManifest(manifest, '1', dl1);
+  return { openPack, privatePack, dl1, dl2, manifest, index, indexUrl: served(index) };
+}
+
+/** the update file of the library offered for download: its version, and the file of that version */
+export function writeManifest(manifest, version, file) {
+  const b = readFileSync(file);
+  const url = `http://127.0.0.1:8792/file?path=${encodeURIComponent(file)}`;
+  writeFileSync(manifest, JSON.stringify({ format: 1, id: 'dl', name: 'ספרייה להורדה', kind: 'open', version, file: { name: 'dl.okpack', url, size: b.length, sha256: createHash('sha256').update(b).digest('hex') }, deltas: [] }));
 }

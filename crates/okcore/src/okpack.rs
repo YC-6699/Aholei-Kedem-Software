@@ -343,6 +343,28 @@ fn connect(path: &str) -> Result<Pack> {
     Ok(Pack { conn, dict, sig: sig_of(path) })
 }
 
+/// Puts a new version of a pack in place of the old one (the update): no reading of the pack
+/// can happen in between, and the old file's cached connection is closed first, since Windows
+/// does not rename an open file. A failure leaves the old pack as it was.
+pub fn swap_in(target: &Path, new: &Path) -> Result<()> {
+    let mut g = packs().lock();
+    g.remove(&target.to_string_lossy().to_string());
+    let bak = target.with_extension("okpack.bak");
+    let _ = std::fs::remove_file(&bak);
+    let had = target.exists();
+    if had {
+        std::fs::rename(target, &bak)?;
+    }
+    if let Err(e) = std::fs::rename(new, target) {
+        if had {
+            let _ = std::fs::rename(&bak, target);
+        }
+        return Err(e.into());
+    }
+    let _ = std::fs::remove_file(&bak);
+    Ok(())
+}
+
 fn with_pack<T>(path: &str, f: impl FnOnce(&Pack) -> Result<T>) -> Result<T> {
     let mut g = packs().lock();
     let fresh = g.get(path).map(|p| p.sig == sig_of(path)).unwrap_or(false);

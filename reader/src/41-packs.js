@@ -105,7 +105,7 @@ if (DESK) {
   const extras0 = fxSetupExtras;
   fxSetupExtras = function(){
     extras0();
-    const go = $('#fxGo'); if (!go) return;
+    const go = $('#fxGo'); if (!go || $('#pkAddFile')) return; // the packs' own screen (43-pack-setup.js) has them already
     const rows = PACKS.list.map((h, i) => `<tr><td><b>${esc(h.name)}</b><br><small><bdi dir="ltr">${esc(h.path)}</bdi></small></td><td><button class="pbtn" data-pkrm="${i}">הסרה</button></td></tr>`).join('')
       + PACKS.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-pkgone="${i}">הסרה</button></td></tr>`).join('');
     go.closest('.row').insertAdjacentHTML('beforebegin', `<h3>חבילות ספרים <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>

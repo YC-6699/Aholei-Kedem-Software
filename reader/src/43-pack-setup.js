@@ -17,6 +17,8 @@ const PKS = {
   checking: false,
 };
 const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || '@@APP_PACKS_INDEX@@';
+// the private libraries' list: read with the user's library key (one key gives every private library it opens)
+const PKS_PRIVATE_URL = () => (DESK && DESK.store.get('privateIndex')) || '@@APP_PRIVATE_INDEX@@';
 const fmtSize = n => !n ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 
 if (DESK) {
@@ -24,7 +26,9 @@ if (DESK) {
   const tokens = () => DESK.store.get('packTokens') || {};
   const tokenFor = id => tokens()[id] || null;
   // the token a private pack carries inside (read only, set by whoever made the pack); the user's own wins
-  const tokenOf = v => tokenFor(v.id) || v.update_token || null;
+  const libKey = () => DESK.store.get('libKey') || '';
+  // the keys to try for a pack, in order: the one the user typed for it, the pack's own, the library key
+  const tokensOf = v => [...new Set([tokenFor(v.id), v.update_token, libKey()].filter(Boolean))];
   // a whole pack file of a manifest: one url, or parts joined in their order
   const fileArgs = f => ({ url: f.url, parts: f.parts, sha256: f.sha256, size: f.size });
   const fileOk = f => f && (f.url || (Array.isArray(f.parts) && f.parts.length)) && f.sha256;
@@ -33,9 +37,23 @@ if (DESK) {
 
   async function pksLoadIndex(){
     const url = PKS_INDEX_URL();
-    if (!url) { PKS.index = []; PKS.indexErr = ''; return; }
-    try { const j = await DESK.call('net_json', { url }); PKS.index = Array.isArray(j.packs) ? j.packs : []; PKS.indexErr = ''; }
-    catch(e) { PKS.index = []; PKS.indexErr = String(e.message || e); }
+    PKS.index = []; PKS.indexErr = ''; PKS.keyErr = '';
+    if (url) {
+      try { const j = await DESK.call('net_json', { url }); PKS.index = Array.isArray(j.packs) ? j.packs : []; }
+      catch(e) { PKS.indexErr = String(e.message || e); }
+    }
+    // with a library key, the private libraries are offered too (a library in both lists comes from the open one)
+    const key = libKey(), purl = PKS_PRIVATE_URL();
+    if (key && purl) {
+      try {
+        const j = await DESK.call('net_json', { url: purl, token: key });
+        const have = new Set(PKS.index.map(p => p.id));
+        for (const p of Array.isArray(j.packs) ? j.packs : []) if (p && p.id && !have.has(p.id)) PKS.index.push({ ...p, byKey: true });
+      } catch(e) {
+        const m = String(e.message || e);
+        PKS.keyErr = /הרשאה/.test(m) ? 'מפתח הספרייה אינו תקף (או שתוקפו פג). בדקו את המפתח שקיבלתם, או פנו למי שנתן לכם אותו.' : 'לא ניתן היה לבדוק כרגע את הספריות של מפתח הספרייה (' + m + ').';
+      }
+    }
   }
   async function pksInfo(h){
     try { const v = await DESK.call('pack_version', { path: h.path }); PKS.info.set(h.path, v); return v; } catch(e) { return null; }
@@ -61,11 +79,12 @@ if (DESK) {
     return J;
   }
   async function pksDownloadNew(p, onTick){
-    const man = await DESK.call('net_json', { url: p.manifest, token: tokenFor(p.id) });
+    const token = p.byKey ? libKey() : tokenFor(p.id);
+    const man = await DESK.call('net_json', { url: p.manifest, token });
     if (!fileOk(man.file)) throw new Error('קובץ העדכונים של החבילה אינו שלם');
     const dir = await DESK.call('pack_dir', {});
     const out = DESK.join(dir, man.file.name || (p.id + '.okpack'));
-    await pksRun(p.id, { ...fileArgs(man.file), out, token: tokenFor(p.id), swap: true }, onTick);
+    await pksRun(p.id, { ...fileArgs(man.file), out, token, swap: true }, onTick);
     const h = await deskFile2(out); if (!h) throw new Error('הקובץ שהורד לא נמצא');
     if (!PACKS.list.some(x => x.path === out)) PACKS.list.push(h);
     await fxSave(); await pksInfo(h);
@@ -76,21 +95,23 @@ if (DESK) {
   async function pksUpdate(h, opts = {}){
     const v = PKS.info.get(h.path) || await pksInfo(h);
     if (!v || !v.update_url) return { state: 'none' };
-    let token = tokenOf(v);
-    if (needsToken(v.update_url) && !token) {
+    const cands = tokensOf(v);
+    if (needsToken(v.update_url) && !cands.length) {
       if (!opts.ask) return { state: 'token' };
-      token = await pksAskToken(v); if (!token) return { state: 'token' };
+      const t = await pksAskToken(v); if (!t) return { state: 'token' };
+      cands.push(t);
     }
-    let man;
-    // with the pack's own token or the user's; when it is refused, the user is asked (only when they pressed the button)
-    for (let tries = 0; ; tries++) {
+    let man, token = cands[0] || null;
+    // each key in turn; when all are refused, the user is asked (only when they pressed the button)
+    for (let i = 0, asked = false; ; ) {
       try { man = await DESK.call('net_json', { url: v.update_url, token }); break; }
       catch(e) {
         const msg = String(e.message || e);
         if (!/הרשאה/.test(msg)) throw e;
-        if (tokenFor(v.id) === token) setToken(v.id, null);
-        if (!opts.ask || tries) return { state: 'token', error: msg };
-        token = await pksAskToken(v, true); if (!token) return { state: 'token', error: msg };
+        if (token && tokenFor(v.id) === token) setToken(v.id, null);
+        if (++i < cands.length) { token = cands[i]; continue; }
+        if (!opts.ask || asked) return { state: 'token', error: msg };
+        asked = true; token = await pksAskToken(v, true); if (!token) return { state: 'token', error: msg };
       }
     }
     if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) return { state: 'current', version: v.version };
@@ -189,7 +210,7 @@ if (DESK) {
     const ours = p => !!PKS.dir && p.startsWith(PKS.dir);
     for (const h of PACKS.list) if (!PKS.info.has(h.path)) await pksInfo(h);
     const have = installedIds();
-    const offer = (PKS.index || []).filter(p => p.manifest && !have.has(p.id) && p.kind !== 'private');
+    const offer = (PKS.index || []).filter(p => p.manifest && !have.has(p.id) && (p.byKey || p.kind !== 'private'));
     const job = id => PKS.jobs.get(id);
     const bar = (id, J) => `<div class="pkbar" id="pkbar-${esc(id)}" ${J ? '' : 'hidden'}><div class="pkfill" style="width:${J && J.total ? Math.round(100 * J.done / J.total) : 0}%"></div><span>${J ? (J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done)) : ''}</span></div>`;
     const offerRows = offer.map(p => `<tr><td><b>${esc(p.name)}</b>${p.about ? `<br><small>${esc(p.about)}</small>` : ''}${bar(p.id, job(p.id))}</td><td><button class="pbtn ${p.kind === 'open' ? 'pri' : ''}" data-pkget="${esc(p.id)}" ${job(p.id) ? 'disabled' : ''}>הורדה${p.size ? ' (' + fmtSize(p.size) + ')' : ''}</button></td></tr>`).join('');
@@ -204,6 +225,10 @@ if (DESK) {
      ${PACKS.list.length ? `<table class="links" id="pkHave">${packRows}</table>` : ''}
      ${offerRows ? `<p style="font-size:13px;color:var(--muted);margin:0 0 6px">ספריות מוכנות להורדה. אחרי ההורדה הן מתעדכנות מעצמן.</p><table class="links" id="pkOffer">${offerRows}</table>` : ''}
      ${noOffer ? `<div class="notice" id="pkSoon">${PKS.indexErr ? 'לא ניתן היה לבדוק כרגע אילו ספריות זמינות להורדה (' + esc(PKS.indexErr) + '). אפשר לנסות שוב מאוחר יותר.' : 'הספרייה המוכנה להורדה תהיה זמינה כאן בקרוב. בינתיים אפשר להוסיף קובץ ספרייה שקיבלתם, או תיקיות מהמחשב.'}</div>` : ''}
+     ${PKS.keyErr ? `<div class="notice" id="pkKeyErr">${esc(PKS.keyErr)}</div>` : ''}
+     <h3>מפתח ספרייה <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
+     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קיבלתם מפתח ספרייה? הקלידו אותו פעם אחת, והספריות הפרטיות שהוא פותח יופיעו ברשימת ההורדות ויתעדכנו מעצמן. המפתח נשמר רק במחשב הזה.</p>
+     <div class="row">${libKey() ? `<span id="pkKeyHave">מפתח ספרייה שמור</span> <button class="pbtn" id="pkKeyOff">הסרת המפתח</button>` : `<input id="pkKey" type="password" dir="ltr" style="width:22em" placeholder="מפתח הספרייה"> <button class="pbtn" id="pkKeySave">שמירה</button>`}</div>
      <h3>ספרייה שקיבלתם <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
      <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קיבלתם קובץ ספרייה (‎.okpack‎), למשל ספרייה פרטית? ייבאו אותו: התוכנה שומרת עותק משלה ומעדכנת אותו מעצמה, והקובץ שקיבלתם אינו נחוץ עוד.</p>
      ${bar('import', job('import'))}
@@ -246,6 +271,12 @@ if (DESK) {
       PKS.jobs.delete('import');
       fxSetup();
     };
+    if ($('#pkKeySave')) $('#pkKeySave').onclick = async () => {
+      const k = $('#pkKey').value.trim(); if (!k) return;
+      DESK.store.set('libKey', k); PKS.index = null; await fxSetup();
+      if (!PKS.keyErr) toast('מפתח הספרייה נשמר', 4000);
+    };
+    if ($('#pkKeyOff')) $('#pkKeyOff').onclick = async () => { DESK.store.set('libKey', ''); PKS.index = null; fxSetup(); };
     $$('[data-pkrm2]').forEach(b => b.onclick = async () => {
       const h = PACKS.list[+b.dataset.pkrm2]; if (!h) return;
       const mine = await DESK.call('pack_is_ours', { path: h.path }).catch(() => false);

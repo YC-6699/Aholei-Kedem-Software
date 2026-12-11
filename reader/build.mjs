@@ -35,5 +35,7 @@ const version = JSON.parse(read('../src-tauri/tauri.conf.json')).version;
 html = html.split('@@APP_VERSION@@').join(version);
 // where the list of the book packs that can be downloaded is published (app.json → packsIndex; empty = none yet)
 html = html.split('@@APP_PACKS_INDEX@@').join(JSON.parse(read('../app.json')).packsIndex || '');
+// the list of the private libraries, shown to whoever entered a library key (app.json → privateIndex; read with the key)
+html = html.split('@@APP_PRIVATE_INDEX@@').join(JSON.parse(read('../app.json')).privateIndex || '');
 if (!process.argv.includes('--check')) writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
 console.log(`reader: ${parts.length} parts, ${(html.length / 1048576).toFixed(1)} MB` + (process.argv.includes('--check') ? ' (checked only)' : ' -> ui/public/index.html'));

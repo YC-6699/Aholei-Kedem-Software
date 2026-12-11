@@ -10,12 +10,13 @@ const READER = '/index.html?desk=1';
 test.describe.configure({ mode: 'serial' });
 
 // the "internet" of these tests: files by their path
-let server; const asked = [];
+let server; const asked = [], auths = [];
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const p = u.searchParams.get('path') || join(lib.base, decodeURIComponent(u.pathname.slice(1)));
-    asked.push(p);
+    asked.push(p); auths.push(req.headers.authorization || '');
+    if (basename(p).startsWith('private-') && req.headers.authorization !== 'Bearer good-key') { res.writeHead(401); res.end(); return; }
     try { const b = readFileSync(p); res.writeHead(200, { 'Content-Length': b.length }); res.end(b); } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(r => server.listen(8792, '127.0.0.1', r));
@@ -122,4 +123,33 @@ test('a library published in parts is downloaded part by part and joined', async
   expect(asked.filter(p => /\.p[12]$/.test(p))).toEqual([p1, p2]);
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+});
+
+test('a library key shows the private libraries in the download list, and they download with it', async ({ page }) => {
+  writeManifest(lib.manifest, '1', lib.dl1);
+  const idx = join(lib.base, 'private-index.json');
+  writeFileSync(idx, JSON.stringify({ packs: [{ id: 'dl', name: 'ספרייה להורדה', kind: 'open', about: 'ספרייה פרטית לבדיקה', manifest: `http://127.0.0.1:8792/file?path=${encodeURIComponent(lib.manifest)}` }] }));
+  page.on('dialog', d => d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(u => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-privateIndex', JSON.stringify(u)); }, `http://127.0.0.1:8792/file?path=${encodeURIComponent(idx)}`);
+  await page.goto(READER);
+  // no key: nothing private is offered
+  await expect(page.locator('#pkKey')).toBeVisible();
+  await expect(page.locator('[data-pkget]')).toHaveCount(0);
+  // a wrong key: a clear message, and still nothing
+  await page.locator('#pkKey').fill('bad-key');
+  await page.locator('#pkKeySave').click();
+  await expect(page.locator('#pkKeyErr')).toContainText('מפתח הספרייה אינו תקף');
+  await expect(page.locator('[data-pkget]')).toHaveCount(0);
+  await page.locator('#pkKeyOff').click();
+  // the right key: the private library is offered, and is downloaded with the key
+  await page.locator('#pkKey').fill('good-key');
+  await page.locator('#pkKeySave').click();
+  await expect(page.locator('#pkKeyHave')).toBeVisible();
+  await expect(page.locator('#pkKeyErr')).toHaveCount(0);
+  asked.length = 0; auths.length = 0;
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  const i = asked.indexOf(lib.manifest);
+  expect(i >= 0 && auths[i]).toBe('Bearer good-key');
 });

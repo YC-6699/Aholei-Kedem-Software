@@ -1,6 +1,7 @@
 //! אהלי קדם – חיפוש בקבצים: the engine behind the desktop app.
 pub mod api;
 pub mod bookparse;
+pub mod bookmap;
 pub mod booktext;
 pub mod corpus;
 pub mod dups;

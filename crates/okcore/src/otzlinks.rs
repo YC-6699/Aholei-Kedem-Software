@@ -373,6 +373,43 @@ pub fn pairs(dir: &str, cache: &Path, keys: &[(String, String)]) -> Result<Value
     Ok(Value::Array(out))
 }
 
+/// Line links of one pair, as the reader keeps them: (l1, l2, ty, he).
+pub type PairLists = (Vec<i32>, Vec<i32>, Vec<u8>, Vec<String>);
+
+/// The pairs by the reader's normalised names (OTZ.bySrc: a later pair with the same names wins), per folder.
+type ByNames = HashMap<String, HashMap<String, (String, String)>>;
+static BY_NAMES: Mutex<Option<(String, String, ByNames)>> = Mutex::new(None);
+
+/// The reader's lookup in mapOnto: the pair whose commentary is one of `src_names` (tried in order) and whose
+/// base text is one of `tgt_names`, with all its line links.
+pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str]) -> Result<Option<PairLists>> {
+    let _g = LOCK.lock();
+    let c = ready(dir, cache)?;
+    let sig = meta(&c, "sig").unwrap_or_default();
+    let mut bn = BY_NAMES.lock();
+    if !matches!(&*bn, Some((d, s, _)) if d == dir && *s == sig) {
+        let mut m: ByNames = HashMap::new();
+        let mut st = c.prepare("SELECT src, tgt FROM chunk GROUP BY src, tgt ORDER BY MIN(rowid)")?;
+        let mut q = st.query([])?;
+        while let Some(r) = q.next()? {
+            let (src, tgt): (String, String) = (r.get(0)?, r.get(1)?);
+            m.entry(crate::hebnum::norm(&src)).or_default().insert(crate::hebnum::norm(&tgt), (src, tgt));
+        }
+        *bn = Some((dir.to_string(), sig, m));
+    }
+    let m = &bn.as_ref().unwrap().2;
+    let Some(by_tgt) = src_names.iter().find_map(|n| m.get(&crate::hebnum::norm(n))) else { return Ok(None) };
+    let Some((src, tgt)) = tgt_names.iter().find_map(|n| by_tgt.get(&crate::hebnum::norm(n))) else { return Ok(None) };
+    let mut st = c.prepare("SELECT data FROM chunk WHERE src=?1 AND tgt=?2 ORDER BY rowid")?;
+    let (mut l1, mut l2, mut ty, mut he) = (vec![], vec![], vec![], vec![]);
+    let mut q = st.query(params![src, tgt])?;
+    while let Some(r) = q.next()? {
+        let b: Vec<u8> = r.get(0)?;
+        decode(&b, &mut l1, &mut l2, &mut ty, &mut he)?;
+    }
+    Ok(Some((l1, l2, ty, he)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

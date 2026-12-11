@@ -165,11 +165,17 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         }
         // a book ready to show: its lines, headings, addresses and units
         "book_open" => {
-            let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
-            let mut b = crate::bookparse::parse(&bt.text, a.get("title").and_then(|v| v.as_str()).unwrap_or(""));
+            let src = crate::booktext::Src::from_args(a)?;
+            let bt = crate::booktext::get(&e.data_dir, &src)?;
+            let title = a.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let p = std::sync::Arc::new(crate::bookparse::parse_book(&bt.text, title));
+            let mut b = p.to_json();
+            crate::bookmap::remember(&src, title, p);
             b["bib"] = bt.bib.unwrap_or(Value::Null);
             b
         }
+        // which lines of a commentary go with which place of its base text (the reader's mapOnto)
+        "book_map" => crate::bookmap::map(&e.data_dir, a)?,
         // the duplicates tool, in the background
         "dup_start" => crate::dups::start(&e.data_dir, a)?,
         "dup_status" => crate::dups::status(),

@@ -356,3 +356,49 @@ test('"cited in" comes from the engine\'s index, the same places the reader\'s o
   expect(r.eng).toBe(r.js);
   expect(r.shown).toEqual(['דרשות:2', 'פירוש:2']);
 });
+
+test('commentaries, translations and editions are put on their base text in the engine exactly as the reader did', async ({ page }) => {
+  const d4 = mkdtempSync(join(tmpdir(), 'ok-map-'));
+  const o4 = mkdtempSync(join(tmpdir(), 'ok-map-otz-'));
+  mkdirSync(join(d4, 'כתר')); mkdirSync(join(o4, 'links'));
+  const verses = (book, ch, w = 'פסוק') => `<h1>${book}</h1>\n` + Array.from({ length: ch }, (_, c) => `<h2>פרק ${'אבגד'[c]}</h2>\n` + Array.from({ length: 5 }, (_, v) => `(${'אבגדה'[v]}) ${w} ${v + 1}`).join('\n')).join('\n');
+  writeFileSync(join(d4, 'בראשית.txt'), verses('בראשית', 3));
+  writeFileSync(join(d4, 'כתר', 'בראשית.txt'), verses('בראשית', 3, 'נוסח'));
+  writeFileSync(join(d4, 'תרגום אונקלוס על בראשית.txt'), verses('תרגום אונקלוס על בראשית', 2, 'תרגום'));
+  writeFileSync(join(d4, 'רש"י על בראשית.txt'), ['<h1>רש"י על בראשית</h1>', '<h2>פרק א</h2>', '<h3>פסוק א</h3>', 'בראשית ברא', 'המשך', '<h3>פסוקים ב-ג</h3>', 'והארץ',
+    '<h2>פרק ב</h2>', '<h3>פסוק ד</h3>', 'אלה תולדות', '<h4>הערה</h4>', 'עוד'].join('\n'));
+  writeFileSync(join(d4, 'פירוש אוצריא על בראשית.txt'), ['<h1>פירוש אוצריא על בראשית</h1>', '<h2>פרק א</h2>', 'דיבור ראשון', 'המשך', '<h3>הערה</h3>', 'דיבור שני', '<h2>פרק ב</h2>', 'דיבור שלישי', 'סוף'].join('\n'));
+  writeFileSync(join(d4, 'ביצה.txt'), '<h1>ביצה</h1>\n<h2>דף ב.</h2>\nמשנה\nפרק ראשון ביצה\nעוד\n<h2>דף ב:</h2>\nגמרא\nשנייה\n<h2>דף ג.</h2>\nעוד');
+  writeFileSync(join(d4, 'תוספות אוצריא על ביצה.txt'), '<h1>תוספות אוצריא על ביצה</h1>\nאחד\nשניים\n<h3>ד"ה</h3>\nשלושה\nארבעה');
+  const L = (tgt, rows) => JSON.stringify(rows.map(([a, b, he]) => ({ path_2: tgt + '.txt', line_index_1: a, line_index_2: b, 'Conection Type': 'commentary', heRef_2: he })));
+  writeFileSync(join(o4, 'links', 'פירוש אוצריא על בראשית_links.json'), L('בראשית', [[3, 3, 'בראשית א, א'], [6, 5, 'בראשית א, ג'], [8, 10, 'בראשית ב, ב']]));
+  writeFileSync(join(o4, 'links', 'תוספות אוצריא על ביצה_links.json'), L('ביצה', [[2, 900, 'ביצה ב., א'], [3, 901, 'ביצה ב., ב'], [5, 902, 'ביצה ב:, ב'], [6, 903, 'ביצה ג., א']]));
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(d4) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 7);
+  const r = await page.evaluate(async (o4) => {
+    await IDB.set('otzDir', { path: o4 }); await otzLoadSaved(); await otzApply();
+    const show = m => JSON.stringify([...m].map(([uv, bl]) => [uv, bl.map(x => [x.key, x.label, x.idx, x.v1 ?? null])]));
+    const out = [];
+    for (const f of LIB.files.filter(f => f.supported && f.target != null)) {
+      const b = await loadBook(f.target); const c = await loadBook(f.id);
+      c.mapCache.clear(); const js = show(BOOKENG.mapJS(c, b));
+      c.engMap = null; const eng = show(await BOOKENG.mapFetch(c, b));
+      out.push({ name: f.name, role: f.role, otz: !!f.otz, js, eng, used: show(mapOnto(c, b)) === eng });
+    }
+    OTZ.pairs = []; otzIndexPairs(); await IDB.del('kv', 'otzDir');
+    return out;
+  }, o4);
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+  rmSync(d4, { recursive: true, force: true }); rmSync(o4, { recursive: true, force: true });
+  expect(r.map(x => x.name).sort()).toEqual(['פירוש אוצריא על בראשית', 'רש"י על בראשית', 'תוספות אוצריא על ביצה', 'תרגום אונקלוס על בראשית']);
+  for (const x of r) {
+    expect(x.eng, x.name).toBe(x.js);
+    expect(x.used, x.name).toBe(true);
+    expect(x.eng.length, x.name).toBeGreaterThan(10);
+  }
+});

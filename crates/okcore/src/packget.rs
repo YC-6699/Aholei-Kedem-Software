@@ -42,7 +42,15 @@ fn request(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::R
 pub fn get_json(a: &Value) -> Result<Value> {
     let url = a.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת"))?;
     let token = a.get("token").and_then(|v| v.as_str());
-    let accept = if token.is_some() && url.contains("api.github.com") { "application/octet-stream" } else { "application/json" };
+    // a file in a GitHub repository (…/contents/…): the API sends the file itself only when asked for "raw";
+    // a release asset (…/releases/assets/…) comes as bytes
+    let accept = if url.contains("api.github.com") && url.contains("/contents/") {
+        "application/vnd.github.raw"
+    } else if url.contains("api.github.com") {
+        "application/octet-stream"
+    } else {
+        "application/json"
+    };
     let mut res = request(url, token, accept)?;
     let text = res.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string()?;
     Ok(serde_json::from_str(&text).map_err(|_| anyhow!("התשובה מהשרת אינה קובץ עדכונים תקין"))?)
@@ -212,6 +220,36 @@ mod tests {
         assert_eq!(s["done"], body.len());
         assert_eq!(std::fs::read(&out).unwrap(), body);
         assert!(!d.path().join("p.okpack.part").exists());
+    }
+
+    /// a server that answers by a rule on the whole request (headers included)
+    fn serve_by(rule: impl Fn(&str) -> String + Send + 'static) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for s in l.incoming().take(8) {
+                let mut s = s.unwrap();
+                let mut req = vec![0u8; 8192];
+                let n = s.read(&mut req).unwrap_or(0);
+                let _ = s.write_all(rule(&String::from_utf8_lossy(&req[..n]).to_lowercase()).as_bytes());
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn the_token_is_not_sent_on_to_the_storage_server() {
+        // GitHub answers a release asset with a redirect to its storage, which refuses requests that carry the token
+        let body = b"pack".to_vec();
+        let sha: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+        let store = serve_by(|r| if r.contains("authorization") { "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into() } else { "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npack".into() });
+        let api = serve_by(move |r| if r.contains("bearer secret") { format!("HTTP/1.1 302 Found\r\nLocation: {store}/blob\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") } else { "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into() });
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("p.okpack");
+        let j = start(&json!({ "url": format!("{api}/asset"), "sha256": sha, "out": out.to_string_lossy(), "token": "secret" })).unwrap();
+        let s = wait(&j);
+        assert_eq!(s["state"], "ok", "{s}");
+        assert_eq!(std::fs::read(&out).unwrap(), body);
     }
 
     #[test]

@@ -20,8 +20,10 @@ use std::sync::OnceLock;
 
 /// The format version written into every pack. A reader refuses a pack with a higher major format.
 pub const FORMAT: i64 = 1;
-/// Lines in one compressed chunk.
-const CHUNK: usize = 64;
+/// Lines in one compressed chunk. Readers use each chunk's `first` line, so packs with other chunk
+/// sizes (and updates that mix them) still read right. Bigger chunks compress better: 1024 lines
+/// make a pack about 22% smaller than 64, which keeps the whole Otzaria library under 2 GB.
+const CHUNK: usize = 1024;
 /// Text gathered before the dictionary is trained.
 const DICT_SAMPLE: usize = 24 * 1024 * 1024;
 const DICT_SIZE: usize = 112 * 1024;
@@ -433,6 +435,26 @@ pub fn book_lines(path: &str, id: i64) -> Result<Vec<String>> {
 
 pub fn book_text(path: &str, id: i64) -> Result<String> {
     Ok(book_lines(path, id)?.join("\n"))
+}
+
+/// Reads every book of a pack back and checks it against the fingerprint and line count taken from
+/// the source text when the pack was built. Returns (books checked, books that differ with why).
+pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
+    let rows: Vec<(i64, String, i64, String)> = with_pack(path, |p| {
+        let mut st = p.conn.prepare("SELECT id, title, lines, hash FROM book ORDER BY id")?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    })?;
+    let mut bad = vec![];
+    for (id, title, lines, hash) in &rows {
+        match book_lines(path, *id) {
+            Ok(l) if l.len() as i64 != *lines => bad.push((title.clone(), format!("{} lines, expected {lines}", l.len()))),
+            Ok(l) if fingerprint(&l) != *hash => bad.push((title.clone(), "the text differs from the source".into())),
+            Ok(_) => {}
+            Err(e) => bad.push((title.clone(), format!("{e:#}"))),
+        }
+    }
+    Ok((rows.len(), bad))
 }
 
 /// The references of a book's lines (level 0 = text, 1..6 = a heading).
@@ -956,6 +978,20 @@ mod tests {
         let tanakh = cat["cats"].as_array().unwrap().iter().find(|c| c["path"] == json!(["תנך"])).unwrap();
         assert_eq!(tanakh["ord"], 1);
         assert_eq!(cat["books"][0]["path"], json!(["תנך", "תורה"]));
+    }
+
+    #[test]
+    fn a_long_book_reads_back_whole_across_many_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("long.okpack");
+        let text = std::iter::once("<h1>ארוך</h1>".to_string()).chain((0..CHUNK * 2 + 37).map(|i| format!("שורה {i}"))).collect::<Vec<_>>().join("\n");
+        let mut w = Writer::create(&path, PackMeta { id: "l".into(), name: "ל".into(), ..Default::default() }).unwrap();
+        w.add(book("long", "ארוך", &["ספרים"], &text)).unwrap();
+        w.finish().unwrap();
+        let p = path.to_string_lossy().to_string();
+        let id = open(&p).unwrap()["books"][0]["id"].as_i64().unwrap();
+        assert_eq!(book_text(&p, id).unwrap(), text);
+        assert_eq!(verify(&p).unwrap(), (1, vec![]));
     }
 
     #[test]

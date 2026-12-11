@@ -8,6 +8,7 @@
 //!   packtool apply <old.okpack> <update.okdelta> <out.okpack>
 //!   packtool manifest <pack.okpack> <base url> <out.json> [--delta file.okdelta]...
 //!   packtool verify <pack.okpack>      reads every book back and checks it against the source's fingerprint
+//!   packtool set <pack.okpack> <key> <value>   e.g. a private pack's update_token
 //!   packtool info <pack.okpack>
 //!   packtool text <pack.okpack> <book id>
 
@@ -65,6 +66,11 @@ fn main() -> Result<()> {
                 let v: Vec<serde_json::Value> = skipped.iter().map(|(t, why)| serde_json::json!({ "title": t, "why": why })).collect();
                 std::fs::write(r, serde_json::to_string_pretty(&serde_json::json!({ "books": n, "size": size, "seconds": t.elapsed().as_secs(), "left_out": v }))?)?;
             }
+        }
+        Some("set") => {
+            let (p, k, v) = (args.get(1), args.get(2), args.get(3));
+            let (Some(p), Some(k), Some(v)) = (p, k, v) else { bail!("usage: set <pack> <key> <value>") };
+            okpack::set_key(&PathBuf::from(p), k, v)?;
         }
         Some("verify") => {
             let p = args.get(1).ok_or_else(|| anyhow!("usage: verify <pack>"))?;
@@ -127,7 +133,7 @@ fn main() -> Result<()> {
             let id: i64 = args.get(2).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("missing the book id"))?;
             println!("{}", okpack::book_text(p, id)?);
         }
-        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | verify <pack> | info <pack> | text <pack> <id>"),
+        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | set <pack> <key> <value> | verify <pack> | info <pack> | text <pack> <id>"),
     }
     Ok(())
 }

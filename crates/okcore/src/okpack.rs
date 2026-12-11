@@ -437,6 +437,16 @@ pub fn book_text(path: &str, id: i64) -> Result<String> {
     Ok(book_lines(path, id)?.join("\n"))
 }
 
+/// Sets one key of a pack's own table (e.g. a private pack's `update_token`). Standard keys are refused.
+pub fn set_key(path: &Path, key: &str, value: &str) -> Result<()> {
+    if ["format", "id", "books_hash", "delta_from", "delta_from_hash", "target_hash"].contains(&key) {
+        bail!("the key {key} cannot be set");
+    }
+    let conn = Connection::open(path)?;
+    conn.execute("INSERT OR REPLACE INTO pack (key, value) VALUES (?1, ?2)", params![key, value])?;
+    Ok(())
+}
+
 /// Reads every book of a pack back and checks it against the fingerprint and line count taken from
 /// the source text when the pack was built. Returns (books checked, books that differ with why).
 pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
@@ -675,7 +685,12 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     }
     let target = books_hash_of(&conn, "main")?;
     w.next_book = i64::MAX; // nothing more is added
-    w.finish_with(&[("delta_from", om.get("version").cloned().unwrap_or_default()), ("delta_from_hash", om.get("books_hash").cloned().unwrap_or_default()), ("target_hash", target)])?;
+    // the new version's own keys beyond the standard ones (e.g. a private pack's update_token) go with the update
+    const OWN: [&str; 9] = ["format", "id", "name", "priority", "kind", "version", "update_url", "created", "books_hash"];
+    let mut extra: Vec<(&str, String)> = nm.iter().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, v)| (k.as_str(), v.clone())).collect();
+    extra.sort();
+    extra.extend([("delta_from", om.get("version").cloned().unwrap_or_default()), ("delta_from_hash", om.get("books_hash").cloned().unwrap_or_default()), ("target_hash", target)]);
+    w.finish_with(&extra)?;
     Ok((changed, kept))
 }
 
@@ -1034,6 +1049,7 @@ mod tests {
         let long: String = (0..300).map(|i| format!("שורה {i} של ספר ארוך")).collect::<Vec<_>>().join("\n");
         let v1 = mk("v1.okpack", "1", &[("a", "א", &["תנך"], "<h1>א</h1>\nישן"), ("b", "ב", &["משנה"], &long), ("c", "ג", &["משנה"], "יוסר")]);
         let v2 = mk("v2.okpack", "2", &[("a", "א", &["תנך"], "<h1>א</h1>\nחדש"), ("b", "ב", &["משנה"], &long), ("d", "ד", &["תנך"], "נוסף")]);
+        set_key(&v2, "update_token", "tok").unwrap();
         let delta = dir.path().join("v1-v2.okdelta");
         assert_eq!(diff(&v1, &v2, &delta).unwrap(), (2, 1));
         let out = dir.path().join("v2-built.okpack");
@@ -1041,6 +1057,8 @@ mod tests {
         let o = out.to_string_lossy().to_string();
         let info = open(&o).unwrap();
         assert_eq!(info["meta"]["version"], "2");
+        // the new version's own keys come with the update
+        assert_eq!(info["meta"]["update_token"], "tok");
         let titles: Vec<&str> = info["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap()).collect();
         assert_eq!(titles, vec!["א", "ב", "ד"]);
         for b in info["books"].as_array().unwrap() {

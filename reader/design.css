@@ -5,13 +5,13 @@
 
 /* ---------- ערכות נושא ---------- */
 /* --top / --topink = צבע המסגרת (השורה העליונה וסרגל הצד) */
-body.theme-clear{--bg:#f3f4f6;--paper:#ffffff;--box:#f8f9fa;--ink:#1d2025;--muted:#6b7079;--line:#e1e3e8;--accent:#7a2e1f;--accent2:#2f5d62;--gold:#9aa0aa;--sel:#e7e9ee;--hl:#ffe68a;--top:#eceef1;--topink:#2a2d33;--hov:rgba(0,0,0,.06)}
-body{--top:#ebe3d3;--topink:#2a2119;--hov:rgba(0,0,0,.06);--on:rgba(0,0,0,.08)}
+body.theme-clear{--bg:#f3f4f6;--paper:#ffffff;--box:#f8f9fa;--ink:#1d2025;--muted:#6b7079;--line:#e1e3e8;--accent:#7a2e1f;--accent2:#2f5d62;--gold:#9aa0aa;--sel:#e7e9ee;--hl:#ffe68a;--top:#dfe3e8;--topink:#22252b;--hov:rgba(0,0,0,.06)}
+body{--top:#e3d8c1;--topink:#2a2119;--hov:rgba(0,0,0,.06);--on:rgba(0,0,0,.08)}
 body.theme-sepia{--top:#e2d4b3;--topink:#3a2c1c}
-body.theme-slate{--bg:#e8ecf0;--paper:#f8fafc;--box:#f1f4f7;--ink:#1e293b;--muted:#64748b;--line:#d4dbe3;--accent:#1e4f7a;--accent2:#3b6b74;--gold:#94a3b8;--sel:#dbe4ee;--hl:#fde68a;--top:#dce2e9;--topink:#1e293b}
-body.theme-dark{--bg:#1b1c1f;--paper:#232428;--box:#202125;--ink:#e4e4e6;--muted:#9a9ca3;--line:#36383d;--accent:#e39b7d;--accent2:#7fb6b0;--gold:#6d717a;--sel:#3a3c42;--hl:#6e5a12;--top:#151619;--topink:#d4d5d8;--hov:rgba(255,255,255,.08);--on:rgba(255,255,255,.12);color-scheme:dark}
+body.theme-slate{--bg:#e8ecf0;--paper:#f8fafc;--box:#f1f4f7;--ink:#1e293b;--muted:#64748b;--line:#d4dbe3;--accent:#1e4f7a;--accent2:#3b6b74;--gold:#94a3b8;--sel:#dbe4ee;--hl:#fde68a;--top:#d2d9e2;--topink:#1e293b}
+body.theme-dark{--bg:#1b1c1f;--paper:#232428;--box:#202125;--ink:#e4e4e6;--muted:#9a9ca3;--line:#36383d;--accent:#e39b7d;--accent2:#7fb6b0;--gold:#6d717a;--sel:#3a3c42;--hl:#6e5a12;--top:#0f1012;--topink:#d4d5d8;--hov:rgba(255,255,255,.08);--on:rgba(255,255,255,.12);color-scheme:dark}
 body.theme-brown{--bg:#17140f;--paper:#221d17;--box:#1d1913;--ink:#e9dfcd;--muted:#a49580;--line:#3b3329;--accent:#e0906f;--accent2:#7fb6b0;--gold:#8a7650;--sel:#4b3f1c;--hl:#7a6414;--top:#100d0a;--topink:#e3d6bf}
-body.theme-navy{--bg:#0f1726;--paper:#162033;--box:#131c2d;--ink:#dfe6f0;--muted:#8b9ab0;--line:#27344c;--accent:#f0b37e;--accent2:#7fc4c9;--gold:#4a5a78;--sel:#2a3a5a;--hl:#6b5a14;--top:#0b1220;--topink:#cfd8e6}
+body.theme-navy{--bg:#0f1726;--paper:#162033;--box:#131c2d;--ink:#dfe6f0;--muted:#8b9ab0;--line:#27344c;--accent:#f0b37e;--accent2:#7fc4c9;--gold:#4a5a78;--sel:#2a3a5a;--hl:#6b5a14;--top:#070c16;--topink:#cfd8e6}
 
 /* ---------- סמלים ---------- */
 .ic{width:18px;height:18px;flex:none;vertical-align:middle;display:inline-block}
@@ -19,7 +19,7 @@ button .ic,a .ic{pointer-events:none}
 #bar .bt .ic{width:16px;height:16px;vertical-align:-3px}
 
 /* ---------- השורה העליונה: סמל, ניווט, לשוניות, מעבר למקום, חלון ---------- */
-#top{height:40px;flex:0 0 40px;flex-wrap:nowrap!important;gap:2px!important;padding:0 0 0 0!important;padding-inline-start:8px!important;background:var(--top);color:var(--topink);box-shadow:none;border-bottom:1px solid var(--line);user-select:none;align-items:center}
+#top{height:40px;flex:0 0 40px;flex-wrap:nowrap!important;gap:2px!important;padding:0 0 0 0!important;padding-inline-start:8px!important;background:var(--top);color:var(--topink);box-shadow:none;border-bottom:0;user-select:none;align-items:center}
 #top .sep{display:none}
 #logo{margin:0 0 0 6px;font-size:0;gap:0}
 #logo > span:not(#logoImg){display:none}
@@ -28,16 +28,29 @@ button .ic,a .ic{pointer-events:none}
 #top .tb:hover{background:var(--hov)}
 #top .tb.on{background:var(--on);color:var(--topink)}
 #bNavTop{display:none!important}
-#tabs{flex:1 1 auto;min-width:40px;height:100%;display:flex!important;align-items:center;gap:2px;background:transparent;padding:0 6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+/* לשוניות בסגנון כרום: הלשונית הפעילה בצבע הדף שמתחתיה, והחלון כאילו יוצא ממנה */
+#tabs{flex:1 1 auto;min-width:40px;align-self:stretch;height:auto;display:flex!important;align-items:flex-end;gap:0;background:transparent;padding:6px 10px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 #tabs::-webkit-scrollbar{display:none}
-.tab{flex:0 1 auto;max-width:210px;height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--topink);opacity:.78;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tab:hover{background:var(--hov);opacity:1}
-.tab.cur{background:var(--paper);color:var(--ink);border-color:var(--line);font-weight:600;opacity:1}
-.tab b{display:inline-flex;opacity:0;border-radius:4px;padding:1px}
-.tab:hover b,.tab.cur b{opacity:.55}
+.tab{position:relative;flex:0 1 220px;min-width:64px;max-width:220px;height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border:0;border-radius:9px 9px 0 0;background:transparent;color:var(--topink);font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;z-index:1}
+.tab > span.tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* the thin line between two tabs that are not active */
+.tab + .tab::after{content:'';position:absolute;right:0;top:9px;bottom:9px;width:1px;background:var(--topink);opacity:.22}
+.tab.cur::after,.tab.cur + .tab::after,.tab:hover::after,.tab:hover + .tab::after{opacity:0}
+.tab:not(.cur):hover::before{content:'';position:absolute;inset:4px 4px 4px;border-radius:7px;background:var(--hov);z-index:-1}
+.tab.cur{background:var(--bg);color:var(--ink);font-weight:600;z-index:2}
+/* the two outward curves at the foot of the active tab */
+.tab.cur::before,.tab.cur > i.ce{content:'';position:absolute;bottom:0;width:10px;height:10px;pointer-events:none}
+.tab.cur::before{right:-10px;background:radial-gradient(circle at 0 0,transparent 9.5px,var(--bg) 10px)}
+.tab.cur > i.ce{left:-10px;background:radial-gradient(circle at 100% 0,transparent 9.5px,var(--bg) 10px)}
+.tab b{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;opacity:0;cursor:pointer}
+.tab b *{pointer-events:none}
+.tab:hover b,.tab.cur b{opacity:.65}
 .tab b:hover{opacity:1!important;background:var(--hov)}
-.tab b .ic{width:12px;height:12px}
-.tab.add{padding:0 6px;opacity:.6}
+.tab b .ic{width:13px;height:13px;stroke-width:2}
+.tab.add{flex:none;min-width:0;width:32px;height:28px;margin:0 4px 3px;padding:0;justify-content:center;border-radius:50%;font-weight:400}
+.tab.add::after{display:none}
+.tab.add:hover{background:var(--hov)}
+.tab.add .ic{width:17px;height:17px}
 #refbox{flex:0 1 250px!important;min-width:140px!important;max-width:none!important;height:28px;padding:0 10px!important;border:1px solid var(--line)!important;border-radius:6px!important;background:var(--paper);color:var(--ink);font-size:13px!important;transition:flex-basis .15s}
 #refbox:focus{flex-basis:420px!important;outline:2px solid var(--accent2);outline-offset:-1px}
 #refbox::placeholder{color:var(--muted)}
@@ -47,15 +60,20 @@ button .ic,a .ic{pointer-events:none}
 #winctl #wClose:hover{background:#c42b1c;color:#fff}
 #winctl .ic{width:16px;height:16px;stroke-width:1.5}
 
+/* the book list lies on the page, like the book: the frame (top row and side bar) is one color, the page another */
+#lib{background:var(--bg)!important;border-left:1px solid var(--line)}
+#libhead{border-bottom-color:var(--line)}
+
 /* ---------- סרגל הצד ---------- */
-#rail{width:68px!important;flex:0 0 68px!important;background:var(--top)!important;border-left:1px solid var(--line);padding-top:8px!important;gap:2px}
-#rail a{white-space:normal;line-height:1.15!important;color:var(--topink)!important;border:0!important;background:transparent!important;font-size:11px!important;padding:5px 2px!important;opacity:.85}
-#rail a:hover{opacity:1}
-#rail a span{display:flex!important;align-items:center;justify-content:center;width:40px;height:30px;margin:0 auto 3px!important;border-radius:8px;font-size:0!important}
-#rail a:hover span{background:var(--hov)}
-#rail a.on{opacity:1;font-weight:600}
-#rail a.on span{background:var(--on);color:var(--accent)}
-#rail a .ic{width:20px;height:20px}
+#rail{width:72px!important;flex:0 0 72px!important;background:var(--top)!important;border-left:0;padding:8px 6px 8px!important;gap:2px}
+/* every item is one button: icon and word together */
+#rail a{display:flex!important;flex-direction:column;align-items:center;gap:3px;white-space:normal;line-height:1.15!important;color:var(--topink)!important;border:0!important;border-radius:10px;background:transparent!important;font-size:11px!important;padding:7px 2px 6px!important;cursor:pointer;opacity:.85}
+#rail a *{pointer-events:none}
+#rail a:hover{opacity:1;background:var(--hov)!important}
+#rail a span{display:flex!important;align-items:center;justify-content:center;width:auto;height:24px;margin:0!important;font-size:0!important}
+#rail a.on{opacity:1;font-weight:600;background:var(--on)!important}
+#rail a.on span{color:var(--accent)}
+#rail a .ic{width:21px;height:21px}
 #rail .rgrow{flex:1}
 
 /* ---------- בלי קישוטים ---------- */

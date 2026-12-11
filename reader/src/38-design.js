@@ -23,8 +23,6 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
   const top = $('#top'), tabs = $('#tabs');
   const T = (typeof DESK !== 'undefined' && DESK && DESK.T) || null;
   const icon = (id, name, title) => { const b = $('#' + id); if (!b) return; b.innerHTML = ICON(name); if (title) b.title = title; b.setAttribute('aria-label', b.title || ''); };
-  top.setAttribute('data-tauri-drag-region', '');
-  tabs.setAttribute('data-tauri-drag-region', '');
   icon('bLib', 'sidebar', 'הצג/הסתר את רשימת הספרים');
   icon('bBack', 'prev', 'אחורה (Alt+→)');
   icon('bFwd', 'next', 'קדימה (Alt+←)');
@@ -47,6 +45,10 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
   $('#wMin').onclick = () => w('minimize').catch(() => {});
   $('#wMax').onclick = () => w('toggle_maximize').catch(() => {});
   $('#wClose').onclick = () => w('close').catch(() => {});
+  // the empty parts of the top row move the window (only they: a tab, a button or the box never start a drag)
+  const empty = e => e.target === top || e.target === tabs;
+  top.addEventListener('mousedown', e => { if (e.button === 0 && empty(e) && e.detail === 1) w('start_dragging').catch(() => {}); });
+  top.addEventListener('dblclick', e => { if (empty(e)) w('toggle_maximize').catch(() => {}); });
   const sync = async () => { try { const m = await w('is_maximized'); $('#wMax').innerHTML = ICON(m ? 'restore' : 'maximize'); $('#wMax').title = m ? 'שחזור' : 'הגדלה'; } catch(e) {} };
   window.addEventListener('resize', () => { clearTimeout(sync.t); sync.t = setTimeout(sync, 120); });
   sync();
@@ -59,7 +61,13 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
   const dt0 = drawTabs;
   drawTabs = function(){
     dt0();
-    $$('#tabs [data-close]').forEach(x => { x.innerHTML = ICON('close'); });
+    // a tab: its title, the close button, and (on the active one) the second outward curve
+    $$('#tabs .tab[data-t]').forEach(tb => {
+      const txt = [...tb.childNodes].find(n => n.nodeType === 3);
+      if (txt) { const s = document.createElement('span'); s.className = 'tt'; s.textContent = txt.textContent; txt.replaceWith(s); }
+      if (tb.classList.contains('cur')) tb.insertAdjacentHTML('afterbegin', '<i class="ce"></i>');
+    });
+    $$('#tabs [data-close]').forEach(x => { x.innerHTML = ICON('close'); x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'סגירת הלשונית'); });
     const a = $('#tabAdd'); if (a) { a.innerHTML = ICON('plus'); a.title = 'לשונית חדשה'; }
     try { markRail(); } catch(e) {}
   };
@@ -71,7 +79,7 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
   const dr0 = drawRail;
   drawRail = function(){
     dr0();
-    $$('#rail a').forEach(a => { const s = a.querySelector('span'); if (s) s.innerHTML = ICON(RAIL_IC[a.dataset.r] || 'file'); });
+    $$('#rail a').forEach(a => { const s = a.querySelector('span'); if (s) s.innerHTML = ICON(RAIL_IC[a.dataset.r] || 'file'); a.setAttribute('role', 'button'); a.tabIndex = 0; a.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); a.click(); } }; });
     const set = $('#rail a[data-r="set"]');
     if (set && !$('#rail .rgrow')) { const g = document.createElement('div'); g.className = 'rgrow'; set.before(g); }
   };

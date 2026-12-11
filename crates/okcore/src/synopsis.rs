@@ -291,3 +291,71 @@ pub fn align_pars_many(a: &Value) -> Result<Value> {
     let pairs: Vec<(Vec<Par>, Vec<Par>)> = serde_json::from_value(a.get("pairs").cloned().unwrap_or_default())?;
     Ok(json!(pairs.iter().map(|(x, y)| align_pars(x, y)).collect::<Vec<_>>()))
 }
+
+// ---------------------------------------------------------------- comparing two texts word by word
+
+/// the reader's cmpNorm: Hebrew letters and digits only, no final forms; full spelling loosened when asked
+fn cmp_norm(w: &str, plene: bool) -> String {
+    let s: String = strip_all_marks(w).chars().filter(|c| ('א'..='ת').contains(c) || c.is_ascii_digit()).map(final_plain).collect();
+    if plene {
+        loose(s)
+    } else {
+        s
+    }
+}
+
+/// The reader's diffWords: the two texts with the words only in the first in <del>, only in the second in <ins>.
+pub fn diff_words(a: &str, b: &str, ignore: bool, plene: bool) -> (String, String, bool) {
+    use crate::rsearch::esc;
+    let wa = ws_words(a);
+    let wb = ws_words(b);
+    let norm = |w: &&str| if ignore { cmp_norm(w, plene) } else { w.to_string() };
+    let na: Vec<String> = wa.iter().map(norm).collect();
+    let nb: Vec<String> = wb.iter().map(norm).collect();
+    let (n, m) = (wa.len(), wb.len());
+    if n * m > 400000 {
+        let j = |v: &[&str]| v.iter().map(|w| esc(w)).collect::<Vec<_>>().join(" ");
+        return (j(&wa), j(&wb), false);
+    }
+    let mut dp = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for k in (0..m).rev() {
+            dp[i][k] = if na[i] == nb[k] { dp[i + 1][k + 1] + 1 } else { dp[i + 1][k].max(dp[i][k + 1]) };
+        }
+    }
+    let (mut oa, mut ob) = (vec![], vec![]);
+    let (mut i, mut k, mut diff) = (0, 0, 0);
+    while i < n && k < m {
+        if na[i] == nb[k] {
+            oa.push(esc(wa[i]));
+            ob.push(esc(wb[k]));
+            i += 1;
+            k += 1;
+        } else if dp[i + 1][k] >= dp[i][k + 1] {
+            oa.push(format!("<del>{}</del>", esc(wa[i])));
+            i += 1;
+            diff += 1;
+        } else {
+            ob.push(format!("<ins>{}</ins>", esc(wb[k])));
+            k += 1;
+            diff += 1;
+        }
+    }
+    for w in &wa[i..] {
+        oa.push(format!("<del>{}</del>", esc(w)));
+        diff += 1;
+    }
+    for w in &wb[k..] {
+        ob.push(format!("<ins>{}</ins>", esc(w)));
+        diff += 1;
+    }
+    (oa.join(" "), ob.join(" "), diff == 0)
+}
+
+/// `diff_words`: { pairs: [[a, b], …], ignore, plene } → [[a, b, same], …]
+pub fn diff_many(a: &Value) -> Result<Value> {
+    let pairs: Vec<(String, String)> = serde_json::from_value(a.get("pairs").cloned().unwrap_or_default())?;
+    let ignore = a.get("ignore").and_then(|v| v.as_bool()).unwrap_or(false);
+    let plene = a.get("plene").and_then(|v| v.as_bool()).unwrap_or(false);
+    Ok(json!(pairs.iter().map(|(x, y)| { let (p, q, s) = diff_words(x, y, ignore, plene); json!([p, q, s]) }).collect::<Vec<_>>()))
+}

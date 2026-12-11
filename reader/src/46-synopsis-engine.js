@@ -1,6 +1,7 @@
 /* =====================================================================
    סינופסיס ויישור בתוכנה במחשב: המנוע (Rust) קורא את קובצי ה־Excel,
-   מיישר את מילות כתבי היד זו מול זו, ומיישר פסקאות של מקור ותרגום.
+   מיישר את מילות כתבי היד זו מול זו, מיישר פסקאות של מקור ותרגום,
+   ומשווה שני נוסחים מילה מול מילה.
    החלון רק מצייר. crates/okcore/src/synopsis.rs
    ===================================================================== */
 if (DESK) {
@@ -12,6 +13,12 @@ if (DESK) {
   alignRowsMany = async function(sets){
     if (!sets.length) return [];
     try { return await DESK.call('align_rows', { sets }); } catch(e) { return BOOKENG.rowsJS(sets); }
+  };
+  BOOKENG.diffJS = diffWordsMany;
+  diffWordsMany = async function(pairs){
+    if (!pairs.length) return [];
+    try { return (await DESK.call('diff_words', { pairs, ignore: !!S.cmpIgnore, plene: !!S.cmpPlene })).map(([a, b, same]) => ({ a, b, same })); }
+    catch(e) { return BOOKENG.diffJS(pairs); }
   };
   alignParsMany = async function(pairs){
     if (!pairs.length) return [];

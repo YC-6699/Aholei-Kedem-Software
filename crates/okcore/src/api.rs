@@ -194,6 +194,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "xlsx_read" => crate::synopsis::read_xlsx(s(a, "path")?)?,
         "align_rows" => crate::synopsis::align_rows_many(a)?,
         "align_pars" => crate::synopsis::align_pars_many(a)?,
+        "diff_words" => crate::synopsis::diff_many(a)?,
         "book_parse" => crate::bookparse::parse(s(a, "text")?, a.get("title").and_then(|v| v.as_str()).unwrap_or("")),
         "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),

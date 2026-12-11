@@ -131,6 +131,12 @@ fn main() -> Result<()> {
                 if m.contains_key("update_token") {
                     m.insert("update_token".into(), serde_json::json!("(set)"));
                 }
+                // long values (the alias rules) only by their size, so the counts below stay in view
+                for (_, v) in m.iter_mut() {
+                    if v.as_str().map(|s| s.len() > 200).unwrap_or(false) {
+                        *v = serde_json::json!(format!("({} characters)", v.as_str().unwrap().chars().count()));
+                    }
+                }
             }
             let pairs = okpack::link_pairs(p)?;
             let links: i64 = pairs.as_array().map(|a| a.iter().map(|x| x[3].as_i64().unwrap_or(0)).sum()).unwrap_or(0);

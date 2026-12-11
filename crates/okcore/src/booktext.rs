@@ -142,6 +142,12 @@ fn write_cache(cp: &Path, sig: &str, bt: &BookText) {
     }
 }
 
+/// A file's converted text only if it was converted already (nothing is converted now).
+pub fn cached(data_dir: &Path, path: &str) -> Option<String> {
+    let p = Path::new(path);
+    read_cache(&cache_path(data_dir, p), &file_sig(p).ok()?).map(|b| b.text)
+}
+
 /// The signature under which a file's converted text is kept (for the fast search index).
 pub fn sig_of(path: &str) -> Option<String> {
     file_sig(Path::new(path)).ok()

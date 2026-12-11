@@ -206,6 +206,7 @@ async function scanLibrary(opts = {}){
   const shown = files.filter(f => !hid[f.path]);
   shown.forEach((f, idx) => f.id = idx);
   LIB.files = shown; LIB.byPath = new Map(shown.map(f => [f.path, f]));
+  await prepareLinks();
   buildLinks();
   buildSynIndex();
   buildTree();
@@ -235,9 +236,11 @@ function findKey(tokens, ctx, excludeId){
   }
   return null;
 }
-function buildLinks(){
-  const F = LIB.files.filter(f => f.supported);
-  LIB.keyMap = new Map(); LIB.shortMap = new Map(); LIB.titleMap = new Map();
+/** the engine's answer for buildLinks (desktop: 45-library-engine.js); false = work it out here */
+function linkCoreEngine(F){ return false; }
+async function prepareLinks(){}
+/** bases, editions and commentaries, from the names, titles and folders (the user's own links come after) */
+function linkCoreJS(F){
   for (const f of F) {
     f.target = null; f.role = null; f.label = ''; f.group = ''; f.children = []; f.versions = [];
     f.title = f.title || f.name;
@@ -324,6 +327,11 @@ function buildLinks(){
     }
     f.group = f.commRoot >= 0 ? f.dirs[f.commRoot] : (f.dirs.find(d => /^(ראשונים|אחרונים|מחברי זמננו|מפרשים)$/.test(d)) || 'פירושים');
   }
+}
+function buildLinks(){
+  const F = LIB.files.filter(f => f.supported);
+  LIB.keyMap = new Map(); LIB.shortMap = new Map(); LIB.titleMap = new Map();
+  if (!linkCoreEngine(F)) linkCoreJS(F);
   // user overrides
   for (const [path, tp] of Object.entries(S.overrides || {})) {
     const f = LIB.byPath.get(path); if (!f) continue;

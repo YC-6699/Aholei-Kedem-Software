@@ -147,3 +147,88 @@ test('Word, ODT, JSON and texts without headings are searched through the fast i
   // every kind of file answered
   expect([...seen].sort()).toEqual([...new Set(Object.keys(files).map(n => n.replace(/\.[^.]+$/, '')))].filter(n => n !== 'ספריא-עניינים').sort());
 });
+
+test('the engine links editions, commentaries and translations exactly as the reader did', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
+  const paths = [
+    'ספרייה/תנך/תורה/בראשית.txt', 'ספרייה/תנך/תורה/שמות.txt', 'ספרייה/תנך/נביאים/שמואל א.txt', 'ספרייה/תנך/כתובים/תהילים.txt',
+    'ספרייה/כתר ארם צובה/בראשית.txt', 'ספרייה/אחר/בראשית.txt',
+    'ספרייה/מפרשי המקרא/רש"י/רש"י על בראשית.txt', 'ספרייה/מפרשי המקרא/רמב"ן/רמב"ן על התורה/רמב"ן על שמות.txt', 'ספרייה/מפרשי המקרא/מצודות/מצודת דוד על שמואל א.txt',
+    'ספרייה/תרגומים/אונקלוס/תרגום אונקלוס על בראשית.txt', 'ספרייה/פירושים/ראשונים/אבן עזרא על תהלים.txt',
+    'ספרייה/משנה/סדר זרעים/משנה ברכות.txt', 'ספרייה/משנה/סדר זרעים/משנה פאה.txt', 'ספרייה/משנה נוסח הדפוסים/ברכות.txt',
+    'ספרייה/תלמוד בבלי/סדר זרעים/ברכות.txt', 'ספרייה/תלמוד ירושלמי/ברכות.txt', 'ספרייה/תוספתא/ברכות.txt',
+    'ספרייה/מפרשי התלמוד/ראשונים/תוספות/תוספות על ברכות.txt', 'ספרייה/מפרשי התלמוד/ראשונים/רש"י על ברכות.txt', 'ספרייה/מפרשי המשנה/ברטנורא/ברטנורא על משנה ברכות.txt',
+    'ספרייה/הלכה/משנה תורה/הלכות שבת.txt', 'ספרייה/הלכה/כסף משנה על הלכות שבת.txt', 'ספרייה/הערות/הערות על בראשית.txt', 'ספרייה/ביאורים/ביאור לספר שמות.txt',
+    'ספרייה/שונות/ספר בלי קשר.txt', 'ספרייה/שונות/על הספר.txt', 'ספרייה/שונות/מאמר על ברכות ופאה.txt',
+  ];
+  const r = await page.evaluate(async (paths) => {
+    const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: id % 5 === 0 ? '' : name.replace('"', '״'), dirs: parts.slice(0, -1), supported: true }; });
+    const fields = F => JSON.stringify({ f: F.map(f => [f.title, f.coll, f.commRoot, f.commish, f.k2 ?? null, f.target, f.role, f.label, f.group]), k: [...LIB.keyMap].sort(), s: [...LIB.shortMap].sort(), t: [...LIB.titleMap].sort() });
+    const saved = [LIB.files, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore];
+    const A = mk(); LIB.files = A; LIB.keyMap = new Map(); LIB.shortMap = new Map(); LIB.titleMap = new Map(); linkCoreJS(A); const js = fields(A);
+    const B = mk(); LIB.files = B; await prepareLinks(); LIB.keyMap = new Map(); const used = linkCoreEngine(B); const eng = fields(B);
+    [LIB.files, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore] = saved;
+    return { js, eng, used, linked: A.filter(f => f.target != null).length };
+  }, paths);
+  expect(r.used).toBe(true);
+  expect(r.linked).toBeGreaterThan(8);
+  expect(r.eng).toBe(r.js);
+});
+
+test('the duplicates tool finds in the engine exactly the groups the reader found', async ({ page }) => {
+  const d2 = mkdtempSync(join(tmpdir(), 'ok-dups-'));
+  const text = n => '<h1>ספר</h1>\n<h2>פרק א</h2>\n' + Array.from({ length: 60 }, (_, i) => `שורה ${n} מספר ${i} ובה דברים של תורה ומצוות ומעשים טובים ללמוד וללמד`).join('\n');
+  const other = '<h1>ספר</h1>\n' + Array.from({ length: 60 }, (_, i) => `טקסט אחר לגמרי ${i} על נושא שונה שאין בו שום דמיון לספר הראשון כלל`).join('\n');
+  writeFileSync(join(d2, 'ספר הישר.txt'), text('א'));
+  writeFileSync(join(d2, 'עותק של ספר.txt'), text('א')); // identical file, another name
+  writeFileSync(join(d2, 'ספר הישר (מתוקן).txt'), text('א') + '\nתוספת קטנה');
+  writeFileSync(join(d2, 'ספר המדע.txt'), text('ב'));
+  writeFileSync(join(d2, 'ספר המדע חדש.txt'), other); // similar name only
+  writeFileSync(join(d2, 'שונה לגמרי.txt'), other.replace('אחר', 'שלישי'));
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(d2) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 6);
+  const r = await page.evaluate(async () => {
+    const show = gs => JSON.stringify(gs.map(g => ({ items: g.items.map(f => f.path), kind: g.kind, sim: Math.round(g.sim * 1000), hide: [...g.hide].sort() })));
+    const js = show(await BOOKENG.dupJS(() => {}));
+    const eng = show(await dupFind(() => {}));
+    return { js, eng };
+  });
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+  expect(JSON.parse(r.eng).length).toBeGreaterThan(0);
+  expect(r.eng).toBe(r.js);
+});
+
+test('quick open ranks the books in the engine exactly as the reader did', async ({ page }) => {
+  const dirs = [lib.lib, lib.second];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(dirs.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 3);
+  const r = await page.evaluate(async () => {
+    const out = [];
+    for (const q of ['בראשית', 'ברא', 'קונטרס', 'ספר', 'נוסף', 'בדיקה', 'בראשת', 'ספרייה', 'xyz']) {
+      const js = BOOKENG.qkJS(q).map(f => f.path), eng = (await BOOKENG.qkFind(q)).map(f => f.path);
+      out.push({ q, js, eng });
+    }
+    return out;
+  });
+  let found = 0;
+  for (const x of r) { expect(x.eng, x.q).toEqual(x.js); found += x.eng.length; }
+  expect(found).toBeGreaterThan(3);
+  // typing and Enter opens the book
+  await page.keyboard.press('Control+k');
+  await page.locator('#qkin').fill('קונטרס');
+  await page.locator('#qkin').press('Enter');
+  await expect(page.locator('#view')).toContainText('אבטיחון');
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+});

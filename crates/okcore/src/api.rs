@@ -14,7 +14,7 @@ fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
-    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "pack_download_status", "pack_dir", "pack_download_stop"];
+    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop"];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
     }
@@ -170,6 +170,14 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             b["bib"] = bt.bib.unwrap_or(Value::Null);
             b
         }
+        // which books are editions, commentaries and translations of which (the reader's buildLinks)
+        // the duplicates tool, in the background
+        "dup_start" => crate::dups::start(&e.data_dir, a)?,
+        "dup_status" => crate::dups::status(),
+        "dup_stop" => crate::dups::stop(),
+        "qk_index" => crate::library::qk_index(a)?,
+        "qk_find" => crate::library::qk_find(a)?,
+        "lib_links" => crate::library::links(a)?,
         "book_parse" => crate::bookparse::parse(s(a, "text")?, a.get("title").and_then(|v| v.as_str()).unwrap_or("")),
         "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),

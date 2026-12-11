@@ -1,0 +1,460 @@
+//! The library as a whole, as the reader has always seen it (reader/src/01-core.js buildLinks):
+//! which books are base texts, which are other editions (נוסחים) of the same text, and which are
+//! commentaries or translations of which base text, found from the books' names, titles and folders.
+//! The window gets the result and keeps only the user's own links and the labels' last touches.
+
+use crate::hebnum::{js_trim, norm};
+use regex::Regex;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+
+macro_rules! re {
+    ($name:ident, $pat:expr) => {
+        fn $name() -> &'static Regex {
+            static R: OnceLock<Regex> = OnceLock::new();
+            R.get_or_init(|| Regex::new($pat).unwrap())
+        }
+    };
+}
+
+pub const TANAKH: &[&str] = &["בראשית", "שמות", "ויקרא", "במדבר", "דברים", "יהושע", "שופטים", "שמואל א", "שמואל ב", "מלכים א", "מלכים ב", "ישעיהו", "ירמיהו", "יחזקאל", "הושע", "יואל", "עמוס", "עבדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי", "תהלים", "משלי", "איוב", "שיר השירים", "רות", "איכה", "קהלת", "אסתר", "דניאל", "עזרא", "נחמיה", "דברי הימים א", "דברי הימים ב"];
+
+pub fn tanakh_n() -> &'static HashSet<String> {
+    static S: OnceLock<HashSet<String>> = OnceLock::new();
+    S.get_or_init(|| TANAKH.iter().map(|t| norm(t)).collect())
+}
+
+re!(bavli1, r"(^|\s)בבלי(\s|$)");
+re!(yer1, r"(^|\s)ירושלמי(\s|$)");
+re!(mishna1, r"(^|\s)משנה(\s|$)");
+re!(comm_dir, r"^(מפרשי|מפרשים|פרשני|תרגומים|פירושי|פירושים|ביאורים|נושאי כלים)");
+re!(trans_dir, r"^(תרגומים|תרגום)");
+re!(canon_dir, r#"^(תנ״ך|תנ"ך|תנך|תלמוד בבלי|תלמוד ירושלמי|משנה נוסח הדפוסים|משנה|תוספתא|מקרא)$"#);
+re!(al_re, r"(^|\s)על\s");
+re!(hearot_re, r"^הערות(\s|$)");
+re!(al_split, r"\s+על\s+");
+re!(ws_split, r"\s+");
+re!(tanakh_dirs, r#"^(תנ״ך|תנ"ך|תנך|מקרא|כתר|נוסח|כתבי יד)"#);
+re!(group_dirs, r"^(ראשונים|אחרונים|מחברי זמננו|מפרשים)$");
+
+/// The collection a book belongs to (בבלי, ירושלמי, תוספתא, משנה), from its title and folders.
+pub fn collection_of(dirs: &[String], title: &str) -> &'static str {
+    let hay = std::iter::once(title).chain(dirs.iter().rev().map(|s| s.as_str()));
+    for d in hay {
+        if bavli1().is_match(d) || d.contains("תלמוד בבלי") {
+            return "בבלי";
+        }
+        if yer1().is_match(d) && !d.contains("תרגום") {
+            return "ירושלמי";
+        }
+        if d.contains("תוספתא") {
+            return "תוספתא";
+        }
+        if mishna1().is_match(d) && !d.contains("משנה תורה") {
+            return "משנה";
+        }
+    }
+    ""
+}
+
+fn tokens_of(s: &str) -> Vec<String> {
+    norm(s).split(' ').filter(|w| !w.is_empty()).map(|w| w.to_string()).collect()
+}
+
+/// JavaScript's String.split with a regular expression (empty pieces kept)
+fn js_split<'a>(re: &Regex, s: &'a str) -> Vec<&'a str> {
+    re.split(s).collect()
+}
+
+#[derive(Deserialize)]
+pub struct FileIn {
+    pub id: i64,
+    pub path: String,
+    /// the name without the extension (else taken from the path)
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub title: String,
+}
+
+struct F {
+    id: i64,
+    path: String,
+    name: String,
+    title: String,
+    dirs: Vec<String>,
+    coll: &'static str,
+    comm_root: i64,
+    commish: bool,
+    k2: Option<String>,
+    target: Option<usize>,
+    role: Option<&'static str>,
+    label: String,
+    group: String,
+}
+
+#[derive(Clone)]
+struct Short {
+    id: usize,
+    coll: &'static str,
+}
+
+struct Hit {
+    id: usize,
+    len: usize,
+}
+
+/// buildLinks without the user's own links (applied by the window): `files` = the supported books, in
+/// the library's order. Answers, per book: [title, coll, commRoot, commish, k2, target id, role, label,
+/// group], and the maps keyMap / shortMap / titleMap.
+pub fn links(a: &Value) -> anyhow::Result<Value> {
+    let list: Vec<FileIn> = serde_json::from_value(a.get("files").cloned().unwrap_or_default())?;
+    let mut fs: Vec<F> = list
+        .into_iter()
+        .map(|x| {
+            let mut parts: Vec<String> = x.path.split('/').map(|s| s.to_string()).collect();
+            let file = parts.pop().unwrap_or_default();
+            // the name without its extension, as the scan makes it (/\.[^.]+$/)
+            let name = x.name.clone().unwrap_or_else(|| match file.rfind('.') {
+                Some(i) if i + 1 < file.len() => file[..i].to_string(),
+                _ => file.clone(),
+            });
+            let title = if x.title.is_empty() { name.clone() } else { x.title };
+            F { id: x.id, path: x.path, name, title, dirs: parts, coll: "", comm_root: -1, commish: false, k2: None, target: None, role: None, label: String::new(), group: String::new() }
+        })
+        .collect();
+    let mut key_map: HashMap<String, usize> = HashMap::new();
+    let mut key_order: Vec<String> = vec![];
+    let mut short_map: HashMap<String, Vec<Short>> = HashMap::new();
+    let mut short_order: Vec<String> = vec![];
+    let mut title_map: HashMap<String, usize> = HashMap::new();
+    let mut title_order: Vec<String> = vec![];
+    let mut name_n: Vec<String> = Vec::with_capacity(fs.len());
+    let mut title_n: Vec<String> = Vec::with_capacity(fs.len());
+    for (i, f) in fs.iter_mut().enumerate() {
+        f.coll = collection_of(&f.dirs, &f.title);
+        let ci = f.dirs.iter().position(|d| comm_dir().is_match(d));
+        f.comm_root = ci.map(|x| x as i64).unwrap_or(-1);
+        f.commish = ci.is_some() || al_re().is_match(&f.title) || hearot_re().is_match(&f.name) || al_re().is_match(&f.name);
+        let nt = norm(&f.title);
+        if !title_map.contains_key(&nt) {
+            title_map.insert(nt.clone(), i);
+            title_order.push(nt.clone());
+        }
+        let nn = norm(&f.name);
+        if !title_map.contains_key(&nn) {
+            title_map.insert(nn.clone(), i);
+            title_order.push(nn.clone());
+        }
+        title_n.push(nt);
+        name_n.push(nn);
+    }
+    let mut set_key = |key_map: &mut HashMap<String, usize>, k: String, id: usize| {
+        if !k.is_empty() && !key_map.contains_key(&k) {
+            key_order.push(k.clone());
+            key_map.insert(k, id);
+        }
+    };
+    // bases and versions
+    let mut groups: Vec<(String, Vec<usize>)> = vec![];
+    let mut gi: HashMap<String, usize> = HashMap::new();
+    for i in 0..fs.len() {
+        if fs[i].commish {
+            continue;
+        }
+        let f = &fs[i];
+        let pre = if !f.coll.is_empty() && !name_n[i].starts_with(&norm(f.coll)) { format!("{} ", f.coll) } else { String::new() };
+        let k2 = norm(&format!("{pre}{}", f.name));
+        fs[i].k2 = Some(k2.clone());
+        match gi.get(&k2) {
+            Some(&g) => groups[g].1.push(i),
+            None => {
+                gi.insert(k2.clone(), groups.len());
+                groups.push((k2, vec![i]));
+            }
+        }
+    }
+    for (k2, mut g) in groups {
+        let score = |i: usize| -> f64 {
+            let f = &fs[i];
+            (if title_n[i] == k2 { 4.0 } else { 0.0 }) + (if f.dirs.iter().any(|d| canon_dir().is_match(d)) { 3.0 } else { 0.0 }) + (if f.path.contains("נוסח הדפוסים") { 2.0 } else { 0.0 }) - f.dirs.len() as f64 * 0.1
+        };
+        g.sort_by(|&a, &b| score(b).partial_cmp(&score(a)).unwrap_or(std::cmp::Ordering::Equal));
+        let p = g[0];
+        set_key(&mut key_map, k2.clone(), p);
+        set_key(&mut key_map, title_n[p].clone(), p);
+        let pcoll = fs[p].coll;
+        let in_tanakh = tanakh_n().contains(&k2);
+        for &i in &g[1..] {
+            let ok = if !fs[i].coll.is_empty() { fs[i].coll == pcoll } else { in_tanakh && fs[i].dirs.iter().any(|d| tanakh_dirs().is_match(d)) };
+            if !ok {
+                let last = fs[i].dirs.last().cloned().unwrap_or_else(|| "undefined".into());
+                set_key(&mut key_map, norm(&format!("{last} {}", fs[i].name)), i);
+                set_key(&mut key_map, title_n[i].clone(), i);
+                continue;
+            }
+            fs[i].role = Some("version");
+            fs[i].target = Some(p);
+            let diff = fs[i].dirs.iter().enumerate().find(|(j, d)| fs[p].dirs.get(*j) != Some(*d)).map(|(_, d)| d.clone()).unwrap_or_else(|| fs[i].title.clone());
+            fs[i].label = diff;
+            fs[i].group = "נוסחים".into();
+        }
+        set_key(&mut key_map, k2.clone(), p);
+        set_key(&mut key_map, title_n[p].clone(), p);
+        let sn = name_n[p].clone();
+        if !short_map.contains_key(&sn) {
+            short_order.push(sn.clone());
+        }
+        short_map.entry(sn).or_default().push(Short { id: p, coll: pcoll });
+    }
+    // commentaries
+    let find_key = |tokens: &[String], ctx: &str, exclude: usize| -> Option<Hit> {
+        for len in (1..=tokens.len().min(6)).rev() {
+            for i in 0..=tokens.len() - len {
+                let k = tokens[i..i + len].join(" ");
+                if let Some(&id) = key_map.get(&k) {
+                    if id != exclude {
+                        return Some(Hit { id, len });
+                    }
+                }
+                if let Some(shorts) = short_map.get(&k) {
+                    let mut c: Vec<Short> = shorts.iter().filter(|x| x.id != exclude).cloned().collect();
+                    if c.len() > 1 && !ctx.is_empty() {
+                        let m: Vec<Short> = c.iter().filter(|x| x.coll == ctx).cloned().collect();
+                        if !m.is_empty() {
+                            c = m;
+                        }
+                    }
+                    if c.len() > 1 {
+                        let no: Vec<Short> = c.iter().filter(|x| x.coll.is_empty()).cloned().collect();
+                        if no.len() == 1 && ctx.is_empty() {
+                            c = no;
+                        }
+                    }
+                    if c.len() == 1 {
+                        return Some(Hit { id: c[0].id, len });
+                    }
+                }
+            }
+        }
+        None
+    };
+    for i in 0..fs.len() {
+        if !fs[i].commish {
+            continue;
+        }
+        let (coll, title, name) = (fs[i].coll, fs[i].title.clone(), fs[i].name.clone());
+        let chain: Vec<String> = if fs[i].comm_root >= 0 { fs[i].dirs[fs[i].comm_root as usize + 1..].to_vec() } else { vec![] };
+        let chain_tok: HashSet<String> = chain.iter().flat_map(|c| tokens_of(c)).collect();
+        let mut hit: Option<Hit> = None;
+        let mut label_base = String::new();
+        let on_t = js_split(al_split(), &title);
+        if on_t.len() > 1 {
+            label_base = js_trim(on_t[0]).to_string();
+            let rest = on_t[1..].join(" על ");
+            let nr = norm(&rest);
+            let exact = title_map.get(&nr).copied().filter(|&x| x != i);
+            if !key_map.contains_key(&nr) {
+                if let Some(e) = exact {
+                    hit = Some(Hit { id: e, len: 0 });
+                }
+            }
+            if hit.is_none() {
+                hit = find_key(&tokens_of(&rest), coll, i);
+            }
+            if hit.is_none() {
+                if let Some(e) = exact {
+                    hit = Some(Hit { id: e, len: 0 });
+                }
+            }
+            if hit.is_none() && !coll.is_empty() {
+                hit = find_key(&tokens_of(&format!("{coll} {rest}")), coll, i);
+            }
+        }
+        if hit.is_none() {
+            let mut tt: Vec<String> = tokens_of(&title).into_iter().filter(|t| !chain_tok.contains(t)).collect();
+            if tt.is_empty() {
+                tt = tokens_of(&title);
+            }
+            hit = find_key(&tt, coll, i);
+        }
+        if hit.is_none() {
+            let nt: Vec<String> = tokens_of(&name).into_iter().filter(|t| !chain_tok.contains(t)).collect();
+            hit = find_key(&nt, coll, i).or_else(|| if !coll.is_empty() { find_key(&tokens_of(&format!("{coll} {name}")), coll, i) } else { None });
+        }
+        let Some(hit) = hit else { continue };
+        let mut tgt = hit.id;
+        if fs[tgt].role == Some("version") {
+            if let Some(t) = fs[tgt].target {
+                tgt = t;
+            }
+        }
+        fs[i].target = Some(tgt);
+        let cr = fs[i].comm_root;
+        fs[i].role = Some(if cr >= 0 && trans_dir().is_match(&fs[i].dirs[cr as usize]) { "trans" } else { "comm" });
+        let root_dir = if cr >= 0 { fs[i].dirs[cr as usize].clone() } else { String::new() };
+        let mut tgt_tok: HashSet<String> = tokens_of(&fs[tgt].title).into_iter().chain(tokens_of(&fs[tgt].name)).chain(tokens_of(&root_dir)).collect();
+        tgt_tok.insert("על".into());
+        let keep = |w: &&str| -> bool {
+            let n = norm(w);
+            !n.is_empty() && !tgt_tok.contains(&n) && !chain_tok.contains(&n)
+        };
+        let lab = if !chain.is_empty() {
+            let mut lab = chain[0].clone();
+            if chain.len() > 1 {
+                lab.push_str(&format!(" ({})", chain[1..].join(", ")));
+            }
+            let extra = js_split(ws_split(), &title).into_iter().filter(keep).collect::<Vec<_>>().join(" ");
+            if !extra.is_empty() {
+                lab.push_str(&format!(" – {extra}"));
+            }
+            lab
+        } else if !label_base.is_empty() {
+            let mut lab = label_base.clone();
+            let rest = js_split(al_split(), &title)[1..].join(" על ");
+            let extra = js_split(ws_split(), &rest).into_iter().filter(keep).collect::<Vec<_>>().join(" ");
+            if !extra.is_empty() && hit.len > 0 {
+                lab.push_str(&format!(" – {extra}"));
+            }
+            lab
+        } else {
+            js_split(ws_split(), &title).into_iter().filter(keep).collect::<Vec<_>>().join(" ")
+        };
+        fs[i].label = if lab.is_empty() { title.clone() } else { lab };
+        fs[i].group = if cr >= 0 { root_dir } else { fs[i].dirs.iter().find(|d| group_dirs().is_match(d)).cloned().unwrap_or_else(|| "פירושים".into()) };
+    }
+    let id_of = |i: usize| fs[i].id;
+    let rows: Vec<Value> = fs
+        .iter()
+        .map(|f| json!([f.title, f.coll, f.comm_root, f.commish, f.k2, f.target.map(id_of), f.role, f.label, f.group]))
+        .collect();
+    Ok(json!({
+        "n": fs.len(),
+        "files": rows,
+        "keyMap": key_order.iter().map(|k| json!([k, id_of(key_map[k])])).collect::<Vec<_>>(),
+        "shortMap": short_order.iter().map(|k| json!([k, short_map[k].iter().map(|s| json!({ "id": id_of(s.id), "coll": s.coll })).collect::<Vec<_>>()])).collect::<Vec<_>>(),
+        "titleMap": title_order.iter().map(|k| json!([k, id_of(title_map[k])])).collect::<Vec<_>>(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_commentary_finds_its_base() {
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/תנך/בראשית.txt", "title": "בראשית" },
+            { "id": 1, "path": "ספרייה/מפרשי המקרא/רשי/רשי על בראשית.txt", "title": "רש\"י על בראשית" },
+            { "id": 2, "path": "ספרייה/תנך כתר/בראשית.txt", "title": "בראשית" },
+        ] });
+        let r = links(&files).unwrap();
+        assert_eq!(r["files"][1][5], 0);
+        assert_eq!(r["files"][1][6], "comm");
+        assert_eq!(r["files"][2][6], "version");
+    }
+}
+
+// ---------------------------------------------------------------- quick open (Ctrl+K)
+
+struct Qk {
+    id: i64,
+    main: bool,
+    title_len: usize,
+    t: String,
+    n: String,
+    all: String,
+    lt: String,
+}
+
+fn qk() -> &'static parking_lot::Mutex<Vec<Qk>> {
+    static Q: OnceLock<parking_lot::Mutex<Vec<Qk>>> = OnceLock::new();
+    Q.get_or_init(|| parking_lot::Mutex::new(vec![]))
+}
+
+fn ulen(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// the reader's qkLoose: past the first letter, ו and י do not count
+fn qk_loose(s: &str) -> String {
+    norm(s)
+        .split(' ')
+        .map(|w| {
+            if ulen(w) > 2 {
+                let mut it = w.chars();
+                let f = it.next().unwrap();
+                std::iter::once(f).chain(it.filter(|c| *c != 'ו' && *c != 'י')).collect()
+            } else {
+                w.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The books for quick open: [[id, title, name, folders, author, main], …]
+pub fn qk_index(a: &Value) -> anyhow::Result<Value> {
+    let rows: Vec<(i64, String, String, String, String, bool)> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
+    let idx: Vec<Qk> = rows
+        .into_iter()
+        .map(|(id, title, name, dirs, au, main)| {
+            let tt = if title.is_empty() { name.clone() } else { title.clone() };
+            let (t, n, d, au) = (norm(&tt), norm(&name), norm(&dirs), norm(&au));
+            let lt = format!("{} {}", qk_loose(&tt), qk_loose(&name));
+            let all = format!("{t} {n} {au} {d}");
+            Qk { id, main, title_len: ulen(if title.is_empty() { &name } else { &title }), t, n, all, lt }
+        })
+        .collect();
+    let n = idx.len();
+    *qk().lock() = idx;
+    Ok(json!(n))
+}
+
+/// The reader's qkBooks: the best books for what was typed. `recent`: { id: place in the history }.
+pub fn qk_find(a: &Value) -> anyhow::Result<Value> {
+    let q = a.get("q").and_then(|v| v.as_str()).unwrap_or("");
+    let max = a.get("max").and_then(|v| v.as_u64()).unwrap_or(40) as usize;
+    let recent: HashMap<String, f64> = serde_json::from_value(a.get("recent").cloned().unwrap_or_default()).unwrap_or_default();
+    let nq = norm(q);
+    if nq.is_empty() {
+        return Ok(json!([]));
+    }
+    let toks: Vec<&str> = nq.split(' ').collect();
+    let lq = qk_loose(q);
+    let ltoks: Vec<&str> = lq.split(' ').collect();
+    let nql = ulen(&nq) as f64;
+    let idx = qk().lock();
+    let mut out: Vec<(f64, usize, &Qk)> = vec![];
+    for x in idx.iter() {
+        let mut s: f64 = if x.t == nq || x.n == nq {
+            100.0
+        } else if x.t.starts_with(&nq) || x.n.starts_with(&nq) {
+            85.0
+        } else if x.t.contains(&nq) || x.n.contains(&nq) {
+            70.0
+        } else if toks.iter().all(|t| x.t.contains(t) || x.n.contains(t)) {
+            60.0
+        } else if toks.iter().all(|t| x.all.contains(t)) {
+            40.0
+        } else if ltoks.iter().all(|t| x.lt.contains(t)) {
+            30.0
+        } else {
+            0.0
+        };
+        if s == 0.0 {
+            continue;
+        }
+        if let Some(r) = recent.get(&x.id.to_string()) {
+            s += 12.0 - r.min(12.0);
+        }
+        if x.main {
+            s += 3.0;
+        }
+        s -= ((ulen(&x.t) as f64 - nql) / 6.0).min(10.0);
+        out.push((s, x.title_len, x));
+    }
+    out.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+    Ok(json!(out.iter().take(max).map(|x| x.2.id).collect::<Vec<_>>()))
+}

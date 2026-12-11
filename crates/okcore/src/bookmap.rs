@@ -378,3 +378,41 @@ pub fn map(data_dir: &Path, a: &Value) -> Result<Value> {
     }
     Ok(json!({ "res": by_addresses(&c, &b, role).to_json(), "otz": false }))
 }
+
+/// `otz_lines`: { b: a book (source + title), names: [name, title], otz: the links folder } → the reader's
+/// otzLinksFor for every line of the book at once: { entry: [["t", commentary, its line, type] | ["s", commentary,
+/// base text, line there, type, heRef], …] } (the window finds the books by these names).
+pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
+    let b = book(data_dir, &a["b"])?;
+    let dir = a.get("otz").and_then(|v| v.as_str()).unwrap_or("");
+    let names: Vec<String> = a.get("names").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
+    let names: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+    let (as_tgt, as_src) = crate::otzlinks::pairs_touching(dir, &data_dir.join("otzlinks.sqlite"), &names)?;
+    let mut of_raw: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (i, e) in b.e.iter().enumerate() {
+        of_raw.entry(e.raw as i64).or_default().push(i);
+    }
+    let mut out: std::collections::BTreeMap<usize, Vec<Value>> = Default::default();
+    let mut t = Target { b: &b, r2i: raw_to_idx(&b), he_cache: HashMap::new() };
+    for (src, _, (l1, l2, ty, he)) in &as_tgt {
+        let Some(mode) = t.mode(l2, he) else { continue };
+        for j in 0..l2.len() {
+            let item = json!(["t", src, l1[j] - 1, ty.get(j).copied().unwrap_or(5)]);
+            if mode == "line" {
+                for &i in of_raw.get(&(l2[j] as i64 - 1)).into_iter().flatten() {
+                    out.entry(i).or_default().push(item.clone());
+                }
+            } else if let Some(i) = t.he_idx(he.get(j).map(|s| s.as_str()).unwrap_or("")) {
+                out.entry(i).or_default().push(item);
+            }
+        }
+    }
+    for (src, tgt, (l1, l2, ty, he)) in &as_src {
+        for j in 0..l1.len() {
+            for &i in of_raw.get(&(l1[j] as i64 - 1)).into_iter().flatten() {
+                out.entry(i).or_default().push(json!(["s", src, tgt, l2[j] - 1, ty.get(j).copied().unwrap_or(5), he.get(j).cloned().unwrap_or_default()]));
+            }
+        }
+    }
+    Ok(json!(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect::<serde_json::Map<_, _>>()))
+}

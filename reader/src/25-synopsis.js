@@ -4,7 +4,7 @@
 async function renderCmpSyn(f, b, token){
   const u = b.units[ST.unit]; const kids = childMetas(f).filter(k => k.role === 'version' || k.role === 'trans' || S.cmpSynAll);
   const wit = [f].concat(kids.slice(0, 12));
-  const maps = await Promise.all(wit.map(async (w, i) => { if (i === 0) { const m = new Map(); for (let j = u.start; j < u.end; j++) { const e = b.E[j]; const k = lineKey(b, e); if (k) m.set(k, plainOfHtml(e.html)); } return m; } const c = await loadBook(w.id); const m = new Map(); for (const bl of mapOnto(c, b).get(u.val) || []) m.set(bl.key, (m.get(bl.key) ? m.get(bl.key) + ' ' : '') + bl.idx.map(i2 => plainOfHtml(c.E[i2].html)).join(' ')); return m; }));
+  const maps = await Promise.all(wit.map(async (w, i) => { if (i === 0) { const m = new Map(); for (let j = u.start; j < u.end; j++) { const e = b.E[j]; const k = lineKey(b, e); if (k) m.set(k, plainOfHtml(e.html)); } return m; } const c = await loadBook(w.id); const m = new Map(); for (const bl of (await mapOntoReady(c, b)).get(u.val) || []) m.set(bl.key, (m.get(bl.key) ? m.get(bl.key) + ' ' : '') + bl.idx.map(i2 => plainOfHtml(c.E[i2].html)).join(' ')); return m; }));
   if (token !== ST.loadingToken) return;
   const keys = [...maps[0].keys()];
   const als = await alignRowsMany(keys.map(k => maps.map(m => m.get(k) || '')));

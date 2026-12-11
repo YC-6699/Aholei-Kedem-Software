@@ -176,6 +176,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         }
         // which lines of a commentary go with which place of its base text (the reader's mapOnto)
         "book_map" => crate::bookmap::map(&e.data_dir, a)?,
+        // the Otzaria links of every line of a book (the reader's otzLinksFor)
+        "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
         // the duplicates tool, in the background
         "dup_start" => crate::dups::start(&e.data_dir, a)?,
         "dup_status" => crate::dups::status(),

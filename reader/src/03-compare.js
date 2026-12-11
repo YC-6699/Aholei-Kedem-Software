@@ -45,7 +45,7 @@ async function renderCmp(f, b, token){
     const m = new Map(); const id = LIB.byPath.get(path).id;
     if (id === f.id) { for (let i = u.start; i < u.end; i++) { const e = b.E[i]; const k = lineKey(b, e); if (k) m.set(k, plainOfHtml(e.html)); } return m; }
     const c = await loadBook(id);
-    for (const bl of mapOnto(c, b).get(u.val) || []) m.set(bl.key, (m.has(bl.key) ? m.get(bl.key) + ' ' : '') + bl.idx.map(i => plainOfHtml(c.E[i].html)).join(' '));
+    for (const bl of (await mapOntoReady(c, b)).get(u.val) || []) m.set(bl.key, (m.has(bl.key) ? m.get(bl.key) + ' ' : '') + bl.idx.map(i => plainOfHtml(c.E[i].html)).join(' '));
     return m;
   };
   const [TA, TB] = await Promise.all([textsFor(S.cmpA), textsFor(S.cmpB)]);

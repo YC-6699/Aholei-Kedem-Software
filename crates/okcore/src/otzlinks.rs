@@ -376,38 +376,83 @@ pub fn pairs(dir: &str, cache: &Path, keys: &[(String, String)]) -> Result<Value
 /// Line links of one pair, as the reader keeps them: (l1, l2, ty, he).
 pub type PairLists = (Vec<i32>, Vec<i32>, Vec<u8>, Vec<String>);
 
-/// The pairs by the reader's normalised names (OTZ.bySrc: a later pair with the same names wins), per folder.
-type ByNames = HashMap<String, HashMap<String, (String, String)>>;
-static BY_NAMES: Mutex<Option<(String, String, ByNames)>> = Mutex::new(None);
+/// The pairs by the reader's normalised names, as OTZ.bySrc (a later pair with the same names takes the place of
+/// the earlier one) and OTZ.byTgt (every pair), per folder.
+#[derive(Default)]
+struct Names {
+    by_src: HashMap<String, Vec<(String, (String, String))>>,
+    by_tgt: HashMap<String, Vec<(String, String)>>,
+}
+static NAMES: Mutex<Option<(String, String, std::sync::Arc<Names>)>> = Mutex::new(None);
 
-/// The reader's lookup in mapOnto: the pair whose commentary is one of `src_names` (tried in order) and whose
-/// base text is one of `tgt_names`, with all its line links.
-pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str]) -> Result<Option<PairLists>> {
-    let _g = LOCK.lock();
-    let c = ready(dir, cache)?;
-    let sig = meta(&c, "sig").unwrap_or_default();
-    let mut bn = BY_NAMES.lock();
-    if !matches!(&*bn, Some((d, s, _)) if d == dir && *s == sig) {
-        let mut m: ByNames = HashMap::new();
-        let mut st = c.prepare("SELECT src, tgt FROM chunk GROUP BY src, tgt ORDER BY MIN(rowid)")?;
-        let mut q = st.query([])?;
-        while let Some(r) = q.next()? {
-            let (src, tgt): (String, String) = (r.get(0)?, r.get(1)?);
-            m.entry(crate::hebnum::norm(&src)).or_default().insert(crate::hebnum::norm(&tgt), (src, tgt));
+fn names(c: &Connection, dir: &str) -> Result<std::sync::Arc<Names>> {
+    let sig = meta(c, "sig").unwrap_or_default();
+    let mut g = NAMES.lock();
+    if let Some((d, s, n)) = &*g {
+        if d == dir && *s == sig {
+            return Ok(n.clone());
         }
-        *bn = Some((dir.to_string(), sig, m));
     }
-    let m = &bn.as_ref().unwrap().2;
-    let Some(by_tgt) = src_names.iter().find_map(|n| m.get(&crate::hebnum::norm(n))) else { return Ok(None) };
-    let Some((src, tgt)) = tgt_names.iter().find_map(|n| by_tgt.get(&crate::hebnum::norm(n))) else { return Ok(None) };
-    let mut st = c.prepare("SELECT data FROM chunk WHERE src=?1 AND tgt=?2 ORDER BY rowid")?;
+    let mut m = Names::default();
+    let mut st = c.prepare("SELECT src, tgt FROM chunk GROUP BY src, tgt ORDER BY MIN(rowid)")?;
+    let mut q = st.query([])?;
+    while let Some(r) = q.next()? {
+        let (src, tgt): (String, String) = (r.get(0)?, r.get(1)?);
+        let (ns, nt) = (crate::hebnum::norm(&src), crate::hebnum::norm(&tgt));
+        let v = m.by_src.entry(ns).or_default();
+        match v.iter_mut().find(|(k, _)| *k == nt) {
+            Some(x) => x.1 = (src.clone(), tgt.clone()),
+            None => v.push((nt.clone(), (src.clone(), tgt.clone()))),
+        }
+        m.by_tgt.entry(nt).or_default().push((src, tgt));
+    }
+    let n = std::sync::Arc::new(m);
+    *g = Some((dir.to_string(), sig, n.clone()));
+    Ok(n)
+}
+
+fn lists(c: &Connection, src: &str, tgt: &str) -> Result<PairLists> {
+    let mut st = c.prepare_cached("SELECT data FROM chunk WHERE src=?1 AND tgt=?2 ORDER BY rowid")?;
     let (mut l1, mut l2, mut ty, mut he) = (vec![], vec![], vec![], vec![]);
     let mut q = st.query(params![src, tgt])?;
     while let Some(r) = q.next()? {
         let b: Vec<u8> = r.get(0)?;
         decode(&b, &mut l1, &mut l2, &mut ty, &mut he)?;
     }
-    Ok(Some((l1, l2, ty, he)))
+    Ok((l1, l2, ty, he))
+}
+
+/// The reader's lookup in mapOnto: the pair whose commentary is one of `src_names` (tried in order) and whose
+/// base text is one of `tgt_names`, with all its line links.
+pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str]) -> Result<Option<PairLists>> {
+    let _g = LOCK.lock();
+    let c = ready(dir, cache)?;
+    let m = names(&c, dir)?;
+    let Some(by_tgt) = src_names.iter().find_map(|n| m.by_src.get(&crate::hebnum::norm(n))) else { return Ok(None) };
+    let Some((src, tgt)) = tgt_names.iter().find_map(|n| { let k = crate::hebnum::norm(n); by_tgt.iter().find(|(x, _)| *x == k).map(|(_, p)| p) }) else { return Ok(None) };
+    Ok(Some(lists(&c, src, tgt)?))
+}
+
+/// Every pair that touches a book (the reader's otzLinksFor): the pairs that comment on it (OTZ.byTgt of its
+/// name, else of its title) and the pairs it comments with (OTZ.bySrc), each with its line links.
+pub fn pairs_touching(dir: &str, cache: &Path, book_names: &[&str]) -> Result<(Vec<(String, String, PairLists)>, Vec<(String, String, PairLists)>)> {
+    let _g = LOCK.lock();
+    let c = ready(dir, cache)?;
+    let m = names(&c, dir)?;
+    let norms: Vec<String> = book_names.iter().map(|n| crate::hebnum::norm(n)).collect();
+    let mut as_tgt = vec![];
+    if let Some(v) = norms.iter().find_map(|n| m.by_tgt.get(n)) {
+        for (s, t) in v {
+            as_tgt.push((s.clone(), t.clone(), lists(&c, s, t)?));
+        }
+    }
+    let mut as_src = vec![];
+    if let Some(v) = norms.iter().find_map(|n| m.by_src.get(n)) {
+        for (_, (s, t)) in v {
+            as_src.push((s.clone(), t.clone(), lists(&c, s, t)?));
+        }
+    }
+    Ok((as_tgt, as_src))
 }
 
 #[cfg(test)]

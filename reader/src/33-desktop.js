@@ -308,6 +308,7 @@ if (DESK) {
   // the full links of every pair that touches this book (as commentary or as base text)
   async function otzEnsure(meta){
     if (!OTZ.ready || S.otzOff || !meta) return;
+    if (BOOKENG.otzLines) return; // the engine finds the lines itself (48-map-engine.js)
     const names = libNames(), want = [];
     for (const nm of new Set([norm(meta.name), norm(meta.title)])) {
       for (const p of OTZ.byTgt.get(nm) || []) if (p.part && names.has(p.ns)) want.push(p);

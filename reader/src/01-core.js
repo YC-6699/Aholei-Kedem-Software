@@ -454,6 +454,8 @@ function unitIndexOfEntry(b, idx){ let lo = 0, hi = b.units.length - 1, r = 0; w
 function rawToEntry(b, raw){ let best = 0; for (let i = 0; i < b.E.length; i++) { if (b.E[i].raw <= raw) best = i; else break; } return best; }
 
 /* map commentary c onto base b: Map(unitVal -> [{key,label,idx:[]}]) */
+/** mapOnto, after the engine had its say (48-map-engine.js); in the browser simply mapOnto */
+async function mapOntoReady(c, b){ return mapOnto(c, b); }
 function mapOnto(c, b){
   if (c.mapCache.has(b.id)) return c.mapCache.get(b.id);
   const res = new Map();
@@ -753,7 +755,7 @@ async function renderMG(f, b, token){
       let c; try { c = await loadBook(k.id); } catch(e) { return; }
       if (token !== ST.loadingToken) return;
       const box = $(`.box[data-cid="${k.id}"] .boxb`); if (!box) return;
-      const blocks = (mapOnto(c, b).get(u.val)) || [];
+      const blocks = ((await mapOntoReady(c, b)).get(u.val)) || [];
       box.innerHTML = blocks.length ? blocks.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${bl.label ? `<span class="cbh">${esc(bl.label)}</span>` : ''}${bl.idx.map(i => render(c.E[i].html)).join('<br>')}</div>`).join('') : `<div class="empty">אין פירוש ל${esc(u.title || 'יחידה זו')}</div>`;
       $$('.cb', box).forEach(cb => cb.onclick = (ev) => { if (ev.target.closest('a.ref,sup')) return; selectKey(cb.dataset.k, true); });
       setProg(5 + 95 * (++done) / kids.length);
@@ -766,7 +768,7 @@ async function renderMG(f, b, token){
     content.innerHTML = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div><div class="vm" id="vm"><div class="loading">טוען פירושים…</div></div>`;
     const maps = [];
     let done = 0;
-    await pool(kids, 4, async k => { try { const c = await loadBook(k.id); maps.push({ k, c, m: mapOnto(c, b).get(u.val) || [] }); } catch(e){} setProg(5 + 95 * (++done) / Math.max(1, kids.length)); });
+    await pool(kids, 4, async k => { try { const c = await loadBook(k.id); maps.push({ k, c, m: (await mapOntoReady(c, b)).get(u.val) || [] }); } catch(e){} setProg(5 + 95 * (++done) / Math.max(1, kids.length)); });
     setProg(0);
     if (token !== ST.loadingToken) return;
     maps.sort((x, y) => kids.indexOf(x.k) - kids.indexOf(y.k));
@@ -872,7 +874,7 @@ async function openParentAtEntry(f, b, i){
   if (!e.addr || !e.addr.length) { go({ p: p.path }); return; }
   const uk = e.addr.slice(0, pb.ud || 1).join('.'); const u = pb.unitOfVal.get(uk) ?? 0;
   let k = null;
-  if (pb.depth > 0) { const m = mapOnto(b, pb).get(uk) || []; const bl = m.find(x => x.idx.includes(i)); if (bl) k = bl.key.includes('#') ? bl.key : null; }
+  if (pb.depth > 0) { const m = (await mapOntoReady(b, pb)).get(uk) || []; const bl = m.find(x => x.idx.includes(i)); if (bl) k = bl.key.includes('#') ? bl.key : null; }
   if (!S.sel[corpusOf(p)]) S.sel[corpusOf(p)] = defaultSel(p);
   const nl = norm(f.label); if (!S.sel[corpusOf(p)].includes(nl)) { S.sel[corpusOf(p)].unshift(nl); save(); }
   go({ p: p.path, u, k });
@@ -882,7 +884,7 @@ async function openChildAt(cid, b){
   const c = LIB.files[cid]; const cb = await loadBook(cid); const u = b.units[ST.unit];
   const ui = cb.unitOfVal.get(String(u.val));
   let idx = null;
-  const m = mapOnto(cb, b).get(u.val) || [];
+  const m = (await mapOntoReady(cb, b)).get(u.val) || [];
   const bl = (ST.sel && m.find(x => x.key === ST.sel)) || m[0];
   if (bl) idx = bl.idx[0];
   const unit = idx != null ? unitIndexOfEntry(cb, idx) : (ui ?? 0);
@@ -924,7 +926,7 @@ async function openVerseComms(){
   const results = []; let done = 0;
   await pool(kids, 5, async kid => {
     try {
-      const c = await loadBook(kid.id); const m = mapOnto(c, b).get(u.val) || [];
+      const c = await loadBook(kid.id); const m = (await mapOntoReady(c, b)).get(u.val) || [];
       const sec = k.split('#')[0];
       const vn = +k.split('#')[1];
       const bls = m.filter(x => x.key === k || x.key === sec || (x.v1 && x.key.split('#')[0] === sec && +x.key.split('#')[1] <= vn && x.v1 >= vn));

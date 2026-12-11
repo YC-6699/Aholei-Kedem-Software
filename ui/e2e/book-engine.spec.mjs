@@ -357,7 +357,7 @@ test('"cited in" comes from the engine\'s index, the same places the reader\'s o
   expect(r.shown).toEqual(['דרשות:2', 'פירוש:2']);
 });
 
-test('commentaries, translations and editions are put on their base text in the engine exactly as the reader did', async ({ page }) => {
+test('commentaries are put on their base text, and Otzaria\'s links on every line, in the engine exactly as the reader did', async ({ page }) => {
   const d4 = mkdtempSync(join(tmpdir(), 'ok-map-'));
   const o4 = mkdtempSync(join(tmpdir(), 'ok-map-otz-'));
   mkdirSync(join(d4, 'כתר')); mkdirSync(join(o4, 'links'));
@@ -380,8 +380,19 @@ test('commentaries, translations and editions are put on their base text in the 
   await page.locator('#fxAdd').click();
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 7);
-  const r = await page.evaluate(async (o4) => {
+  let r = await page.evaluate(async (o4) => {
     await IDB.set('otzDir', { path: o4 }); await otzLoadSaved(); await otzApply();
+    // the reader's own way, for reference: all the line links in the window
+    const full = await DESK.call('otz_pairs', { path: o4, keys: OTZ.pairs.map(p => [p.src, p.tgt]) });
+    full.forEach((x, j) => { const p = OTZ.pairs[j]; p.l1 = Int32Array.from(x.l1); p.l2 = Int32Array.from(x.l2); p.ty = Uint8Array.from(x.ty); p.he = x.he; p.part = false; });
+    OTZ.valid.clear();
+    const lines = [];
+    for (const f of LIB.files.filter(f => f.supported)) {
+      const b = await loadBook(f.id); b._he = null;
+      const js = JSON.stringify(b.E.map(e => BOOKENG.otzLinesJS(f, b, e)));
+      const eng = JSON.stringify(b.E.map(e => otzLinksFor(f, b, e)));
+      lines.push({ name: f.name, js, eng, got: !!b.otzLines, n: b.E.reduce((a, e) => a + otzLinksFor(f, b, e).length, 0) });
+    }
     const show = m => JSON.stringify([...m].map(([uv, bl]) => [uv, bl.map(x => [x.key, x.label, x.idx, x.v1 ?? null])]));
     const out = [];
     for (const f of LIB.files.filter(f => f.supported && f.target != null)) {
@@ -391,10 +402,15 @@ test('commentaries, translations and editions are put on their base text in the 
       out.push({ name: f.name, role: f.role, otz: !!f.otz, js, eng, used: show(mapOnto(c, b)) === eng });
     }
     OTZ.pairs = []; otzIndexPairs(); await IDB.del('kv', 'otzDir');
-    return out;
+    return { out, lines };
   }, o4);
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
   rmSync(d4, { recursive: true, force: true }); rmSync(o4, { recursive: true, force: true });
+  for (const x of r.lines) { expect(x.got, x.name).toBe(true); expect(x.eng, x.name).toBe(x.js); }
+  expect(r.lines.find(x => x.name === 'בראשית').n).toBe(3);
+  expect(r.lines.find(x => x.name === 'ביצה').n).toBe(4);
+  expect(r.lines.find(x => x.name === 'תוספות אוצריא על ביצה').n).toBe(4);
+  r = r.out;
   expect(r.map(x => x.name).sort()).toEqual(['פירוש אוצריא על בראשית', 'רש״י על בראשית', 'תוספות אוצריא על ביצה', 'תרגום אונקלוס על בראשית']);
   for (const x of r) {
     expect(x.eng, x.name).toBe(x.js);

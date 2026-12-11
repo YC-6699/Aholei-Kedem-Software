@@ -3,6 +3,9 @@
 //!   packtool build-otzaria <books folder> <out.okpack> [--metadata metadata.json] [--id ID] [--name NAME]
 //!                          [--priority N] [--kind open|extra|private] [--version V] [--prefix WORK_PREFIX]
 //!                          [--source TEXT] [--license TEXT] [--update-url URL]
+//!   packtool diff <old.okpack> <new.okpack> <out.okdelta>
+//!   packtool apply <old.okpack> <update.okdelta> <out.okpack>
+//!   packtool manifest <pack.okpack> <base url> <out.json> [--delta file.okdelta]...
 //!   packtool info <pack.okpack>
 //!   packtool text <pack.okpack> <book id>
 
@@ -40,6 +43,45 @@ fn main() -> Result<()> {
             let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
             println!("{n} books, {:.1} MB, {:.1}s", size as f64 / 1e6, t.elapsed().as_secs_f64());
         }
+        Some("diff") => {
+            let a = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| anyhow!("usage: diff <old> <new> <out>"));
+            let (changed, kept) = okpack::diff(&a(1)?, &a(2)?, &a(3)?)?;
+            println!("{changed} books in the update, {kept} unchanged");
+        }
+        Some("apply") => {
+            let a = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| anyhow!("usage: apply <old> <update> <out>"));
+            okpack::apply_delta(&a(1)?, &a(2)?, &a(3)?)?;
+            println!("{}", okpack::version_info(&a(3)?)?);
+        }
+        Some("manifest") => {
+            let pack = PathBuf::from(args.get(1).ok_or_else(|| anyhow!("missing the pack"))?);
+            let base = args.get(2).ok_or_else(|| anyhow!("missing the base url"))?.trim_end_matches('/').to_string();
+            let out = PathBuf::from(args.get(3).ok_or_else(|| anyhow!("missing the output file"))?);
+            let file = |p: &PathBuf| -> Result<serde_json::Value> {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                Ok(serde_json::json!({ "name": name, "url": format!("{base}/{name}"), "size": std::fs::metadata(p)?.len(), "sha256": okpack::sha256_file(p)? }))
+            };
+            let v = okpack::version_info(&pack)?;
+            let mut deltas = vec![];
+            for (i, a) in args.iter().enumerate() {
+                if a == "--delta" {
+                    let d = PathBuf::from(args.get(i + 1).ok_or_else(|| anyhow!("--delta without a file"))?);
+                    let dv = okpack::version_info(&d)?;
+                    if dv["version"] != v["version"] {
+                        bail!("{} updates to version {}, not to {}", d.display(), dv["version"], v["version"]);
+                    }
+                    let mut e = file(&d)?;
+                    e["from"] = dv["delta_from"].clone();
+                    deltas.push(e);
+                }
+            }
+            let m = serde_json::json!({
+                "format": okpack::FORMAT, "id": v["id"], "name": v["name"], "kind": v["kind"], "version": v["version"],
+                "books_hash": v["books_hash"], "file": file(&pack)?, "deltas": deltas,
+            });
+            std::fs::write(&out, serde_json::to_string_pretty(&m)?)?;
+            println!("{}", out.display());
+        }
         Some("info") => {
             let p = args.get(1).ok_or_else(|| anyhow!("missing the pack"))?;
             let v = okpack::open(p)?;
@@ -50,7 +92,7 @@ fn main() -> Result<()> {
             let id: i64 = args.get(2).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("missing the book id"))?;
             println!("{}", okpack::book_text(p, id)?);
         }
-        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | info <pack> | text <pack> <id>"),
+        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | info <pack> | text <pack> <id>"),
     }
     Ok(())
 }

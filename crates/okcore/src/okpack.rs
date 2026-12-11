@@ -53,6 +53,7 @@ CREATE TABLE link (
   to_work TEXT NOT NULL, to_ref TEXT NOT NULL, to_start INTEGER, to_end INTEGER,
   kind TEXT NOT NULL
 );
+CREATE TABLE keep (work TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX link_from ON link (from_work, from_ref);
 CREATE INDEX link_to ON link (to_work, to_ref);
 "#;
@@ -171,6 +172,17 @@ pub struct Writer {
 }
 
 impl Writer {
+    /// A writer that compresses with a dictionary given in advance (an update compresses with the dictionary
+    /// of the pack it updates, so the books it does not change are copied as they are).
+    pub fn with_dict(path: &Path, meta: PackMeta, dict: Vec<u8>) -> Result<Self> {
+        let mut w = Self::create(path, meta)?;
+        if !dict.is_empty() {
+            w.conn.execute("INSERT INTO dict (id, data) VALUES (1, ?1)", params![dict])?;
+        }
+        w.dict = Some(dict);
+        Ok(w)
+    }
+
     pub fn create(path: &Path, meta: PackMeta) -> Result<Self> {
         if path.exists() {
             std::fs::remove_file(path).with_context(|| format!("cannot replace {}", path.display()))?;
@@ -265,7 +277,11 @@ impl Writer {
         Ok(())
     }
 
-    pub fn finish(mut self) -> Result<()> {
+    pub fn finish(self) -> Result<()> {
+        self.finish_with(&[])
+    }
+
+    fn finish_with(mut self, extra: &[(&str, String)]) -> Result<()> {
         if self.dict.is_none() {
             self.train()?;
         }
@@ -283,6 +299,11 @@ impl Writer {
         ] {
             self.conn.execute("INSERT INTO pack (key, value) VALUES (?1, ?2)", params![k, v])?;
         }
+        for (k, v) in extra {
+            self.conn.execute("INSERT OR REPLACE INTO pack (key, value) VALUES (?1, ?2)", params![k, v])?;
+        }
+        let bh: String = books_hash_of(&self.conn, "main")?;
+        self.conn.execute("INSERT OR REPLACE INTO pack (key, value) VALUES ('books_hash', ?1)", params![bh])?;
         self.conn.execute_batch("COMMIT; ANALYZE;")?;
         self.conn.execute_batch("VACUUM")?;
         Ok(())
@@ -312,8 +333,7 @@ fn sig_of(path: &str) -> (u64, i64) {
 
 fn connect(path: &str) -> Result<Pack> {
     // read-only and immutable: a pack is never changed in place (an update replaces the whole file)
-    let uri = format!("file:{}?immutable=1", path.replace('\\', "/").replace('?', "%3f").replace('#', "%23"));
-    let conn = Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    let conn = plain_conn(Path::new(path))?;
     let format: Option<String> = conn.query_row("SELECT value FROM pack WHERE key = 'format'", [], |r| r.get(0)).optional().map_err(|_| anyhow!("הקובץ אינו חבילת ספרים"))?;
     let format: i64 = format.and_then(|f| f.parse().ok()).ok_or_else(|| anyhow!("הקובץ אינו חבילת ספרים"))?;
     if format > FORMAT {
@@ -485,6 +505,192 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
 }
 
 // ------------------------------------------------------------------------------------------
+// updates: a pack is updated by a small "delta" pack that holds only the books that changed
+// ------------------------------------------------------------------------------------------
+
+/// A fingerprint of a whole catalog: every work with the fingerprint of its text, and the tree.
+/// After an update is applied, the result must have the same fingerprint as the new version.
+fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
+    let mut parts: Vec<String> = vec![];
+    let mut st = conn.prepare(&format!("SELECT work, hash, title, category, ord FROM {db}.book ORDER BY work"))?;
+    for r in st.query_map([], |r| Ok(format!("{}\t{}\t{}\t{:?}\t{}", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, i64>(4)?)))? {
+        parts.push(r?);
+    }
+    let mut st = conn.prepare(&format!("SELECT id, parent, title, ord FROM {db}.category ORDER BY id"))?;
+    for r in st.query_map([], |r| Ok(format!("c{}\t{:?}\t{}\t{}", r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))? {
+        parts.push(r?);
+    }
+    Ok(fingerprint(&parts))
+}
+
+/// The SHA-256 of a file, in hex (for the manifest).
+pub fn sha256_file(path: &Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn uri(path: &Path) -> String {
+    // the same form as `connect` (and otzdb): file:C:/... on Windows, file:/... elsewhere
+    format!("file:{}?immutable=1", path.to_string_lossy().replace('%', "%25").replace('\\', "/").replace('?', "%3f").replace('#', "%23"))
+}
+
+fn plain_conn(path: &Path) -> Result<Connection> {
+    Ok(Connection::open_with_flags(uri(path), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX)?)
+}
+
+fn meta_map(conn: &Connection, db: &str) -> Result<HashMap<String, String>> {
+    let mut st = conn.prepare(&format!("SELECT key, value FROM {db}.pack"))?;
+    let m = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<HashMap<_, _>>>()?;
+    Ok(m)
+}
+
+fn meta_from(m: &HashMap<String, String>) -> PackMeta {
+    let g = |k: &str| m.get(k).cloned().unwrap_or_default();
+    PackMeta { id: g("id"), name: g("name"), priority: g("priority").parse().unwrap_or(0), kind: g("kind"), version: g("version"), update_url: g("update_url") }
+}
+
+fn decompress_all(conn: &Connection, db: &str, id: i64, dict: &[u8]) -> Result<Vec<String>> {
+    let mut d = if dict.is_empty() { zstd::bulk::Decompressor::new()? } else { zstd::bulk::Decompressor::with_dictionary(dict)? };
+    let mut st = conn.prepare_cached(&format!("SELECT data FROM {db}.chunk WHERE book = ?1 ORDER BY n"))?;
+    let mut out = vec![];
+    for blob in st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0))? {
+        let blob = blob?;
+        let size = zstd::zstd_safe::get_frame_content_size(&blob).ok().flatten().unwrap_or((blob.len() * 16) as u64).min(256 * 1024 * 1024) as usize;
+        out.extend(String::from_utf8_lossy(&d.decompress(&blob, size.max(16))?).split('\n').map(str::to_string));
+    }
+    Ok(out)
+}
+
+/// Writes the update from `old` to `new`: the new catalog, the books whose text changed or that are new,
+/// and for every unchanged book only its work id (`keep`). The update is compressed with the old pack's
+/// dictionary. Returns (books in the update, books kept).
+pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
+    let conn = plain_conn(new)?;
+    conn.execute("ATTACH DATABASE ?1 AS o", params![uri(old)])?;
+    let om = meta_map(&conn, "o")?;
+    let nm = meta_map(&conn, "main")?;
+    if om.get("id") != nm.get("id") {
+        bail!("the two packs are not versions of the same pack ({:?} / {:?})", om.get("id"), nm.get("id"));
+    }
+    let odict: Vec<u8> = conn.query_row("SELECT data FROM o.dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
+    let ndict: Vec<u8> = conn.query_row("SELECT data FROM main.dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
+    let mut w = Writer::with_dict(out, meta_from(&nm), odict.clone())?;
+    // the whole tree, with the new pack's ids
+    {
+        let mut st = conn.prepare("SELECT id, parent, title, ord, description FROM main.category ORDER BY id")?;
+        let rows: Vec<(i64, Option<i64>, String, i64, Option<String>)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<rusqlite::Result<_>>()?;
+        for r in rows {
+            w.conn.execute("INSERT INTO category (id, parent, title, ord, description) VALUES (?1, ?2, ?3, ?4, ?5)", params![r.0, r.1, r.2, r.3, r.4])?;
+        }
+    }
+    let old_hash: HashMap<String, String> = {
+        let mut st = conn.prepare("SELECT work, hash FROM o.book")?;
+        let m = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        m
+    };
+    type Row = (i64, String, String, String, Option<i64>, i64, i64, Option<String>, Option<String>, String, String);
+    let books: Vec<Row> = {
+        let mut st = conn.prepare("SELECT id, work, title, authors, category, ord, lines, source, license, hash, meta FROM main.book ORDER BY id")?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?)))?.collect::<rusqlite::Result<_>>()?;
+        v
+    };
+    let (mut changed, mut kept) = (0, 0);
+    let mut comp = if odict.is_empty() { zstd::bulk::Compressor::new(LEVEL)? } else { zstd::bulk::Compressor::with_dictionary(LEVEL, &odict)? };
+    for b in books {
+        // the text is the same; the catalog row (title, place, order) still comes from the update
+        let same_text = old_hash.get(&b.1) == Some(&b.9);
+        w.conn.execute(
+            "INSERT INTO book (id, work, title, authors, category, ord, lines, source, license, hash, meta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![b.0, b.1, b.2, b.3, b.4, b.5, b.6, b.7, b.8, b.9, b.10],
+        )?;
+        if same_text {
+            w.conn.execute("INSERT INTO keep (work, id) VALUES (?1, ?2)", params![b.1, b.0])?;
+            kept += 1;
+            continue;
+        }
+        let lines = decompress_all(&conn, "main", b.0, &ndict)?;
+        for (i, (lv, r)) in refs(&lines).into_iter().enumerate() {
+            w.conn.execute("INSERT INTO section (book, idx, level, ref) VALUES (?1, ?2, ?3, ?4)", params![b.0, i as i64, lv, r])?;
+        }
+        for (n, c) in lines.chunks(CHUNK).enumerate() {
+            let data = comp.compress(c.join("\n").as_bytes())?;
+            w.conn.execute("INSERT INTO chunk (book, n, first, data) VALUES (?1, ?2, ?3, ?4)", params![b.0, n as i64, (n * CHUNK) as i64, data])?;
+        }
+        changed += 1;
+    }
+    let target = books_hash_of(&conn, "main")?;
+    w.next_book = i64::MAX; // nothing more is added
+    w.finish_with(&[("delta_from", om.get("version").cloned().unwrap_or_default()), ("delta_from_hash", om.get("books_hash").cloned().unwrap_or_default()), ("target_hash", target)])?;
+    Ok((changed, kept))
+}
+
+/// Builds the new version of a pack from the installed one and an update. Nothing is changed in place:
+/// the result is written to `out` and checked against the update's fingerprint; the caller replaces the
+/// installed file only when this returns Ok.
+pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
+    if out.exists() {
+        std::fs::remove_file(out)?;
+    }
+    let conn = Connection::open(out)?;
+    conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 8192;")?;
+    conn.execute_batch(SCHEMA)?;
+    conn.execute("ATTACH DATABASE ?1 AS o", params![uri(old)])?;
+    conn.execute("ATTACH DATABASE ?1 AS d", params![uri(delta)])?;
+    let om = meta_map(&conn, "o")?;
+    let dm = meta_map(&conn, "d")?;
+    if !dm.contains_key("delta_from") {
+        bail!("הקובץ אינו עדכון של חבילה");
+    }
+    if om.get("id") != dm.get("id") {
+        bail!("העדכון שייך לחבילה אחרת");
+    }
+    if om.get("books_hash") != dm.get("delta_from_hash") {
+        bail!("העדכון מתאים לגרסה אחרת של החבילה ({} ולא {})", dm.get("delta_from").cloned().unwrap_or_default(), om.get("version").cloned().unwrap_or_default());
+    }
+    conn.execute_batch(
+        "BEGIN;
+         INSERT INTO dict SELECT * FROM o.dict;
+         INSERT INTO category SELECT * FROM d.category;
+         INSERT INTO book SELECT * FROM d.book;
+         INSERT INTO section SELECT * FROM d.section;
+         INSERT INTO chunk SELECT * FROM d.chunk;
+         INSERT INTO section SELECT k.id, s.idx, s.level, s.ref FROM d.keep k JOIN o.book b ON b.work = k.work JOIN o.section s ON s.book = b.id;
+         INSERT INTO chunk SELECT k.id, c.n, c.first, c.data FROM d.keep k JOIN o.book b ON b.work = k.work JOIN o.chunk c ON c.book = b.id;
+         INSERT INTO link SELECT * FROM d.link;
+         INSERT INTO placement SELECT * FROM d.placement;
+         INSERT INTO pack SELECT key, value FROM d.pack WHERE key NOT IN ('delta_from', 'delta_from_hash', 'target_hash');
+         COMMIT;",
+    )?;
+    let missing: i64 = conn.query_row("SELECT count(*) FROM d.keep k WHERE NOT EXISTS (SELECT 1 FROM o.book b WHERE b.work = k.work)", [], |r| r.get(0))?;
+    let got = books_hash_of(&conn, "main")?;
+    if missing > 0 || Some(&got) != dm.get("target_hash") {
+        drop(conn);
+        let _ = std::fs::remove_file(out);
+        bail!("העדכון לא הושלם כראוי (טביעת האצבע אינה תואמת). החבילה הקיימת לא שונתה.");
+    }
+    conn.execute_batch("DETACH DATABASE o; DETACH DATABASE d; ANALYZE;")?;
+    Ok(())
+}
+
+/// What is needed to decide on an update: the pack's id, version and catalog fingerprint.
+pub fn version_info(path: &Path) -> Result<Value> {
+    let conn = plain_conn(path)?;
+    let m = meta_map(&conn, "main")?;
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "delta_from": m.get("delta_from") }))
+}
+
+// ------------------------------------------------------------------------------------------
 // building from a library in the Otzaria layout
 // ------------------------------------------------------------------------------------------
 
@@ -645,6 +851,39 @@ mod tests {
         assert_eq!(pack["meta"]["id"], "private");
         assert_eq!(book_text(pack["path"].as_str().unwrap(), b["id"].as_i64().unwrap()).unwrap(), "נוסח מדויק");
         assert_eq!(b["alts"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn an_update_carries_only_what_changed_and_rebuilds_the_new_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |file: &str, version: &str, books: &[(&str, &str, &[&str], &str)]| {
+            let path = dir.path().join(file);
+            let mut w = Writer::create(&path, PackMeta { id: "open".into(), name: "x".into(), priority: 10, version: version.into(), ..Default::default() }).unwrap();
+            for (work, title, cat, text) in books {
+                w.add(book(work, title, cat, text)).unwrap();
+            }
+            w.finish().unwrap();
+            path
+        };
+        let long: String = (0..300).map(|i| format!("שורה {i} של ספר ארוך")).collect::<Vec<_>>().join("\n");
+        let v1 = mk("v1.okpack", "1", &[("a", "א", &["תנך"], "<h1>א</h1>\nישן"), ("b", "ב", &["משנה"], &long), ("c", "ג", &["משנה"], "יוסר")]);
+        let v2 = mk("v2.okpack", "2", &[("a", "א", &["תנך"], "<h1>א</h1>\nחדש"), ("b", "ב", &["משנה"], &long), ("d", "ד", &["תנך"], "נוסף")]);
+        let delta = dir.path().join("v1-v2.okdelta");
+        assert_eq!(diff(&v1, &v2, &delta).unwrap(), (2, 1));
+        let out = dir.path().join("v2-built.okpack");
+        apply_delta(&v1, &delta, &out).unwrap();
+        let o = out.to_string_lossy().to_string();
+        let info = open(&o).unwrap();
+        assert_eq!(info["meta"]["version"], "2");
+        let titles: Vec<&str> = info["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, vec!["א", "ב", "ד"]);
+        for b in info["books"].as_array().unwrap() {
+            let want = match b["work"].as_str().unwrap() { "a" => "<h1>א</h1>\nחדש".to_string(), "b" => long.clone(), _ => "נוסף".to_string() };
+            assert_eq!(book_text(&o, b["id"].as_i64().unwrap()).unwrap(), want);
+        }
+        assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        // an update does not apply to a different version
+        assert!(apply_delta(&v2, &delta, &dir.path().join("bad.okpack")).is_err());
     }
 
     #[test]

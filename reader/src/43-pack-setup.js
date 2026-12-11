@@ -3,6 +3,10 @@
    הפתוחה, להוסיף קובץ של ספרייה פרטית, ולצרף (לא חובה) תיקיות מהמחשב.
    כל חבילה מתעדכנת מעצמה: בכל פתיחה התוכנה בודקת אם יש גרסה חדשה,
    מורידה רק את השינויים (או את כל החבילה), בודקת את החתימה ומחליפה.
+   קובץ ספרייה שהמשתמש קיבל מיובא: התוכנה מעתיקה אותו אליה (לתיקיית
+   החבילות שלה) ומשתמשת ומעדכנת רק את העותק שלה; הקובץ שקיבל נשאר
+   כמו שהוא, ואינו נחוץ עוד. חבילה שנוספה בגרסה קודמת (במקומה) מיובאת
+   מעצמה בפתיחה הבאה.
    בגרסה השולחנית בלבד.
    ===================================================================== */
 const PKS = {
@@ -13,20 +17,43 @@ const PKS = {
   checking: false,
 };
 const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || '@@APP_PACKS_INDEX@@';
+// the private libraries' list: read with the user's library key (one key gives every private library it opens)
+const PKS_PRIVATE_URL = () => (DESK && DESK.store.get('privateIndex')) || '@@APP_PRIVATE_INDEX@@';
 const fmtSize = n => !n ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 
 if (DESK) {
   const deskFile2 = async p => { try { const st = await DESK.call('fs_stat', { path: p }); return st.exists && st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : null; } catch(e) { return null; } };
   const tokens = () => DESK.store.get('packTokens') || {};
   const tokenFor = id => tokens()[id] || null;
+  // the token a private pack carries inside (read only, set by whoever made the pack); the user's own wins
+  const libKey = () => DESK.store.get('libKey') || '';
+  // the keys to try for a pack, in order: the one the user typed for it, the pack's own, the library key
+  const tokensOf = v => [...new Set([tokenFor(v.id), v.update_token, libKey()].filter(Boolean))];
+  // a whole pack file of a manifest: one url, or parts joined in their order
+  const fileArgs = f => ({ url: f.url, parts: f.parts, sha256: f.sha256, size: f.size });
+  const fileOk = f => f && (f.url || (Array.isArray(f.parts) && f.parts.length)) && f.sha256;
   const setToken = (id, t) => { const all = tokens(); if (t) all[id] = t; else delete all[id]; DESK.store.set('packTokens', all); };
   const needsToken = url => /api\.github\.com/.test(url || '');
 
   async function pksLoadIndex(){
     const url = PKS_INDEX_URL();
-    if (!url) { PKS.index = []; PKS.indexErr = ''; return; }
-    try { const j = await DESK.call('net_json', { url }); PKS.index = Array.isArray(j.packs) ? j.packs : []; PKS.indexErr = ''; }
-    catch(e) { PKS.index = []; PKS.indexErr = String(e.message || e); }
+    PKS.index = []; PKS.indexErr = ''; PKS.keyErr = '';
+    if (url) {
+      try { const j = await DESK.call('net_json', { url }); PKS.index = Array.isArray(j.packs) ? j.packs : []; }
+      catch(e) { PKS.indexErr = String(e.message || e); }
+    }
+    // with a library key, the private libraries are offered too (a library in both lists comes from the open one)
+    const key = libKey(), purl = PKS_PRIVATE_URL();
+    if (key && purl) {
+      try {
+        const j = await DESK.call('net_json', { url: purl, token: key });
+        const have = new Set(PKS.index.map(p => p.id));
+        for (const p of Array.isArray(j.packs) ? j.packs : []) if (p && p.id && !have.has(p.id)) PKS.index.push({ ...p, byKey: true });
+      } catch(e) {
+        const m = String(e.message || e);
+        PKS.keyErr = /הרשאה/.test(m) ? 'מפתח הספרייה אינו תקף (או שתוקפו פג). בדקו את המפתח שקיבלתם, או פנו למי שנתן לכם אותו.' : 'לא ניתן היה לבדוק כרגע את הספריות של מפתח הספרייה (' + m + ').';
+      }
+    }
   }
   async function pksInfo(h){
     try { const v = await DESK.call('pack_version', { path: h.path }); PKS.info.set(h.path, v); return v; } catch(e) { return null; }
@@ -36,7 +63,10 @@ if (DESK) {
   // ---- a download (a new pack, or an update) with its progress on the screen
   async function pksRun(key, args, onTick){
     const { job } = await DESK.call('pack_download', args);
-    const J = { job, done: 0, total: args.size || 0, state: 'running' }; PKS.jobs.set(key, J);
+    return pksWatch(key, job, args.size || 0, onTick, 'ההורדה');
+  }
+  async function pksWatch(key, job, total, onTick, what){
+    const J = { job, done: 0, total, state: 'running' }; PKS.jobs.set(key, J);
     for (;;) {
       await new Promise(r => setTimeout(r, 400));
       const s = await DESK.call('pack_download_status', { job });
@@ -44,16 +74,17 @@ if (DESK) {
       if (s.state !== 'running') break;
     }
     PKS.jobs.delete(key);
-    if (J.state === 'error') throw new Error(J.error || 'ההורדה נכשלה');
-    if (J.state === 'stopped') throw new Error('ההורדה הופסקה');
+    if (J.state === 'error') throw new Error(J.error || what + ' נכשלה');
+    if (J.state === 'stopped') throw new Error(what + ' הופסקה');
     return J;
   }
   async function pksDownloadNew(p, onTick){
-    const man = await DESK.call('net_json', { url: p.manifest, token: tokenFor(p.id) });
-    if (!man.file || !man.file.url || !man.file.sha256) throw new Error('קובץ העדכונים של החבילה אינו שלם');
+    const token = p.byKey ? libKey() : tokenFor(p.id);
+    const man = await DESK.call('net_json', { url: p.manifest, token });
+    if (!fileOk(man.file)) throw new Error('קובץ העדכונים של החבילה אינו שלם');
     const dir = await DESK.call('pack_dir', {});
     const out = DESK.join(dir, man.file.name || (p.id + '.okpack'));
-    await pksRun(p.id, { url: man.file.url, sha256: man.file.sha256, size: man.file.size, out, token: tokenFor(p.id), swap: true }, onTick);
+    await pksRun(p.id, { ...fileArgs(man.file), out, token, swap: true }, onTick);
     const h = await deskFile2(out); if (!h) throw new Error('הקובץ שהורד לא נמצא');
     if (!PACKS.list.some(x => x.path === out)) PACKS.list.push(h);
     await fxSave(); await pksInfo(h);
@@ -64,14 +95,25 @@ if (DESK) {
   async function pksUpdate(h, opts = {}){
     const v = PKS.info.get(h.path) || await pksInfo(h);
     if (!v || !v.update_url) return { state: 'none' };
-    let token = tokenFor(v.id);
-    if (needsToken(v.update_url) && !token) {
+    const cands = tokensOf(v);
+    if (needsToken(v.update_url) && !cands.length) {
       if (!opts.ask) return { state: 'token' };
-      token = await pksAskToken(v); if (!token) return { state: 'token' };
+      const t = await pksAskToken(v); if (!t) return { state: 'token' };
+      cands.push(t);
     }
-    let man;
-    try { man = await DESK.call('net_json', { url: v.update_url, token }); }
-    catch(e) { if (/הרשאה/.test(String(e.message || e))) { if (opts.ask) setToken(v.id, null); return { state: 'token', error: String(e.message || e) }; } throw e; }
+    let man, token = cands[0] || null;
+    // each key in turn; when all are refused, the user is asked (only when they pressed the button)
+    for (let i = 0, asked = false; ; ) {
+      try { man = await DESK.call('net_json', { url: v.update_url, token }); break; }
+      catch(e) {
+        const msg = String(e.message || e);
+        if (!/הרשאה/.test(msg)) throw e;
+        if (token && tokenFor(v.id) === token) setToken(v.id, null);
+        if (++i < cands.length) { token = cands[i]; continue; }
+        if (!opts.ask || asked) return { state: 'token', error: msg };
+        asked = true; token = await pksAskToken(v, true); if (!token) return { state: 'token', error: msg };
+      }
+    }
     if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) return { state: 'current', version: v.version };
     if (opts.checkOnly) return { state: 'available', version: man.version, man };
     const tick = opts.onTick;
@@ -86,27 +128,69 @@ if (DESK) {
         done = true;
       } catch(e) { console.warn('pack delta', e); }
     }
-    if (!done) await pksRun(v.id, { url: man.file.url, sha256: man.file.sha256, size: man.file.size, out: h.path, token, swap: true }, tick);
+    if (!done) {
+      if (!fileOk(man.file)) throw new Error('קובץ העדכונים של החבילה אינו שלם');
+      await pksRun(v.id, { ...fileArgs(man.file), out: h.path, token, swap: true }, tick);
+    }
     PKS.info.delete(h.path); await pksInfo(h);
     return { state: 'updated', version: man.version };
   }
-  function pksAskToken(v){
+  function pksAskToken(v, refused){
     return new Promise(res => {
-      const body = openPanel('מפתח גישה לספרייה', `<div class="notice">הספרייה <b>${esc(v.name || v.id)}</b> מתעדכנת מאתר פרטי. כדי לקבל את העדכונים יש להזין פעם אחת את מפתח הגישה שקיבלתם עם הספרייה. המפתח נשמר רק במחשב הזה.</div>
+      const body = openPanel('מפתח גישה לספרייה', `<div class="notice">הספרייה <b>${esc(v.name || v.id)}</b> מתעדכנת מאתר פרטי${refused ? ', והאתר לא אישר את הגישה' : ''}. כדי לקבל את העדכונים יש להזין את מפתח הגישה שקיבלתם עם הספרייה. המפתח נשמר רק במחשב הזה.</div>
         <div class="row"><input id="pkTok" type="password" style="width:100%" placeholder="מפתח הגישה" dir="ltr"></div>
         <div class="row"><button class="pbtn pri" id="pkTokOk">שמירה</button><button class="pbtn" id="pkTokNo">לא עכשיו</button></div>`);
       $('#pkTokOk', body).onclick = () => { const t = $('#pkTok', body).value.trim(); if (t) setToken(v.id, t); closePanel(); res(t || null); };
       $('#pkTokNo', body).onclick = () => { closePanel(); res(null); };
     });
   }
+  // ---- importing a pack file: the program copies it into its own folder and uses only the copy
+  const handleAt = async p => { const h = await deskFile2(p); if (!h) throw new Error('הקובץ לא נמצא: ' + p); return h; };
+  async function pksImport(src, onTick){
+    const v = await DESK.call('pack_version', { path: src }).catch(() => { throw new Error('הקובץ אינו חבילת ספרים'); });
+    for (const h of PACKS.list) if (!PKS.info.has(h.path)) await pksInfo(h);
+    const same = PACKS.list.find(h => h.path !== src && (PKS.info.get(h.path) || {}).id === v.id && v.id);
+    const sameV = same && PKS.info.get(same.path);
+    if (sameV && sameV.version === v.version && sameV.books_hash === v.books_hash) {
+      if (PACKS.list.some(x => x.path === src)) { PACKS.list = PACKS.list.filter(x => x.path !== src); PKS.info.delete(src); await fxSave(); }
+      return { h: same, v, already: true };
+    }
+    const out = same && await DESK.call('pack_is_ours', { path: same.path }) ? same.path : '';
+    const r = await DESK.call('pack_import', { src, out });
+    if (r.job) await pksWatch('import:' + src, r.job, 0, onTick, 'העתקת הקובץ');
+    const h = await handleAt(r.out);
+    // the copy takes the place of the file it came from, and of an older copy of the same pack
+    const at = PACKS.list.findIndex(x => x.path === src || x === same);
+    PACKS.list = PACKS.list.filter(x => x.path !== src && x !== same && x.path !== r.out);
+    PACKS.list.splice(at < 0 ? PACKS.list.length : Math.min(at, PACKS.list.length), 0, h);
+    PKS.info.delete(src); PKS.info.delete(r.out); if (same) PKS.info.delete(same.path);
+    await fxSave(); await pksInfo(h);
+    return { h, v };
+  }
+  // packs added by an earlier version were used where the user kept them: they are imported now, once
+  async function pksAdopt(){
+    const moved = [];
+    for (const h of PACKS.list.slice()) {
+      try {
+        if (await DESK.call('pack_is_ours', { path: h.path })) continue;
+        const r = await pksImport(h.path);
+        moved.push((PKS.info.get(r.h.path) || {}).name || h.name);
+      } catch(e) { console.warn('pack import', h.path, e); toast(`לא ניתן היה להעתיק לתוכנה את הספרייה ${h.name}: ${e.message || e}`, 8000); }
+    }
+    return moved;
+  }
+
   // after an update the library is read again (the reader reopens a changed pack by itself)
   async function pksReload(){ CACHE.clear(); await scanLibrary(); afterScan(); }
 
   // ---- every start: check the packs, update them in the background, tell the user when done
   async function pksAutoUpdate(){
-    if (PKS.checking || !PACKS.list.length || S.packAuto === false) return;
+    if (PKS.checking || !PACKS.list.length) return;
     PKS.checking = true; const done = [];
     try {
+      const moved = await pksAdopt();
+      if (moved.length) { await pksReload(); toast(`הספרייה הועתקה לתוכנה: ${moved.join(', ')}. הקובץ המקורי אינו נחוץ עוד לתוכנה.`, 9000); }
+      if (S.packAuto === false) return;
       for (const h of PACKS.list.slice()) {
         try { const r = await pksUpdate(h, {}); if (r.state === 'updated') done.push((PKS.info.get(h.path) || {}).name || h.name); }
         catch(e) { console.warn('pack update', h.path, e); }
@@ -114,6 +198,7 @@ if (DESK) {
     } finally { PKS.checking = false; }
     if (done.length) { await pksReload(); toast(`הספרייה עודכנה: ${done.join(', ')}`, 6000); }
   }
+  PKS.autoUpdate = pksAutoUpdate; // the tests start it at once
   { const op0 = fxOpened; fxOpened = function(){ const r = op0.apply(this, arguments); setTimeout(pksAutoUpdate, 15000); return r; }; }
 
   // ---- the welcome screen, and later "מקומות הספרייה"
@@ -121,13 +206,15 @@ if (DESK) {
   fxSetup = async function(){
     const first = !LIB.ready;
     if (PKS.index == null) { await pksLoadIndex(); }
+    if (PKS.dir == null) PKS.dir = await DESK.call('pack_dir', {}).catch(() => '');
+    const ours = p => !!PKS.dir && p.startsWith(PKS.dir);
     for (const h of PACKS.list) if (!PKS.info.has(h.path)) await pksInfo(h);
     const have = installedIds();
-    const offer = (PKS.index || []).filter(p => p.manifest && !have.has(p.id) && p.kind !== 'private');
+    const offer = (PKS.index || []).filter(p => p.manifest && !have.has(p.id) && (p.byKey || p.kind !== 'private'));
     const job = id => PKS.jobs.get(id);
     const bar = (id, J) => `<div class="pkbar" id="pkbar-${esc(id)}" ${J ? '' : 'hidden'}><div class="pkfill" style="width:${J && J.total ? Math.round(100 * J.done / J.total) : 0}%"></div><span>${J ? (J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done)) : ''}</span></div>`;
     const offerRows = offer.map(p => `<tr><td><b>${esc(p.name)}</b>${p.about ? `<br><small>${esc(p.about)}</small>` : ''}${bar(p.id, job(p.id))}</td><td><button class="pbtn ${p.kind === 'open' ? 'pri' : ''}" data-pkget="${esc(p.id)}" ${job(p.id) ? 'disabled' : ''}>הורדה${p.size ? ' (' + fmtSize(p.size) + ')' : ''}</button></td></tr>`).join('');
-    const packRows = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return `<tr><td><b>${esc(v.name || h.name)}</b>${v.version ? ` <small>גרסה ${esc(v.version)}</small>` : ''}<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>${bar(v.id || h.path, job(v.id))}</td><td>${v.update_url ? `<button class="pbtn" data-pkupd="${i}">בדיקת עדכון</button> ` : ''}<button class="pbtn" data-pkrm2="${i}">הסרה</button></td></tr>`; }).join('')
+    const packRows = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return `<tr><td><b>${esc(v.name || h.name)}</b>${v.version ? ` <small>גרסה ${esc(v.version)}</small>` : ''}${ours(h.path) ? '' : `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>`}${bar(v.id || h.path, job(v.id))}</td><td>${v.update_url ? `<button class="pbtn" data-pkupd="${i}">בדיקת עדכון</button> ` : ''}<button class="pbtn" data-pkrm2="${i}">הסרה</button></td></tr>`; }).join('')
       + PACKS.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-pkgone2="${i}">הסרה</button></td></tr>`).join('');
     const dirRows = FX.dirs.map((h, i) => `<tr><td><b>${esc(h.name)}</b>${h.path ? `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>` : ''}</td><td><button class="pbtn" data-fxrm="${i}">הסרה</button></td></tr>`).join('');
     const oldOtz = FIXED.filter(s => FX.handles[s.key]);
@@ -138,9 +225,14 @@ if (DESK) {
      ${PACKS.list.length ? `<table class="links" id="pkHave">${packRows}</table>` : ''}
      ${offerRows ? `<p style="font-size:13px;color:var(--muted);margin:0 0 6px">ספריות מוכנות להורדה. אחרי ההורדה הן מתעדכנות מעצמן.</p><table class="links" id="pkOffer">${offerRows}</table>` : ''}
      ${noOffer ? `<div class="notice" id="pkSoon">${PKS.indexErr ? 'לא ניתן היה לבדוק כרגע אילו ספריות זמינות להורדה (' + esc(PKS.indexErr) + '). אפשר לנסות שוב מאוחר יותר.' : 'הספרייה המוכנה להורדה תהיה זמינה כאן בקרוב. בינתיים אפשר להוסיף קובץ ספרייה שקיבלתם, או תיקיות מהמחשב.'}</div>` : ''}
+     ${PKS.keyErr ? `<div class="notice" id="pkKeyErr">${esc(PKS.keyErr)}</div>` : ''}
+     <h3>מפתח ספרייה <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
+     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קיבלתם מפתח ספרייה? הקלידו אותו פעם אחת, והספריות הפרטיות שהוא פותח יופיעו ברשימת ההורדות ויתעדכנו מעצמן. המפתח נשמר רק במחשב הזה.</p>
+     <div class="row">${libKey() ? `<span id="pkKeyHave">מפתח ספרייה שמור</span> <button class="pbtn" id="pkKeyOff">הסרת המפתח</button>` : `<input id="pkKey" type="password" dir="ltr" style="width:22em" placeholder="מפתח הספרייה"> <button class="pbtn" id="pkKeySave">שמירה</button>`}</div>
      <h3>ספרייה שקיבלתם <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
-     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קיבלתם קובץ ספרייה (‎.okpack‎), למשל ספרייה פרטית? הוסיפו אותו כאן, והוא יתעדכן מעצמו.</p>
-     <div class="row"><button class="big sec" id="pkAddFile">הוספת קובץ ספרייה</button></div>
+     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קיבלתם קובץ ספרייה (‎.okpack‎), למשל ספרייה פרטית? ייבאו אותו: התוכנה שומרת עותק משלה ומעדכנת אותו מעצמה, והקובץ שקיבלתם אינו נחוץ עוד.</p>
+     ${bar('import', job('import'))}
+     <div class="row"><button class="big sec" id="pkAddFile" ${job('import') ? 'disabled' : ''}>ייבוא קובץ ספרייה</button></div>
      <h3>תיקיות מהמחשב שלך <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
      <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קובצי טקסט, Word ו־PDF מתיקיות שתבחרו יוצגו גם הם בספרייה. התוכנה רק קוראת מהן, ולא משנה, מוחקת או מזיזה שום קובץ.</p>
      <table class="links" id="fxDirs">${dirRows || '<tr><td style="color:var(--muted)">לא נבחרה תיקייה</td></tr>'}</table>
@@ -166,15 +258,35 @@ if (DESK) {
       fxSetup();
     });
     $('#pkAddFile').onclick = async () => {
-      const p = await DESK.pick(false, 'בחירת קובץ ספרייה', ['okpack']); if (!p) return;
+      const p = await DESK.pick(false, 'ייבוא קובץ ספרייה', ['okpack']); if (!p) return;
       if (PACKS.list.some(h => h.path === p)) { toast('הקובץ כבר בספרייה'); return; }
-      let info; try { info = await DESK.call('pack_open', { path: p }); } catch(e) { toast('לא ניתן לפתוח את הקובץ: ' + (e.message || e), 7000); return; }
-      const h = await deskFile2(p); if (!h) return;
-      PACKS.list.push(h); await fxSave(); await pksInfo(h);
-      toast(`נוספה הספרייה ${info.meta.name || DESK.baseName(p)}: ${info.books.length.toLocaleString()} ספרים`, 5000);
+      const b = $('#pkAddFile'); b.disabled = true; b.textContent = 'מעתיק…';
+      PKS.jobs.set('import', { done: 0, total: 0 }); tickOf('import')({ done: 0, total: 0 });
+      try {
+        const r = await pksImport(p, J => { PKS.jobs.set('import', J); tickOf('import')(J); });
+        const info = await DESK.call('pack_open', { path: r.h.path });
+        if (r.already) toast(`הספרייה ${info.meta.name || r.h.name} כבר בתוכנה, באותה גרסה`, 5000);
+        else { toast(`יובאה הספרייה ${info.meta.name || r.h.name}: ${info.books.length.toLocaleString()} ספרים. הקובץ שבחרתם אינו נחוץ עוד לתוכנה.`, 7000); if (LIB.ready) await pksReload(); }
+      } catch(e) { toast('הייבוא נכשל: ' + (e.message || e), 8000); }
+      PKS.jobs.delete('import');
       fxSetup();
     };
-    $$('[data-pkrm2]').forEach(b => b.onclick = async () => { const h = PACKS.list.splice(+b.dataset.pkrm2, 1)[0]; if (h) PKS.info.delete(h.path); await fxSave(); fxSetup(); });
+    if ($('#pkKeySave')) $('#pkKeySave').onclick = async () => {
+      const k = $('#pkKey').value.trim(); if (!k) return;
+      DESK.store.set('libKey', k); PKS.index = null; await fxSetup();
+      if (!PKS.keyErr) toast('מפתח הספרייה נשמר', 4000);
+    };
+    if ($('#pkKeyOff')) $('#pkKeyOff').onclick = async () => { DESK.store.set('libKey', ''); PKS.index = null; fxSetup(); };
+    $$('[data-pkrm2]').forEach(b => b.onclick = async () => {
+      const h = PACKS.list[+b.dataset.pkrm2]; if (!h) return;
+      const mine = await DESK.call('pack_is_ours', { path: h.path }).catch(() => false);
+      const nm = (PKS.info.get(h.path) || {}).name || h.name;
+      if (mine && !confirm(`להסיר את הספרייה "${nm}"? העותק שלה יימחק מהתוכנה, ואפשר יהיה להוריד או לייבא אותה שוב.`)) return;
+      PACKS.list = PACKS.list.filter(x => x !== h); PKS.info.delete(h.path); await fxSave();
+      if (mine) { try { await DESK.call('pack_remove', { path: h.path }); } catch(e) { toast('לא ניתן היה למחוק את הקובץ: ' + (e.message || e), 7000); } }
+      if (LIB.ready) await pksReload();
+      fxSetup();
+    });
     $$('[data-pkgone2]').forEach(b => b.onclick = async () => { PACKS.gone.splice(+b.dataset.pkgone2, 1); await fxSave(); fxSetup(); });
     $('#fxAdd').onclick = async () => { if (await fxAddDir()) fxSetup(); };
     $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); fxSetup(); });

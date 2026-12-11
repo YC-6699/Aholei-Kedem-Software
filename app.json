@@ -5,5 +5,6 @@
   "formerNamesEn": [
     "Ohalei Kedem Search"
   ],
-  "packsIndex": ""
+  "packsIndex": "",
+  "privateIndex": "https://api.github.com/repos/YC-6699/Aholei-Kedem-Books/contents/index.json"
 }

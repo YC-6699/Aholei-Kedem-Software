@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { writeManifest } from './fixtures.mjs';
 import { createServer } from 'node:http';
-import { readFileSync, copyFileSync } from 'node:fs';
+import { readFileSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, basename } from 'node:path';
 
 const lib = JSON.parse(process.env.OK_E2E);
@@ -9,12 +10,13 @@ const READER = '/index.html?desk=1';
 test.describe.configure({ mode: 'serial' });
 
 // the "internet" of these tests: files by their path
-let server; const asked = [];
+let server; const asked = [], auths = [];
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
     const p = u.searchParams.get('path') || join(lib.base, decodeURIComponent(u.pathname.slice(1)));
-    asked.push(p);
+    asked.push(p); auths.push(req.headers.authorization || '');
+    if (basename(p).startsWith('private-') && req.headers.authorization !== 'Bearer good-key') { res.writeHead(401); res.end(); return; }
     try { const b = readFileSync(p); res.writeHead(200, { 'Content-Length': b.length }); res.end(b); } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(r => server.listen(8792, '127.0.0.1', r));
@@ -63,4 +65,91 @@ test('the open library is downloaded from the welcome screen, opened, and update
   // only the changes were downloaded, not the whole library
   expect(asked.map(p => basename(p))).toContain('dl-1-2.okdelta');
   expect(asked.map(p => basename(p))).not.toContain('dl-2.okpack');
+});
+
+const sha = f => createHash('sha256').update(readFileSync(f)).digest('hex');
+
+test('a pack file the user received is imported: the program keeps its own copy and never touches the original', async ({ page }) => {
+  const before = sha(lib.dl1);
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(lib.dl1) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); });
+  await page.goto(READER);
+  await expect(page.locator('#welcome')).toContainText('ייבוא קובץ ספרייה');
+  await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave')).toContainText('ספרייה להורדה', { timeout: 30_000 });
+  const { path, dir } = await page.evaluate(async () => ({ path: PACKS.list[0].path, dir: await DESK.call('pack_dir', {}) }));
+  expect(PACKS_ONE(path, dir)).toBe(true);
+  expect(sha(path)).toBe(before);
+  // the copy is the library, also after a restart
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+  await page.reload();
+  await page.waitForFunction(p => LIB.ready && PACKS.list.length === 1 && PACKS.list[0].path === p, path);
+  // removing it deletes the program's copy only
+  await page.evaluate(() => fxSetup());
+  await page.locator('[data-pkrm2="0"]').click();
+  await expect(page.locator('#pkHave')).toHaveCount(0);
+  expect(existsSync(path)).toBe(false);
+  expect(sha(lib.dl1)).toBe(before);
+});
+const PACKS_ONE = (p, dir) => p.startsWith(dir) && basename(p) === 'dl.okpack';
+
+test('a pack that an earlier version used where the user kept it is imported by itself', async ({ page }) => {
+  const before = sha(lib.dl1);
+  page.on('dialog', d => d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(p => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-packs', JSON.stringify([p])); localStorage.setItem('ok-desk-packsIndex', JSON.stringify('')); }, lib.dl1);
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'), null, { timeout: 30_000 });
+  await page.evaluate(() => PKS.autoUpdate());
+  const { path, dir } = await page.evaluate(async () => ({ path: PACKS.list[0].path, dir: await DESK.call('pack_dir', {}) }));
+  expect(PACKS_ONE(path, dir)).toBe(true);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ok-desk-packs')))).toEqual([path]);
+  expect(await page.evaluate(() => LIB.files.some(f => f.title === 'פאה'))).toBe(true);
+  expect(sha(lib.dl1)).toBe(before);
+});
+
+test('a library published in parts is downloaded part by part and joined', async ({ page }) => {
+  const b = readFileSync(lib.dl1), cut = Math.floor(b.length / 3);
+  const p1 = lib.dl1 + '.p1', p2 = lib.dl1 + '.p2';
+  writeFileSync(p1, b.subarray(0, cut)); writeFileSync(p2, b.subarray(cut));
+  const url = f => `http://127.0.0.1:8792/file?path=${encodeURIComponent(f)}`;
+  writeFileSync(lib.manifest, JSON.stringify({ format: 1, id: 'dl', name: 'ספרייה להורדה', kind: 'open', version: '1', file: { name: 'dl.okpack', parts: [{ url: url(p1), size: cut }, { url: url(p2), size: b.length - cut }], size: b.length, sha256: createHash('sha256').update(b).digest('hex') }, deltas: [] }));
+  await fresh(page, lib.indexUrl);
+  asked.length = 0;
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  expect(asked.filter(p => /\.p[12]$/.test(p))).toEqual([p1, p2]);
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+});
+
+test('a library key shows the private libraries in the download list, and they download with it', async ({ page }) => {
+  writeManifest(lib.manifest, '1', lib.dl1);
+  const idx = join(lib.base, 'private-index.json');
+  writeFileSync(idx, JSON.stringify({ packs: [{ id: 'dl', name: 'ספרייה להורדה', kind: 'open', about: 'ספרייה פרטית לבדיקה', manifest: `http://127.0.0.1:8792/file?path=${encodeURIComponent(lib.manifest)}` }] }));
+  page.on('dialog', d => d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(u => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-privateIndex', JSON.stringify(u)); }, `http://127.0.0.1:8792/file?path=${encodeURIComponent(idx)}`);
+  await page.goto(READER);
+  // no key: nothing private is offered
+  await expect(page.locator('#pkKey')).toBeVisible();
+  await expect(page.locator('[data-pkget]')).toHaveCount(0);
+  // a wrong key: a clear message, and still nothing
+  await page.locator('#pkKey').fill('bad-key');
+  await page.locator('#pkKeySave').click();
+  await expect(page.locator('#pkKeyErr')).toContainText('מפתח הספרייה אינו תקף');
+  await expect(page.locator('[data-pkget]')).toHaveCount(0);
+  await page.locator('#pkKeyOff').click();
+  // the right key: the private library is offered, and is downloaded with the key
+  await page.locator('#pkKey').fill('good-key');
+  await page.locator('#pkKeySave').click();
+  await expect(page.locator('#pkKeyHave')).toBeVisible();
+  await expect(page.locator('#pkKeyErr')).toHaveCount(0);
+  asked.length = 0; auths.length = 0;
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  const i = asked.indexOf(lib.manifest);
+  expect(i >= 0 && auths[i]).toBe('Bearer good-key');
 });

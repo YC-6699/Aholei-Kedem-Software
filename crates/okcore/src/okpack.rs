@@ -58,7 +58,15 @@ CREATE TABLE link (
 CREATE TABLE keep (work TEXT PRIMARY KEY, id INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX link_from ON link (from_work, from_ref);
 CREATE INDEX link_to ON link (to_work, to_ref);
+CREATE TABLE IF NOT EXISTS link_kind (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS link_pair (from_book INTEGER NOT NULL, to_book INTEGER NOT NULL, kind INTEGER NOT NULL, n INTEGER NOT NULL, hash TEXT NOT NULL, data BLOB, PRIMARY KEY (from_book, to_book, kind)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS link_pair_to ON link_pair (to_book);
+CREATE TABLE IF NOT EXISTS relation (book INTEGER NOT NULL, kind TEXT NOT NULL, other INTEGER NOT NULL, ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (book, kind, other)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS book_extra (book INTEGER NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data BLOB, PRIMARY KEY (book, key)) WITHOUT ROWID;
 "#;
+
+/// Links, relations and extras compress with plain zstd (the text dictionary does not fit them).
+const LINK_LEVEL: i32 = 19;
 
 /// What a pack says about itself.
 #[derive(Clone, Debug, Default)]
@@ -171,6 +179,7 @@ pub struct Writer {
     dict: Option<Vec<u8>>,
     next_book: i64,
     works: HashMap<String, i64>,
+    kinds: HashMap<String, i64>,
 }
 
 impl Writer {
@@ -193,7 +202,7 @@ impl Writer {
         conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 8192;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch("BEGIN")?;
-        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new() })
+        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new() })
     }
 
     /// The place of a category among its siblings (categories without one come after, by name).
@@ -276,6 +285,61 @@ impl Writer {
             let data = comp.compress(c.join("\n").as_bytes())?;
             st.execute(params![id, n as i64, (n * CHUNK) as i64, data])?;
         }
+        Ok(())
+    }
+
+    /// Writes the books still waiting for the dictionary, so every added book has its id.
+    pub fn flush(&mut self) -> Result<()> {
+        if self.dict.is_none() {
+            self.train()?;
+        }
+        Ok(())
+    }
+
+    /// The id of a written book (after `flush`).
+    pub fn book_id(&self, work: &str) -> Option<i64> {
+        self.works.get(work).copied()
+    }
+
+    fn kind_id(&mut self, name: &str) -> Result<i64> {
+        if let Some(k) = self.kinds.get(name) {
+            return Ok(*k);
+        }
+        let k = self.kinds.len() as i64 + 1;
+        self.conn.execute("INSERT INTO link_kind (id, name) VALUES (?1, ?2)", params![k, name])?;
+        self.kinds.insert(name.to_string(), k);
+        Ok(k)
+    }
+
+    /// The line links from one book to another, of one kind. Each row is
+    /// `[from_line, from_end|null, to_line, to_end|null, extra]` (lines counted from 0; `extra` is 0 or
+    /// an object: `a` anchors `[[side, char_start, char_end|null, label|null]…]` (side 0 = from, 1 = to),
+    /// `s` `[from_mask, to_mask]` sides the source marks as not to show, `p` how the direction was known).
+    pub fn add_links(&mut self, from: i64, to: i64, kind: &str, rows: &Value) -> Result<()> {
+        let k = self.kind_id(kind)?;
+        let text = rows.to_string();
+        let data = zstd::bulk::compress(text.as_bytes(), LINK_LEVEL)?;
+        let n = rows.as_array().map(|a| a.len()).unwrap_or(0) as i64;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![from, to, k, n, fingerprint(&[text]), data],
+        )?;
+        Ok(())
+    }
+
+    /// A relation between two books: `base` (the book comments on `other`), `commentator` and `targum`
+    /// (the ones shown by default with the book, in `ord` order).
+    pub fn add_relation(&mut self, book: i64, kind: &str, other: i64, ord: i64) -> Result<()> {
+        self.conn.execute("INSERT OR REPLACE INTO relation (book, kind, other, ord) VALUES (?1, ?2, ?3, ?4)", params![book, kind, other, ord])?;
+        Ok(())
+    }
+
+    /// More data of a book, kept compressed: `refs` (the source's own reference of every line),
+    /// `alt_toc` (other divisions, like the weekly portions), `notes` (footnotes).
+    pub fn add_extra(&mut self, book: i64, key: &str, v: &Value) -> Result<()> {
+        let text = v.to_string();
+        let data = zstd::bulk::compress(text.as_bytes(), LINK_LEVEL)?;
+        self.conn.execute("INSERT OR REPLACE INTO book_extra (book, key, hash, data) VALUES (?1, ?2, ?3, ?4)", params![book, key, fingerprint(&[text]), data])?;
         Ok(())
     }
 
@@ -437,6 +501,81 @@ pub fn book_text(path: &str, id: i64) -> Result<String> {
     Ok(book_lines(path, id)?.join("\n"))
 }
 
+fn unzip_json(data: &[u8]) -> Result<Value> {
+    let size = zstd::zstd_safe::get_frame_content_size(data).ok().flatten().unwrap_or((data.len() * 16) as u64).min(1 << 30) as usize;
+    let raw = zstd::bulk::decompress(data, size.max(16))?;
+    Ok(serde_json::from_slice(&raw)?)
+}
+
+/// The link pairs of a pack: `[[from_book, to_book, kind, n]…]` (a small table, read once).
+pub fn link_pairs(path: &str) -> Result<Value> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "link_pair")? {
+            return Ok(json!([]));
+        }
+        let mut st = p.conn.prepare("SELECT p.from_book, p.to_book, k.name, p.n FROM link_pair p JOIN link_kind k ON k.id = p.kind ORDER BY p.from_book, p.to_book")?;
+        let v: Vec<Value> = st.query_map([], |r| Ok(json!([r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?])))?.collect::<rusqlite::Result<_>>()?;
+        Ok(Value::Array(v))
+    })
+}
+
+/// Every link of one book, both ways: `{from: [{book, kind, rows}], to: [{book, kind, rows}]}`;
+/// `from` = links that start in this book (rows as in `Writer::add_links`), `to` = links that point to it.
+pub fn book_links(path: &str, id: i64) -> Result<Value> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "link_pair")? {
+            return Ok(json!({ "from": [], "to": [] }));
+        }
+        let mut read = |sql: &str| -> Result<Vec<Value>> {
+            let mut st = p.conn.prepare_cached(sql)?;
+            let mut rows = st.query(params![id])?;
+            let mut out = vec![];
+            while let Some(r) = rows.next()? {
+                let data: Vec<u8> = r.get(2)?;
+                out.push(json!({ "book": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)?, "rows": unzip_json(&data)? }));
+            }
+            Ok(out)
+        };
+        let from = read("SELECT p.to_book, k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book = ?1")?;
+        let to = read("SELECT p.from_book, k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.to_book = ?1")?;
+        Ok(json!({ "from": from, "to": to }))
+    })
+}
+
+/// What the pack says about one book beyond the catalog (descriptions, acronyms, generation…).
+pub fn book_meta(path: &str, id: i64) -> Result<Value> {
+    with_pack(path, |p| {
+        let m: Option<String> = p.conn.query_row("SELECT meta FROM book WHERE id = ?1", params![id], |r| r.get(0)).optional()?;
+        Ok(m.and_then(|m| serde_json::from_str(&m).ok()).unwrap_or(Value::Null))
+    })
+}
+
+/// The relations of a pack: `[[book, kind, other, ord]…]`.
+pub fn relations(path: &str) -> Result<Value> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "relation")? {
+            return Ok(json!([]));
+        }
+        let mut st = p.conn.prepare("SELECT book, kind, other, ord FROM relation ORDER BY book, kind, ord")?;
+        let v: Vec<Value> = st.query_map([], |r| Ok(json!([r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?])))?.collect::<rusqlite::Result<_>>()?;
+        Ok(Value::Array(v))
+    })
+}
+
+/// One extra of a book (`refs`, `alt_toc`, `notes`), or null.
+pub fn book_extra(path: &str, id: i64, key: &str) -> Result<Value> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "book_extra")? {
+            return Ok(Value::Null);
+        }
+        let data: Option<Vec<u8>> = p.conn.query_row("SELECT data FROM book_extra WHERE book = ?1 AND key = ?2", params![id, key], |r| r.get(0)).optional()?;
+        match data {
+            Some(d) => unzip_json(&d),
+            None => Ok(Value::Null),
+        }
+    })
+}
+
 /// Sets one key of a pack's own table (e.g. a private pack's `update_token`). Standard keys are refused.
 pub fn set_key(path: &Path, key: &str, value: &str) -> Result<()> {
     if ["format", "id", "books_hash", "delta_from", "delta_from_hash", "target_hash"].contains(&key) {
@@ -574,7 +713,28 @@ fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     for r in st.query_map([], |r| Ok(format!("c{}\t{:?}\t{}\t{}", r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))? {
         parts.push(r?);
     }
+    // links, relations and extras, when the pack has them (older packs keep their fingerprint)
+    let mut more = |sql: String| -> Result<()> {
+        let mut st = conn.prepare(&sql)?;
+        let mut rows: Vec<String> = st.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
+        rows.sort();
+        parts.extend(rows);
+        Ok(())
+    };
+    if has_table(conn, db, "link_pair")? {
+        more(format!("SELECT 'l' || a.work || char(9) || b.work || char(9) || k.name || char(9) || p.hash FROM {db}.link_pair p JOIN {db}.book a ON a.id = p.from_book JOIN {db}.book b ON b.id = p.to_book JOIN {db}.link_kind k ON k.id = p.kind"))?;
+    }
+    if has_table(conn, db, "relation")? {
+        more(format!("SELECT 'r' || a.work || char(9) || r.kind || char(9) || b.work || char(9) || r.ord FROM {db}.relation r JOIN {db}.book a ON a.id = r.book JOIN {db}.book b ON b.id = r.other"))?;
+    }
+    if has_table(conn, db, "book_extra")? {
+        more(format!("SELECT 'x' || a.work || char(9) || e.key || char(9) || e.hash FROM {db}.book_extra e JOIN {db}.book a ON a.id = e.book"))?;
+    }
     Ok(fingerprint(&parts))
+}
+
+fn has_table(conn: &Connection, db: &str, name: &str) -> Result<bool> {
+    Ok(conn.query_row(&format!("SELECT count(*) FROM {db}.sqlite_master WHERE type = 'table' AND name = ?1"), params![name], |r| r.get::<_, i64>(0))? > 0)
 }
 
 /// The SHA-256 of a file, in hex (for the manifest).
@@ -683,6 +843,7 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
         }
         changed += 1;
     }
+    diff_links(&conn, &w.conn)?;
     let target = books_hash_of(&conn, "main")?;
     w.next_book = i64::MAX; // nothing more is added
     // the new version's own keys beyond the standard ones (e.g. a private pack's update_token) go with the update
@@ -692,6 +853,64 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     extra.extend([("delta_from", om.get("version").cloned().unwrap_or_default()), ("delta_from_hash", om.get("books_hash").cloned().unwrap_or_default()), ("target_hash", target)]);
     w.finish_with(&extra)?;
     Ok((changed, kept))
+}
+
+/// The links, relations and extras of the new version (`conn` = new pack, with the old one as `o`)
+/// into the update (`w`): link pairs and extras that did not change carry no data, and are taken from
+/// the installed pack when the update is applied.
+fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
+    if !has_table(conn, "main", "link_pair")? {
+        return Ok(());
+    }
+    let old_links = has_table(conn, "o", "link_pair")?;
+    let mut st = conn.prepare("SELECT id, name FROM main.link_kind")?;
+    for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+        let r = r?;
+        w.execute("INSERT INTO link_kind (id, name) VALUES (?1, ?2)", params![r.0, r.1])?;
+    }
+    let old_pairs: HashMap<(String, String, String), String> = if old_links {
+        let mut st = conn.prepare("SELECT a.work, b.work, k.name, p.hash FROM o.link_pair p JOIN o.book a ON a.id = p.from_book JOIN o.book b ON b.id = p.to_book JOIN o.link_kind k ON k.id = p.kind")?;
+        let m = st.query_map([], |r| Ok(((r.get(0)?, r.get(1)?, r.get(2)?), r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        m
+    } else {
+        HashMap::new()
+    };
+    let mut st = conn.prepare("SELECT p.from_book, p.to_book, p.kind, p.n, p.hash, p.data, a.work, b.work, k.name FROM main.link_pair p JOIN main.book a ON a.id = p.from_book JOIN main.book b ON b.id = p.to_book JOIN main.link_kind k ON k.id = p.kind")?;
+    let mut ins = w.prepare("INSERT INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let key: (String, String, String) = (r.get(6)?, r.get(7)?, r.get(8)?);
+        let hash: String = r.get(4)?;
+        let data: Option<Vec<u8>> = if old_pairs.get(&key) == Some(&hash) { None } else { r.get(5)? };
+        ins.execute(params![r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, hash, data])?;
+    }
+    if has_table(conn, "main", "relation")? {
+        let mut st = conn.prepare("SELECT book, kind, other, ord FROM main.relation")?;
+        let mut ins = w.prepare("INSERT INTO relation (book, kind, other, ord) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            ins.execute(params![r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?])?;
+        }
+    }
+    if has_table(conn, "main", "book_extra")? {
+        let old_x: HashMap<(String, String), String> = if has_table(conn, "o", "book_extra")? {
+            let mut st = conn.prepare("SELECT a.work, e.key, e.hash FROM o.book_extra e JOIN o.book a ON a.id = e.book")?;
+            let m = st.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+            m
+        } else {
+            HashMap::new()
+        };
+        let mut st = conn.prepare("SELECT e.book, e.key, e.hash, e.data, a.work FROM main.book_extra e JOIN main.book a ON a.id = e.book")?;
+        let mut ins = w.prepare("INSERT INTO book_extra (book, key, hash, data) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let key: (String, String) = (r.get(4)?, r.get(1)?);
+            let hash: String = r.get(2)?;
+            let data: Option<Vec<u8>> = if old_x.get(&key) == Some(&hash) { None } else { r.get(3)? };
+            ins.execute(params![r.get::<_, i64>(0)?, key.1, hash, data])?;
+        }
+    }
+    Ok(())
 }
 
 /// Builds the new version of a pack from the installed one and an update. Nothing is changed in place:
@@ -731,9 +950,31 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
          INSERT INTO pack SELECT key, value FROM d.pack WHERE key NOT IN ('delta_from', 'delta_from_hash', 'target_hash');
          COMMIT;",
     )?;
+    // links, relations and extras: what did not change comes from the installed pack
+    if has_table(&conn, "d", "link_pair")? {
+        let has_old = has_table(&conn, "o", "link_pair")?;
+        conn.execute_batch("INSERT INTO link_kind SELECT * FROM d.link_kind; INSERT INTO relation SELECT * FROM d.relation;")?;
+        let old_data = if has_old {
+            "(SELECT op.data FROM o.link_pair op JOIN o.book oa ON oa.id = op.from_book JOIN o.book ob ON ob.id = op.to_book JOIN o.link_kind ok ON ok.id = op.kind
+              WHERE oa.work = a.work AND ob.work = b.work AND ok.name = k.name AND op.hash = p.hash)"
+        } else {
+            "NULL"
+        };
+        conn.execute_batch(&format!(
+            "INSERT INTO link_pair SELECT p.from_book, p.to_book, p.kind, p.n, p.hash, COALESCE(p.data, {old_data})
+             FROM d.link_pair p JOIN d.book a ON a.id = p.from_book JOIN d.book b ON b.id = p.to_book JOIN d.link_kind k ON k.id = p.kind;"
+        ))?;
+        let old_x = if has_table(&conn, "o", "book_extra")? {
+            "(SELECT oe.data FROM o.book_extra oe JOIN o.book oa ON oa.id = oe.book WHERE oa.work = a.work AND oe.key = e.key AND oe.hash = e.hash)"
+        } else {
+            "NULL"
+        };
+        conn.execute_batch(&format!("INSERT INTO book_extra SELECT e.book, e.key, e.hash, COALESCE(e.data, {old_x}) FROM d.book_extra e JOIN d.book a ON a.id = e.book;"))?;
+    }
+    let holes: i64 = conn.query_row("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
     let missing: i64 = conn.query_row("SELECT count(*) FROM d.keep k WHERE NOT EXISTS (SELECT 1 FROM o.book b WHERE b.work = k.work)", [], |r| r.get(0))?;
     let got = books_hash_of(&conn, "main")?;
-    if missing > 0 || Some(&got) != dm.get("target_hash") {
+    if missing > 0 || holes > 0 || Some(&got) != dm.get("target_hash") {
         drop(conn);
         let _ = std::fs::remove_file(out);
         bail!("העדכון לא הושלם כראוי (טביעת האצבע אינה תואמת). החבילה הקיימת לא שונתה.");
@@ -892,6 +1133,7 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
             book_cat.insert(r.0, r.1);
         }
     }
+    let book_meta = otz_book_meta(&conn);
     let info = crate::otzdb::open(&path)?;
     let mut w = Writer::create(out, meta)?;
     for (id, (par, _, o)) in &cats {
@@ -902,6 +1144,7 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
     let mut skipped = vec![];
     let mut n = 0;
     let mut used: HashMap<String, usize> = HashMap::new();
+    let mut work_of: HashMap<i64, String> = HashMap::new();
     for (i, b) in info["books"].as_array().into_iter().flatten().enumerate() {
         let id = b["id"].as_i64().unwrap_or(0);
         let title = b["title"].as_str().unwrap_or("").trim().to_string();
@@ -922,6 +1165,10 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
             skipped.push((title, "no text".into()));
             continue;
         }
+        // the links count lines by Otzaria's line index: the book's lines must be exactly those
+        if let Some(t) = b["lines"].as_i64().filter(|t| *t > 0 && *t != lines.len() as i64) {
+            eprintln!("warning: {title}: {} lines, Otzaria says {t}", lines.len());
+        }
         let category = path_of(book_cat.get(&id).copied().flatten());
         let mut wp = category.clone();
         wp.push(title.clone());
@@ -933,6 +1180,9 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
             work = format!("{work}#{k}");
         }
         let authors: Vec<String> = b["authors"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
+        work_of.insert(id, work.clone());
+        let mut bm = book_meta.get(&id).cloned().unwrap_or_else(|| json!({}));
+        bm["otzariaId"] = json!(id);
         w.add(BookIn {
             work,
             title,
@@ -942,12 +1192,223 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
             source: sources.get(&id).cloned().unwrap_or_else(|| source.to_string()),
             license: license.to_string(),
             lines,
-            meta: json!({ "otzariaId": id }),
+            meta: bm,
         })?;
         n += 1;
     }
+    w.flush()?;
+    let ids: HashMap<i64, i64> = work_of.iter().filter_map(|(o, wk)| w.book_id(wk).map(|p| (*o, p))).collect();
+    otz_links(&conn, &mut w, &ids)?;
+    otz_relations(&conn, &mut w, &ids)?;
+    otz_extras(&conn, &mut w, &ids)?;
     w.finish()?;
     Ok((n, skipped))
+}
+
+/// Runs a query on Otzaria's database; a table or column this version of the database lacks gives no rows.
+fn otz_rows<T>(conn: &Connection, sql: &str, f: impl FnMut(&rusqlite::Row) -> rusqlite::Result<T>) -> Vec<T> {
+    let Ok(mut st) = conn.prepare(sql) else { return vec![] };
+    let Ok(rows) = st.query_map([], f) else { return vec![] };
+    rows.flatten().collect()
+}
+
+/// What Otzaria's database says about each book beyond its title: descriptions, acronyms, generation,
+/// topics, places and dates of print, and whether it is a base text.
+fn otz_book_meta(conn: &Connection) -> HashMap<i64, Value> {
+    let mut m: HashMap<i64, Value> = HashMap::new();
+    for (id, he_ref, short, long, base, dep, coll, teamim, nekudot) in otz_rows(
+        conn,
+        "SELECT id, heRef, heShortDesc, heDesc, isBaseBook, dependenceType, collectiveTitleHe, hasTeamim, hasNekudot FROM book",
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<i64>>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, Option<i64>>(7)?, r.get::<_, Option<i64>>(8)?)),
+    ) {
+        let e = m.entry(id).or_insert_with(|| json!({}));
+        let mut put = |k: &str, v: Option<String>| {
+            if let Some(v) = v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+                e[k] = json!(v);
+            }
+        };
+        put("ref", he_ref);
+        put("about", short);
+        put("description", long);
+        put("dependence", dep);
+        put("collective", coll);
+        if base == Some(1) {
+            e["base"] = json!(true);
+        }
+        if teamim == Some(1) {
+            e["teamim"] = json!(true);
+        }
+        if nekudot == Some(1) {
+            e["nekudot"] = json!(true);
+        }
+    }
+    for (key, sql) in [
+        ("acronyms", "SELECT bookId, term FROM book_acronym ORDER BY bookId, term"),
+        ("generations", "SELECT x.bookId, g.name FROM book_generation x JOIN generation g ON g.id = x.generationId"),
+        ("topics", "SELECT x.bookId, t.name FROM book_topic x JOIN topic t ON t.id = x.topicId"),
+        ("printPlaces", "SELECT x.bookId, p.name FROM book_pub_place x JOIN pub_place p ON p.id = x.pubPlaceId"),
+        ("printDates", "SELECT x.bookId, d.date FROM book_pub_date x JOIN pub_date d ON d.id = x.pubDateId"),
+    ] {
+        for (id, v) in otz_rows(conn, sql, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) {
+            let e = m.entry(id).or_insert_with(|| json!({}));
+            if !e[key].is_array() {
+                e[key] = json!([]);
+            }
+            e[key].as_array_mut().unwrap().push(json!(v));
+        }
+    }
+    m
+}
+
+/// Otzaria's line links, grouped by pair of books and kind (see `Writer::add_links` for the rows).
+fn otz_links(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Result<()> {
+    if !has_table(conn, "main", "link")? {
+        return Ok(());
+    }
+    // anchors, ranges and hidden sides of the links that have them
+    let mut extra: HashMap<i64, Value> = HashMap::new();
+    for (link, side, a, b, label) in otz_rows(conn, "SELECT linkId, side, charStart, charEnd, label FROM link_anchor ORDER BY linkId, side, charStart", |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, Option<String>>(4)?))
+    }) {
+        let e = extra.entry(link).or_insert_with(|| json!({}));
+        if !e["a"].is_array() {
+            e["a"] = json!([]);
+        }
+        e["a"].as_array_mut().unwrap().push(json!([side, a, b, label]));
+    }
+    let mut ends: HashMap<(i64, i64), i64> = HashMap::new();
+    for (link, side, end) in otz_rows(conn, "SELECT linkId, side, endLineIndex FROM link_range", |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))) {
+        ends.insert((link, side), end);
+    }
+    for (link, side, mask) in otz_rows(conn, "SELECT linkId, side, reasonMask FROM link_suppressed_side", |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))) {
+        let e = extra.entry(link).or_insert_with(|| json!({}));
+        if !e["s"].is_array() {
+            e["s"] = json!([0, 0]);
+        }
+        e["s"][side.clamp(0, 1) as usize] = json!(mask);
+    }
+    let mut st = conn.prepare(
+        "SELECT l.id, l.sourceBookId, l.targetBookId, s.lineIndex, l.targetLineIndex, c.name, l.baseProvenance
+         FROM link l JOIN line s ON s.id = l.sourceLineId JOIN connection_type c ON c.id = l.connectionTypeId
+         ORDER BY l.sourceBookId, l.targetBookId, c.name, s.lineIndex, l.targetLineIndex",
+    )?;
+    let mut rows = st.query([])?;
+    let mut cur: Option<(i64, i64, String)> = None;
+    let mut acc: Vec<Value> = vec![];
+    let mut flush = |w: &mut Writer, cur: &Option<(i64, i64, String)>, acc: &mut Vec<Value>| -> Result<()> {
+        if let Some((a, b, k)) = cur {
+            if let (Some(pa), Some(pb)) = (ids.get(a), ids.get(b)) {
+                if !acc.is_empty() {
+                    w.add_links(*pa, *pb, &k.to_lowercase(), &Value::Array(std::mem::take(acc)))?;
+                }
+            }
+        }
+        acc.clear();
+        Ok(())
+    };
+    while let Some(r) = rows.next()? {
+        let (link, a, b, fl, tl, kind, prov): (i64, i64, i64, i64, i64, String, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?);
+        let key = (a, b, kind);
+        if cur.as_ref() != Some(&key) {
+            flush(w, &cur, &mut acc)?;
+            cur = Some(key);
+        }
+        let mut x = extra.remove(&link).unwrap_or(Value::Null);
+        if prov != 0 {
+            if x.is_null() {
+                x = json!({});
+            }
+            x["p"] = json!(prov);
+        }
+        let x = if x.is_null() { json!(0) } else { x };
+        acc.push(json!([fl, ends.get(&(link, 0)), tl, ends.get(&(link, 1)), x]));
+    }
+    flush(w, &cur, &mut acc)?;
+    Ok(())
+}
+
+/// Base texts, and the commentaries and translations Otzaria shows with a book by default.
+fn otz_relations(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Result<()> {
+    for (kind, sql) in [
+        ("base", "SELECT bookId, baseBookId, 0 FROM book_base_text"),
+        ("commentator", "SELECT bookId, commentatorBookId, position FROM default_commentator"),
+        ("targum", "SELECT bookId, targumBookId, position FROM default_targum"),
+    ] {
+        for (a, b, ord) in otz_rows(conn, sql, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))) {
+            if let (Some(pa), Some(pb)) = (ids.get(&a), ids.get(&b)) {
+                w.add_relation(*pa, kind, *pb, ord)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Each book's own references of its lines, its other divisions (like the weekly portions) and its footnotes.
+fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Result<()> {
+    // the reference of every line: a list as long as the book, "" where there is none
+    {
+        let mut st = conn.prepare("SELECT bookId, lineIndex, heRef FROM line WHERE heRef IS NOT NULL AND heRef <> '' ORDER BY bookId, lineIndex")?;
+        let mut rows = st.query([])?;
+        let mut cur: Option<i64> = None;
+        let mut acc: Vec<Value> = vec![];
+        let mut put = |w: &mut Writer, cur: Option<i64>, acc: &mut Vec<Value>| -> Result<()> {
+            if let Some(pb) = cur.and_then(|c| ids.get(&c)) {
+                if !acc.is_empty() {
+                    w.add_extra(*pb, "refs", &Value::Array(std::mem::take(acc)))?;
+                }
+            }
+            acc.clear();
+            Ok(())
+        };
+        while let Some(r) = rows.next()? {
+            let (b, i, rf): (i64, i64, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+            if cur != Some(b) {
+                put(w, cur, &mut acc)?;
+                cur = Some(b);
+            }
+            while (acc.len() as i64) < i {
+                acc.push(json!(""));
+            }
+            acc.push(json!(rf));
+        }
+        put(w, cur, &mut acc)?;
+    }
+    // other divisions: per book, per structure, the entries [level, title, line]
+    let mut alt: HashMap<i64, Vec<Value>> = HashMap::new();
+    let structs = otz_rows(conn, "SELECT id, bookId, key, heTitle, title FROM alt_toc_structure ORDER BY bookId, id", |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
+    });
+    let mut entries: HashMap<i64, Vec<Value>> = HashMap::new();
+    for (sid, lv, t, li) in otz_rows(
+        conn,
+        "SELECT e.structureId, e.level, x.text, l.lineIndex FROM alt_toc_entry e JOIN tocText x ON x.id = e.textId LEFT JOIN line l ON l.id = e.lineId ORDER BY e.structureId, e.id",
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?)),
+    ) {
+        entries.entry(sid).or_default().push(json!([lv, t, li]));
+    }
+    for (sid, b, key, he, en) in structs {
+        alt.entry(b).or_default().push(json!({ "key": key, "title": he.or(en), "entries": entries.remove(&sid).unwrap_or_default() }));
+    }
+    for (b, v) in alt {
+        if let Some(pb) = ids.get(&b) {
+            w.add_extra(*pb, "alt_toc", &Value::Array(v))?;
+        }
+    }
+    // footnotes: [line, number, character, has a mark in the text, text]
+    let mut notes: HashMap<i64, Vec<Value>> = HashMap::new();
+    for (b, li, n, pos, mark, body) in otz_rows(
+        conn,
+        "SELECT l.bookId, l.lineIndex, n.noteIndex, n.charPos, n.hasMarker, n.body FROM line_note n JOIN line l ON l.id = n.lineId ORDER BY l.bookId, l.lineIndex, n.noteIndex",
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, String>(5)?)),
+    ) {
+        notes.entry(b).or_default().push(json!([li, n, pos, mark, body]));
+    }
+    for (b, v) in notes {
+        if let Some(pb) = ids.get(&b) {
+            w.add_extra(*pb, "notes", &Value::Array(v))?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1082,7 +1543,21 @@ mod tests {
                  CREATE TABLE line (id INTEGER PRIMARY KEY, bookId INTEGER, lineIndex INTEGER, content TEXT);
                  INSERT INTO category VALUES (1, NULL, 'תנך', 2), (2, NULL, 'משנה', 1), (3, 1, 'תורה', 1);
                  INSERT INTO book VALUES (1, 'ברכות', 2, 2, 1, 'txt'), (2, 'בראשית', 3, 3, 2, 'txt'), (3, 'ספר סרוק', 2, 0, 3, 'pdf');
-                 INSERT INTO line VALUES (1, 1, 0, '<h1>ברכות</h1>'), (2, 1, 1, 'מאימתי'), (3, 2, 0, '<h1>בראשית</h1>'), (4, 2, 1, '<h2>פרק א</h2>'), (5, 2, 2, 'בראשית ברא');",
+                 INSERT INTO line VALUES (1, 1, 0, '<h1>ברכות</h1>'), (2, 1, 1, 'מאימתי'), (3, 2, 0, '<h1>בראשית</h1>'), (4, 2, 1, '<h2>פרק א</h2>'), (5, 2, 2, 'בראשית ברא');
+                 ALTER TABLE line ADD COLUMN heRef TEXT;
+                 UPDATE line SET heRef = 'בראשית א:א' WHERE id = 5;
+                 CREATE TABLE connection_type (id INTEGER PRIMARY KEY, name TEXT);
+                 INSERT INTO connection_type VALUES (1, 'COMMENTARY'), (4, 'REFERENCE');
+                 CREATE TABLE link (id INTEGER PRIMARY KEY, sourceBookId INTEGER, targetBookId INTEGER, sourceLineId INTEGER, targetLineId INTEGER, targetLineIndex INTEGER, connectionTypeId INTEGER, baseProvenance INTEGER);
+                 INSERT INTO link VALUES (10, 1, 2, 2, 5, 2, 1, 2), (11, 1, 2, 1, 4, 1, 4, 0);
+                 CREATE TABLE link_anchor (linkId INTEGER, side INTEGER, charStart INTEGER, charEnd INTEGER, label TEXT);
+                 INSERT INTO link_anchor VALUES (10, 0, 3, 7, 'א');
+                 CREATE TABLE link_range (linkId INTEGER, side INTEGER, endLineId INTEGER, endLineIndex INTEGER);
+                 INSERT INTO link_range VALUES (10, 1, 5, 2);
+                 CREATE TABLE book_base_text (bookId INTEGER, baseBookId INTEGER);
+                 INSERT INTO book_base_text VALUES (1, 2);
+                 CREATE TABLE book_acronym (bookId INTEGER, term TEXT);
+                 INSERT INTO book_acronym VALUES (2, 'ברא');",
             )
             .unwrap();
         }
@@ -1096,7 +1571,67 @@ mod tests {
         assert!(ord(json!(["משנה"])) < ord(json!(["תנך"])));
         let b = cat["books"].as_array().unwrap().iter().find(|b| b["title"] == "בראשית").unwrap().clone();
         assert_eq!(b["work"], "otzaria:תנך/תורה/בראשית");
-        assert_eq!(book_text(&o, b["id"].as_i64().unwrap()).unwrap(), "<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא");
+        let bid = b["id"].as_i64().unwrap();
+        assert_eq!(book_text(&o, bid).unwrap(), "<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא");
+        // what the database says about the book, its links, its relations and its own references
+        assert_eq!(book_meta(&o, bid).unwrap()["acronyms"], json!(["ברא"]));
+        let berakhot = cat["books"].as_array().unwrap().iter().find(|b| b["title"] == "ברכות").unwrap()["id"].as_i64().unwrap();
+        let l = book_links(&o, bid).unwrap();
+        assert_eq!(l["from"], json!([]));
+        let to = l["to"].as_array().unwrap();
+        assert_eq!(to.len(), 2);
+        let com = to.iter().find(|x| x["kind"] == "commentary").unwrap();
+        assert_eq!(com["book"], berakhot);
+        assert_eq!(com["rows"], json!([[1, null, 2, 2, {"a": [[0, 3, 7, "א"]], "p": 2}]]));
+        assert_eq!(to.iter().find(|x| x["kind"] == "reference").unwrap()["rows"], json!([[0, null, 1, null, 0]]));
+        assert_eq!(link_pairs(&o).unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(relations(&o).unwrap(), json!([[berakhot, "base", bid, 0]]));
+        assert_eq!(book_extra(&o, bid, "refs").unwrap(), json!(["", "", "בראשית א:א"]));
+        assert_eq!(book_extra(&o, berakhot, "refs").unwrap(), Value::Null);
+        assert_eq!(verify(&o).unwrap().1.len(), 0);
+    }
+
+    #[test]
+    fn an_update_keeps_links_that_did_not_change_and_carries_those_that_did() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |file: &str, v: &str, link_rows: Value, note: &str| {
+            let path = dir.path().join(file);
+            let mut w = Writer::create(&path, PackMeta { id: "o".into(), version: v.into(), ..Default::default() }).unwrap();
+            w.add(book("a", "א", &["ספרים"], "<h1>א</h1>\nשורה")).unwrap();
+            w.add(book("b", "ב", &["ספרים"], "<h1>ב</h1>\nפירוש")).unwrap();
+            w.add(book("c", "ג", &["ספרים"], "<h1>ג</h1>\nעוד")).unwrap();
+            w.flush().unwrap();
+            let (a, b, c) = (w.book_id("a").unwrap(), w.book_id("b").unwrap(), w.book_id("c").unwrap());
+            w.add_links(b, a, "commentary", &json!([[1, null, 1, null, 0]])).unwrap();
+            w.add_links(c, a, "reference", &link_rows).unwrap();
+            w.add_relation(b, "base", a, 0).unwrap();
+            w.add_extra(a, "notes", &json!([[1, 1, 0, 1, note]])).unwrap();
+            w.finish().unwrap();
+            path
+        };
+        let v1 = mk("v1.okpack", "1", json!([[0, null, 0, null, 0]]), "הערה");
+        let v2 = mk("v2.okpack", "2", json!([[1, null, 1, null, 0]]), "הערה מתוקנת");
+        let delta = dir.path().join("d.okdelta");
+        diff(&v1, &v2, &delta).unwrap();
+        {
+            // only the changed link pair and extra carry data
+            let c = Connection::open(&delta).unwrap();
+            let with_data: i64 = c.query_row("SELECT count(*) FROM link_pair WHERE data IS NOT NULL", [], |r| r.get(0)).unwrap();
+            let without: i64 = c.query_row("SELECT count(*) FROM link_pair WHERE data IS NULL", [], |r| r.get(0)).unwrap();
+            assert_eq!((with_data, without), (1, 1));
+        }
+        let out = dir.path().join("v2b.okpack");
+        apply_delta(&v1, &delta, &out).unwrap();
+        let o = out.to_string_lossy().to_string();
+        assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        let a = open(&o).unwrap()["books"].as_array().unwrap().iter().find(|b| b["work"] == "a").unwrap()["id"].as_i64().unwrap();
+        let l = book_links(&o, a).unwrap();
+        assert_eq!(l["to"].as_array().unwrap().iter().find(|x| x["kind"] == "reference").unwrap()["rows"], json!([[1, null, 1, null, 0]]));
+        assert_eq!(l["to"].as_array().unwrap().iter().find(|x| x["kind"] == "commentary").unwrap()["rows"], json!([[1, null, 1, null, 0]]));
+        assert_eq!(book_extra(&o, a, "notes").unwrap(), json!([[1, 1, 0, 1, "הערה מתוקנת"]]));
+        assert_eq!(relations(&o).unwrap().as_array().unwrap().len(), 1);
+        // a change in the links alone changes the fingerprint, so an update is offered
+        assert_ne!(version_info(&v1).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
     }
 
     #[test]

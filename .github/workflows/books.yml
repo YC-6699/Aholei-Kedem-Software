@@ -1,0 +1,87 @@
+# Builds the book packs from their sources. Started by hand only (Actions → books → Run workflow).
+# Nothing is published here:
+#   - the Otzaria pack is built only to check it (books, size, books left out); the pack itself is NOT kept,
+#     because the Otzaria library may not be distributed without Otzaria's written permission;
+#   - the extra pack (books that are not in Otzaria) is kept as a workflow artifact for testing.
+name: books
+
+on:
+  workflow_dispatch:
+    inputs:
+      which:
+        description: "Which packs: otzaria, extra or both"
+        default: both
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  otzaria:
+    if: inputs.which == 'otzaria' || inputs.which == 'both'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room on the disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h .
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build packtool
+        run: cargo build --release -p packtool
+      - name: Download the latest Otzaria library database
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p src && cd src
+          gh release view -R Otzaria/SeforimLibrary --json tagName,publishedAt,assets --jq '.tagName, .publishedAt, (.assets[] | "\(.name) \(.size)")'
+          gh release download -R Otzaria/SeforimLibrary --pattern 'seforim*.db.zst*'
+          ls -la
+          if ls seforim*.db.zst.part-* >/dev/null 2>&1; then
+            base=$(ls seforim*.db.zst.part-* | head -1 | sed 's/\.part-.*//')
+            cat $(ls ${base}.part-* | sort) > joined.db.zst && rm -f ${base}.part-*
+          else
+            mv $(ls seforim*.db.zst | head -1) joined.db.zst
+          fi
+          zstd -d --rm joined.db.zst -o seforim.db
+          ls -la && df -h .
+      - name: Build the Otzaria pack (to check it only)
+        run: |
+          ./target/release/packtool build-otzaria-db src/seforim.db otzaria.okpack --id otzaria --name "אוצריא" --priority 10 --kind open \
+            --source "אוצריא" --version "$(date -u +%Y.%m.%d)" --report otzaria-report.json
+          ./target/release/packtool info otzaria.okpack
+          rm -f otzaria.okpack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: otzaria-report
+          path: otzaria-report.json
+
+  extra:
+    if: inputs.which == 'extra' || inputs.which == 'both'
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room on the disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h .
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build packtool
+        run: cargo build --release -p packtool
+      - name: Get the books that are not in Otzaria
+        run: |
+          git clone --depth 1 https://github.com/YairDaniel11/Otzarya-Unofficial-Books src
+          du -sh src && ls src
+      - name: Build the extra pack
+        run: |
+          books=src; for d in "src/ספרים" "src/אוצריא" "src/books"; do [ -d "$d" ] && books="$d" && break; done
+          echo "books folder: $books"
+          meta=(); [ -f src/metadata.json ] && meta=(--metadata src/metadata.json)
+          ./target/release/packtool build-otzaria "$books" extra.okpack "${meta[@]}" --id extra --name "ספרים שאינם באוצריא" --priority 20 --kind extra \
+            --source "Otzarya-Unofficial-Books" --version "$(date -u +%Y.%m.%d)"
+          ./target/release/packtool info extra.okpack | tee extra-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extra-pack
+          path: |
+            extra.okpack
+            extra-report.json
+          retention-days: 30

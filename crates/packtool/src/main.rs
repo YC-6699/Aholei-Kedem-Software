@@ -3,6 +3,7 @@
 //!   packtool build-otzaria <books folder> <out.okpack> [--metadata metadata.json] [--id ID] [--name NAME]
 //!                          [--priority N] [--kind open|extra|private] [--version V] [--prefix WORK_PREFIX]
 //!                          [--source TEXT] [--license TEXT] [--update-url URL]
+//!   packtool build-otzaria-db <seforim.db> <out.okpack> [same options] [--report report.json]
 //!   packtool diff <old.okpack> <new.okpack> <out.okdelta>
 //!   packtool apply <old.okpack> <update.okdelta> <out.okpack>
 //!   packtool manifest <pack.okpack> <base url> <out.json> [--delta file.okdelta]...
@@ -42,6 +43,27 @@ fn main() -> Result<()> {
             let n = okpack::build_from_otzaria(&src, &out, meta)?;
             let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
             println!("{n} books, {:.1} MB, {:.1}s", size as f64 / 1e6, t.elapsed().as_secs_f64());
+        }
+        Some("build-otzaria-db") => {
+            let db = PathBuf::from(args.get(1).ok_or_else(|| anyhow!("missing seforim.db"))?);
+            let out = PathBuf::from(args.get(2).ok_or_else(|| anyhow!("missing the output file"))?);
+            let meta = PackMeta {
+                id: flag(&args, "--id").unwrap_or_else(|| "otzaria".into()),
+                name: flag(&args, "--name").unwrap_or_else(|| "אוצריא".into()),
+                priority: flag(&args, "--priority").and_then(|p| p.parse().ok()).unwrap_or(10),
+                kind: flag(&args, "--kind").unwrap_or_else(|| "open".into()),
+                version: flag(&args, "--version").unwrap_or_default(),
+                update_url: flag(&args, "--update-url").unwrap_or_default(),
+            };
+            let prefix = flag(&args, "--prefix").unwrap_or_else(|| meta.id.clone());
+            let t = std::time::Instant::now();
+            let (n, skipped) = okpack::build_from_otzaria_db(&db, &out, meta, &prefix, &flag(&args, "--source").unwrap_or_default(), &flag(&args, "--license").unwrap_or_default())?;
+            let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+            println!("{n} books, {} left out, {:.1} MB, {:.1}s", skipped.len(), size as f64 / 1e6, t.elapsed().as_secs_f64());
+            if let Some(r) = flag(&args, "--report") {
+                let v: Vec<serde_json::Value> = skipped.iter().map(|(t, why)| serde_json::json!({ "title": t, "why": why })).collect();
+                std::fs::write(r, serde_json::to_string_pretty(&serde_json::json!({ "books": n, "size": size, "seconds": t.elapsed().as_secs(), "left_out": v }))?)?;
+            }
         }
         Some("diff") => {
             let a = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| anyhow!("usage: diff <old> <new> <out>"));

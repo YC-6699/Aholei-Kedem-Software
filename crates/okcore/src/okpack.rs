@@ -731,7 +731,12 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 pub fn version_info(path: &Path) -> Result<Value> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "delta_from": m.get("delta_from") }))
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from") }))
+}
+
+/// Closes the cached connection of a pack (before the program deletes its own copy of it).
+pub fn forget(path: &Path) {
+    packs().lock().remove(&path.to_string_lossy().to_string());
 }
 
 // ------------------------------------------------------------------------------------------

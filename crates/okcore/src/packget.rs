@@ -3,7 +3,12 @@
 //! A pack's `update_url` points to a manifest (JSON). A download runs in the background and is
 //! watched by its job number; the file is checked against its sha256 before it is put in place,
 //! so a broken or partial download never replaces a pack. Private packs come from GitHub release
-//! assets and need the subscriber's token (`Authorization: Bearer …`).
+//! assets and need the subscriber's token (`Authorization: Bearer …`). A big pack may be published
+//! in parts (`file.parts`), downloaded one after the other into one file.
+//!
+//! A pack file the user received is imported: copied into `<data>/packs` (in the background, with
+//! its progress), and from then on the program uses and updates only its own copy. The user's file
+//! is only read, never changed, moved or deleted.
 
 use crate::{okpack, platform};
 use anyhow::{anyhow, bail, Result};
@@ -71,21 +76,35 @@ fn jobs() -> &'static Mutex<HashMap<u64, Arc<Job>>> {
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Starts a download in the background. `{url, sha256, size?, out, token?, swap?}`: the file goes to
-/// `out` only when its sha256 is right; with `swap` it replaces the pack there (an update).
+/// Starts a download in the background. `{url | parts:[{url,size}], sha256, size?, out, token?, swap?}`:
+/// the file (the parts joined in their order) goes to `out` only when its sha256 is right; with
+/// `swap` it replaces the pack there (an update).
 pub fn start(a: &Value) -> Result<Value> {
     let s = |k: &str| a.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    let url = s("url").ok_or_else(|| anyhow!("חסרה כתובת"))?;
+    let parts: Vec<(String, u64)> = match a.get("parts").and_then(|v| v.as_array()).filter(|p| !p.is_empty()) {
+        Some(ps) => ps
+            .iter()
+            .map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0))))
+            .collect::<Result<_>>()?,
+        None => vec![(s("url").ok_or_else(|| anyhow!("חסרה כתובת"))?, a.get("size").and_then(|v| v.as_u64()).unwrap_or(0))],
+    };
     let sha = s("sha256").ok_or_else(|| anyhow!("חסרה חתימת הקובץ (sha256)"))?.to_lowercase();
     let out = PathBuf::from(s("out").ok_or_else(|| anyhow!("חסר מקום לשמירה"))?);
     let token = s("token");
     let swap = a.get("swap").and_then(|v| v.as_bool()).unwrap_or(false);
-    let job = Arc::new(Job { done: 0.into(), total: a.get("size").and_then(|v| v.as_u64()).unwrap_or(0).into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out: out.clone() });
+    let total: u64 = if parts.len() > 1 { parts.iter().map(|p| p.1).sum() } else { a.get("size").and_then(|v| v.as_u64()).unwrap_or(0) };
+    let id = spawn(out.clone(), total, move |job| download(job, &parts, token.as_deref(), &sha, &out, swap))?;
+    Ok(json!({ "job": id }))
+}
+
+/// Runs a job in a background thread below normal priority; its number is returned at once.
+fn spawn(out: PathBuf, total: u64, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
+    let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out });
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     jobs().lock().insert(id, job.clone());
     std::thread::Builder::new().name("pack-download".into()).spawn(move || {
         platform::background_thread();
-        let r = download(&job, &url, token.as_deref(), &sha, &out, swap);
+        let r = work(&job);
         let mut st = job.state.lock();
         *st = match r {
             Ok(()) => ("ok".into(), None),
@@ -93,34 +112,52 @@ pub fn start(a: &Value) -> Result<Value> {
             Err(e) => ("error".into(), Some(format!("{e:#}"))),
         };
     })?;
-    Ok(json!({ "job": id }))
+    Ok(id)
 }
 
-fn download(job: &Job, url: &str, token: Option<&str>, sha: &str, out: &Path, swap: bool) -> Result<()> {
+fn part_of(out: &Path) -> PathBuf {
+    out.with_extension(format!("{}.part", out.extension().and_then(|e| e.to_str()).unwrap_or("")))
+}
+
+/// Copies from `from` into `f`, counting the bytes on the job and hashing them, until the end or a stop.
+fn pump(job: &Job, from: &mut dyn Read, f: &mut std::fs::File, h: &mut Sha256) -> Result<u64> {
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut got = 0u64;
+    loop {
+        if job.stop.load(Ordering::SeqCst) {
+            bail!("stopped");
+        }
+        let n = from.read(&mut buf)?;
+        if n == 0 {
+            return Ok(got);
+        }
+        h.update(&buf[..n]);
+        f.write_all(&buf[..n])?;
+        got += n as u64;
+        job.done.fetch_add(n as u64, Ordering::Relaxed);
+    }
+}
+
+fn download(job: &Job, parts: &[(String, u64)], token: Option<&str>, sha: &str, out: &Path, swap: bool) -> Result<()> {
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let part = out.with_extension(format!("{}.part", out.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    let part = part_of(out);
     let r = (|| -> Result<()> {
-        let mut res = request(url, token, "application/octet-stream")?;
-        if let Some(n) = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()) {
-            job.total.store(n, Ordering::Relaxed);
-        }
-        let mut body = res.body_mut().with_config().limit(u64::MAX).reader();
         let mut f = std::fs::File::create(&part)?;
         let mut h = Sha256::new();
-        let mut buf = vec![0u8; 256 * 1024];
-        loop {
-            if job.stop.load(Ordering::SeqCst) {
-                bail!("stopped");
+        for (i, (url, size)) in parts.iter().enumerate() {
+            let mut res = request(url, token, "application/octet-stream")?;
+            if parts.len() == 1 {
+                if let Some(n) = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()) {
+                    job.total.store(n, Ordering::Relaxed);
+                }
             }
-            let n = body.read(&mut buf)?;
-            if n == 0 {
-                break;
+            let mut body = res.body_mut().with_config().limit(u64::MAX).reader();
+            let n = pump(job, &mut body, &mut f, &mut h)?;
+            if parts.len() > 1 && *size > 0 && n != *size {
+                bail!("חלק {} של הקובץ לא הורד במלואו. נסו שוב מאוחר יותר.", i + 1);
             }
-            h.update(&buf[..n]);
-            f.write_all(&buf[..n])?;
-            job.done.fetch_add(n as u64, Ordering::Relaxed);
         }
         f.sync_all()?;
         drop(f);
@@ -160,6 +197,96 @@ pub fn stop(a: &Value) -> Result<Value> {
 /// Where downloaded packs are kept: `<data>/packs`.
 pub fn dir(data_dir: &Path) -> PathBuf {
     data_dir.join("packs")
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// Whether `p` is a file inside the program's packs folder (and not the folder itself).
+pub fn is_ours(data_dir: &Path, p: &Path) -> bool {
+    let d = dir(data_dir);
+    let _ = std::fs::create_dir_all(&d);
+    let d = std::fs::canonicalize(&d).unwrap_or(d);
+    let p = p.parent().and_then(|x| std::fs::canonicalize(x).ok()).map(|x| x.join(p.file_name().unwrap_or_default())).unwrap_or_else(|| p.to_path_buf());
+    p.parent() == Some(d.as_path())
+}
+
+/// A file name for a pack's copy, from its id.
+fn file_name_for(id: &str) -> String {
+    let n: String = id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' }).collect();
+    let n = n.trim_matches('.').to_string();
+    format!("{}.okpack", if n.is_empty() { "pack".into() } else { n })
+}
+
+/// Imports a pack file the user received: `{src, out?}`. The file is checked to be a pack, then
+/// copied in the background into the program's packs folder (to `out`, which must be there: the
+/// copy of an installed pack with the same id is replaced; else `<id>.okpack`); the copy is checked
+/// again and only then put in place. → `{job, out, id}`; `job` is null when `src` already is the copy.
+pub fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
+    let src = PathBuf::from(a.get("src").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?);
+    let info = okpack::version_info(&src).map_err(|_| anyhow!("הקובץ אינו חבילת ספרים"))?;
+    let id = info.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let out = match a.get("out").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+        Some(o) => {
+            let o = PathBuf::from(o);
+            if !is_ours(data_dir, &o) {
+                bail!("מקום לא תקין לחבילה");
+            }
+            o
+        }
+        None => dir(data_dir).join(file_name_for(&id)),
+    };
+    if same_file(&src, &out) {
+        return Ok(json!({ "job": null, "out": out.to_string_lossy(), "id": id }));
+    }
+    let size = std::fs::metadata(&src)?.len();
+    let o2 = out.clone();
+    let job = spawn(out.clone(), size, move |job| import(job, &src, &o2))?;
+    Ok(json!({ "job": job, "out": out.to_string_lossy(), "id": id }))
+}
+
+fn import(job: &Job, src: &Path, out: &Path) -> Result<()> {
+    std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
+    let part = part_of(out);
+    let r = (|| -> Result<()> {
+        let mut from = std::fs::File::open(src)?;
+        let mut f = std::fs::File::create(&part)?;
+        let mut h = Sha256::new();
+        let n = pump(job, &mut from, &mut f, &mut h).map_err(|e| if job.stop.load(Ordering::SeqCst) { e } else { anyhow!("העתקת הקובץ נכשלה (אולי אין מספיק מקום בדיסק): {e}") })?;
+        if n != std::fs::metadata(src)?.len() {
+            bail!("הקובץ השתנה בזמן ההעתקה. נסו שוב.");
+        }
+        f.sync_all()?;
+        drop(f);
+        okpack::version_info(&part).map_err(|_| anyhow!("העותק של החבילה פגום. נסו שוב."))?;
+        okpack::swap_in(out, &part)
+    })();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    r
+}
+
+/// Deletes the program's own copy of a pack (`{path}`), with what an update may have left beside it.
+/// Only a file inside the program's packs folder: the user's own files are never deleted.
+pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
+    let p = PathBuf::from(a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?);
+    if !is_ours(data_dir, &p) {
+        return Ok(json!(false));
+    }
+    okpack::forget(&p);
+    for x in [part_of(&p), p.with_extension("okpack.bak"), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
+        let _ = std::fs::remove_file(x);
+    }
+    match std::fs::remove_file(&p) {
+        Ok(()) => Ok(json!(true)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!(true)),
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[cfg(test)]
@@ -261,5 +388,61 @@ mod tests {
         let url = serve(body, Some("secret"));
         assert_eq!(get_json(&json!({ "url": url, "token": "secret" })).unwrap()["version"], "2");
         let _ = d;
+    }
+
+    #[test]
+    fn a_pack_in_parts_is_joined_and_checked_as_one_file() {
+        let d = tempfile::tempdir().unwrap();
+        let body = b"first part|second part".to_vec();
+        let sha: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
+        let (a, b) = body.split_at(11);
+        let parts = json!([{ "url": serve(a.to_vec(), None), "size": a.len() }, { "url": serve(b.to_vec(), None), "size": b.len() }]);
+        let out = d.path().join("p.okpack");
+        let s = wait(&start(&json!({ "parts": parts, "sha256": sha, "out": out.to_string_lossy() })).unwrap());
+        assert_eq!(s["state"], "ok", "{s}");
+        assert_eq!(s["total"], body.len());
+        assert_eq!(std::fs::read(&out).unwrap(), body);
+    }
+
+    fn make_pack(p: &Path, id: &str, version: &str) {
+        let mut w = okpack::Writer::create(p, okpack::PackMeta { id: id.into(), name: "שם".into(), version: version.into(), ..Default::default() }).unwrap();
+        w.add(okpack::BookIn { work: "w".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "שורה".into()], ..Default::default() }).unwrap();
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn a_received_pack_is_copied_into_the_program_and_the_original_is_left_alone() {
+        let data = tempfile::tempdir().unwrap();
+        let user = tempfile::tempdir().unwrap();
+        let src = user.path().join("ספרייה פרטית.okpack");
+        make_pack(&src, "my lib", "1");
+        let before = std::fs::read(&src).unwrap();
+        let r = import_start(data.path(), &json!({ "src": src.to_string_lossy() })).unwrap();
+        let out = PathBuf::from(r["out"].as_str().unwrap());
+        assert_eq!(out, dir(data.path()).join("my_lib.okpack"));
+        assert_eq!(r["id"], "my lib");
+        assert_eq!(wait(&r)["state"], "ok");
+        assert_eq!(std::fs::read(&out).unwrap(), before);
+        assert_eq!(std::fs::read(&src).unwrap(), before);
+        assert!(is_ours(data.path(), &out) && !is_ours(data.path(), &src));
+        // importing the copy itself does nothing
+        assert!(import_start(data.path(), &json!({ "src": out.to_string_lossy() })).unwrap()["job"].is_null());
+        // a newer file of the same pack replaces the copy
+        let src2 = user.path().join("חדש.okpack");
+        make_pack(&src2, "my lib", "2");
+        let r = import_start(data.path(), &json!({ "src": src2.to_string_lossy(), "out": out.to_string_lossy() })).unwrap();
+        assert_eq!(wait(&r)["state"], "ok");
+        assert_eq!(okpack::version_info(&out).unwrap()["version"], "2");
+        // a copy can only be put in the program's own folder
+        assert!(import_start(data.path(), &json!({ "src": src2.to_string_lossy(), "out": user.path().join("x.okpack").to_string_lossy() })).is_err());
+        // a file that is not a pack is refused
+        let bad = user.path().join("bad.okpack");
+        std::fs::write(&bad, b"not a pack").unwrap();
+        assert!(import_start(data.path(), &json!({ "src": bad.to_string_lossy() })).is_err());
+        // removing: the program's copy is deleted, the user's file never
+        assert_eq!(remove(data.path(), &json!({ "path": src.to_string_lossy() })).unwrap(), json!(false));
+        assert!(src.exists());
+        assert_eq!(remove(data.path(), &json!({ "path": out.to_string_lossy() })).unwrap(), json!(true));
+        assert!(!out.exists());
     }
 }

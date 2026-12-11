@@ -45,3 +45,27 @@ test('the same book in two packs is shown from the pack with the higher priority
   await page.goto(READER + '#p=' + encodeURIComponent(path));
   await expect(page.locator('#view')).toContainText('בנוסח המדויק');
 });
+
+test('search in the library finds pack books through the fast index, the same as reading them', async ({ page }) => {
+  await openPacks(page, [lib.openPack, lib.privatePack]);
+  await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 2, null, { timeout: 60_000 });
+  await page.goto(READER + '#search=1');
+  await page.waitForFunction(() => FAST.st && FAST.st.ready, null, { timeout: 60_000 });
+  const run = async (words) => {
+    await page.getByPlaceholder('הקלידו מילים לחיפוש').fill(words);
+    await page.getByRole('button', { name: 'חפש!' }).click();
+    await page.waitForFunction(() => !SRCH.running && SRCH.stat);
+    const r = await page.evaluate(() => ({ stat: SRCH.stat, hits: [...SRCH.groups.values()].flatMap(g => [...g].flatMap(([id, a]) => a.map(x => LIB.files[id].title + ':' + x.i + ':' + x.ref))).sort() }));
+    await page.evaluate(() => { SRCH.stat = ''; });
+    return r;
+  };
+  for (const words of ['תפוזית', 'בנוסח המדויק']) {
+    const fast = await run(words);
+    expect(fast.stat).toContain('אינדקס מהיר');
+    const st = await page.evaluate(() => { const s = FAST.st; FAST.st = null; return s; });
+    const slow = await run(words);
+    await page.evaluate(s => { FAST.st = s; }, st);
+    expect(fast.hits.length).toBeGreaterThan(0);
+    expect(fast.hits).toEqual(slow.hits);
+  }
+});

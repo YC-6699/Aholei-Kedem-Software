@@ -49,7 +49,7 @@ if (DESK) {
       if (used.has(p)) p += ' (' + b.id + ')';
       used.add(p);
       const nm = p.split('/').pop() + '.txt';
-      const where = { path: pk.path, id: b.id, work: b.work, name: pk.meta.name || DESK.baseName(pk.path), source: b.source || '', license: b.license || '', alts: b.alts || [] };
+      const where = { path: pk.path, id: b.id, work: b.work, name: pk.meta.name || DESK.baseName(pk.path), source: b.source || '', license: b.license || '', alts: b.alts || [], hash: b.hash || '' };
       raw.push({ path: p + '.txt', name: nm, db: true, title: b.title, size: b.lines || 0, mtime: mtimes.get(pk.path) || 0, author: (b.authors || []).join(', '),
         pack: where, packCat: b.path[0] || PACKS.root, ord: b.ord,
         getFile: async () => {

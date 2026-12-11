@@ -29,9 +29,9 @@ button .ic,a .ic{pointer-events:none}
 #top .tb.on{background:var(--on);color:var(--topink)}
 #bNavTop{display:none!important}
 /* לשוניות בסגנון כרום: הלשונית הפעילה בצבע הדף שמתחתיה, והחלון כאילו יוצא ממנה */
-#tabs{flex:1 1 auto;min-width:40px;align-self:stretch;height:auto;display:flex!important;align-items:flex-end;gap:0;background:transparent;padding:6px 10px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+#tabs{flex:1 1 auto;min-width:40px;align-self:stretch;height:auto;display:flex!important;align-items:flex-end;gap:0;background:transparent;padding:6px 14px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 #tabs::-webkit-scrollbar{display:none}
-.tab{position:relative;flex:0 1 220px;min-width:64px;max-width:220px;height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border:0;border-radius:9px 9px 0 0;background:transparent;color:var(--topink);font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;z-index:1}
+.tab{position:relative;flex:0 1 220px;min-width:64px;max-width:220px;height:34px;display:flex;align-items:center;gap:8px;padding:0 16px;border:0;border-radius:12px 12px 0 0;background:transparent;color:var(--topink);font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;z-index:1}
 .tab > span.tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* the thin line between two tabs that are not active */
 .tab + .tab::after{content:'';position:absolute;right:0;top:9px;bottom:9px;width:1px;background:var(--topink);opacity:.22}
@@ -39,9 +39,9 @@ button .ic,a .ic{pointer-events:none}
 .tab:not(.cur):hover::before{content:'';position:absolute;inset:4px 4px 4px;border-radius:7px;background:var(--hov);z-index:-1}
 .tab.cur{background:var(--bg);color:var(--ink);font-weight:600;z-index:2}
 /* the two outward curves at the foot of the active tab */
-.tab.cur::before,.tab.cur > i.ce{content:'';position:absolute;bottom:0;width:10px;height:10px;pointer-events:none}
-.tab.cur::before{right:-10px;background:radial-gradient(circle at 0 0,transparent 9.5px,var(--bg) 10px)}
-.tab.cur > i.ce{left:-10px;background:radial-gradient(circle at 100% 0,transparent 9.5px,var(--bg) 10px)}
+.tab.cur::before,.tab.cur > i.ce{content:'';position:absolute;bottom:0;width:12px;height:12px;pointer-events:none}
+.tab.cur::before{right:-12px;background:radial-gradient(circle at 0 0,transparent 11px,var(--bg) 12.2px)}
+.tab.cur > i.ce{left:-12px;background:radial-gradient(circle at 100% 0,transparent 11px,var(--bg) 12.2px)}
 .tab b{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;opacity:0;cursor:pointer}
 .tab b *{pointer-events:none}
 .tab:hover b,.tab.cur b{opacity:.65}

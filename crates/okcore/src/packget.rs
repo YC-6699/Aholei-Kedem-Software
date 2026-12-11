@@ -22,8 +22,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+/// Certificates are checked by the system (Windows' own store), not only by a built-in list: many
+/// users sit behind an internet filter that inspects secure connections with its own root
+/// certificate, installed in Windows. The in-app updater does the same.
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
+    ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
 }
 
 fn request(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::Response<ureq::Body>> {
@@ -444,5 +449,13 @@ mod tests {
         assert!(src.exists());
         assert_eq!(remove(data.path(), &json!({ "path": out.to_string_lossy() })).unwrap(), json!(true));
         assert!(!out.exists());
+    }
+
+    /// a real secure connection, checked by the system's certificates (needs the internet: `cargo test -- --ignored`)
+    #[test]
+    #[ignore]
+    fn a_secure_site_is_trusted_by_the_system_certificates() {
+        let j = get_json(&json!({ "url": "https://api.github.com/repos/YC-6699/Aholei-Kedem-Software/contents/app.json" })).unwrap();
+        assert!(j["name"].is_string(), "{j}");
     }
 }

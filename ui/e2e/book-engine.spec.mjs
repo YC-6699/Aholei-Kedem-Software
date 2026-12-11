@@ -2,7 +2,7 @@
 // the file and finds its structure. These tests hold it to the reader's own converters and parseBook, which
 // it replaces: for every kind of file and every kind of book, the result must be exactly the same.
 import { test, expect } from '@playwright/test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,6 +184,50 @@ test('the engine links editions, commentaries and translations exactly as the re
   expect(r.used).toBe(true);
   expect(r.linked).toBeGreaterThan(8);
   expect(r.eng).toBe(r.js);
+});
+
+test('Otzaria\'s commentaries are put on their books in the engine exactly as the reader did', async ({ page }) => {
+  const od = mkdtempSync(join(tmpdir(), 'ok-otz-'));
+  mkdirSync(join(od, 'links'));
+  const links = (tgt, n, type, he) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ path_2: tgt + '.txt', line_index_1: i + 1, line_index_2: i + 2, 'Conection Type': typeof type === 'function' ? type(i) : type, heRef_2: he ? he(i) : '' })));
+  writeFileSync(join(od, 'links', 'רש"י על בראשית_links.json'), links('בראשית', 6, 'commentary', i => `בראשית א, ${'אבגדהו'[i]}`));
+  writeFileSync(join(od, 'links', 'תרגום אונקלוס על בראשית_links.json'), links('בראשית', 5, 'targum'));
+  writeFileSync(join(od, 'links', 'תוספות על ברכות_links.json'), links('ברכות', 4, 'commentary', i => `ברכות ${'בגדה'[i]}., א`));
+  writeFileSync(join(od, 'links', 'פירוש חדש על הספר_links.json'), links('ספר בלי קשר', 4, i => i ? 'source' : 'other'));
+  writeFileSync(join(od, 'links', 'מאמר על ברכות ופאה_links.json'), links('משנה פאה', 5, i => i < 2 ? 'commentary' : 'reference'));
+  writeFileSync(join(od, 'links', 'ספר בלי קשר_links.json'), links('שמות', 2, 'commentary'));
+  writeFileSync(join(od, 'links', 'חידושי הרשבא_links.json'), links('ברכות', 4, 'commentary', i => `ברכות ${'בגדה'[i]}:, ג`));
+  writeFileSync(join(od, 'links', 'כסף משנה על הלכות שבת_links.json'), links('הלכות שבת', 3, 'commentary'));
+  const paths = [
+    'ספרייה/תנך/תורה/בראשית.txt', 'ספרייה/אוצריא/תנך/בראשית.txt', 'ספרייה/תנך/תורה/שמות.txt',
+    'ספרייה/שונות/רש"י על בראשית.txt', 'ספרייה/תרגומים/תרגום אונקלוס על בראשית.txt',
+    'ספרייה/משנה/סדר זרעים/משנה פאה.txt', 'ספרייה/ירושלמי/ברכות.txt', 'ספרייה/תלמוד בבלי/סדר זרעים/ברכות.txt', 'ספרייה/תוספתא/ברכות.txt',
+    'ספרייה/שונות/תוספות על ברכות.txt', 'ספרייה/שונות/ספר בלי קשר.txt', 'ספרייה/שונות/פירוש חדש על הספר.txt', 'ספרייה/שונות/מאמר על ברכות ופאה.txt', 'ספרייה/שונות/חידושי הרשבא.txt',
+    'ספרייה/הלכה/משנה תורה/הלכות שבת.txt', 'ספרייה/הלכה/כסף משנה על הלכות שבת.txt',
+  ];
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof BOOKENG !== 'undefined' && BOOKENG.otzJS);
+  const r = await page.evaluate(async ({ paths, od }) => {
+    const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: name, dirs: parts.slice(0, -1), supported: true }; });
+    const fields = F => JSON.stringify(F.map(f => [f.target, f.role, f.label, f.group, !!f.otz, f.children, f.versions]));
+    const saved = [LIB.files, LIB.byPath, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore, LIB.ready, S.overrides];
+    await IDB.set('otzDir', { path: od }); await otzLoadSaved();
+    const pairs = OTZ.pairs.length;
+    S.overrides = { 'ספרייה/הלכה/כסף משנה על הלכות שבת.txt': '' };
+    const A = mk(); LIB.files = A; LIB.byPath = new Map(A.map(f => [f.path, f])); LIB.linkCore = null; buildLinks(); const js = fields(A);
+    const B = mk(); LIB.files = B; LIB.byPath = new Map(B.map(f => [f.path, f])); await prepareLinks(); buildLinks(); const eng = fields(B);
+    const used = !!(LIB.linkCore && LIB.linkCore.otzOn && LIB.linkCore.otz.length);
+    [LIB.files, LIB.byPath, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore, LIB.ready, S.overrides] = saved;
+    OTZ.pairs = []; otzIndexPairs(); await IDB.del('kv', 'otzDir');
+    return { js, eng, used, pairs, otz: A.filter(f => f.otz).map(f => [f.name, A[f.target].path, f.role, f.label]) };
+  }, { paths, od });
+  expect(r.pairs).toBe(8);
+  expect(r.used).toBe(true);
+  expect(r.otz).toContainEqual(['רש"י על בראשית', 'ספרייה/אוצריא/תנך/בראשית.txt', 'comm', 'רש"י']); // Otzaria's own copy first
+  expect(r.otz).toContainEqual(['חידושי הרשבא', 'ספרייה/תלמוד בבלי/סדר זרעים/ברכות.txt', 'comm', 'חידושי הרשבא']); // a daf: the Talmud
+  expect(r.otz).toContainEqual(['פירוש חדש על הספר', 'ספרייה/שונות/ספר בלי קשר.txt', 'comm', 'פירוש חדש על הספר']);
+  expect(r.eng).toBe(r.js);
+  rmSync(od, { recursive: true, force: true });
 });
 
 test('the duplicates tool finds in the engine exactly the groups the reader found', async ({ page }) => {

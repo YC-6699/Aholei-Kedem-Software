@@ -109,7 +109,8 @@ struct Hit {
 /// buildLinks without the user's own links (applied by the window): `files` = the supported books, in
 /// the library's order. Answers, per book: [title, coll, commRoot, commish, k2, target id, role, label,
 /// group], and the maps keyMap / shortMap / titleMap.
-pub fn links(a: &Value) -> anyhow::Result<Value> {
+/// `otz`: the Otzaria links' summary (otzlinks::summary → pairs), when the library has them.
+pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
     let list: Vec<FileIn> = serde_json::from_value(a.get("files").cloned().unwrap_or_default())?;
     let mut fs: Vec<F> = list
         .into_iter()
@@ -325,6 +326,10 @@ pub fn links(a: &Value) -> anyhow::Result<Value> {
         fs[i].label = if lab.is_empty() { title.clone() } else { lab };
         fs[i].group = if cr >= 0 { root_dir } else { fs[i].dirs.iter().find(|d| group_dirs().is_match(d)).cloned().unwrap_or_else(|| "פירושים".into()) };
     }
+    let otz_rows = match otz {
+        Some(pairs) => otz_candidates(&fs, pairs),
+        None => vec![],
+    };
     let id_of = |i: usize| fs[i].id;
     let rows: Vec<Value> = fs
         .iter()
@@ -336,7 +341,60 @@ pub fn links(a: &Value) -> anyhow::Result<Value> {
         "keyMap": key_order.iter().map(|k| json!([k, id_of(key_map[k])])).collect::<Vec<_>>(),
         "shortMap": short_order.iter().map(|k| json!([k, short_map[k].iter().map(|s| json!({ "id": id_of(s.id), "coll": s.coll })).collect::<Vec<_>>()])).collect::<Vec<_>>(),
         "titleMap": title_order.iter().map(|k| json!([k, id_of(title_map[k])])).collect::<Vec<_>>(),
+        "otz": otz_rows,
     }))
+}
+
+// ---------------------------------------------------------------- Otzaria's commentaries
+
+/// the reader's `\s+על\s+<name>$` taken off the end of a title
+fn strip_al(title: &str, name: &str) -> String {
+    let re = Regex::new(&format!("[\\s\\x{{FEFF}}]+על[\\s\\x{{FEFF}}]+{}$", regex::escape(name)));
+    match re {
+        Ok(re) => re.replace(title, "").into_owned(),
+        Err(_) => title.to_string(),
+    }
+}
+
+/// The reader's otzAugment, the part that depends only on the library and the Otzaria links (not on the
+/// user's own links, which the window checks): for every pair of books Otzaria links mostly as commentary
+/// or translation, the library's book of the commentary, the book it is on, its role and its label.
+/// `pairs`: the rows of otzlinks::summary, [src, tgt, links, commentary-like, targum, daf].
+fn otz_candidates(fs: &[F], pairs: &Value) -> Vec<Value> {
+    let mut named: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, f) in fs.iter().enumerate() {
+        let (a, b) = (norm(&f.name), norm(&f.title));
+        named.entry(a.clone()).or_default().push(i);
+        if b != a {
+            named.entry(b).or_default().push(i);
+        }
+    }
+    let otz_re = Regex::new("(?i)אוצריא|otzaria").unwrap();
+    for v in named.values_mut() {
+        // books that came from Otzaria itself first, then the shorter names (a stable sort, as the reader's)
+        v.sort_by_key(|&i| (!otz_re.is_match(&fs[i].path), fs[i].name.encode_utf16().count()));
+    }
+    let talmud = Regex::new("בבלי|תלמוד").unwrap();
+    let mut out = vec![];
+    for p in pairs.as_array().into_iter().flatten() {
+        let Some(p) = p.as_array() else { continue };
+        let (src, tgt) = (p[0].as_str().unwrap_or(""), p[1].as_str().unwrap_or(""));
+        let (cnt, comm, targ) = (p[2].as_i64().unwrap_or(0), p[3].as_i64().unwrap_or(0), p[4].as_i64().unwrap_or(0));
+        let daf = p[5].as_bool().unwrap_or(false);
+        if cnt < 3 || ((comm + targ) as f64) / (cnt as f64) < 0.6 {
+            continue;
+        }
+        let Some(&si) = named.get(&norm(src)).and_then(|v| v.first()) else { continue };
+        let Some(c) = named.get(&norm(tgt)) else { continue };
+        let ti = if c.len() > 1 && daf { c.iter().copied().find(|&i| talmud.is_match(&fs[i].path)).unwrap_or(c[0]) } else { c[0] };
+        if ti == si {
+            continue;
+        }
+        let lab = strip_al(&strip_al(&fs[si].title, &fs[ti].title), &fs[ti].name);
+        let lab = if lab.is_empty() { fs[si].title.clone() } else { lab };
+        out.push(json!([fs[si].id, fs[ti].id, if targ > comm { "trans" } else { "comm" }, lab]));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -349,7 +407,7 @@ mod tests {
             { "id": 1, "path": "ספרייה/מפרשי המקרא/רשי/רשי על בראשית.txt", "title": "רש\"י על בראשית" },
             { "id": 2, "path": "ספרייה/תנך כתר/בראשית.txt", "title": "בראשית" },
         ] });
-        let r = links(&files).unwrap();
+        let r = links(&files, None).unwrap();
         assert_eq!(r["files"][1][5], 0);
         assert_eq!(r["files"][1][6], "comm");
         assert_eq!(r["files"][2][6], "version");

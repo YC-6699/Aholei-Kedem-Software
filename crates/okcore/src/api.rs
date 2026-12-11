@@ -177,7 +177,11 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)
-        "lib_links" => crate::library::links(a)?,
+        "lib_links" => {
+            // with the Otzaria links folder: which of its commentaries go on which books
+            let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok());
+            crate::library::links(a, otz.as_ref().and_then(|s| s.get("pairs")))?
+        }
         // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
         "xlsx_read" => crate::synopsis::read_xlsx(s(a, "path")?)?,
         "align_rows" => crate::synopsis::align_rows_many(a)?,

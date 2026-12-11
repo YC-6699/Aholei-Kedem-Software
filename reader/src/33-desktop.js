@@ -284,6 +284,7 @@ if (DESK) {
     if (r) return r.otzBase.path;
     const d = await IDB.get('otzDir'); return d && d.path ? d.path : null;
   };
+  DESK.otzDir = otzDirPath;
   // names of the books in the library, to fetch only links that can be shown
   const libNames = () => {
     if (OTZD.names && OTZD.namesN === LIB.files.length) return OTZD.names;

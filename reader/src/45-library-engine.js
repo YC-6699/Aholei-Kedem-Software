@@ -8,8 +8,9 @@ if (DESK) {
     LIB.linkCore = null;
     const F = LIB.files.filter(f => f.supported);
     try {
-      const r = await DESK.call('lib_links', { files: F.map(f => ({ id: f.id, path: f.path, name: f.name, title: f.title || '' })) });
-      r.of = LIB.files; LIB.linkCore = r;
+      const otz = OTZ.ready ? await DESK.otzDir() : null;
+      const r = await DESK.call('lib_links', { files: F.map(f => ({ id: f.id, path: f.path, name: f.name, title: f.title || '' })), otz });
+      r.of = LIB.files; r.otzOn = !!otz; LIB.linkCore = r;
     } catch(e) { console.warn('lib_links', e); }
   };
   linkCoreEngine = function(F){
@@ -23,6 +24,27 @@ if (DESK) {
     LIB.keyMap = new Map(r.keyMap); LIB.shortMap = new Map(r.shortMap); LIB.titleMap = new Map(r.titleMap);
     return true;
   };
+  /* Otzaria's commentaries on their base books: the engine matched the books by name and made the
+     labels (lib_links → otz); here only the user's own links are respected */
+  BOOKENG.otzJS = otzAugment;
+  otzAugment = function(){
+    if (!OTZ.ready || S.otzOff) return;
+    const r = LIB.linkCore; if (!r || r.of !== LIB.files || !r.otzOn) return BOOKENG.otzJS();
+    let added = 0;
+    for (const [si, ti, role, lab] of r.otz) {
+      const src = LIB.files[si], tgt = LIB.files[ti];
+      if (!src || !tgt || src.role === 'version' || (S.overrides || {})[src.path] !== undefined) continue;
+      if (tgt.target === src.id || src.target === tgt.id) continue;
+      if (src.target != null) { const old = LIB.files[src.target]; old.children = old.children.filter(x => x !== src.id); }
+      src.target = tgt.id; src.role = role; src.otz = true; src.label = lab;
+      src.group = src.group && src.group !== 'פירושים' ? src.group : 'קישורי אוצריא';
+      tgt.children.push(src.id); added++;
+    }
+    OTZ.added = added;
+  };
+  // the Otzaria links came (or changed): the engine matches them again before the library is linked
+  const otzApply0 = otzApply;
+  otzApply = async function(){ if (!OTZ.ready || !LIB.ready) return; await prepareLinks(); otzApply0(); };
 }
 /* the duplicates tool: the engine reads the books and compares them (crates/okcore/src/dups.rs);
    which copies are checked for hiding is decided here (it depends on the Otzaria links) */

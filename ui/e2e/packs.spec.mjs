@@ -16,7 +16,7 @@ async function openPacks(page, packs) {
   await page.goto(READER);
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   for (const _ of packs) await page.locator('#pkAddFile').click();
-  await expect(page.locator('#pkHave tr')).toHaveCount(packs.length);
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(packs.length);
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
 }

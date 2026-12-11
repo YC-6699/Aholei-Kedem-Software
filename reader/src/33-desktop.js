@@ -103,7 +103,7 @@ if (DESK) {
   };
   fxSetupExtras = function(){
     const w = $('#welcome'); if (!w) return;
-    if (FX.gone && FX.gone.length) $('#fxDirs').insertAdjacentHTML('beforeend', FX.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-fxgone="${i}">הסרה</button></td></tr>`).join(''));
+    if (FX.gone && FX.gone.length && !$('#welcome.lb')) $('#fxDirs').insertAdjacentHTML('beforeend', FX.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-fxgone="${i}">הסרה</button></td></tr>`).join(''));
     $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxSetup(); });
     // after "מחיקת האינדקס והספרים מהתוכנה": one click brings the places back
     if (DESK.store.get('cleared') && !fxPlaces().length) {

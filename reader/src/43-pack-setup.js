@@ -213,32 +213,37 @@ if (DESK) {
     const offer = (PKS.index || []).filter(p => p.manifest && !have.has(p.id) && (p.byKey || p.kind !== 'private'));
     const job = id => PKS.jobs.get(id);
     const bar = (id, J) => `<div class="pkbar" id="pkbar-${esc(id)}" ${J ? '' : 'hidden'}><div class="pkfill" style="width:${J && J.total ? Math.round(100 * J.done / J.total) : 0}%"></div><span>${J ? (J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done)) : ''}</span></div>`;
-    const offerRows = offer.map(p => `<tr><td><b>${esc(p.name)}</b>${p.about ? `<br><small>${esc(p.about)}</small>` : ''}${bar(p.id, job(p.id))}</td><td><button class="pbtn ${p.kind === 'open' ? 'pri' : ''}" data-pkget="${esc(p.id)}" ${job(p.id) ? 'disabled' : ''}>הורדה${p.size ? ' (' + fmtSize(p.size) + ')' : ''}</button></td></tr>`).join('');
-    const packRows = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return `<tr><td><b>${esc(v.name || h.name)}</b>${v.version ? ` <small>גרסה ${esc(v.version)}</small>` : ''}${ours(h.path) ? '' : `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>`}${bar(v.id || h.path, job(v.id))}</td><td>${v.update_url ? `<button class="pbtn" data-pkupd="${i}">בדיקת עדכון</button> ` : ''}<button class="pbtn" data-pkrm2="${i}">הסרה</button></td></tr>`; }).join('')
-      + PACKS.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-pkgone2="${i}">הסרה</button></td></tr>`).join('');
-    const dirRows = FX.dirs.map((h, i) => `<tr><td><b>${esc(h.name)}</b>${h.path ? `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>` : ''}</td><td><button class="pbtn" data-fxrm="${i}">הסרה</button></td></tr>`).join('');
-    const oldOtz = FIXED.filter(s => FX.handles[s.key]);
-    const otzRows = oldOtz.map(s => `<tr><td><b>${esc(s.label)}</b> <small>(מההגדרה הקודמת)</small><br><small><bdi dir="ltr">${esc(fxWhere(FX.handles[s.key]))}</bdi></small></td><td><button class="pbtn" data-fxoff="${s.key}">הסרה</button></td></tr>`).join('');
+    // one plain screen: what the library has, what can be added (big tiles), and one button to open it
+    const item = (ic, name, meta, acts, cls = '', extra = '') => `<div class="lbitem ${cls}"><span class="lbic">${ICON(ic)}</span><div class="lbname"><b>${name}</b>${meta ? `<small>${meta}</small>` : ''}${extra}</div><div class="lbacts">${acts}</div></div>`;
+    const iconBtn = (ic, title, attr) => `<button class="lbbtn" title="${title}" aria-label="${title}" ${attr}>${ICON(ic)}</button>`;
+    const packItems = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
+      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id))); }).join('')
+      + PACKS.gone.map((p, i) => item('book', esc(DESK.baseName(p)), 'לא נמצא', iconBtn('close', 'הסרה', `data-pkgone2="${i}"`), 'gone')).join('');
+    const dirItems = FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
+      + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
+    const otzItems = FIXED.filter(s => FX.handles[s.key]).map(s => item(s.kind === 'file' ? 'database' : 'folder', esc(s.label), `<bdi dir="ltr">${esc(fxWhere(FX.handles[s.key]))}</bdi>`, iconBtn('close', 'הסרה', `data-fxoff="${s.key}"`))).join('');
+    const offerItems = offer.map(p => item('download', esc(p.name), p.size ? fmtSize(p.size) : '',
+      `<button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)))).join('');
     const noOffer = !offer.length && !PACKS.list.length;
-    $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>${first ? 'ברוכים הבאים ל@@APP_NAME@@' : 'מקומות הספרייה'}</h1><div style="color:var(--muted)">${first ? 'כמה צעדים והספרייה מוכנה' : 'הספרייה, הספרייה הפרטית והתיקיות שלך'}</div></div></div>
-     <h3>הספרייה</h3>
-     ${PACKS.list.length ? `<table class="links" id="pkHave">${packRows}</table>` : ''}
-     ${offerRows ? `<p style="font-size:13px;color:var(--muted);margin:0 0 6px">ספריות מוכנות להורדה. אחרי ההורדה הן מתעדכנות מעצמן.</p><table class="links" id="pkOffer">${offerRows}</table>` : ''}
-     ${noOffer ? `<div class="notice" id="pkSoon">${PKS.indexErr ? 'לא ניתן היה לבדוק כרגע אילו ספריות זמינות להורדה (' + esc(PKS.indexErr) + '). אפשר לנסות שוב מאוחר יותר.' : 'הספרייה המוכנה להורדה תהיה זמינה כאן בקרוב. בינתיים אפשר להוסיף קובץ ספרייה שקיבלתם, או תיקיות מהמחשב.'}</div>` : ''}
-     ${PKS.keyErr ? `<div class="notice" id="pkKeyErr">${esc(PKS.keyErr)}</div>` : ''}
-     <h3>מפתח ספרייה <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
-     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קיבלתם מפתח ספרייה? הקלידו אותו פעם אחת, והספריות הפרטיות שהוא פותח יופיעו ברשימת ההורדות ויתעדכנו מעצמן. המפתח נשמר רק במחשב הזה.</p>
-     <div class="row">${libKey() ? `<span id="pkKeyHave">מפתח ספרייה שמור</span> <button class="pbtn" id="pkKeyOff">הסרת המפתח</button>` : `<input id="pkKey" type="password" dir="ltr" style="width:22em" placeholder="מפתח הספרייה"> <button class="pbtn" id="pkKeySave">שמירה</button>`}</div>
-     <h3>ספרייה שקיבלתם <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
-     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קיבלתם קובץ ספרייה (‎.okpack‎), למשל ספרייה פרטית? ייבאו אותו: התוכנה שומרת עותק משלה ומעדכנת אותו מעצמה, והקובץ שקיבלתם אינו נחוץ עוד.</p>
+    const has = PACKS.list.length || PACKS.gone.length || FX.dirs.length || (FX.gone || []).length || otzItems;
+    const key = libKey();
+    $('#view').innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
+     ${has ? `<div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
+     ${offerItems ? `<div class="lblabel">להורדה</div><div class="lblist" id="pkOffer">${offerItems}</div>` : ''}
+     ${PKS.keyErr ? `<div class="lberr" id="pkKeyErr">${esc(PKS.keyErr)}</div>` : ''}
+     ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon" title="${esc(PKS.indexErr)}">אין כרגע חיבור לרשימת הספריות</div>` : ''}
+     <div class="lblabel">הוספה</div>
+     <div class="lbtiles">
+       <button class="lbtile" id="pkAddFile" title="קובץ ‎.okpack‎ שקיבלתם. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה</span></button>
+       <button class="lbtile" id="fxAdd" title="Word, PDF וטקסט מהמחשב. התוכנה רק קוראת, ולא משנה שום קובץ.">${ICON('folder')}<span>תיקייה מהמחשב</span></button>
+       <button class="lbtile ${key ? 'on' : ''}" id="pkKeyBtn" title="מפתח שקיבלתם פותח ספריות פרטיות להורדה">${ICON('key')}<span>מפתח ספרייה</span></button>
+     </div>
      ${bar('import', job('import'))}
-     <div class="row"><button class="big sec" id="pkAddFile" ${job('import') ? 'disabled' : ''}>ייבוא קובץ ספרייה</button></div>
-     <h3>תיקיות מהמחשב שלך <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
-     <p style="font-size:13px;color:var(--muted);margin:0 0 6px">קובצי טקסט, Word ו־PDF מתיקיות שתבחרו יוצגו גם הם בספרייה. התוכנה רק קוראת מהן, ולא משנה, מוחקת או מזיזה שום קובץ.</p>
-     <table class="links" id="fxDirs">${dirRows || '<tr><td style="color:var(--muted)">לא נבחרה תיקייה</td></tr>'}</table>
-     <div class="row"><button class="big sec" id="fxAdd">הוספת תיקייה</button></div>
-     ${otzRows ? `<h3>אוצריא</h3><table class="links">${otzRows}</table>` : ''}
-     <div class="row" style="margin-top:14px"><button class="big" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button></div></div>`;
+     <div class="lbkey" id="pkKeyRow" ${key || PKS.keyOpen ? '' : 'hidden'}>${key ? `<span id="pkKeyHave">${ICON('key')} מפתח ספרייה שמור</span><button class="lbbtn" id="pkKeyOff" title="הסרת המפתח" aria-label="הסרת המפתח">${ICON('close')}</button>` : `<input id="pkKey" type="password" dir="ltr" placeholder="מפתח הספרייה"><button class="lbget" id="pkKeySave">שמירה</button>`}</div>
+     <button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button></div>`;
+    $('#pkKeyBtn').onclick = () => { PKS.keyOpen = true; $('#pkKeyRow').hidden = false; const i = $('#pkKey'); if (i) i.focus(); };
+    if ($('#pkKey')) $('#pkKey').onkeydown = e => { if (e.key === 'Enter') $('#pkKeySave').click(); };
+    $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxSetup(); });
     const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
     $$('[data-pkget]').forEach(b => b.onclick = async () => {
       const p = offer.find(x => x.id === b.dataset.pkget); b.disabled = true; b.textContent = 'מוריד…';

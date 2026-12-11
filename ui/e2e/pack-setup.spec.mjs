@@ -33,7 +33,7 @@ async function fresh(page, index) {
 
 test('the welcome screen is built around the libraries, with no Otzaria pickers', async ({ page }) => {
   await fresh(page, null);
-  await expect(page.locator('#welcome')).toContainText('הספרייה המוכנה להורדה תהיה זמינה כאן בקרוב');
+  await expect(page.locator('[data-pkget]')).toHaveCount(0);
   await expect(page.locator('#pkAddFile')).toBeVisible();
   await expect(page.locator('#fxAdd')).toBeVisible();
   await expect(page.locator('#welcome')).not.toContainText('אוצריא');
@@ -75,7 +75,7 @@ test('a pack file the user received is imported: the program keeps its own copy 
   await page.goto('/search.html');
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); });
   await page.goto(READER);
-  await expect(page.locator('#welcome')).toContainText('ייבוא קובץ ספרייה');
+  await expect(page.locator('#pkAddFile')).toContainText('קובץ ספרייה');
   await page.locator('#pkAddFile').click();
   await expect(page.locator('#pkHave')).toContainText('ספרייה להורדה', { timeout: 30_000 });
   const { path, dir } = await page.evaluate(async () => ({ path: PACKS.list[0].path, dir: await DESK.call('pack_dir', {}) }));
@@ -134,6 +134,8 @@ test('a library key shows the private libraries in the download list, and they d
   await page.evaluate(u => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-privateIndex', JSON.stringify(u)); }, `http://127.0.0.1:8792/file?path=${encodeURIComponent(idx)}`);
   await page.goto(READER);
   // no key: nothing private is offered
+  await expect(page.locator('#pkKey')).toBeHidden();
+  await page.locator('#pkKeyBtn').click();
   await expect(page.locator('#pkKey')).toBeVisible();
   await expect(page.locator('[data-pkget]')).toHaveCount(0);
   // a wrong key: a clear message, and still nothing

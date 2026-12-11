@@ -16,7 +16,7 @@ async function openLibrary(page, dirs) {
   await page.goto(READER);
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   for (const _ of dirs) await page.locator('#fxAdd').click();
-  await expect(page.locator('#fxDirs tr')).toHaveCount(dirs.length);
+  await expect(page.locator('#fxDirs .lbitem')).toHaveCount(dirs.length);
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
 }
@@ -26,7 +26,7 @@ test.describe.configure({ mode: 'serial' });
 test('a new installation asks for the folders and has no folder of its own', async ({ page }) => {
   await page.goto(READER);
   await expect(page.locator('#welcome')).toBeVisible();
-  await expect(page.locator('#fxDirs')).toContainText('לא נבחרה תיקייה');
+  await expect(page.locator('#fxDirs .lbitem')).toHaveCount(0);
   await expect(page.locator('#fxGo')).toBeDisabled();
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/setup.png' });
   expect(await page.evaluate(() => LIB.roots.length)).toBe(0);

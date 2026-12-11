@@ -133,3 +133,44 @@ body.set-open #okSet{display:flex}
 .setabout h3{margin:0;font-size:22px}
 .setabout p{margin:8px 0 0;font-size:14px}
 @media (max-width:760px){.setnav{width:64px;padding:14px 6px}.setnav h1,.setnav span{display:none}.setrng input{width:120px}}
+
+/* ---------- מסך הפתיחה / הספרייה שלי ---------- */
+#welcome.lb{max-width:680px;margin:48px auto;padding:32px 36px;border-radius:16px;line-height:1.5;font-family:var(--ui)}
+#welcome.lb .lbhead{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+#welcome.lb .lbhead h1{font-family:var(--ui);font-size:28px;font-weight:600;color:var(--ink);margin:0}
+#welcome.lb .lblabel{font-size:12.5px;color:var(--muted);margin:20px 2px 8px}
+#welcome.lb .lblist{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper)}
+#welcome.lb .lblist:empty,#welcome.lb #pkHave:empty,#welcome.lb #fxDirs:empty{display:none}
+#welcome.lb .lbitem{display:flex;align-items:center;gap:12px;padding:12px 14px}
+#welcome.lb .lblist .lbitem + .lbitem,#welcome.lb .lblist > * + * .lbitem:first-child,#welcome.lb .lblist > div:not(:empty) + .lbitem{border-top:1px solid var(--line)}
+#welcome.lb .lbic{flex:none;width:36px;height:36px;border-radius:9px;background:var(--box);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--accent2)}
+#welcome.lb .lbname{flex:1;min-width:0;display:flex;flex-direction:column}
+#welcome.lb .lbname b{font-weight:600;font-size:15px}
+#welcome.lb .lbname small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#welcome.lb .lbitem.gone{opacity:.55}
+#welcome.lb .lbacts{flex:none;display:flex;gap:2px}
+#welcome.lb .lbbtn{width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+#welcome.lb .lbbtn:hover{background:var(--hov);color:var(--ink)}
+#welcome.lb .lbbtn .ic{width:16px;height:16px}
+#welcome.lb .lbget{border:1px solid var(--line);background:var(--box);color:var(--ink);border-radius:8px;padding:6px 16px;font-size:13px;cursor:pointer}
+#welcome.lb .lbget:hover{border-color:var(--muted)}
+#welcome.lb .lbitem.offer .lbget{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+#welcome.lb .lbget:disabled{opacity:.55;cursor:default}
+#welcome.lb .lbtiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#welcome.lb .lbtile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:104px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);font-size:14px;cursor:pointer;transition:border-color .12s,background .12s}
+#welcome.lb .lbtile:hover{border-color:var(--accent2);background:var(--box)}
+#welcome.lb .lbtile .ic{width:26px;height:26px;color:var(--accent2)}
+#welcome.lb .lbtile.on{border-color:var(--accent2)}
+#welcome.lb .lbtile:disabled{opacity:.5;cursor:default}
+#welcome.lb .lbkey{display:flex;align-items:center;gap:8px;margin-top:10px}
+#welcome.lb .lbkey[hidden]{display:none}
+#welcome.lb .lbkey input{flex:1;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:14px}
+#welcome.lb #pkKeyHave{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+#welcome.lb #pkKeyHave .ic{width:15px;height:15px}
+#welcome.lb .lberr{margin-top:10px;font-size:13px;color:#c62828}
+#welcome.lb .lbnote{margin-top:10px;font-size:13px;color:var(--muted)}
+#welcome.lb .lbgo{display:block;width:100%;margin-top:26px;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+#welcome.lb .lbgo:disabled{opacity:.35;cursor:default}
+#welcome.lb .pkbar{height:6px;margin-top:6px;border:0;border-radius:3px;font-size:0}
+#welcome.lb .pkfill{opacity:1;background:var(--accent2)}
+@media (max-width:640px){#welcome.lb .lbtiles{grid-template-columns:1fr}}

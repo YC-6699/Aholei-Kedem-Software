@@ -14,7 +14,7 @@
 //! are reported as skipped and the reader searches them itself. Keeping the source behind `Source` lets a
 //! future book pack be added as one more kind of source.
 
-use crate::{otzdb, platform};
+use crate::{okpack, otzdb, platform};
 use anyhow::{anyhow, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
 use rusqlite::{params, Connection};
@@ -159,15 +159,22 @@ fn is_structured(text: &str) -> bool {
 pub enum Source {
     /// a book in an Otzaria .db
     Db { db: String, id: i64, #[serde(default)] n: Option<i64> },
+    /// a book in a book pack (.okpack)
+    /// `h`: the book's own hash in the pack, so a new version of the pack re-reads only the books that changed
+    Pack { pack: String, id: i64, #[serde(default)] h: Option<String> },
     /// a text file on the disk
     File { p: String },
 }
 
 impl Source {
     fn sig(&self) -> Option<String> {
+        if let Source::Pack { pack, h: Some(h), .. } = self {
+            return std::fs::metadata(pack).ok().map(|_| format!("{VERSION}|{h}"));
+        }
         let path = match self {
             Source::File { p } => p,
             Source::Db { db, .. } => db,
+            Source::Pack { pack, .. } => pack,
         };
         let m = std::fs::metadata(path).ok()?;
         let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
@@ -185,6 +192,7 @@ impl Source {
                 }
             }
             Source::Db { db, id, n } => (otzdb::book_text(db, *id, *n)?, 0),
+            Source::Pack { pack, id, .. } => (okpack::book_text(pack, *id)?, 0),
         })
     }
 }
@@ -609,6 +617,7 @@ fn src_json(s: &Source) -> String {
     match s {
         Source::File { p } => json!({ "p": p }).to_string(),
         Source::Db { db, id, n } => json!({ "db": db, "id": id, "n": n }).to_string(),
+        Source::Pack { pack, id, h } => json!({ "pack": pack, "id": id, "h": h }).to_string(),
     }
 }
 
@@ -633,6 +642,7 @@ impl BookBytes {
         Ok(match src {
             Source::File { p } => BookBytes::File(std::fs::File::open(p)?),
             Source::Db { db, id, n } => BookBytes::Text(otzdb::book_text(db, *id, *n)?),
+            Source::Pack { pack, id, .. } => BookBytes::Text(okpack::book_text(pack, *id)?),
         })
     }
     fn line(&mut self, off: u64, len: u64) -> Result<String> {
@@ -700,6 +710,28 @@ mod tests {
         forms("והשמימ", &mut v);
         assert!(v.contains(&skel("שמימ")), "{v:?}");
         assert!(v.contains(&skel("השמימ")));
+    }
+
+    #[test]
+    fn indexes_books_of_a_pack() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack = tmp.path().join("p.okpack");
+        let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), ..Default::default() }).unwrap();
+        w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["קטגוריה".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default() }).unwrap();
+        w.finish().unwrap();
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = Corpus::open(&data).unwrap();
+        c.sync(&json!({ "books": [{ "k": "pack/ספר.txt", "pack": pack.to_string_lossy(), "id": 1, "h": "abc" }] })).unwrap();
+        let t0 = Instant::now();
+        while !c.status()["ready"].as_bool().unwrap() {
+            assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"] }] })).unwrap();
+        assert_eq!(r["items"][0]["l"], 2);
+        assert_eq!(r["items"][0]["r"], "פרק א");
+        assert_eq!(r["items"][0]["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
     }
 
     #[test]

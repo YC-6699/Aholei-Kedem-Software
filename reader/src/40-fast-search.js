@@ -9,6 +9,7 @@ function fastBooks(){
   const out = [];
   for (const f of LIB.files) {
     if (!f.supported || f.ext !== 'txt') continue;
+    if (f.pack) { out.push({ k: f.path, pack: f.pack.path, id: f.pack.id, h: f.pack.hash || null }); continue; }
     if (f.db) { if (f.dbPath && f.dbId != null) out.push({ k: f.path, db: f.dbPath, id: f.dbId, n: f.dbLines == null ? null : f.dbLines }); continue; }
     const p = deskPathOf(f); if (p) out.push({ k: f.path, p });
   }

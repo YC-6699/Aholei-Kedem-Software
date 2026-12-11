@@ -7,6 +7,7 @@
 //!   packtool diff <old.okpack> <new.okpack> <out.okdelta>
 //!   packtool apply <old.okpack> <update.okdelta> <out.okpack>
 //!   packtool manifest <pack.okpack> <base url> <out.json> [--delta file.okdelta]...
+//!   packtool verify <pack.okpack>      reads every book back and checks it against the source's fingerprint
 //!   packtool info <pack.okpack>
 //!   packtool text <pack.okpack> <book id>
 
@@ -65,6 +66,18 @@ fn main() -> Result<()> {
                 std::fs::write(r, serde_json::to_string_pretty(&serde_json::json!({ "books": n, "size": size, "seconds": t.elapsed().as_secs(), "left_out": v }))?)?;
             }
         }
+        Some("verify") => {
+            let p = args.get(1).ok_or_else(|| anyhow!("usage: verify <pack>"))?;
+            let t = std::time::Instant::now();
+            let (n, bad) = okpack::verify(p)?;
+            for (title, why) in &bad {
+                eprintln!("DIFFERS: {title}: {why}");
+            }
+            println!("{n} books checked, {} differ, {:.1}s", bad.len(), t.elapsed().as_secs_f64());
+            if !bad.is_empty() {
+                bail!("{} books differ from their source", bad.len());
+            }
+        }
         Some("diff") => {
             let a = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| anyhow!("usage: diff <old> <new> <out>"));
             let (changed, kept) = okpack::diff(&a(1)?, &a(2)?, &a(3)?)?;
@@ -114,7 +127,7 @@ fn main() -> Result<()> {
             let id: i64 = args.get(2).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("missing the book id"))?;
             println!("{}", okpack::book_text(p, id)?);
         }
-        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | info <pack> | text <pack> <id>"),
+        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | verify <pack> | info <pack> | text <pack> <id>"),
     }
     Ok(())
 }

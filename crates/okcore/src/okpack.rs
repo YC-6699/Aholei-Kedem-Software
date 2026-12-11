@@ -437,6 +437,26 @@ pub fn book_text(path: &str, id: i64) -> Result<String> {
     Ok(book_lines(path, id)?.join("\n"))
 }
 
+/// Reads every book of a pack back and checks it against the fingerprint and line count taken from
+/// the source text when the pack was built. Returns (books checked, books that differ with why).
+pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
+    let rows: Vec<(i64, String, i64, String)> = with_pack(path, |p| {
+        let mut st = p.conn.prepare("SELECT id, title, lines, hash FROM book ORDER BY id")?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    })?;
+    let mut bad = vec![];
+    for (id, title, lines, hash) in &rows {
+        match book_lines(path, *id) {
+            Ok(l) if l.len() as i64 != *lines => bad.push((title.clone(), format!("{} lines, expected {lines}", l.len()))),
+            Ok(l) if fingerprint(&l) != *hash => bad.push((title.clone(), "the text differs from the source".into())),
+            Ok(_) => {}
+            Err(e) => bad.push((title.clone(), format!("{e:#}"))),
+        }
+    }
+    Ok((rows.len(), bad))
+}
+
 /// The references of a book's lines (level 0 = text, 1..6 = a heading).
 pub fn sections(path: &str, id: i64) -> Result<Value> {
     with_pack(path, |p| {
@@ -971,6 +991,7 @@ mod tests {
         let p = path.to_string_lossy().to_string();
         let id = open(&p).unwrap()["books"][0]["id"].as_i64().unwrap();
         assert_eq!(book_text(&p, id).unwrap(), text);
+        assert_eq!(verify(&p).unwrap(), (1, vec![]));
     }
 
     #[test]

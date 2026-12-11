@@ -24,6 +24,8 @@ function diffWords(a, b){
   while (j < m) { ob.push(`<ins>${esc(B[j++])}</ins>`); diff++; }
   return { a: oa.join(' '), b: ob.join(' '), same: diff === 0 };
 }
+/** diffWords for many pairs at once (on the desktop in the engine: 46-synopsis-engine.js) */
+async function diffWordsMany(pairs){ return pairs.map(([a, b]) => diffWords(a, b)); }
 async function renderCmp(f, b, token){
   const content = $('#content');
   const u = b.units[ST.unit];
@@ -45,7 +47,7 @@ async function renderCmp(f, b, token){
     const m = new Map(); const id = LIB.byPath.get(path).id;
     if (id === f.id) { for (let i = u.start; i < u.end; i++) { const e = b.E[i]; const k = lineKey(b, e); if (k) m.set(k, plainOfHtml(e.html)); } return m; }
     const c = await loadBook(id);
-    for (const bl of mapOnto(c, b).get(u.val) || []) m.set(bl.key, (m.has(bl.key) ? m.get(bl.key) + ' ' : '') + bl.idx.map(i => plainOfHtml(c.E[i].html)).join(' '));
+    for (const bl of (await mapOntoReady(c, b)).get(u.val) || []) m.set(bl.key, (m.has(bl.key) ? m.get(bl.key) + ' ' : '') + bl.idx.map(i => plainOfHtml(c.E[i].html)).join(' '));
     return m;
   };
   const [TA, TB] = await Promise.all([textsFor(S.cmpA), textsFor(S.cmpB)]);
@@ -54,9 +56,10 @@ async function renderCmp(f, b, token){
   for (let i = u.start; i < u.end; i++) { const k = lineKey(b, b.E[i]); if (k && !keys.includes(k)) keys.push(k); }
   for (const k of [...TA.keys(), ...TB.keys()]) if (!keys.includes(k)) keys.push(k);
   let rows = [], nd = 0;
-  for (const k of keys) {
-    const a = TA.get(k) || '', bb = TB.get(k) || '';
-    const d = diffWords(a, bb); if (!d.same) nd++;
+  const diffs = await diffWordsMany(keys.map(k => [TA.get(k) || '', TB.get(k) || '']));
+  if (token !== ST.loadingToken) return;
+  for (const [ki, k] of keys.entries()) {
+    const d = diffs[ki]; if (!d.same) nd++;
     if (S.cmpOnly && d.same) continue;
     const lab = k.includes('#') ? heb(+k.split('#')[1]) : '';
     rows.push(`<tr class="${d.same ? 'same' : ''}"><td class="cn">${lab}</td><td>${d.a || '<span class="empty">—</span>'}</td><td>${d.b || '<span class="empty">—</span>'}</td></tr>`);

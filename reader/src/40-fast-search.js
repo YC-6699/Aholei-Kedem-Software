@@ -1,9 +1,9 @@
 /* =====================================================================
    חיפוש מהיר בספרייה (בתוכנה במחשב): המנוע (Rust) מחפש באינדקס שלו
    ובודק כל שורה בעצמו, ומחזיר תוצאות מוכנות. ספר שעוד לא נכנס לאינדקס
-   (או שהשתנה מאז) נקרא כאן כרגיל.
+   (או שהשתנה מאז) המנוע קורא ובודק שורה שורה (corpus_scan).
    ===================================================================== */
-const FAST = { sent: new Set(), skip: new Set(), st: null, timer: 0, gen: 0 };
+const FAST = { sent: new Set(), skip: new Set(), st: null, timer: 0, gen: 0, off: false };
 /** the books the engine indexes: every book on the disk (Word, PDF and the rest are converted by the engine), and the books of packs and of an Otzaria database */
 function fastBooks(){
   const out = [];
@@ -41,31 +41,57 @@ function fastNote(){
  *  snippets. Returns null when the index cannot answer (the caller then reads every book), else { total, rest }:
  *  `rest` = the books the index does not hold, which the page still reads itself. */
 async function fastSearch(q, list, catSet, testLine, MAX, progress){
-  const s = FAST.st;
-  if (!DESK || !s || !s.ready || !s.ok) return null;
+  if (!DESK || FAST.off) return null;
+  const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
-  const skip = catSet ? LIB.files.filter(f => f.supported && FAST.sent.has(f.path) && !catSet.has(categoryOf(f))).map(f => f.path) : [];
   const qq = { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: q.par || '' };
   const stale = new Set();
   let total = 0, from = 0, last = performance.now();
-  for (;;) {
-    let page;
-    try { page = await DESK.call('corpus_find', { q: qq, from, limit: Math.min(2000, MAX - total), skip }); } catch(e) { console.warn('corpus_find', e); return total ? null : null; }
-    if (page.error) { if ($('#sStat')) $('#sStat').textContent = page.error; return { total: 0, rest: [], error: page.error }; }
-    for (const k of page.stale || []) stale.add(k);
-    for (const r of page.results) {
-      const f = byPath.get(r.k); if (!f || !f.supported) continue;
-      fastAddHit(f, r); total++;
-      if (total >= MAX) break;
+  if (useIndex) {
+    const skip = catSet ? LIB.files.filter(f => f.supported && FAST.sent.has(f.path) && !catSet.has(categoryOf(f))).map(f => f.path) : [];
+    for (;;) {
+      let page;
+      try { page = await DESK.call('corpus_find', { q: qq, from, limit: Math.min(2000, MAX - total), skip }); } catch(e) { console.warn('corpus_find', e); return null; }
+      if (page.error) { if ($('#sStat')) $('#sStat').textContent = page.error; return { total: 0, rest: [], error: page.error }; }
+      for (const k of page.stale || []) stale.add(k);
+      for (const r of page.results) {
+        const f = byPath.get(r.k); if (!f || !f.supported) continue;
+        fastAddHit(f, r); total++;
+        if (total >= MAX) break;
+      }
+      from = page.next;
+      if (SRCH.stop || total >= MAX || page.done) break;
+      if (performance.now() - last > 400) { last = performance.now(); progress(total); }
+      await maybeYield();
     }
-    from = page.next;
-    if (SRCH.stop || total >= MAX || page.done) break;
-    if (performance.now() - last > 400) { last = performance.now(); progress(total); }
-    await maybeYield();
+    if (stale.size) setTimeout(fastSync, 500); // changed books: index them again
   }
-  if (stale.size) setTimeout(fastSync, 500); // changed books: index them again
-  const inIndex = f => FAST.sent.has(f.path) && !FAST.skip.has(f.path) && !stale.has(f.path);
-  return { total, rest: list.filter(f => !inIndex(f)) };
+  const inIndex = f => useIndex && FAST.sent.has(f.path) && !FAST.skip.has(f.path) && !stale.has(f.path);
+  let rest = list.filter(f => !inIndex(f));
+  // the books the index does not hold (yet) are read by the engine too, line by line (corpus_scan)
+  if (rest.length && total < MAX && !SRCH.stop) {
+    const src = new Map(fastBooks().map(b => [b.k, b]));
+    const books = rest.map(f => src.get(f.path)).filter(Boolean);
+    const done = new Set();
+    for (let at = 0; at < books.length && total < MAX && !SRCH.stop;) {
+      const part = books.slice(at, at + 300); let i = 0;
+      while (i < part.length && total < MAX && !SRCH.stop) {
+        let page;
+        try { page = await DESK.call('corpus_scan', { q: qq, books: part, from: i, limit: MAX - total }); } catch(e) { console.warn('corpus_scan', e); break; }
+        if (page.error) { if ($('#sStat')) $('#sStat').textContent = page.error; return { total: 0, rest: [], error: page.error }; }
+        for (const r of page.results) { const f = byPath.get(r.k); if (!f || !f.supported) continue; fastAddHit(f, r); total++; }
+        for (let j = i; j < page.next; j++) done.add(part[j].k);
+        if (page.next <= i) break;
+        i = page.next;
+        if (performance.now() - last > 400) { last = performance.now(); progress(total); }
+        await maybeYield();
+      }
+      if (i < part.length) break;
+      at += 300;
+    }
+    rest = rest.filter(f => !done.has(f.path));
+  }
+  return { total, rest };
 }
 /** one result from the engine, into the page's groups (category → book → lines), as the page's own search adds them */
 function fastAddHit(f, r){

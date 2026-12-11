@@ -142,6 +142,12 @@ fn write_cache(cp: &Path, sig: &str, bt: &BookText) {
     }
 }
 
+/// A file's converted text only if it was converted already (nothing is converted now).
+pub fn cached(data_dir: &Path, path: &str) -> Option<String> {
+    let p = Path::new(path);
+    read_cache(&cache_path(data_dir, p), &file_sig(p).ok()?).map(|b| b.text)
+}
+
 /// The signature under which a file's converted text is kept (for the fast search index).
 pub fn sig_of(path: &str) -> Option<String> {
     file_sig(Path::new(path)).ok()
@@ -567,26 +573,26 @@ fn doc_lines(buf: &[u8]) -> Result<Vec<String>> {
 // ---------------------------------------------------------------- XML (docx, odt)
 
 /// A small tree of an XML document: enough to read Word and ODT as the reader's DOM did.
-struct Node {
+pub(crate) struct Node {
     /// the element's name without its prefix
-    local: String,
+    pub(crate) local: String,
     /// is it in Word's main namespace?
-    w: bool,
-    attrs: Vec<(String, String)>,
-    kids: Vec<Kid>,
+    pub(crate) w: bool,
+    pub(crate) attrs: Vec<(String, String)>,
+    pub(crate) kids: Vec<Kid>,
 }
-enum Kid {
+pub(crate) enum Kid {
     El(usize),
     Text(String),
 }
-struct Tree {
-    nodes: Vec<Node>,
+pub(crate) struct Tree {
+    pub(crate) nodes: Vec<Node>,
 }
 
 const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
 impl Tree {
-    fn parse(xml: &str) -> Result<Tree> {
+    pub(crate) fn parse(xml: &str) -> Result<Tree> {
         use quick_xml::events::Event;
         use quick_xml::name::ResolveResult;
         let mut r = quick_xml::NsReader::from_str(xml);
@@ -648,7 +654,7 @@ impl Tree {
         Ok(Tree { nodes })
     }
     /// every element under `n` (not `n` itself), in document order
-    fn desc(&self, n: usize, f: &dyn Fn(&Node) -> bool, out: &mut Vec<usize>) {
+    pub(crate) fn desc(&self, n: usize, f: &dyn Fn(&Node) -> bool, out: &mut Vec<usize>) {
         for k in &self.nodes[n].kids {
             if let Kid::El(c) = k {
                 if f(&self.nodes[*c]) {
@@ -658,7 +664,7 @@ impl Tree {
             }
         }
     }
-    fn first(&self, n: usize, f: &dyn Fn(&Node) -> bool) -> Option<usize> {
+    pub(crate) fn first(&self, n: usize, f: &dyn Fn(&Node) -> bool) -> Option<usize> {
         for k in &self.nodes[n].kids {
             if let Kid::El(c) = k {
                 if f(&self.nodes[*c]) {
@@ -671,7 +677,7 @@ impl Tree {
         }
         None
     }
-    fn text_content(&self, n: usize, out: &mut String) {
+    pub(crate) fn text_content(&self, n: usize, out: &mut String) {
         for k in &self.nodes[n].kids {
             match k {
                 Kid::Text(t) => out.push_str(t),
@@ -679,7 +685,7 @@ impl Tree {
             }
         }
     }
-    fn attr(&self, n: usize, key: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, n: usize, key: &str) -> Option<&str> {
         self.nodes[n].attrs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
 }
@@ -688,7 +694,7 @@ fn unescape(s: &str) -> String {
     quick_xml::escape::unescape(s).map(|c| c.into_owned()).unwrap_or_else(|_| s.to_string())
 }
 
-fn zip_entry(buf: &[u8], name: &str) -> Result<Option<String>> {
+pub(crate) fn zip_entry(buf: &[u8], name: &str) -> Result<Option<String>> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(buf)).context("קובץ Word פגום")?;
     let r = match z.by_name(name) {
         Ok(mut f) => {

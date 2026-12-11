@@ -63,7 +63,7 @@ async function renderMGV(f, b, token){
   $('#vMore').onclick = async () => {
     const all = childMetas(f); const shown = new Set(kids.map(k => k.id));
     $('#vchips').innerHTML = `<span class="loading">בודק ${all.length} ספרים…</span>`;
-    const have = []; await pool(all, 5, async k => { try { const c = await loadBook(k.id); const m = mapOnto(c, b).get(u.val) || []; const vn = +key.split('#')[1]; if (m.some(x => x.key === key || x.key === sec || (x.v1 && x.key.split('#')[0] === sec && +x.key.split('#')[1] <= vn && x.v1 >= vn))) have.push(k); } catch(err) {} });
+    const have = []; await pool(all, 5, async k => { try { const c = await loadBook(k.id); const m = (await mapOntoReady(c, b)).get(u.val) || []; const vn = +key.split('#')[1]; if (m.some(x => x.key === key || x.key === sec || (x.v1 && x.key.split('#')[0] === sec && +x.key.split('#')[1] <= vn && x.v1 >= vn))) have.push(k); } catch(err) {} });
     have.sort((a, c) => chronoKey(a) - chronoKey(c));
     $('#vchips').innerHTML = have.length ? have.map(k => `<span class="chip ${shown.has(k.id) ? 'on' : ''}" data-id="${k.id}" style="--hue:${hueOf(k.label)}">${esc(k.label)}</span>`).join('') + ' <span class="chip all" id="chAll">הכל</span>' : '<span class="empty">אין מפרשים נוספים לפסוק זה</span>';
     $$('#vchips .chip[data-id]').forEach(ch => ch.onclick = () => { const k = LIB.files[+ch.dataset.id]; const corp = corpusOf(f); const nl = norm(k.label); S.sel[corp] = S.sel[corp] || []; if (S.sel[corp].includes(nl)) S.sel[corp] = S.sel[corp].filter(x => x !== nl); else S.sel[corp].push(nl); save(); rerender(); });
@@ -75,7 +75,7 @@ async function renderMGV(f, b, token){
   $('#vempty').innerHTML = `<span class="loading">טוען ${kids.length} מפרשים…</span>`;
   const got = new Map(); let done = 0;
   await pool(kids, 5, async k => {
-    try { const c = await loadBook(k.id); got.set(k.id, { c, m: mapOnto(c, b).get(u.val) || [] }); } catch(err) {}
+    try { const c = await loadBook(k.id); got.set(k.id, { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }); } catch(err) {}
     setProg(5 + 95 * (++done) / kids.length);
   });
   setProg(0);

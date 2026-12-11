@@ -284,6 +284,7 @@ if (DESK) {
     if (r) return r.otzBase.path;
     const d = await IDB.get('otzDir'); return d && d.path ? d.path : null;
   };
+  DESK.otzDir = otzDirPath;
   // names of the books in the library, to fetch only links that can be shown
   const libNames = () => {
     if (OTZD.names && OTZD.namesN === LIB.files.length) return OTZD.names;
@@ -307,6 +308,7 @@ if (DESK) {
   // the full links of every pair that touches this book (as commentary or as base text)
   async function otzEnsure(meta){
     if (!OTZ.ready || S.otzOff || !meta) return;
+    if (BOOKENG.otzLines) return; // the engine finds the lines itself (48-map-engine.js)
     const names = libNames(), want = [];
     for (const nm of new Set([norm(meta.name), norm(meta.title)])) {
       for (const p of OTZ.byTgt.get(nm) || []) if (p.part && names.has(p.ns)) want.push(p);

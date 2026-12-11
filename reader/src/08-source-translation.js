@@ -42,14 +42,15 @@ async function renderPar(f, b, token){
   const cellOf = (bk, arr, cls) => arr.length ? `<div class="${cls}">${arr.map(x => `<p data-i="${x.i}">${render(x.html)}</p>`).join('')}</div>` : '<div class="pgap"></div>';
   const sw = !!S.parSwap; const jaA = isJA(f), jaB = isJA(pf);
   const rows = [];
-  for (const k of keys) {
-    const PA = paras(b, A.m.get(k)), PB = paras(pb, B.m.get(k));
-    const aligned = S.parAlign === false ? [[PA, PB]] : alignParagraphs(PA, PB);
-    aligned.forEach((pair, ri) => {
+  const pairs = keys.map(k => [paras(b, A.m.get(k)), paras(pb, B.m.get(k))]);
+  const al = S.parAlign === false ? pairs.map(p => [p]) : await alignParsMany(pairs);
+  if (token !== ST.loadingToken) return;
+  keys.forEach((k, ki) => {
+    al[ki].forEach((pair, ri) => {
       const a = cellOf(b, pair[0], jaA ? 'ja' : ''), bb = cellOf(pf === pf ? pb : pb, pair[1], jaB ? 'ja' : '');
       rows.push(`<tr data-k="${esc(k)}" class="${ri ? 'sub' : 'first'}"><td class="cn">${ri ? '' : lab(k)}</td><td>${sw ? bb : a}</td><td>${sw ? a : bb}</td></tr>`);
     });
-  }
+  });
   $('#parb').className = '';
   $('#parb').innerHTML = (ui == null ? `<div class="notice">לא נמצא בספר המקביל מקום תואם ל"${esc(u.title)}". ודאו ששני הספרים מחולקים באותה צורה (מסכת/פרק/משנה).</div>` : '') + `<table class="cmp par"><thead><tr><th></th><th>${esc(sw ? pf.title : f.title)}</th><th>${esc(sw ? f.title : pf.title)}</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
   if (S.jaArabic) $$('#parb .ja').forEach(jaTransform);

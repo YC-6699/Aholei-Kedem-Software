@@ -444,7 +444,7 @@ async function openWhoList(anchor, f, b, onPick){
   const list = commList(f);
   const p = popAt(anchor, `<div style="min-width:260px"><div class="loading">בודק ${list.length} מפרשים…</div></div>`);
   const have = [];
-  await pool(list, 5, async k => { try { const c = await loadBook(k.id); const m = mapOnto(c, b).get(u.val) || []; if (key ? m.some(covers5(key)) : m.length) have.push(k); } catch(e) {} });
+  await pool(list, 5, async k => { try { const c = await loadBook(k.id); const m = (await mapOntoReady(c, b)).get(u.val) || []; if (key ? m.some(covers5(key)) : m.length) have.push(k); } catch(e) {} });
   if (!p.isConnected) return;
   have.sort((a, c) => chronoKey(a) - chronoKey(c));
   const row = k => `<div data-who="${k.id}" style="padding:4px 6px;cursor:pointer;border-radius:5px"><span class="whoTag" style="--hue:${hueOf(k.label)}">${esc(k.label)}</span> <small style="color:var(--muted)">${dateBadge(k)}</small></div>`;
@@ -489,6 +489,8 @@ async function renderDbl(f, b, token){
     const curJA = isJA(sample(c)) && !isJA(sample(pb)) || (!isTransName(cur) && isTransName(pair));
     if (curJA) { ja = c; he = pb; } else { he = c; ja = pb; }
   }
+  for (const bk of [he, ja]) if (bk) await mapOntoReady(bk, b);
+  if (token !== ST.loadingToken) return;
   const blocks = bk => bk ? (mapOnto(bk, b).get(u.val) || []) : [];
   const vl = (bl) => bl.label ? `<span class="cbh5">${esc(bl.label)}</span>` : '';
   let html;
@@ -515,7 +517,8 @@ async function renderOne(f, b, token){
   if (!cur) { $('#oneBody').innerHTML = '<div class="empty">אין מפרשים לספר זה</div>'; return; }
   let c; try { c = await loadBook(cur.id); } catch(e) { $('#oneBody').innerHTML = '<div class="empty">שגיאה בקריאת הפירוש</div>'; return; }
   if (token !== ST.loadingToken) return;
-  const m = mapOnto(c, b).get(u.val) || [];
+  const m = (await mapOntoReady(c, b)).get(u.val) || [];
+  if (token !== ST.loadingToken) return;
   const byKey = new Map(); for (const bl of m) { if (!byKey.has(bl.key)) byKey.set(bl.key, []); byKey.get(bl.key).push(bl); }
   const rows = []; const used = new Set();
   const secBl = m.filter(bl => !bl.key.includes('#')); if (secBl.length) { rows.push(`<div class="orow"><div class="oc">${secBl.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${blockHtml(c, bl)}</div>`).join('')}</div></div>`); secBl.forEach(x => used.add(x)); }

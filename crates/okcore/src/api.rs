@@ -14,7 +14,7 @@ fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
-    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "pack_download_status", "pack_dir", "pack_download_stop"];
+    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop"];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
     }
@@ -165,16 +165,43 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         }
         // a book ready to show: its lines, headings, addresses and units
         "book_open" => {
-            let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
-            let mut b = crate::bookparse::parse(&bt.text, a.get("title").and_then(|v| v.as_str()).unwrap_or(""));
+            let src = crate::booktext::Src::from_args(a)?;
+            let bt = crate::booktext::get(&e.data_dir, &src)?;
+            let title = a.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let p = std::sync::Arc::new(crate::bookparse::parse_book(&bt.text, title));
+            let mut b = p.to_json();
+            crate::bookmap::remember(&src, title, p);
             b["bib"] = bt.bib.unwrap_or(Value::Null);
             b
         }
+        // which lines of a commentary go with which place of its base text (the reader's mapOnto)
+        "book_map" => crate::bookmap::map(&e.data_dir, a)?,
+        // the Otzaria links of every line of a book (the reader's otzLinksFor)
+        "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
+        // the duplicates tool, in the background
+        "dup_start" => crate::dups::start(&e.data_dir, a)?,
+        "dup_status" => crate::dups::status(),
+        "dup_stop" => crate::dups::stop(),
+        "qk_index" => crate::library::qk_index(a)?,
+        "qk_find" => crate::library::qk_find(a)?,
+        // which books are editions, commentaries and translations of which (the reader's buildLinks)
+        "lib_links" => {
+            // with the Otzaria links folder: which of its commentaries go on which books
+            let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok());
+            crate::library::links(a, otz.as_ref().and_then(|s| s.get("pairs")))?
+        }
+        // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
+        "xlsx_read" => crate::synopsis::read_xlsx(s(a, "path")?)?,
+        "align_rows" => crate::synopsis::align_rows_many(a)?,
+        "align_pars" => crate::synopsis::align_pars_many(a)?,
+        "diff_words" => crate::synopsis::diff_many(a)?,
         "book_parse" => crate::bookparse::parse(s(a, "text")?, a.get("title").and_then(|v| v.as_str()).unwrap_or("")),
         "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
         "corpus_search" => crate::corpus::get(&e.data_dir)?.search(a)?,
         "corpus_find" => crate::corpus::get(&e.data_dir)?.find(a)?,
+        "corpus_scan" => crate::corpus::get(&e.data_dir)?.scan(a)?,
+        "refs_to" => crate::corpus::get(&e.data_dir)?.refs_to(s(a, "path")?)?,
         _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     })
 }

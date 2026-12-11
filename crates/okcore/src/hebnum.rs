@@ -116,6 +116,26 @@ pub fn strip_tags(s: &str) -> String {
     tags_re().replace_all(s, "").into_owned()
 }
 
+/// The reader's plainOfHtml (reader/src/03-compare.js): a line's text without its notes, tags and spacing.
+pub fn plain_of_html(html: &str) -> String {
+    static R: std::sync::OnceLock<[regex::Regex; 4]> = std::sync::OnceLock::new();
+    let s = r"[[\s\x{FEFF}]--\x{85}]";
+    let r = R.get_or_init(|| {
+        [
+            regex::Regex::new(&format!(r"^{s}*\[[א-ת]{{1,3}}\]{s}*")).unwrap(),
+            regex::Regex::new(r#"(?s)<i class="footnote">.*?</i>|<sup.*?</sup>|<openabb>.*?</openabb>|<censored>.*?</censored>"#).unwrap(),
+            regex::Regex::new(r"(?i)<br[[\s\x{FEFF}]--\x{85}]*/?>").unwrap(),
+            regex::Regex::new(&format!(r"{s}+")).unwrap(),
+        ]
+    });
+    let t = r[0].replace(html, "");
+    // the reader takes the four kinds out one after the other; the same, as they cannot nest in one another
+    let t = r[1].replace_all(&t, "");
+    let t = r[2].replace_all(&t, " ");
+    let t = strip_tags(&t).replace("&nbsp;", " ").replace("&amp;", "&");
+    js_trim(&r[3].replace_all(&t, " ")).to_string()
+}
+
 /// niqqud and cantillation out; the maqaf becomes a space
 pub fn strip_all_marks(s: &str) -> String {
     s.chars()

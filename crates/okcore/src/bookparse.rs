@@ -110,8 +110,53 @@ struct Kinds {
     name: usize,
 }
 
+/// A parsed book, as the engine keeps it (bookmap.rs works on it).
+#[derive(Debug, Clone)]
+pub struct Parsed {
+    pub e: Vec<Entry>,
+    pub units: Vec<Unit>,
+    pub levels: Vec<usize>,
+    pub addr_levels: Vec<usize>,
+    pub dom: [Option<&'static str>; 7],
+    pub ud: usize,
+    pub kind0: &'static str,
+    pub size: usize,
+}
+
+impl Parsed {
+    pub fn depth(&self) -> usize {
+        self.addr_levels.len()
+    }
+    /// the reader's b.unitOfVal: the first unit of every value
+    pub fn unit_of_val(&self, v: &str) -> Option<usize> {
+        self.units.iter().position(|u| u.val.as_deref() == Some(v))
+    }
+    pub fn to_json(&self) -> Value {
+        let mut domj = serde_json::Map::new();
+        for &lv in &self.levels {
+            if let Some(d) = self.dom[lv] {
+                domj.insert(lv.to_string(), json!(d));
+            }
+        }
+        json!({
+            "E": self.e,
+            "units": self.units,
+            "depth": self.addr_levels.len(),
+            "ud": self.ud,
+            "addrLevels": self.addr_levels,
+            "dom": domj,
+            "kind0": self.kind0,
+            "size": self.size,
+        })
+    }
+}
+
 /// The reader's parseBook (without the parts that live only in the window).
 pub fn parse(text: &str, title: &str) -> Value {
+    parse_book(text, title).to_json()
+}
+
+pub fn parse_book(text: &str, title: &str) -> Parsed {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     let mut e: Vec<Entry> = Vec::new();
     let mut hcount = [0usize; 7];
@@ -325,23 +370,8 @@ pub fn parse(text: &str, title: &str) -> Value {
             s += 400;
         }
     }
-    let mut domj = serde_json::Map::new();
-    for &lv in &levels {
-        if let Some(d) = dom[lv] {
-            domj.insert(lv.to_string(), json!(d));
-        }
-    }
     let kind0 = first_al.and_then(|f| dom[f]).unwrap_or("num");
-    json!({
-        "E": e,
-        "units": units,
-        "depth": addr_levels.len(),
-        "ud": ud,
-        "addrLevels": addr_levels,
-        "dom": domj,
-        "kind0": kind0,
-        "size": text.encode_utf16().count(),
-    })
+    Parsed { e, units, levels, addr_levels, dom, ud, kind0, size: text.encode_utf16().count() }
 }
 
 #[cfg(test)]

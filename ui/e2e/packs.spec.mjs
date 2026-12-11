@@ -82,9 +82,9 @@ test('search in the library finds pack books through the fast index, the same as
   for (const words of ['תפוזית', 'בנוסח המדויק']) {
     const fast = await run(words);
     expect(fast.stat).toContain('אינדקס מהיר');
-    const st = await page.evaluate(() => { const s = FAST.st; FAST.st = null; return s; });
+    await page.evaluate(() => { FAST.off = true; });
     const slow = await run(words);
-    await page.evaluate(s => { FAST.st = s; }, st);
+    await page.evaluate(() => { FAST.off = false; });
     expect(fast.hits.length).toBeGreaterThan(0);
     expect(fast.hits).toEqual(slow.hits);
   }

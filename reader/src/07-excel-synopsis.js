@@ -69,9 +69,11 @@ function synInfoFor(f, b, u){
   return null;
 }
 const SYNCACHE = new Map();
+/** the sheets of an Excel file of the library (on the desktop the engine reads it: 46-synopsis-engine.js) */
+async function readXlsxOf(fmeta){ return readXlsx(await (await fmeta.getFile()).arrayBuffer()); }
 async function loadSynopsis(fmeta){
   if (SYNCACHE.has(fmeta.path)) return SYNCACHE.get(fmeta.path);
-  const sheets = await readXlsx(await (await fmeta.getFile()).arrayBuffer());
+  const sheets = await readXlsxOf(fmeta);
   let res;
   const words = sheets.find(s => /מילים/.test(s.name));
   const any = words || sheets[0];
@@ -127,6 +129,8 @@ function alignRows(texts){
   });
   return { cols, extra, baseIdx };
 }
+/** alignRows for many rows at once (on the desktop in the engine: 46-synopsis-engine.js) */
+async function alignRowsMany(sets){ return sets.map(alignRows); }
 function synTableHtml(wit, cols, extra, label){
   const hide = new Set(S.synHide || []);
   const vis = wit.map((w, j) => j).filter(j => !hide.has(wit[j]) && (!S.synSkipEmpty || cols.some(c => c[j])));
@@ -151,7 +155,8 @@ async function synopsisHtmlFor(info, b, e){
       for (const s of segs) out.push(synTableHtml(d.wit, s.cols, null, s.label));
     } else {
       if (e) { const lab = heb(e.ord).replace(/[׳״]/g, ''); const m = segs.filter(s => s.label.replace(/[׳״'"]/g, '') === lab); if (m.length) segs = m; }
-      for (const s of segs) { const al = alignRows(s.texts); if (al) out.push(synTableHtml(d.wit, al.cols, al.extra, s.label ? 'הלכה ' + s.label : '')); }
+      const als = await alignRowsMany(segs.map(s => s.texts));
+      segs.forEach((s, i) => { const al = als[i]; if (al) out.push(synTableHtml(d.wit, al.cols, al.extra, s.label ? 'הלכה ' + s.label : '')); });
     }
   }
   return out.join('') || '<div class="empty">לא נמצא קטע תואם בסינופסיס</div>';

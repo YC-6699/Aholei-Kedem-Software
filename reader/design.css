@@ -40,8 +40,8 @@ button .ic,a .ic{pointer-events:none}
 .tab.cur{background:var(--bg);color:var(--ink);font-weight:600;z-index:2}
 /* the two outward curves at the foot of the active tab */
 .tab.cur::before,.tab.cur > i.ce{content:'';position:absolute;bottom:0;width:12px;height:12px;pointer-events:none}
-.tab.cur::before{right:-12px;background:radial-gradient(circle at 0 0,transparent 11px,var(--bg) 12.2px)}
-.tab.cur > i.ce{left:-12px;background:radial-gradient(circle at 100% 0,transparent 11px,var(--bg) 12.2px)}
+.tab.cur::before{right:-12px;background:radial-gradient(circle at 100% 0,transparent 11px,var(--bg) 12.2px)}
+.tab.cur > i.ce{left:-12px;background:radial-gradient(circle at 0 0,transparent 11px,var(--bg) 12.2px)}
 .tab b{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;opacity:0;cursor:pointer}
 .tab b *{pointer-events:none}
 .tab:hover b,.tab.cur b{opacity:.65}

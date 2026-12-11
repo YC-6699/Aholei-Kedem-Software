@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -44,6 +46,23 @@ test('the same book in two packs is shown from the pack with the higher priority
   const path = await page.evaluate(() => LIB.files.find(f => f.title === 'בראשית').path);
   await page.goto(READER + '#p=' + encodeURIComponent(path));
   await expect(page.locator('#view')).toContainText('בנוסח המדויק');
+});
+
+test('a book from a pack can be exported to a Word file and to a text file', async ({ page }) => {
+  await openPacks(page, [lib.openPack]);
+  const path = await page.evaluate(() => LIB.files.find(f => f.title === 'ברכות').path);
+  await page.goto(READER + '#p=' + encodeURIComponent(path));
+  await expect(page.locator('#view')).toContainText('תפוזית');
+  const out = { word: join(lib.base, 'ברכות.doc'), txt: join(lib.base, 'ברכות.txt') };
+  for (const [kind, btn] of [['word', '#exWord'], ['txt', '#exTxt']]) {
+    page.removeAllListeners('dialog');
+    page.on('dialog', d => d.type() === 'prompt' ? d.accept(out[kind]) : d.accept());
+    await page.evaluate(() => $('#bExport').click());
+    await page.locator(btn).click();
+    await expect.poll(() => { try { return readFileSync(out[kind], 'utf8'); } catch { return ''; } }).toContain('תפוזית');
+  }
+  expect(readFileSync(out.word, 'utf8')).toMatch(/<h1>ברכות<\/h1>/);
+  expect(readFileSync(out.txt, 'utf8')).not.toMatch(/<h\d/);
 });
 
 test('search in the library finds pack books through the fast index, the same as reading them', async ({ page }) => {

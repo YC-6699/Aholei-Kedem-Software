@@ -1,6 +1,8 @@
 /* =====================================================================
    יישור מקור ותרגום בתוך כל משנה/פסקה (רווח ריק בצד שאין לו מקבילה)
    ===================================================================== */
+/** alignParagraphs for many pairs at once (on the desktop in the engine: 46-synopsis-engine.js) */
+async function alignParsMany(pairs){ return pairs.map(([A, B]) => alignParagraphs(A, B)); }
 function alignParagraphs(A, B){
   // A, B: arrays of {html, text, mtext}
   const tok = s => new Set(idxWords(s).map(w => looseW(normW(w))).filter(w => w.length > 1));

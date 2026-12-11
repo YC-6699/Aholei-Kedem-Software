@@ -21,5 +21,6 @@ pub mod query;
 pub mod rsearch;
 pub mod schema;
 pub mod snippet;
+pub mod synopsis;
 
 pub use engine::Engine;

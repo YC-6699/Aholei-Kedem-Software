@@ -37,6 +37,15 @@ const zips = [
     '<w:style w:styleId="1"><w:name w:val="heading 1"/></w:style><w:style w:styleId="Heading2"><w:name w:val="Heading 2"/></w:style><w:style w:styleId="Title"><w:name w:val="Title"/></w:style>'),
   docx('משנה.docx', mishna.slice(0, 25).map(l => P(l)).join('')),
   { name: 'מסמך.odt', parts: { mimetype: 'application/vnd.oasis.opendocument.text', 'content.xml': '<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:h text:outline-level="1">פרק <text:span>א</text:span></text:h><text:p>שורה<text:s text:c="3"/>ראשונה<text:tab/>ועוד<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>הערה &lt;קטנה&gt;</text:p></text:note-body></text:note> אחרי</text:p><text:list><text:list-item><text:p>ברשימה</text:p></text:list-item></text:list><text:h text:outline-level="2">פרק ב<text:note><text:note-citation>2</text:note-citation><text:note-body><text:p>לא בכותרת</text:p></text:note-body></text:note></text:h><text:p>  </text:p></office:text></office:body></office:document-content>' } },
+  // an Excel synopsis: shared strings (also in several runs), inline strings, numbers, empty places
+  { name: 'סינופסיס בדיקה, ב.xlsx', parts: {
+    '[Content_Types].xml': '<Types/>',
+    'xl/workbook.xml': '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="מילים" sheetId="1" r:id="rId1"/><sheet name="שורות" sheetId="2" r:id="rId2"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+    'xl/sharedStrings.xml': '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>כתב יד</t></si><si><r><t>מינכן </t></r><r><rPr><b/></rPr><t>95</t></r></si><si><t xml:space="preserve"> ‏ואמר &amp; רבי </t></si></sst>',
+    'xl/worksheets/sheet1.xml': '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="B1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c><c r="E1" t="inlineStr"><is><t>וטיקן</t></is></c></row><row r="3"><c r="A3"><v>12</v></c><c r="B3" t="s"><v>2</v></c><c r="AA3" t="str"><v>נוסחה</v></c></row></sheetData></worksheet>',
+    'xl/worksheets/sheet2.xml': '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="2"><c r="A2" t="s"><v>1</v></c></row></sheetData></worksheet>',
+  } },
 ];
 writeFileSync(join(dir, 'zips.json'), JSON.stringify(zips));
 execFileSync('python3', ['-c', `import json,sys,zipfile,os
@@ -45,7 +54,8 @@ for z in json.load(open(os.path.join(d,'zips.json'),encoding='utf-8')):
     with zipfile.ZipFile(os.path.join(d,z['name']),'w',zipfile.ZIP_DEFLATED) as f:
         for k,v in z['parts'].items(): f.writestr(k,v)
 `, dir]);
-for (const z of zips) files[z.name] = join(dir, z.name);
+for (const z of zips) if (!z.name.endsWith('.xlsx')) files[z.name] = join(dir, z.name);
+const xlsx = join(dir, zips[zips.length - 1].name);
 rmSync(join(dir, 'zips.json'));
 
 // ---- books in the reader's format, of every structure
@@ -231,4 +241,35 @@ test('quick open ranks the books in the engine exactly as the reader did', async
   await page.locator('#qkin').press('Enter');
   await expect(page.locator('#view')).toContainText('אבטיחון');
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+});
+
+test('the engine reads Excel files and aligns witnesses and paragraphs exactly as the reader did', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof BOOKENG !== 'undefined' && BOOKENG.rowsJS);
+  const r = await page.evaluate(async (disk) => {
+    const fm = { path: 'בדיקה/x.xlsx', name: 'x', ext: 'xlsx', getFile: () => new DESK.DFileHandle(disk, 'x.xlsx').getFile() };
+    const js = await BOOKENG.xlsxJS(fm), eng = await DESK.call('xlsx_read', { path: disk });
+    // holes of the reader's arrays are null in JSON, the same as the engine's
+    return { js: JSON.parse(JSON.stringify(js)), eng };
+  }, xlsx);
+  expect(r.eng).toEqual(r.js);
+  expect(r.eng[0].rows[2][1]).toContain('ואמר & רבי');
+
+  const words = ['ואמר', 'אמר', 'רבי', 'ר׳', 'יוחנן', 'יוחנן', 'משום', 'מישום', 'רבי', 'שמעון', 'בן', 'יוחי', 'הלכה', 'כדברי', 'בית', 'הלל', 'וְהַלָּכָה', 'כן', 'לא', 'מצינו', ''];
+  let seed = 7; const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const text = n => Array.from({ length: n }, () => words[rnd(words.length)]).join(rnd(5) ? ' ' : '  ').trim();
+  const sets = Array.from({ length: 40 }, (_, i) => Array.from({ length: 1 + rnd(6) }, () => rnd(7) ? text(rnd(30)) : ''));
+  sets.push(['', '', ''], [], ['אחת', ''], [text(900), text(900)]);
+  const par = (n, mt) => Array.from({ length: n }, (_, i) => ({ text: text(3 + rnd(40)), mtext: mt && !rnd(4), i }));
+  const pairs = Array.from({ length: 30 }, () => [par(rnd(12), true), par(rnd(14), rnd(2))]);
+  pairs.push([[], []], [par(1), []], [[], par(3)]);
+  const a = await page.evaluate(async ({ sets, pairs }) => {
+    const ids = rows => rows.map(([A, B]) => [A.map(x => x.i), B.map(x => x.i)]);
+    return {
+      rowsJS: sets.map(alignRows), rowsEng: await alignRowsMany(sets),
+      parsJS: pairs.map(([A, B]) => ids(alignParagraphs(A, B))), parsEng: (await alignParsMany(pairs)).map(ids),
+    };
+  }, { sets, pairs });
+  expect(a.rowsEng).toEqual(a.rowsJS);
+  expect(a.parsEng).toEqual(a.parsJS);
 });

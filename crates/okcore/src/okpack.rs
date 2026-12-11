@@ -1440,6 +1440,47 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
             w.add_extra(*pb, "dh", &Value::Array(v))?;
         }
     }
+    // other editions of a book, line by line with the book (with or without niqqud and teamim, other
+    // sources, translations): "versions" lists them, "version:N" holds the text of edition N
+    let dict: Option<Vec<u8>> = conn.query_row("SELECT dict FROM zstd_dict LIMIT 1", [], |r| r.get::<_, Vec<u8>>(0)).ok().filter(|d| !d.is_empty());
+    let versions = otz_rows(
+        conn,
+        "SELECT id, bookId, versionTitle, heVersionTitle, versionSource, license, priority, versionNotes, heVersionNotes FROM book_version WHERE hasContent = 1 ORDER BY bookId, priority DESC, id",
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?, r.get::<_, Option<f64>>(6)?, r.get::<_, Option<String>>(7)?, r.get::<_, Option<String>>(8)?,
+            ))
+        },
+    );
+    let mut list: HashMap<i64, Vec<Value>> = HashMap::new();
+    for (vid, b, title, he, src, lic, prio, notes, he_notes) in versions {
+        let Some(pb) = ids.get(&b) else { continue };
+        let mut lines: Vec<Value> = vec![];
+        if let Ok(mut st) = conn.prepare_cached("SELECT l.lineIndex, x.content FROM version_line x JOIN line l ON l.id = x.lineId WHERE x.versionId = ?1 ORDER BY l.lineIndex") {
+            let mut rows = st.query(params![vid])?;
+            while let Some(r) = rows.next()? {
+                let i: i64 = r.get(0)?;
+                let text = crate::otzdb::decode(r.get::<_, rusqlite::types::Value>(1)?, &dict)?;
+                while (lines.len() as i64) < i {
+                    lines.push(json!(""));
+                }
+                lines.push(json!(text.replace(['\r', '\n'], " ")));
+            }
+        }
+        if lines.is_empty() {
+            continue;
+        }
+        let e = list.entry(b).or_default();
+        let n = e.len();
+        w.add_extra(*pb, &format!("version:{n}"), &Value::Array(lines))?;
+        e.push(json!({ "n": n, "title": he.filter(|t| !t.trim().is_empty()).unwrap_or(title.clone()), "titleEn": title, "source": src, "license": lic, "priority": prio, "notes": he_notes.or(notes) }));
+    }
+    for (b, v) in list {
+        if let Some(pb) = ids.get(&b) {
+            w.add_extra(*pb, "versions", &Value::Array(v))?;
+        }
+    }
     // where the divine names are in each line: [line, character, length]
     let mut names: HashMap<i64, Vec<Value>> = HashMap::new();
     for (b, li, st, n) in otz_rows(conn, "SELECT l.bookId, l.lineIndex, d.charStart, d.span FROM line_divine_name d JOIN line l ON l.id = d.lineId ORDER BY l.bookId, l.lineIndex, d.charStart", |r| {
@@ -1605,7 +1646,11 @@ mod tests {
                  CREATE TABLE book_alias_rule (id INTEGER PRIMARY KEY, kind TEXT, pattern TEXT, replacement TEXT);
                  INSERT INTO book_alias_rule VALUES (1, 'section', 'בבא קמא', 'בק');
                  CREATE TABLE line_dh (bookId INTEGER, dhText TEXT, lineIndex INTEGER, dhDisplay TEXT);
-                 INSERT INTO line_dh VALUES (1, 'מאימתי', 1, 'מאימתי');",
+                 INSERT INTO line_dh VALUES (1, 'מאימתי', 1, 'מאימתי');
+                 CREATE TABLE book_version (id INTEGER PRIMARY KEY, bookId INTEGER, versionTitle TEXT, heVersionTitle TEXT, versionSource TEXT, priority REAL, license TEXT, versionNotes TEXT, heVersionNotes TEXT, hasContent INTEGER);
+                 INSERT INTO book_version VALUES (7, 2, 'Text Only', 'טקסט בלבד', 'tanach.us', 1.0, 'Public Domain', NULL, NULL, 1), (8, 2, 'Empty', NULL, NULL, NULL, NULL, NULL, NULL, 0);
+                 CREATE TABLE version_line (versionId INTEGER, lineId INTEGER, content TEXT);
+                 INSERT INTO version_line VALUES (7, 5, 'בראשית ברא'), (7, 3, 'בראשית');",
             )
             .unwrap();
         }
@@ -1637,6 +1682,10 @@ mod tests {
         assert_eq!(book_extra(&o, bid, "refs").unwrap(), json!(["", "", "בראשית א:א"]));
         assert_eq!(book_extra(&o, berakhot, "refs").unwrap(), Value::Null);
         assert_eq!(book_extra(&o, berakhot, "dh").unwrap(), json!([[1, "מאימתי", "מאימתי"]]));
+        let vs = book_extra(&o, bid, "versions").unwrap();
+        assert_eq!(vs.as_array().unwrap().len(), 1);
+        assert_eq!(vs[0]["title"], "טקסט בלבד");
+        assert_eq!(book_extra(&o, bid, "version:0").unwrap(), json!(["בראשית", "", "בראשית ברא"]));
         assert_eq!(open(&o).unwrap()["meta"]["alias_rules"], json!(r#"[["section","בבא קמא","בק"]]"#));
         assert_eq!(verify(&o).unwrap().1.len(), 0);
     }

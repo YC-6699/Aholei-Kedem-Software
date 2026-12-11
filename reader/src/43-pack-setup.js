@@ -181,7 +181,8 @@ if (DESK) {
   }
 
   // after an update the library is read again (the reader reopens a changed pack by itself)
-  async function pksReload(){ CACHE.clear(); await scanLibrary(); afterScan(); }
+  // (the library's places are read again: a pack added or removed while the library is open joins it or leaves it at once)
+  async function pksReload(){ CACHE.clear(); await fxOpenLibrary(); }
 
   // ---- every start: check the packs, update them in the background, tell the user when done
   async function pksAutoUpdate(){
@@ -242,7 +243,7 @@ if (DESK) {
     const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
     $$('[data-pkget]').forEach(b => b.onclick = async () => {
       const p = offer.find(x => x.id === b.dataset.pkget); b.disabled = true; b.textContent = 'מוריד…';
-      try { const h = await pksDownloadNew(p, tickOf(p.id)); toast(`הורדה הושלמה: ${(PKS.info.get(h.path) || {}).name || p.name}`, 5000); }
+      try { const h = await pksDownloadNew(p, tickOf(p.id)); toast(`הורדה הושלמה: ${(PKS.info.get(h.path) || {}).name || p.name}`, 5000); if (LIB.ready) await pksReload(); }
       catch(e) { toast('ההורדה נכשלה: ' + (e.message || e), 8000); }
       fxSetup();
     });

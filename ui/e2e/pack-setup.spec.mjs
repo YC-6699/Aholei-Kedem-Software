@@ -153,3 +153,24 @@ test('a library key shows the private libraries in the download list, and they d
   const i = asked.indexOf(lib.manifest);
   expect(i >= 0 && auths[i]).toBe('Bearer good-key');
 });
+
+test('a library added while the library is open joins it at once (no restart), and "בחירת טקסט" finds its books', async ({ page }) => {
+  const answers = [lib.lib, lib.openPack];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); });
+  await page.goto(READER);
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+  expect(await page.evaluate(() => LIB.files.some(f => f.title === 'ברכות'))).toBe(false);
+  // the places screen, while the library is open: a pack is added
+  await page.evaluate(() => fxSetup());
+  await page.locator('#pkAddFile').click();
+  await page.waitForFunction(() => LIB.files.some(f => f.title === 'ברכות'), null, { timeout: 30_000 });
+  expect(await page.evaluate(() => corpBooks('משנה').map(x => x.nm))).toEqual(['ברכות']);
+  // and removing it takes it out at once
+  await page.evaluate(() => fxSetup());
+  await page.locator('#pkHave [data-pkrm2="0"]').click();
+  await page.waitForFunction(() => !LIB.files.some(f => f.title === 'ברכות'), null, { timeout: 30_000 });
+});

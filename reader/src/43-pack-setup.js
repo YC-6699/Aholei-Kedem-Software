@@ -72,10 +72,10 @@ if (DESK) {
     let man;
     try { man = await DESK.call('net_json', { url: v.update_url, token }); }
     catch(e) { if (/הרשאה/.test(String(e.message || e))) { if (opts.ask) setToken(v.id, null); return { state: 'token', error: String(e.message || e) }; } throw e; }
-    if (!man.version || man.version === v.version) return { state: 'current', version: v.version };
+    if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) return { state: 'current', version: v.version };
     if (opts.checkOnly) return { state: 'available', version: man.version, man };
     const tick = opts.onTick;
-    const d = (man.deltas || []).find(x => x.from === v.version);
+    const d = (man.deltas || []).find(x => x.from && (x.from === v.books_hash || x.from === v.version)); // a delta is made from one exact set of books
     let done = false;
     if (d && d.url && d.sha256) {
       try {

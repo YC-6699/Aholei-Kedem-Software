@@ -60,6 +60,7 @@ test('a book from a pack can be exported to a Word file and to a text file', asy
     await page.evaluate(() => $('#bExport').click());
     await page.locator(btn).click();
     await expect.poll(() => { try { return readFileSync(out[kind], 'utf8'); } catch { return ''; } }).toContain('תפוזית');
+    await expect(page.locator(btn)).toBeHidden(); // the panel closes after the file is saved
   }
   expect(readFileSync(out.word, 'utf8')).toMatch(/<h1>ברכות<\/h1>/);
   expect(readFileSync(out.txt, 'utf8')).not.toMatch(/<h\d/);

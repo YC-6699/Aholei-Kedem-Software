@@ -212,6 +212,10 @@ impl Engine {
                     db.execute("INSERT OR REPLACE INTO suspect(path, t) VALUES (?1, ?2)", params![p, now_s()])?;
                 }
             }
+            // a file the fast search index was converting: not read again
+            for (_, p) in crash.items.iter().filter(|(w, _)| w == "corpus") {
+                guard.add_bad_file(p);
+            }
             for (_, p) in crash.items.iter().filter(|(w, _)| w == "otz") {
                 crate::otzlinks::add_skipped(data_dir, p);
             }

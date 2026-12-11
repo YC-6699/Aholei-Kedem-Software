@@ -24,6 +24,30 @@ const SET_THEMES = [ // id, name, frame, page, text, accent
   ['navy', 'לילה כחול', '#0b1220', '#162033', '#dfe6f0', '#f0b37e'],
 ];
 const SET_FONTS = ['Taamey Frank CLM', 'SBL Hebrew', 'Frank Ruehl CLM', 'FrankRuehl', 'David', 'Narkisim', 'Miriam', 'Times New Roman', 'Arial', 'Segoe UI'];
+// the fonts that come with the program (reader/shell.html, ui/public/fonts), and the default of each choice
+const SET_FONTS_OWN = ['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew'];
+const SET_FONT_DEF = { font: 'Noto Serif Hebrew', cfont: 'Frank Ruehl CLM' };
+// the Hebrew fonts installed on the computer, from the engine: [{family, niqqud, teamim}] (null = not read yet)
+const SETF = { sys: null, loading: false };
+function setFontOpts(k){
+  const cur = S[k] || '', books = k === 'font';
+  const opt = (v, n) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(n || v)}</option>`;
+  const own = SET_FONTS_OWN.filter(f => f !== SET_FONT_DEF[k]);
+  let sys;
+  if (!DESK) sys = SET_FONTS.filter(f => !SET_FONTS_OWN.includes(f)).map(f => opt(f)).join('');
+  else if (!SETF.sys) sys = `<option disabled>טוען את הגופנים של המחשב…</option>`;
+  else sys = SETF.sys.filter(f => !SET_FONTS_OWN.includes(f.family)).map(f => opt(f.family, f.family + (books && !f.teamim ? (f.niqqud ? ' (בלי טעמים)' : ' (בלי ניקוד)') : ''))).join('') || `<option disabled>לא נמצאו במחשב גופנים עבריים נוספים</option>`;
+  const known = !cur || SET_FONTS_OWN.includes(cur) || (DESK ? (SETF.sys || []).some(f => f.family === cur) || !SETF.sys : SET_FONTS.includes(cur));
+  return opt('', `ברירת מחדל (${SET_FONT_DEF[k]})`) + (known ? '' : opt(cur, cur + ' (לא נמצא במחשב)'))
+    + `<optgroup label="מובנים בתוכנה">${own.map(f => opt(f)).join('')}</optgroup><optgroup label="מותקנים במחשב">${sys}</optgroup>`;
+}
+async function setFontsLoad(){
+  if (!DESK || SETF.sys || SETF.loading) return;
+  SETF.loading = true;
+  try { SETF.sys = await DESK.call('fonts_list', {}); } catch(e) { SETF.sys = []; console.warn('fonts', e); }
+  SETF.loading = false;
+  $$('select[data-font]').forEach(el => { el.innerHTML = setFontOpts(el.dataset.font); });
+}
 // settings that need the open book drawn again
 const SET_REDRAW = new Set(['nikud', 'teamim', 'vn', 'flow', 'vtools', 'showEmpty', 'boxChapter', 'hashem', 'layout', 'fnMode', 'vcols']);
 
@@ -42,7 +66,8 @@ function setSections(){
     { id: 'look', name: 'מראה', icon: 'palette', groups: [
       { name: 'ערכת נושא', rows: [{ kind: 'themes', t: 'ערכת נושא', d: 'צבעי החלון, הדף והטקסט' }] },
       { name: 'כתב', rows: [
-        { kind: 'font', t: 'גופן הטקסט', d: 'הגופן של הספרים עצמם' },
+        { kind: 'font', k: 'font', t: 'גופן הספרים', d: 'הטקסט של הספרים עצמם. אפשר לבחור כל גופן עברי שמותקן במחשב' },
+        { kind: 'font', k: 'cfont', t: 'גופן המפרשים', d: 'המפרשים שליד הטקסט ובמקראות גדולות' },
         rng('fs', 'גודל הטקסט', '', 14, 40),
         rng('cfs', 'גודל המפרשים', '', 12, 30),
         rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
@@ -170,7 +195,7 @@ function setRowHtml(r, i){
   else if (r.kind === 'range') ctl = `<div class="setrng"><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${S[r.k]}" data-i="${i}" aria-label="${esc(r.t)}"><output>${S[r.k]}</output></div>`;
   else if (r.kind === 'action') ctl = `<button class="setbtn ${r.pri ? 'pri' : ''} ${r.danger ? 'danger' : ''}" data-i="${i}">${r.btn}</button>`;
   else if (r.kind === 'html') ctl = `<div class="setctl" data-i="${i}">${r.html()}</div>`;
-  else if (r.kind === 'font') ctl = `<select class="setsel" data-i="${i}"><option value="">ברירת מחדל</option>${SET_FONTS.map(x => `<option ${S.font === x ? 'selected' : ''}>${x}</option>`).join('')}</select>`;
+  else if (r.kind === 'font') { ctl = `<select class="setsel" data-i="${i}" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select>`; setFontsLoad(); }
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
     `<button data-theme="${id}" class="${(S.theme || 'clear') === id ? 'on' : ''}"><span class="prev" style="background:${fr}"><span style="background:${pg};color:${ink}"><b style="background:${ac}"></b><i style="background:${ink}"></i><i style="background:${ink}"></i></span></span>${n}</button>`).join('')}</div></div>`;
   else if (r.kind === 'keys') return `<div class="setrow wide setkeys">${setKeysHtml()}</div>`;
@@ -210,7 +235,7 @@ function setShow(id){
     else if (r.kind === 'range') { el.oninput = () => { S[r.k] = +el.value; el.nextElementSibling.textContent = el.value; applySettings(); save(); }; el.onchange = () => after(r); }
     else if (r.kind === 'action') el.onclick = () => r.run();
     else if (r.kind === 'html' && r.wire) r.wire(el);
-    else if (r.kind === 'font') el.onchange = () => { S.font = el.value; after(r); };
+    else if (r.kind === 'font') el.onchange = () => { S[r.k] = el.value; after(r); };
     else if (r.kind === 'themes') $$('[data-theme]', el).forEach(b => b.onclick = () => { S.theme = b.dataset.theme; $$('[data-theme]', el).forEach(x => x.classList.toggle('on', x === b)); applySettings(); save(); });
   });
 }

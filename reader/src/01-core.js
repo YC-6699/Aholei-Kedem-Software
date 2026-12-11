@@ -26,8 +26,10 @@ function applySettings(){
   const r = document.documentElement.style, b = document.body.classList;
   r.setProperty('--fs', S.fs + 'px'); r.setProperty('--cfs', S.cfs + 'px'); r.setProperty('--lh', S.lh);
   r.setProperty('--mgcols', S.mgcols); r.setProperty('--vboxh', S.vboxh + 'vh'); r.setProperty('--boxh', S.boxh + 'vh');
-  if (S.font) { r.setProperty('--font', `"${S.font}",serif`); r.setProperty('--cfont', `"${S.font}",serif`); }
-  else { r.removeProperty('--font'); r.removeProperty('--cfont'); }
+  // the books' and the commentaries' fonts: any font of the computer, or those that come with the program (the default)
+  const fam = f => `"${String(f).replace(/["\\]/g, '')}"`;
+  if (S.font) r.setProperty('--font', `${fam(S.font)},"Noto Serif Hebrew",serif`); else r.removeProperty('--font');
+  if (S.cfont) r.setProperty('--cfont', `${fam(S.cfont)},"Frank Ruehl CLM",serif`); else r.removeProperty('--cfont');
   b.remove('theme-sepia','theme-dark'); if (S.theme !== 'light') b.add('theme-' + S.theme);
   b.toggle('novn', !S.vn); b.toggle('nofn', !S.fn); b.toggle('fninline', S.fninline); b.toggle('expandabb', S.abb);
   b.toggle('noemnm', !S.emnm); b.toggle('noaliyah', !S.aliyah); b.toggle('nopar', !S.par);

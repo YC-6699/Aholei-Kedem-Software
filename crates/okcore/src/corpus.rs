@@ -35,7 +35,7 @@ use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
 use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 /// Raise when the way lines are indexed changes: every book is indexed again.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const TOKENIZER: &str = "ok_ws";
 
 // ---------------------------------------------------------------- words, as the reader sees them
@@ -152,6 +152,51 @@ fn is_structured(text: &str) -> bool {
     let head: String = text.chars().take(20000).collect::<String>().to_ascii_lowercase();
     let b = head.as_bytes();
     (0..b.len().saturating_sub(3)).any(|i| b[i] == b'<' && b[i + 1] == b'h' && (b'1'..=b'6').contains(&b[i + 2]) && (b[i + 3] == b'>' || b[i + 3].is_ascii_whitespace()))
+}
+
+// ---------------------------------------------------------------- references written in the text
+
+/// The reader's REF_SCAN (reader/src/04-index.js): (בראשית א, ג), (שמות כ״ה ח), (ביצה ב.) …
+fn ref_scan() -> &'static regex::Regex {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        // JavaScript's \s and \d
+        let sp = r"[[\s\x{FEFF}]--\x{85}]";
+        let l = r"[א-ת][א-ת׳״'\x22]{0,5}";
+        regex::Regex::new(&format!(r"\(([^()0-9]{{2,40}}?){sp}+({l})(?:{sp}*[:,]{sp}*|{sp}+)({l})(?:{sp}*[-–][^)]{{0,12}})?\)|\(([^()0-9]{{2,40}}?){sp}+({l}){sp}*([.:])\)")).unwrap()
+    })
+}
+
+/// One reference: the line, the book's name as written, the two places (a chapter and a verse, or a daf and
+/// '.' / ':' for its side).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ref {
+    line: u64,
+    t: String,
+    a: String,
+    b: String,
+    s: String,
+}
+
+/// The references in one line of a book (the reader's indexBook skips only the book's title).
+fn refs_of_line(i: u64, line: &str, out: &mut Vec<Ref>) {
+    if line.is_empty() || !line.contains('(') {
+        return;
+    }
+    let t = line.trim_start_matches(crate::hebnum::js_space);
+    if t.len() >= 3 && t.as_bytes()[..3].eq_ignore_ascii_case(b"<h1") {
+        return;
+    }
+    let plain = crate::hebnum::strip_tags(line);
+    if !plain.contains('(') {
+        return;
+    }
+    let pl = crate::hebnum::strip_all_marks(&plain);
+    for c in ref_scan().captures_iter(&pl) {
+        let g = |n: usize| c.get(n).map(|m| m.as_str().to_string()).unwrap_or_default();
+        let r = if c.get(1).is_some() { Ref { line: i, t: g(1), a: g(2), b: g(3), s: String::new() } } else { Ref { line: i, t: g(4), a: g(5), b: String::new(), s: g(6) } };
+        out.push(r);
+    }
 }
 
 // ---------------------------------------------------------------- books
@@ -287,6 +332,10 @@ pub struct Corpus {
     busy: AtomicBool,
     done: AtomicUsize,
     last: Mutex<Option<Cached>>,
+    /// changes with every commit (new references may have come)
+    gen: std::sync::atomic::AtomicU64,
+    /// which names written in references mean which book: (library's names, gen, book key → names)
+    ref_names: Mutex<Option<(u64, u64, HashMap<String, Vec<String>>)>>,
 }
 
 fn schema() -> (Schema, F) {
@@ -335,7 +384,9 @@ impl Corpus {
         let reader = index.reader_builder().reload_policy(ReloadPolicy::OnCommitWithDelay).try_into()?;
         let writer = index.writer_with_num_threads(1, 64_000_000)?;
         let db = Connection::open(data_dir.join("corpus.sqlite"))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS books(key TEXT PRIMARY KEY, ord INTEGER NOT NULL, src TEXT NOT NULL, sig TEXT NOT NULL, state TEXT NOT NULL);")?;
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS books(key TEXT PRIMARY KEY, ord INTEGER NOT NULL, src TEXT NOT NULL, sig TEXT NOT NULL, state TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS refs_t ON refs(t); CREATE INDEX IF NOT EXISTS refs_book ON refs(book);")?;
         let mut books = Books::default();
         {
             let mut st = db.prepare("SELECT key, ord, src, sig, state FROM books")?;
@@ -372,6 +423,8 @@ impl Corpus {
             busy: AtomicBool::new(false),
             done: AtomicUsize::new(0),
             last: Mutex::new(None),
+            gen: std::sync::atomic::AtomicU64::new(0),
+            ref_names: Mutex::new(None),
         });
         let w = c.clone();
         std::thread::Builder::new().name("corpus".into()).spawn(move || w.work())?;
@@ -401,6 +454,7 @@ impl Corpus {
                 bs.by_key.remove(k);
                 bs.keys.remove(ord);
                 tx.execute("DELETE FROM books WHERE key = ?1", params![k])?;
+                tx.execute("DELETE FROM refs WHERE book = ?1", params![*ord as i64])?;
             }
             for (k, (src, sig)) in want {
                 let Some(sig) = sig else {
@@ -409,6 +463,7 @@ impl Corpus {
                         bs.keys.remove(&b.ord);
                         gone.push((k.clone(), b.ord));
                         tx.execute("DELETE FROM books WHERE key = ?1", params![k])?;
+                        tx.execute("DELETE FROM refs WHERE book = ?1", params![b.ord as i64])?;
                     }
                     continue;
                 };
@@ -471,7 +526,7 @@ impl Corpus {
     fn work(self: Arc<Self>) {
         platform::background_thread();
         let mut last_commit = Instant::now();
-        let mut done: Vec<(String, State)> = vec![];
+        let mut done: Vec<(String, State, u64, Vec<Ref>)> = vec![];
         loop {
             let next = {
                 let mut q = self.queue.lock();
@@ -492,8 +547,9 @@ impl Corpus {
             let Some(k) = next else { continue };
             let job = self.books.read().by_key.get(&k).map(|b| (b.ord, b.src.clone()));
             let Some((ord, src)) = job else { continue };
-            let state = self.index_book(ord, &src);
-            done.push((k, state));
+            // a book the engine cannot read must never stop the index
+            let (state, refs) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.index_book(ord, &src))).unwrap_or((State::Skip, vec![]));
+            done.push((k, state, ord, refs));
             self.done.fetch_add(1, Ordering::Relaxed);
             if done.len() >= 300 || last_commit.elapsed() > Duration::from_secs(4) {
                 self.commit(&mut done);
@@ -502,21 +558,23 @@ impl Corpus {
         }
     }
 
-    fn index_book(&self, ord: u64, src: &Source) -> State {
+    fn index_book(&self, ord: u64, src: &Source) -> (State, Vec<Ref>) {
         // the text first (a conversion can take a while), then the writer
         let read = src.text(self);
         let w = self.writer.lock();
         w.delete_term(Term::from_field_u64(self.f.book, ord));
-        let Ok((text, base, conv)) = read else { return State::Skip };
+        let Ok((text, base, conv)) = read else { return (State::Skip, vec![]) };
         if !is_structured(&text) {
-            return State::Skip;
+            return (State::Skip, vec![]);
         }
+        let mut refs = vec![];
         let mut head: [String; 7] = Default::default();
         let mut pos = base;
         for (i, raw) in text.split('\n').enumerate() {
             let off = pos;
             pos += raw.len() as u64 + 1;
             let line = raw.strip_suffix('\r').unwrap_or(raw);
+            refs_of_line(i as u64, line, &mut refs);
             if let Some((lv, t)) = heading(line) {
                 head[lv] = t;
                 for h in head.iter_mut().skip(lv + 1) {
@@ -535,14 +593,10 @@ impl Corpus {
             let reference = head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
             let _ = w.add_document(doc!(self.f.book => ord, self.f.line => i as u64, self.f.words => terms, self.f.off => off, self.f.len => line.len() as u64, self.f.reference => reference));
         }
-        if conv {
-            State::Conv
-        } else {
-            State::Ok
-        }
+        (if conv { State::Conv } else { State::Ok }, refs)
     }
 
-    fn commit(&self, done: &mut Vec<(String, State)>) {
+    fn commit(&self, done: &mut Vec<(String, State, u64, Vec<Ref>)>) {
         if self.writer.lock().commit().is_err() {
             return;
         }
@@ -551,20 +605,85 @@ impl Corpus {
         let mut bs = self.books.write();
         let db = self.db.lock();
         let Ok(tx) = db.unchecked_transaction() else { return };
-        for (k, st) in done.drain(..) {
+        for (k, st, ord, refs) in done.drain(..) {
             if let Some(b) = bs.by_key.get_mut(&k) {
                 // changed again while it was being read: it is in the queue again, and stays pending
-                if b.state == State::Pending && !self.queue.lock().contains(&k) {
+                if b.state == State::Pending && b.ord == ord && !self.queue.lock().contains(&k) {
                     b.state = st;
                     let _ = tx.execute("UPDATE books SET state = ?1 WHERE key = ?2", params![match st {
                         State::Ok => "ok",
                         State::Conv => "conv",
                         _ => "skip",
                     }, k]);
+                    let _ = tx.execute("DELETE FROM refs WHERE book = ?1", params![ord as i64]);
+                    if let Ok(mut ins) = tx.prepare_cached("INSERT INTO refs(book, line, t, a, b, s) VALUES (?1, ?2, ?3, ?4, ?5, ?6)") {
+                        for r in &refs {
+                            let _ = ins.execute(params![ord as i64, r.line as i64, r.t, r.a, r.b, r.s]);
+                        }
+                    }
                 }
             }
         }
         let _ = tx.commit();
+        self.gen.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// "Cited in": every place in the library whose references point to this book, by the place pointed to:
+    /// { "chapter|verse" or "daf-side|": [[book key, line], …] } (the reader's INDEX.refs of one book).
+    pub fn refs_to(&self, key: &str) -> Result<Value> {
+        let lib = crate::library::known_gen();
+        let gen = self.gen.load(Ordering::SeqCst);
+        let names = {
+            let mut rn = self.ref_names.lock();
+            if !matches!(&*rn, Some((l, g, _)) if *l == lib && *g == gen) {
+                let db = self.db.lock();
+                let mut st = db.prepare("SELECT DISTINCT t FROM refs")?;
+                let all: Vec<String> = st.query_map([], |r| r.get::<_, String>(0))?.flatten().collect();
+                drop(st);
+                drop(db);
+                let mut m: HashMap<String, Vec<String>> = HashMap::new();
+                for t in all {
+                    if let Some(p) = crate::library::resolve_book(&t) {
+                        m.entry(p).or_default().push(t);
+                    }
+                }
+                *rn = Some((lib, gen, m));
+            }
+            rn.as_ref().and_then(|(_, _, m)| m.get(key).cloned()).unwrap_or_default()
+        };
+        let mut hits: Vec<(String, u64, String)> = vec![];
+        {
+            let bs = self.books.read();
+            let db = self.db.lock();
+            let mut st = db.prepare_cached("SELECT book, line, a, b, s FROM refs WHERE t = ?1")?;
+            for t in &names {
+                let rows = st.query_map(params![t], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
+                for (book, line, a, b, s) in rows.flatten() {
+                    let Some(from) = bs.keys.get(&(book as u64)) else { continue };
+                    let place = if !s.is_empty() {
+                        match crate::hebnum::gem(&a).filter(|&g| g > 0) {
+                            Some(g) => format!("{}|", g * 2 + u32::from(s == ":")),
+                            None => continue,
+                        }
+                    } else {
+                        match (crate::hebnum::gem(&a).filter(|&g| g > 0), crate::hebnum::gem(&b).filter(|&g| g > 0)) {
+                            (Some(x), Some(y)) => format!("{x}|{y}"),
+                            _ => continue,
+                        }
+                    };
+                    hits.push((from.clone(), line as u64, place));
+                }
+            }
+        }
+        // as the reader listed them: by the citing book, then by its lines
+        hits.sort_by(|x, y| x.0.encode_utf16().cmp(y.0.encode_utf16()).then(x.1.cmp(&y.1)));
+        let mut out = serde_json::Map::new();
+        for (from, line, place) in hits {
+            if let Value::Array(v) = out.entry(place).or_insert_with(|| json!([])) {
+                v.push(json!([from, line]));
+            }
+        }
+        Ok(Value::Object(out))
     }
 
     /// Candidate lines for the reader's search words. `terms`: [{ alts: [normalised word, …], suf }];
@@ -947,5 +1066,28 @@ mod tests {
         *c.last.lock() = None;
         let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"] }] })).unwrap();
         assert_eq!(r["total"], 0);
+    }
+}
+
+#[cfg(test)]
+mod ref_tests {
+    use super::*;
+    #[test]
+    fn references_like_the_reader() {
+        let mut v = vec![];
+        refs_of_line(3, "כמו שנאמר (בראשית א, ג) וכן (שְׁמוֹת ב׳, ד׳) ועוד (בראשית ג ה) <b>(ביצה ב.)</b> (שמות א, א-ג) (בראשית א)", &mut v);
+        let got: Vec<(String, String, String, String)> = v.iter().map(|r| (r.t.clone(), r.a.clone(), r.b.clone(), r.s.clone())).collect();
+        assert_eq!(got, vec![
+            ("בראשית".into(), "א".into(), "ג".into(), "".into()),
+            ("שמות".into(), "ב׳".into(), "ד׳".into(), "".into()),
+            ("בראשית".into(), "ג".into(), "ה".into(), "".into()),
+            ("ביצה".into(), "ב".into(), "".into(), ".".into()),
+            ("שמות".into(), "א".into(), "א".into(), "".into()),
+        ]);
+        let mut h = vec![];
+        refs_of_line(0, "  <H1>ספר (בראשית א, א)</h1>", &mut h);
+        refs_of_line(1, "<h2>(בראשית ב, א)</h2>", &mut h);
+        assert_eq!(h.len(), 1);
+        assert_eq!(h[0].line, 1);
     }
 }

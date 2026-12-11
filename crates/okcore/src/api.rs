@@ -191,6 +191,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
         "corpus_search" => crate::corpus::get(&e.data_dir)?.search(a)?,
         "corpus_find" => crate::corpus::get(&e.data_dir)?.find(a)?,
+        "refs_to" => crate::corpus::get(&e.data_dir)?.refs_to(s(a, "path")?)?,
         _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     })
 }

@@ -317,3 +317,42 @@ test('the engine reads Excel files and aligns witnesses and paragraphs exactly a
   expect(a.rowsEng).toEqual(a.rowsJS);
   expect(a.parsEng).toEqual(a.parsJS);
 });
+
+test('"cited in" comes from the engine\'s index, the same places the reader\'s own index found', async ({ page }) => {
+  const d3 = mkdtempSync(join(tmpdir(), 'ok-cited-'));
+  const verses = (book, ch) => `<h1>${book}</h1>\n` + Array.from({ length: ch }, (_, c) => `<h2>פרק ${'אבגד'[c]}</h2>\n` + Array.from({ length: 5 }, (_, v) => `(${'אבגדה'[v]}) פסוק ${v + 1}`).join('\n')).join('\n');
+  writeFileSync(join(d3, 'בראשית.txt'), verses('בראשית', 3));
+  writeFileSync(join(d3, 'שמות.txt'), verses('שמות', 2));
+  writeFileSync(join(d3, 'ביצה.txt'), '<h1>ביצה</h1>\n<h2>דף ב.</h2>\nמשנה\n<h2>דף ב:</h2>\nגמרא\n<h2>דף ג.</h2>\nעוד');
+  writeFileSync(join(d3, 'דרשות.txt'), ['<h1>דרשות (בראשית א, א)</h1>', '<h2>דרוש (בראשית ב, א)</h2>',
+    'כמו שנאמר (בראשית א, ג) וכן (שְׁמוֹת ב׳, ד׳) ועוד (בראשית ג ה)', 'ובגמרא (ביצה ב.) וכן (ביצה ב:) ו(ביצה ג.)',
+    'לא הפניה (בראשית א) ולא (ספר שאיננו א, ב) <b>(בראשית ב, ב)</b>', '(שמות א, א-ג) (בראשית פרק א)'].join('\n'));
+  writeFileSync(join(d3, 'פירוש.txt'), '<h1>פירוש</h1>\n<h2>א</h2>\nעיין (בראשית א, ג) ו(ביצה ב.)\nושם (שמות ב, ד)');
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(d3) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 5);
+  await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 5, null, { timeout: 60_000 });
+  const r = await page.evaluate(async () => {
+    const F = LIB.files.filter(f => f.supported);
+    // the reader's own index: every reference of every book, resolved, by the place it points to
+    REFC.clear(); const js = {};
+    for (const f of F) { const rec = await indexBook(f); for (const x of rec.refs) { const t = resolveRefCached(x); if (t) (js[t] = js[t] || []).push([f.path, x[4]]); } }
+    for (const k in js) js[k].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
+    const eng = {};
+    for (const f of F) { const m = await DESK.call('refs_to', { path: f.path }); for (const [place, list] of Object.entries(m)) eng[f.path + '|' + place] = list; }
+    const sorted = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
+    // and the reader shows it next to the verse
+    const g = F.find(f => f.name === 'בראשית'); const b = await loadBook(g.id);
+    const e = b.E.find(e => !e.h && e.addr && e.addr[0] === 1 && e.ord === 3);
+    return { js: sorted(js), eng: sorted(eng), n: Object.keys(js).length, shown: refsFor(g, b, e).map(([id, raw]) => LIB.files[id].name + ':' + raw).sort() };
+  });
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+  rmSync(d3, { recursive: true, force: true });
+  expect(r.n).toBeGreaterThan(6);
+  expect(r.eng).toBe(r.js);
+  expect(r.shown).toEqual(['דרשות:2', 'פירוש:2']);
+});

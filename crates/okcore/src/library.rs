@@ -326,6 +326,7 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         fs[i].label = if lab.is_empty() { title.clone() } else { lab };
         fs[i].group = if cr >= 0 { root_dir } else { fs[i].dirs.iter().find(|d| group_dirs().is_match(d)).cloned().unwrap_or_else(|| "פירושים".into()) };
     }
+    remember(&fs, &key_map, &short_map);
     let otz_rows = match otz {
         Some(pairs) => otz_candidates(&fs, pairs),
         None => vec![],
@@ -343,6 +344,55 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         "titleMap": title_order.iter().map(|k| json!([k, id_of(title_map[k])])).collect::<Vec<_>>(),
         "otz": otz_rows,
     }))
+}
+
+// ---------------------------------------------------------------- references written in the books
+
+/// What the last lib_links found, for resolving references such as (בראשית א, ג) without the window.
+struct Known {
+    key_map: HashMap<String, usize>,
+    short_map: HashMap<String, Vec<(usize, bool)>>,
+    paths: Vec<String>,
+}
+fn known() -> &'static parking_lot::RwLock<Option<Known>> {
+    static K: OnceLock<parking_lot::RwLock<Option<Known>>> = OnceLock::new();
+    K.get_or_init(|| parking_lot::RwLock::new(None))
+}
+static KNOWN_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn remember(fs: &[F], key_map: &HashMap<String, usize>, short_map: &HashMap<String, Vec<Short>>) {
+    let k = Known {
+        key_map: key_map.clone(),
+        short_map: short_map.iter().map(|(k, v)| (k.clone(), v.iter().map(|s| (s.id, s.coll.is_empty())).collect())).collect(),
+        paths: fs.iter().map(|f| f.path.clone()).collect(),
+    };
+    *known().write() = Some(k);
+    KNOWN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Changes every time the library's names change (a new lib_links).
+pub fn known_gen() -> u64 {
+    KNOWN_GEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The reader's resolveRefText, the book's part: the library's book a name written in a reference means.
+pub fn resolve_book(name: &str) -> Option<String> {
+    let g = known().read();
+    let k = g.as_ref()?;
+    let toks: Vec<String> = norm(name).split(' ').filter(|t| !t.is_empty()).map(|t| t.to_string()).collect();
+    for i in 0..toks.len() {
+        let sub = toks[i..].join(" ");
+        if let Some(&id) = k.key_map.get(&sub) {
+            return Some(k.paths[id].clone());
+        }
+        if let Some(s) = k.short_map.get(&sub) {
+            let pref = s.iter().find(|x| x.1).or(if s.len() == 1 { s.first() } else { None });
+            if let Some(p) = pref {
+                return Some(k.paths[p.0].clone());
+            }
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------- Otzaria's commentaries

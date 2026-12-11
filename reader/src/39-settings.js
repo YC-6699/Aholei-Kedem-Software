@@ -110,11 +110,16 @@ function setSections(){
         }, box => $$('[data-watch]', box).forEach(b => b.onclick = () => {
           b.classList.toggle('on'); S.watch = $$('[data-watch].on', box).map(x => x.dataset.watch); save(); startWatch();
         })),
-        Object.assign(sw('autoIndex', 'אינדקס לספרים חדשים', 'ספר חדש או שהשתנה נכנס לאינדקס לבד'), { after: () => { if (S.autoIndex) buildIndex(true); } }),
+        ...(desk ? [] : [Object.assign(sw('autoIndex', 'אינדקס לספרים חדשים', 'ספר חדש או שהשתנה נכנס לאינדקס לבד'), { after: () => { if (S.autoIndex) buildIndex(true); } })]),
       ] },
     ] },
     { id: 'search', name: 'חיפוש', icon: 'search', groups: [
-      { name: 'אינדקס החיפוש', rows: [
+      { name: 'אינדקס החיפוש', rows: desk ? [
+        htm('מצב האינדקס', 'התוכנה בונה אותו לבד ומעדכנת כל ספר חדש או שהשתנה. ממנו החיפוש בספרייה ו"מצוטט ב…" ליד כל פסוק', () => {
+          const s = FAST.st; if (!s || !s.books) return '<span class="setmuted">ממתין לספרייה</span>';
+          return `<span class="setmuted">${s.pending ? `בבנייה · ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : `מוכן · ${s.ok.toLocaleString()} ספרים`}</span>`;
+        }),
+      ] : [
         htm('מצב האינדקס', 'מאיץ את החיפוש ומראה ליד כל פסוק היכן הוא מצוטט', () =>
           `<span class="setmuted">${INDEX.building ? 'בבנייה' : INDEX.ready ? `מוכן · ${INDEX.blooms.size.toLocaleString()} ספרים${INDEX.stale ? ` · ${INDEX.stale} ממתינים` : ''}` : 'לא נבנה'} <span id="idxProg"></span></span>`),
         act('עדכון האינדקס', 'רק ספרים חדשים או שהשתנו', INDEX.building ? 'עצירה' : INDEX.ready ? 'עדכון' : 'בנייה', () => { buildIndex(true); setTimeout(() => setShow('search'), 300); }, { pri: true }),

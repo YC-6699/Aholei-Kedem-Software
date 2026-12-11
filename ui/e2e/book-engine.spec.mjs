@@ -146,9 +146,9 @@ test('Word, ODT, JSON and texts without headings are searched through the fast i
   for (const q of [basic('מאימתי'), basic('קורין', 'שמע'), basic('מודגש'), basic('ראשונה'), basic('עמוק'), basic('מילה'), basic('הכהנים')]) {
     const fast = await run(q);
     expect(fast.stat, JSON.stringify(q)).toContain('אינדקס מהיר');
-    const st = await page.evaluate(() => { const s = FAST.st; FAST.st = null; return s; });
+    await page.evaluate(() => { FAST.off = true; });
     const slow = await run(q);
-    await page.evaluate(s => { FAST.st = s; }, st);
+    await page.evaluate(() => { FAST.off = false; });
     expect(fast.hits, JSON.stringify(q)).toEqual(slow.hits);
     for (const h of fast.hits) seen.add(h.split('|')[0]);
   }

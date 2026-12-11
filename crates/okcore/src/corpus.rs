@@ -236,7 +236,7 @@ impl Source {
     }
     /// The book's text in the reader's format, where it begins in the file (after a BOM), and whether it
     /// is a conversion (then its lines are read from the converted text, not from the file).
-    fn text(&self, c: &Corpus) -> Result<(String, u64, bool)> {
+    fn text(&self, c: &Corpus, who: &str) -> Result<(String, u64, bool)> {
         if let Source::File { p } = self {
             let b = std::fs::read(p)?;
             if let Ok(s) = std::str::from_utf8(&b) {
@@ -252,9 +252,9 @@ impl Source {
             if c.bad.contains(p) {
                 anyhow::bail!("skipped");
             }
-            c.guard.doing("corpus", &[p.as_str()]);
+            c.guard.doing(who, &[p.as_str()]);
             let r = booktext::get(&c.data_dir, &self.book_src());
-            c.guard.doing("corpus", &[]);
+            c.guard.doing(who, &[]);
             return Ok((r?.text, 0, true));
         }
         Ok((booktext::get(&c.data_dir, &self.book_src())?.text, 0, false))
@@ -560,7 +560,7 @@ impl Corpus {
 
     fn index_book(&self, ord: u64, src: &Source) -> (State, Vec<Ref>) {
         // the text first (a conversion can take a while), then the writer
-        let read = src.text(self);
+        let read = src.text(self, "corpus");
         let w = self.writer.lock();
         w.delete_term(Term::from_field_u64(self.f.book, ord));
         let Ok((text, base, conv)) = read else { return (State::Skip, vec![]) };
@@ -684,6 +684,47 @@ impl Corpus {
             }
         }
         Ok(Value::Object(out))
+    }
+
+    /// The search in books the index does not hold (yet): they are read and every line is checked, as the reader
+    /// did. `{ q, books: [{k, …source}], from: the book to start at, limit, ms }` → { results, next, done, ms }.
+    pub fn scan(&self, a: &Value) -> Result<Value> {
+        let t0 = Instant::now();
+        let qin: rsearch::QueryIn = serde_json::from_value(a.get("q").cloned().unwrap_or_default())?;
+        let s = match rsearch::Search::new(qin) {
+            Ok(s) => s,
+            Err(e) => return Ok(json!({ "error": e })),
+        };
+        let books: Vec<BookIn> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
+        let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let limit = a.get("limit").and_then(|v| v.as_u64()).unwrap_or(500).clamp(1, 20000) as usize;
+        let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
+        let mut results = vec![];
+        let mut i = from;
+        while i < books.len() && results.len() < limit && t0.elapsed() < budget {
+            let b = &books[i];
+            i += 1;
+            let Ok((text, _, _)) = b.src.text(self, "scan") else { continue };
+            let mut head: [String; 7] = Default::default();
+            for (n, raw) in text.split('\n').enumerate() {
+                let line = raw.strip_suffix('\r').unwrap_or(raw);
+                if let Some((lv, t)) = heading(line) {
+                    head[lv] = t;
+                    for h in head.iter_mut().skip(lv + 1) {
+                        h.clear();
+                    }
+                    continue;
+                }
+                if let Some(hit) = s.test_line(line) {
+                    let r = head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+                    results.push(rsearch::hit_json(&b.k, n as u64, &r, &hit));
+                    if results.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(json!({ "results": results, "next": i, "done": i >= books.len(), "ms": t0.elapsed().as_millis() as u64 }))
     }
 
     /// Candidate lines for the reader's search words. `terms`: [{ alts: [normalised word, …], suf }];

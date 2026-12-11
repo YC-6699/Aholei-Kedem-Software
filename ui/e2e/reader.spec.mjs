@@ -100,11 +100,17 @@ test('the engine finds exactly the lines the page finds, in every kind of search
   for (const q of cases) {
     const fast = await run(q);
     expect(fast.stat, JSON.stringify(q)).toContain('אינדקס מהיר');
-    const st = await page.evaluate(() => { const s = FAST.st; FAST.st = null; return s; });
+    await page.evaluate(() => { FAST.off = true; });
     const slow = await run(q);
-    await page.evaluate(s => { FAST.st = s; }, st);
+    await page.evaluate(() => { FAST.off = false; });
     expect(slow.stat).not.toContain('אינדקס מהיר');
     expect(fast.hits, JSON.stringify(q)).toEqual(slow.hits);
+    // before the index is ready, the engine reads the books itself (corpus_scan): the same lines
+    const st = await page.evaluate(() => { const s = FAST.st; FAST.st = Object.assign({}, s, { ready: false }); return s; });
+    const scan = await run(q);
+    await page.evaluate(s => { FAST.st = s; }, st);
+    expect(scan.stat).toContain('אינדקס מהיר');
+    expect(scan.hits, JSON.stringify(q)).toEqual(slow.hits);
     found += fast.hits.length;
   }
   expect(found).toBeGreaterThan(10);

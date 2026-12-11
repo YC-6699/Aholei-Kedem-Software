@@ -164,7 +164,7 @@ test('a library added while the library is open joins it at once (no restart), a
   await page.evaluate(() => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); });
   await page.goto(READER);
   await page.locator('#pkAddFile').click();
-  await expect(page.locator('#pkHave tr')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(1, { timeout: 30_000 });
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
   expect(await page.evaluate(() => LIB.files.some(f => f.title === 'ברכות'))).toBe(false);

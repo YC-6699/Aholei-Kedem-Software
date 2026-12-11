@@ -20,8 +20,10 @@ use std::sync::OnceLock;
 
 /// The format version written into every pack. A reader refuses a pack with a higher major format.
 pub const FORMAT: i64 = 1;
-/// Lines in one compressed chunk.
-const CHUNK: usize = 64;
+/// Lines in one compressed chunk. Readers use each chunk's `first` line, so packs with other chunk
+/// sizes (and updates that mix them) still read right. Bigger chunks compress better: 1024 lines
+/// make a pack about 22% smaller than 64, which keeps the whole Otzaria library under 2 GB.
+const CHUNK: usize = 1024;
 /// Text gathered before the dictionary is trained.
 const DICT_SAMPLE: usize = 24 * 1024 * 1024;
 const DICT_SIZE: usize = 112 * 1024;
@@ -956,6 +958,19 @@ mod tests {
         let tanakh = cat["cats"].as_array().unwrap().iter().find(|c| c["path"] == json!(["תנך"])).unwrap();
         assert_eq!(tanakh["ord"], 1);
         assert_eq!(cat["books"][0]["path"], json!(["תנך", "תורה"]));
+    }
+
+    #[test]
+    fn a_long_book_reads_back_whole_across_many_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("long.okpack");
+        let text = std::iter::once("<h1>ארוך</h1>".to_string()).chain((0..CHUNK * 2 + 37).map(|i| format!("שורה {i}"))).collect::<Vec<_>>().join("\n");
+        let mut w = Writer::create(&path, PackMeta { id: "l".into(), name: "ל".into(), ..Default::default() }).unwrap();
+        w.add(book("long", "ארוך", &["ספרים"], &text)).unwrap();
+        w.finish().unwrap();
+        let p = path.to_string_lossy().to_string();
+        let id = open(&p).unwrap()["books"][0]["id"].as_i64().unwrap();
+        assert_eq!(book_text(&p, id).unwrap(), text);
     }
 
     #[test]

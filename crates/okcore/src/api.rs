@@ -137,6 +137,12 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             okpack::catalog(&paths)?
         }
         "pack_book" => json!(okpack::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?),
+        "pack_version" => okpack::version_info(std::path::Path::new(s(a, "path")?))?,
+        "pack_sha256" => json!(okpack::sha256_file(std::path::Path::new(s(a, "path")?))?),
+        "pack_apply_delta" => {
+            okpack::apply_delta(std::path::Path::new(s(a, "old")?), std::path::Path::new(s(a, "delta")?), std::path::Path::new(s(a, "out")?))?;
+            okpack::version_info(std::path::Path::new(s(a, "out")?))?
+        }
         "pack_sections" => okpack::sections(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
         "save_text" => {
             std::fs::write(s(a, "path")?, s(a, "text")?)?;

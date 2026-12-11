@@ -197,3 +197,37 @@ test('a side-bar item is one button (the word too), and a tab closes with its X'
   await page.mouse.click(x.x + x.width / 2, x.y + x.height / 2);
   await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n);
 });
+
+test('the fonts: the program brings its own, and the books and commentaries can use any Hebrew font of the computer', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  // the defaults come with the program: they load from its own files, on any computer
+  const loaded = await page.evaluate(async () => {
+    await Promise.all(['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Sans Hebrew'].map(f => document.fonts.load(`20px "${f}"`, 'אבג')));
+    const cs = getComputedStyle(document.documentElement);
+    return { ok: ['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Sans Hebrew'].map(f => document.fonts.check(`20px "${f}"`, 'אבג')), font: cs.getPropertyValue('--font'), cfont: cs.getPropertyValue('--cfont'), ui: getComputedStyle(document.body).fontFamily };
+  });
+  expect(loaded.ok).toEqual([true, true, true]);
+  expect(loaded.font).toMatch(/^"Noto Serif Hebrew"/);
+  expect(loaded.cfont).toMatch(/^"Frank Ruehl CLM"/);
+  expect(loaded.ui).toMatch(/^"Noto Sans Hebrew"/);
+  // the choice lists the computer's Hebrew fonts, read by the engine
+  const sys = await page.evaluate(() => DESK.call('fonts_list', {}));
+  await page.locator('#rail a[data-r="set"]').click();
+  const books = page.locator('#okSet select[data-font="font"]'), comm = page.locator('#okSet select[data-font="cfont"]');
+  await expect(books).toBeVisible();
+  await expect(books.locator('optgroup[label="מובנים בתוכנה"] option')).toHaveText(['Frank Ruehl CLM', 'Noto Rashi Hebrew']);
+  if (sys.length) {
+    await expect(books.locator('optgroup[label="מותקנים במחשב"] option').first()).toHaveAttribute('value', sys.find(f => !['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew'].includes(f.family)).family);
+    const pick = sys[0].family;
+    await books.selectOption(pick);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font'))).toMatch(new RegExp('^"' + pick));
+  }
+  // the commentaries have their own choice
+  await comm.selectOption('Noto Rashi Hebrew');
+  expect(await page.evaluate(() => [S.cfont, getComputedStyle(document.documentElement).getPropertyValue('--cfont')])).toEqual(['Noto Rashi Hebrew', '"Noto Rashi Hebrew","Frank Ruehl CLM",serif']);
+  // back to the defaults
+  await books.selectOption(''); await comm.selectOption('');
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font'))).toMatch(/^"Noto Serif Hebrew"/);
+  await page.keyboard.press('Escape');
+});

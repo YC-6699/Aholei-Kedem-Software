@@ -46,9 +46,12 @@ async function safe(p) {
 function applyUi() {
   const ui = S.settings?.ui || {};
   // the colors follow the theme chosen in the reader (same storage); the old dark switch is the fallback
-  let theme = null;
-  try { theme = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}').theme || null; } catch (e) {}
+  let theme = null, font = '';
+  try { const r = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}'); theme = r.theme || null; font = r.font || ''; } catch (e) {}
   document.documentElement.dataset.theme = theme || (ui.dark ? 'dark' : 'light');
+  // the text of the books in the previews: the font chosen in the reader for the books
+  if (font) document.documentElement.style.setProperty('--text', `"${font.replace(/"/g, '')}", "Noto Serif Hebrew", serif`);
+  else document.documentElement.style.removeProperty('--text');
   document.documentElement.style.setProperty('--fs', (ui.fontSize || 15) + 'px');
   if (ui.split) document.documentElement.style.setProperty('--split', ui.split + 'px');
 }

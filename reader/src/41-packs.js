@@ -1,0 +1,120 @@
+/* =====================================================================
+   חבילות ספרים (‎.okpack‎): הפורמט של התוכנה עצמה.
+   החבילה קובעת את העץ, את הסדר, את השמות ואת פרטי כל ספר – לא הקוד.
+   כמה חבילות מוצגות יחד כספרייה אחת: ספר שנמצא בשתי חבילות מוצג
+   מהחבילה שהעדיפות שלה גבוהה יותר (למשל ספר יסוד מדויק במקום אוצריא).
+   בגרסה השולחנית בלבד (החבילה נקראת על ידי התוכנה, לא בדף).
+   ===================================================================== */
+const PACKS = { list: [], gone: [], cat: null, dirOrd: new Map(), root: 'חבילות הספרים' };
+
+if (DESK) {
+  const deskFile = async p => { try { const st = await DESK.call('fs_stat', { path: p }); return st.exists && st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : null; } catch(e) { return null; } };
+  // ---- where the packs are kept: plain paths in the program's settings, like the folders
+  const load0 = fxLoad;
+  fxLoad = async function(){
+    const r = await load0();
+    PACKS.list = []; PACKS.gone = [];
+    for (const p of DESK.store.get('packs') || []) { const h = await deskFile(p); if (h) PACKS.list.push(h); else PACKS.gone.push(p); }
+    return r;
+  };
+  const save0 = fxSave;
+  fxSave = async function(){
+    // a pack that is not reachable right now (a disconnected drive) is kept
+    DESK.store.set('packs', PACKS.list.map(h => h.path).concat(PACKS.gone));
+    await save0();
+  };
+  const places0 = fxPlaces;
+  fxPlaces = function(){ return places0().concat(PACKS.list); };
+  // all the packs are one place in the library: their books are joined into one tree
+  const roots0 = fxRoots;
+  fxRoots = async function(){
+    const roots = await roots0();
+    if (PACKS.list.length) roots.unshift({ name: PACKS.root, pack: true, mine: false, handle: { kind: 'file', name: PACKS.root, path: null, queryPermission: async () => 'granted', requestPermission: async () => 'granted' } });
+    return roots;
+  };
+  const entries0 = dbRootEntries;
+  dbRootEntries = async function(r, raw){
+    if (!r.pack) return entries0(r, raw);
+    $('#libstat').textContent = 'פותח את חבילות הספרים…';
+    const paths = PACKS.list.map(h => h.path);
+    const cat = await DESK.call('pack_catalog', { paths });
+    PACKS.cat = cat;
+    for (const e of cat.errors || []) toast(`לא ניתן לפתוח את החבילה ${DESK.baseName(e.path)}: ${e.error}`, 8000);
+    PACKS.dirOrd = new Map(cat.cats.map(c => [[r.name, ...c.path.map(safeSeg)].join('/'), c.ord]));
+    const mtimes = new Map(PACKS.list.map(h => [h.path, h.mtime || 0]));
+    const used = new Set();
+    for (const b of cat.books) {
+      const pk = cat.packs[b.pack];
+      let p = [r.name, ...b.path.map(safeSeg), safeSeg(b.title)].join('/');
+      if (used.has(p)) p += ' (' + b.id + ')';
+      used.add(p);
+      const nm = p.split('/').pop() + '.txt';
+      const where = { path: pk.path, id: b.id, work: b.work, name: pk.meta.name || DESK.baseName(pk.path), source: b.source || '', license: b.license || '', alts: b.alts || [] };
+      raw.push({ path: p + '.txt', name: nm, db: true, title: b.title, size: b.lines || 0, mtime: mtimes.get(pk.path) || 0, author: (b.authors || []).join(', '),
+        pack: where, packCat: b.path[0] || PACKS.root, ord: b.ord,
+        getFile: async () => {
+          if (DESK.BAD.has('pack#' + pk.path + '#' + b.id)) throw DESK.badErr();
+          return new File([await DESK.call('pack_book', { path: pk.path, id: b.id })], nm, { type: 'text/plain', lastModified: mtimes.get(pk.path) || 0 });
+        } });
+    }
+  };
+  // ---- the order comes from the packs
+  const ordOf = (m, k) => { const o = m.get(k); return o == null ? 2147483647 : o; };
+  treeDirCmp = function(a, b){ return ordOf(PACKS.dirOrd, a.path) - ordOf(PACKS.dirOrd, b.path) || a.name.localeCompare(b.name, 'he'); };
+  treeFileCmp = function(a, b){ return (a.ord ?? 2147483647) - (b.ord ?? 2147483647) || a.name.localeCompare(b.name, 'he', { numeric: true }); };
+  const catOf0 = categoryOf;
+  categoryOf = function(f){ return f.packCat ? (f._cat = f.packCat) : catOf0(f); };
+  // in the category view the packs' own tree comes first, exactly as the packs define it; the user's folders follow
+  const packTree = () => {
+    const root = LIB.tree && LIB.tree.dirs.get(PACKS.root); if (!root) return '';
+    const cnt = n => n.files.filter(f => f.supported).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
+    const rec = (n, top) => {
+      let x = '';
+      for (const d of [...n.dirs.values()].sort(treeDirCmp)) {
+        const k = cnt(d); if (!k) continue;
+        const o = openDirs.has(d.path);
+        x += `<div class="tn dir ${top ? 'cat' : ''} ${o ? 'open' : ''}" data-dir="${esc(d.path)}">${esc(d.name)} <span class="badge">${k}</span></div>`;
+        if (o) x += `<div class="kids">${rec(d, false)}</div>`;
+      }
+      for (const f of n.files.filter(f => f.supported).sort(treeFileCmp)) x += fileNode(f);
+      return x;
+    };
+    return rec(root, true);
+  };
+  const dct0 = drawCatTree;
+  drawCatTree = function(){
+    const all = LIB.files;
+    if (!all.some(f => f.pack)) return dct0();
+    const rest = all.filter(f => !f.pack);
+    if (rest.some(f => f.supported)) { LIB.files = rest; try { dct0(); } finally { LIB.files = all; } }
+    else $('#tree').innerHTML = '';
+    $('#tree').insertAdjacentHTML('afterbegin', packTree());
+  };
+  // ---- the packs on the "מקומות הספרייה" screen
+  async function packAdd(){
+    const p = await DESK.pick(false, 'בחירת חבילת ספרים', ['okpack']); if (!p) return;
+    if (PACKS.list.some(h => h.path === p)) { toast('החבילה כבר בספרייה'); return; }
+    let info;
+    try { toast('בודק את החבילה…'); info = await DESK.call('pack_open', { path: p }); }
+    catch(e) { toast('לא ניתן לפתוח את החבילה: ' + (e.message || e), 7000); return; }
+    const h = await deskFile(p); if (!h) return;
+    PACKS.list.push(h); await fxSave();
+    toast(`נוספה החבילה ${info.meta.name || DESK.baseName(p)}: ${info.books.length.toLocaleString()} ספרים`, 5000);
+    fxSetup();
+  }
+  const extras0 = fxSetupExtras;
+  fxSetupExtras = function(){
+    extras0();
+    const go = $('#fxGo'); if (!go) return;
+    const rows = PACKS.list.map((h, i) => `<tr><td><b>${esc(h.name)}</b><br><small><bdi dir="ltr">${esc(h.path)}</bdi></small></td><td><button class="pbtn" data-pkrm="${i}">הסרה</button></td></tr>`).join('')
+      + PACKS.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-pkgone="${i}">הסרה</button></td></tr>`).join('');
+    go.closest('.row').insertAdjacentHTML('beforebegin', `<h3>חבילות ספרים <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 6px">ספרייה מוכנה בפורמט של התוכנה (קובץ ‎.okpack‎). אפשר לצרף כמה חבילות; ספר שנמצא בשתיים מוצג מהחבילה בעלת העדיפות הגבוהה.</p>
+      <table class="links" id="fxPacks">${rows || '<tr><td style="color:var(--muted)">לא נבחרה חבילה</td></tr>'}</table>
+      <div class="row"><button class="big sec" id="fxPackAdd">הוספת חבילה</button></div>`);
+    $('#fxPackAdd').onclick = packAdd;
+    $$('[data-pkrm]').forEach(b => b.onclick = async () => { PACKS.list.splice(+b.dataset.pkrm, 1); await fxSave(); fxSetup(); });
+    $$('[data-pkgone]').forEach(b => b.onclick = async () => { PACKS.gone.splice(+b.dataset.pkgone, 1); await fxSave(); fxSetup(); });
+    go.disabled = !fxPlaces().length;
+  };
+}

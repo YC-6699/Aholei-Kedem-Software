@@ -7,6 +7,7 @@ pub mod fsx;
 pub mod guard;
 pub mod hebrew;
 pub mod ocr;
+pub mod okpack;
 pub mod otzdb;
 pub mod otzlinks;
 pub mod platform;

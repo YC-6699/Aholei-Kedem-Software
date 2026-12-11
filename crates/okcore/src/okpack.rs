@@ -805,6 +805,114 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
     Ok(n)
 }
 
+/// Turns an Otzaria library database (`seforim.db`) into a pack: its category tree and order, its books
+/// with their authors, and their text. Books without text lines (PDF entries) are left out.
+/// Returns (books written, books left out with the reason).
+pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix: &str, source: &str, license: &str) -> Result<(usize, Vec<(String, String)>)> {
+    let path = db.to_string_lossy().to_string();
+    let conn = plain_conn(db)?;
+    let has = |table: &str, col: &str| -> bool {
+        let Ok(mut st) = conn.prepare(&format!("PRAGMA table_info(\"{}\")", table)) else { return false };
+        let cols: Vec<String> = st.query_map([], |r| r.get::<_, String>(1)).map(|it| it.filter_map(|x| x.ok()).collect()).unwrap_or_default();
+        !cols.is_empty() && (col.is_empty() || cols.iter().any(|c| c == col))
+    };
+    // the tree with its order
+    let ord_col = if has("category", "orderIndex") { "orderIndex" } else { "0" };
+    let mut cats: HashMap<i64, (Option<i64>, String, i64)> = HashMap::new();
+    {
+        let mut st = conn.prepare(&format!("SELECT id, parentId, title, {ord_col} FROM category"))?;
+        for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<f64>>(3)?.unwrap_or(0.0) as i64)))? {
+            let (id, par, t, o) = r?;
+            cats.insert(id, (par, t.trim().to_string(), o));
+        }
+    }
+    let path_of = |mut id: Option<i64>| {
+        let mut out = vec![];
+        let mut n = 0;
+        while let Some(i) = id {
+            let Some((p, t, _)) = cats.get(&i) else { break };
+            out.insert(0, t.clone());
+            id = *p;
+            n += 1;
+            if n > 40 {
+                break;
+            }
+        }
+        out
+    };
+    // the source of every book, when the database records it
+    let mut sources: HashMap<i64, String> = HashMap::new();
+    if has("book", "sourceId") && has("source", "name") {
+        let mut st = conn.prepare("SELECT b.id, s.name FROM book b JOIN source s ON s.id = b.sourceId")?;
+        for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.flatten() {
+            sources.insert(r.0, r.1);
+        }
+    }
+    let mut book_cat: HashMap<i64, Option<i64>> = HashMap::new();
+    if has("book", "categoryId") {
+        let mut st = conn.prepare("SELECT id, categoryId FROM book")?;
+        for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)))?.flatten() {
+            book_cat.insert(r.0, r.1);
+        }
+    }
+    let info = crate::otzdb::open(&path)?;
+    let mut w = Writer::create(out, meta)?;
+    for (id, (par, _, o)) in &cats {
+        let mut p = path_of(*par);
+        p.push(cats[id].1.clone());
+        w.category_order(&p, *o);
+    }
+    let mut skipped = vec![];
+    let mut n = 0;
+    let mut used: HashMap<String, usize> = HashMap::new();
+    for (i, b) in info["books"].as_array().into_iter().flatten().enumerate() {
+        let id = b["id"].as_i64().unwrap_or(0);
+        let title = b["title"].as_str().unwrap_or("").trim().to_string();
+        let ty = b["type"].as_str().unwrap_or("txt");
+        if !ty.is_empty() && !ty.eq_ignore_ascii_case("txt") {
+            skipped.push((title, format!("type {ty}")));
+            continue;
+        }
+        let text = match crate::otzdb::book_text(&path, id, b["lines"].as_i64()) {
+            Ok(t) => t,
+            Err(e) => {
+                skipped.push((title, e.to_string()));
+                continue;
+            }
+        };
+        let lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+        if lines.iter().all(|l| l.trim().is_empty()) {
+            skipped.push((title, "no text".into()));
+            continue;
+        }
+        let category = path_of(book_cat.get(&id).copied().flatten());
+        let mut wp = category.clone();
+        wp.push(title.clone());
+        let mut work = if work_prefix.is_empty() { wp.join("/") } else { format!("{work_prefix}:{}", wp.join("/")) };
+        // two books with the same place and title in the database keep apart
+        let k = used.entry(work.clone()).or_insert(0);
+        *k += 1;
+        if *k > 1 {
+            work = format!("{work}#{k}");
+        }
+        let authors: Vec<String> = b["authors"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
+        w.add(BookIn {
+            work,
+            title,
+            authors,
+            category,
+            ord: i as i64,
+            source: sources.get(&id).cloned().unwrap_or_else(|| source.to_string()),
+            license: license.to_string(),
+            lines,
+            meta: json!({ "otzariaId": id }),
+        })?;
+        n += 1;
+    }
+    w.finish()?;
+    Ok((n, skipped))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -906,6 +1014,35 @@ mod tests {
         assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
         // an update does not apply to a different version
         assert!(apply_delta(&v2, &delta, &dir.path().join("bad.okpack")).is_err());
+    }
+
+    #[test]
+    fn an_otzaria_database_becomes_a_pack_with_its_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("seforim.db");
+        {
+            let c = Connection::open(&db).unwrap();
+            c.execute_batch(
+                "CREATE TABLE category (id INTEGER PRIMARY KEY, parentId INTEGER, title TEXT, orderIndex INTEGER);
+                 CREATE TABLE book (id INTEGER PRIMARY KEY, title TEXT, categoryId INTEGER, totalLines INTEGER, orderIndex INTEGER, fileType TEXT);
+                 CREATE TABLE line (id INTEGER PRIMARY KEY, bookId INTEGER, lineIndex INTEGER, content TEXT);
+                 INSERT INTO category VALUES (1, NULL, 'תנך', 2), (2, NULL, 'משנה', 1), (3, 1, 'תורה', 1);
+                 INSERT INTO book VALUES (1, 'ברכות', 2, 2, 1, 'txt'), (2, 'בראשית', 3, 3, 2, 'txt'), (3, 'ספר סרוק', 2, 0, 3, 'pdf');
+                 INSERT INTO line VALUES (1, 1, 0, '<h1>ברכות</h1>'), (2, 1, 1, 'מאימתי'), (3, 2, 0, '<h1>בראשית</h1>'), (4, 2, 1, '<h2>פרק א</h2>'), (5, 2, 2, 'בראשית ברא');",
+            )
+            .unwrap();
+        }
+        let out = dir.path().join("o.okpack");
+        let (n, skipped) = build_from_otzaria_db(&db, &out, PackMeta { id: "otzaria".into(), ..Default::default() }, "otzaria", "אוצריא", "").unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(skipped.len(), 1);
+        let o = out.to_string_lossy().to_string();
+        let cat = catalog(&[o.clone()]).unwrap();
+        let ord = |p: Value| cat["cats"].as_array().unwrap().iter().find(|c| c["path"] == p).unwrap()["ord"].as_i64().unwrap();
+        assert!(ord(json!(["משנה"])) < ord(json!(["תנך"])));
+        let b = cat["books"].as_array().unwrap().iter().find(|b| b["title"] == "בראשית").unwrap().clone();
+        assert_eq!(b["work"], "otzaria:תנך/תורה/בראשית");
+        assert_eq!(book_text(&o, b["id"].as_i64().unwrap()).unwrap(), "<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא");
     }
 
     #[test]

@@ -180,6 +180,7 @@ pub struct Writer {
     next_book: i64,
     works: HashMap<String, i64>,
     kinds: HashMap<String, i64>,
+    cat_desc: HashMap<Vec<String>, String>,
 }
 
 impl Writer {
@@ -202,12 +203,17 @@ impl Writer {
         conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 8192;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch("BEGIN")?;
-        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new() })
+        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new(), cat_desc: HashMap::new() })
     }
 
     /// The place of a category among its siblings (categories without one come after, by name).
     pub fn category_order(&mut self, path: &[String], ord: i64) {
         self.cat_ord.insert(path.to_vec(), ord);
+    }
+
+    /// A category's description (shown with the category).
+    pub fn category_description(&mut self, path: &[String], text: &str) {
+        self.cat_desc.insert(path.to_vec(), text.to_string());
     }
 
     fn category(&mut self, path: &[String]) -> Result<Option<i64>> {
@@ -219,7 +225,8 @@ impl Writer {
         }
         let parent = self.category(&path[..path.len() - 1])?;
         let ord = self.cat_ord.get(path).copied().unwrap_or(i64::from(i32::MAX));
-        self.conn.execute("INSERT INTO category (parent, title, ord) VALUES (?1, ?2, ?3)", params![parent, path[path.len() - 1], ord])?;
+        let desc = self.cat_desc.get(path).cloned();
+        self.conn.execute("INSERT INTO category (parent, title, ord, description) VALUES (?1, ?2, ?3, ?4)", params![parent, path[path.len() - 1], ord, desc])?;
         let id = self.conn.last_insert_rowid();
         self.cats.insert(path.to_vec(), id);
         Ok(Some(id))
@@ -455,8 +462,8 @@ pub fn open(path: &str) -> Result<Value> {
     with_pack(path, |p| {
         let meta = meta_of(p)?;
         let mut cats = vec![];
-        let mut st = p.conn.prepare("SELECT id, parent, title, ord FROM category ORDER BY id")?;
-        for r in st.query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "parent": r.get::<_, Option<i64>>(1)?, "title": r.get::<_, String>(2)?, "ord": r.get::<_, i64>(3)? })))? {
+        let mut st = p.conn.prepare("SELECT id, parent, title, ord, description FROM category ORDER BY id")?;
+        for r in st.query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "parent": r.get::<_, Option<i64>>(1)?, "title": r.get::<_, String>(2)?, "ord": r.get::<_, i64>(3)?, "description": r.get::<_, Option<String>>(4)? })))? {
             cats.push(r?);
         }
         let mut books = vec![];
@@ -1136,10 +1143,14 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
     let book_meta = otz_book_meta(&conn);
     let info = crate::otzdb::open(&path)?;
     let mut w = Writer::create(out, meta)?;
+    let cat_desc: HashMap<i64, String> = otz_rows(&conn, "SELECT id, coalesce(heDesc, heShortDesc) FROM category WHERE coalesce(heDesc, heShortDesc) IS NOT NULL", |r| Ok((r.get(0)?, r.get(1)?))).into_iter().collect();
     for (id, (par, _, o)) in &cats {
         let mut p = path_of(*par);
         p.push(cats[id].1.clone());
         w.category_order(&p, *o);
+        if let Some(d) = cat_desc.get(id).filter(|d| !d.trim().is_empty()) {
+            w.category_description(&p, d.trim());
+        }
     }
     let mut skipped = vec![];
     let mut n = 0;
@@ -1202,6 +1213,11 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
     otz_relations(&conn, &mut w, &ids)?;
     otz_extras(&conn, &mut w, &ids)?;
     w.finish()?;
+    // the rules for other names of books (acronyms, short forms), used to recognise references
+    let rules: Vec<Value> = otz_rows(&conn, "SELECT kind, pattern, replacement FROM book_alias_rule ORDER BY id", |r| Ok(json!([r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?])));
+    if !rules.is_empty() {
+        set_key(out, "alias_rules", &Value::Array(rules).to_string())?;
+    }
     Ok((n, skipped))
 }
 
@@ -1248,6 +1264,7 @@ fn otz_book_meta(conn: &Connection) -> HashMap<i64, Value> {
         ("topics", "SELECT x.bookId, t.name FROM book_topic x JOIN topic t ON t.id = x.topicId"),
         ("printPlaces", "SELECT x.bookId, p.name FROM book_pub_place x JOIN pub_place p ON p.id = x.pubPlaceId"),
         ("printDates", "SELECT x.bookId, d.date FROM book_pub_date x JOIN pub_date d ON d.id = x.pubDateId"),
+        ("banners", "SELECT x.bookId, b.text FROM book_banner x JOIN banner b ON b.id = x.bannerId"),
     ] {
         for (id, v) in otz_rows(conn, sql, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) {
             let e = m.entry(id).or_insert_with(|| json!({}));
@@ -1256,6 +1273,9 @@ fn otz_book_meta(conn: &Connection) -> HashMap<i64, Value> {
             }
             e[key].as_array_mut().unwrap().push(json!(v));
         }
+    }
+    for (id, level) in otz_rows(conn, "SELECT bookId, level FROM book_protection", |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))) {
+        m.entry(id).or_insert_with(|| json!({}))["protection"] = json!(level);
     }
     m
 }
@@ -1408,6 +1428,30 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
             w.add_extra(*pb, "notes", &Value::Array(v))?;
         }
     }
+    // the opening words (ד"ה) of a commentary's comments: [line, words as searched, words as shown]
+    let mut dh: HashMap<i64, Vec<Value>> = HashMap::new();
+    for (b, t, li, shown) in otz_rows(conn, "SELECT bookId, dhText, lineIndex, dhDisplay FROM line_dh ORDER BY bookId, lineIndex", |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))
+    }) {
+        dh.entry(b).or_default().push(json!([li, t, shown]));
+    }
+    for (b, v) in dh {
+        if let Some(pb) = ids.get(&b) {
+            w.add_extra(*pb, "dh", &Value::Array(v))?;
+        }
+    }
+    // where the divine names are in each line: [line, character, length]
+    let mut names: HashMap<i64, Vec<Value>> = HashMap::new();
+    for (b, li, st, n) in otz_rows(conn, "SELECT l.bookId, l.lineIndex, d.charStart, d.span FROM line_divine_name d JOIN line l ON l.id = d.lineId ORDER BY l.bookId, l.lineIndex, d.charStart", |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+    }) {
+        names.entry(b).or_default().push(json!([li, st, n]));
+    }
+    for (b, v) in names {
+        if let Some(pb) = ids.get(&b) {
+            w.add_extra(*pb, "divine_names", &Value::Array(v))?;
+        }
+    }
     Ok(())
 }
 
@@ -1557,7 +1601,11 @@ mod tests {
                  CREATE TABLE book_base_text (bookId INTEGER, baseBookId INTEGER);
                  INSERT INTO book_base_text VALUES (1, 2);
                  CREATE TABLE book_acronym (bookId INTEGER, term TEXT);
-                 INSERT INTO book_acronym VALUES (2, 'ברא');",
+                 INSERT INTO book_acronym VALUES (2, 'ברא');
+                 CREATE TABLE book_alias_rule (id INTEGER PRIMARY KEY, kind TEXT, pattern TEXT, replacement TEXT);
+                 INSERT INTO book_alias_rule VALUES (1, 'section', 'בבא קמא', 'בק');
+                 CREATE TABLE line_dh (bookId INTEGER, dhText TEXT, lineIndex INTEGER, dhDisplay TEXT);
+                 INSERT INTO line_dh VALUES (1, 'מאימתי', 1, 'מאימתי');",
             )
             .unwrap();
         }
@@ -1588,6 +1636,8 @@ mod tests {
         assert_eq!(relations(&o).unwrap(), json!([[berakhot, "base", bid, 0]]));
         assert_eq!(book_extra(&o, bid, "refs").unwrap(), json!(["", "", "בראשית א:א"]));
         assert_eq!(book_extra(&o, berakhot, "refs").unwrap(), Value::Null);
+        assert_eq!(book_extra(&o, berakhot, "dh").unwrap(), json!([[1, "מאימתי", "מאימתי"]]));
+        assert_eq!(open(&o).unwrap()["meta"]["alias_rules"], json!(r#"[["section","בבא קמא","בק"]]"#));
         assert_eq!(verify(&o).unwrap().1.len(), 0);
     }
 

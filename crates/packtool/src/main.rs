@@ -126,7 +126,32 @@ fn main() -> Result<()> {
         Some("info") => {
             let p = args.get(1).ok_or_else(|| anyhow!("missing the pack"))?;
             let v = okpack::open(p)?;
-            println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "meta": v["meta"], "categories": v["cats"].as_array().map(|a| a.len()), "books": v["books"].as_array().map(|a| a.len()) }))?);
+            let mut meta = v["meta"].clone();
+            if let Some(m) = meta.as_object_mut() {
+                if m.contains_key("update_token") {
+                    m.insert("update_token".into(), serde_json::json!("(set)"));
+                }
+                // long values (the alias rules) only by their size, so the counts below stay in view
+                for (_, v) in m.iter_mut() {
+                    if v.as_str().map(|s| s.len() > 200).unwrap_or(false) {
+                        *v = serde_json::json!(format!("({} characters)", v.as_str().unwrap().chars().count()));
+                    }
+                }
+            }
+            let pairs = okpack::link_pairs(p)?;
+            let links: i64 = pairs.as_array().map(|a| a.iter().map(|x| x[3].as_i64().unwrap_or(0)).sum()).unwrap_or(0);
+            let mut kinds: std::collections::BTreeMap<String, i64> = Default::default();
+            for x in pairs.as_array().into_iter().flatten() {
+                *kinds.entry(x[2].as_str().unwrap_or("").to_string()).or_default() += x[3].as_i64().unwrap_or(0);
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "meta": meta, "categories": v["cats"].as_array().map(|a| a.len()), "books": v["books"].as_array().map(|a| a.len()),
+                    "link_pairs": pairs.as_array().map(|a| a.len()), "links": links, "links_by_kind": kinds,
+                    "relations": okpack::relations(p)?.as_array().map(|a| a.len()),
+                }))?
+            );
         }
         Some("text") => {
             let p = args.get(1).ok_or_else(|| anyhow!("missing the pack"))?;

@@ -101,7 +101,7 @@ pub fn open(path: &str) -> Result<Value> {
     Ok(json!({ "meta": meta, "books": books, "size": size, "lastModified": mtime * 1000 }))
 }
 
-fn decode(v: rusqlite::types::Value, dict: &Option<Vec<u8>>) -> Result<String> {
+pub(crate) fn decode(v: rusqlite::types::Value, dict: &Option<Vec<u8>>) -> Result<String> {
     use rusqlite::types::Value as V;
     Ok(match v {
         V::Text(s) => s,

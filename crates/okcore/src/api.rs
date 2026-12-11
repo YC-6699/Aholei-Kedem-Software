@@ -158,6 +158,11 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             Value::Null
         }
         "pack_sections" => okpack::sections(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
+        "pack_links" => okpack::book_links(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
+        "pack_link_pairs" => okpack::link_pairs(s(a, "path")?)?,
+        "pack_relations" => okpack::relations(s(a, "path")?)?,
+        "pack_book_meta" => okpack::book_meta(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
+        "pack_extra" => okpack::book_extra(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), s(a, "key")?)?,
         "save_text" => {
             std::fs::write(s(a, "path")?, s(a, "text")?)?;
             json!(true)

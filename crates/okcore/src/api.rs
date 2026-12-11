@@ -14,7 +14,7 @@ fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
-    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search"];
+    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "pack_download_status", "pack_dir", "pack_download_stop"];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
     }
@@ -142,6 +142,15 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_apply_delta" => {
             okpack::apply_delta(std::path::Path::new(s(a, "old")?), std::path::Path::new(s(a, "delta")?), std::path::Path::new(s(a, "out")?))?;
             okpack::version_info(std::path::Path::new(s(a, "out")?))?
+        }
+        "net_json" => crate::packget::get_json(a)?,
+        "pack_download" => crate::packget::start(a)?,
+        "pack_download_status" => crate::packget::status(a)?,
+        "pack_download_stop" => crate::packget::stop(a)?,
+        "pack_dir" => json!(crate::packget::dir(&e.data_dir).to_string_lossy()),
+        "pack_swap" => {
+            okpack::swap_in(std::path::Path::new(s(a, "target")?), std::path::Path::new(s(a, "new")?))?;
+            Value::Null
         }
         "pack_sections" => okpack::sections(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
         "save_text" => {

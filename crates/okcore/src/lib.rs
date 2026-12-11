@@ -10,6 +10,7 @@ pub mod ocr;
 pub mod okpack;
 pub mod otzdb;
 pub mod otzlinks;
+pub mod packget;
 pub mod platform;
 pub mod query;
 pub mod schema;

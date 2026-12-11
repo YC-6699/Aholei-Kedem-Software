@@ -97,7 +97,7 @@ function setSections(){
     ] },
     { id: 'lib', name: 'ספרייה', icon: 'library', groups: [
       { name: 'תיקיות', rows: [
-        act('מקומות הספרייה', 'התיקיות שלך וספריית אוצריא', 'ניהול', () => { close(); fxSetup(); }),
+        act('מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', 'ניהול', () => { close(); fxSetup(); }),
         act('הוספת ספרים', 'Word, PDF או טקסט, גם בגרירה לחלון', 'הוספה', () => openAddBooks()),
         act('סריקה מחדש', 'קריאה מחדש של כל התיקיות', 'סריקה', async () => { CACHE.clear(); await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); }),
         act('קישורים בין ספרים', 'פירושים ותרגומים שמקושרים לספרים', 'ניהול', () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks())),
@@ -142,6 +142,7 @@ function setSections(){
       { name: 'עדכונים', rows: [
         ...(app ? [
           act('בדיקת עדכונים', 'גרסה מותקנת: @@APP_VERSION@@', 'בדיקה', () => openUpdatePanel(), { pri: true }),
+          Object.assign(sw('packAuto', 'עדכון הספריות מעצמן', 'בכל הפעלה התוכנה בודקת אם יש ספרים חדשים או מתוקנים, ומורידה רק את השינויים'), { on: () => S.packAuto !== false }),
           Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'הודעה כשיוצאת גרסה חדשה'), { on: () => S.updAuto !== false }),
         ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')]),
       ] },

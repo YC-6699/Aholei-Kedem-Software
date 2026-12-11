@@ -281,6 +281,10 @@ table.links td{border-bottom:1px solid var(--line);padding:3px}
 #welcome .big{font-size:16px;padding:10px 18px;border-radius:8px;border:none;background:var(--accent);color:#fff;margin:6px 0 6px 8px}
 #welcome .sec{background:var(--box);border:1px solid var(--line);color:var(--ink)}
 #welcome .big:disabled{opacity:.45;cursor:default}
+#welcome .pkbar{position:relative;height:16px;margin-top:6px;border-radius:8px;background:var(--box);border:1px solid var(--line);overflow:hidden;font-size:11px;line-height:16px;text-align:center}
+#welcome .pkbar[hidden]{display:none}
+#welcome .pkfill{position:absolute;inset:0 auto 0 0;background:var(--accent);opacity:.35;transition:width .3s}
+#welcome .pkbar span{position:relative}
 #welcome h3{margin:18px 0 6px;color:var(--accent2)}
 .toc a{display:block;padding:2px 4px;cursor:pointer;text-decoration:none;color:var(--ink);border-radius:4px}
 .toc a:hover{background:var(--sel)}

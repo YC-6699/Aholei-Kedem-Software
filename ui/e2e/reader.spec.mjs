@@ -26,7 +26,7 @@ test.describe.configure({ mode: 'serial' });
 test('a new installation asks for the folders and has no folder of its own', async ({ page }) => {
   await page.goto(READER);
   await expect(page.locator('#welcome')).toBeVisible();
-  await expect(page.locator('#fxDirs')).toContainText('עוד לא נבחרה תיקייה');
+  await expect(page.locator('#fxDirs')).toContainText('לא נבחרה תיקייה');
   await expect(page.locator('#fxGo')).toBeDisabled();
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/setup.png' });
   expect(await page.evaluate(() => LIB.roots.length)).toBe(0);

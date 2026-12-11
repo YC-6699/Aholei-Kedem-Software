@@ -15,8 +15,8 @@ async function openPacks(page, packs) {
   await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
   await page.goto(READER);
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
-  for (const _ of packs) await page.locator('#fxPackAdd').click();
-  await expect(page.locator('#fxPacks tr')).toHaveCount(packs.length);
+  for (const _ of packs) await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave tr')).toHaveCount(packs.length);
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
 }

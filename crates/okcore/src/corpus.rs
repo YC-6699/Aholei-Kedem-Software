@@ -920,9 +920,11 @@ mod tests {
         // "והארץ" with prefixes and full spelling; line numbers as the reader counts them (the file's lines)
         let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"], "suf": false }] })).unwrap();
         assert_eq!(r["total"], 2);
-        assert_eq!(r["items"][0]["l"], 3);
-        assert_eq!(r["items"][0]["r"], "פרק א");
-        assert_eq!(r["items"][0]["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
+        // the order of books in the index is the order they were added (a HashMap's order here)
+        let b = r["items"].as_array().unwrap().iter().find(|i| i["k"] == "lib/b.txt").unwrap().clone();
+        assert_eq!(b["l"], 3);
+        assert_eq!(b["r"], "פרק א");
+        assert_eq!(b["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
         // a suffix: "שמ" finds "השמים"
         let r = c.search(&json!({ "terms": [{ "alts": ["שמ"], "suf": true }] })).unwrap();
         assert_eq!(r["items"][0]["l"], 5);

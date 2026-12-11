@@ -2959,6 +2959,7 @@ dependencies = [
  "pdf-extract",
  "quick-xml",
  "rayon",
+ "regex",
  "rusqlite",
  "rust_xlsxwriter",
  "serde",

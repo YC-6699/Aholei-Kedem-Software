@@ -14,7 +14,7 @@
 //! are reported as skipped and the reader searches them itself. Keeping the source behind `Source` lets a
 //! future book pack be added as one more kind of source.
 
-use crate::{okpack, otzdb, platform};
+use crate::{okpack, otzdb, platform, rsearch};
 use anyhow::{anyhow, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
 use rusqlite::{params, Connection};
@@ -610,6 +610,117 @@ impl Corpus {
             }
         }
         Ok(json!({ "total": total, "items": items, "stale": stale, "ms": t0.elapsed().as_millis() as u64 }))
+    }
+}
+
+impl Corpus {
+    /// The words of one search term, as index terms (skeletons; with suffixes, every word that starts with one).
+    fn term_query(&self, alts: &[String], suf: bool) -> Result<Option<Box<dyn Query>>> {
+        if alts.is_empty() || alts.iter().any(|x| x.contains('*') || x.contains('?')) {
+            return Ok(None);
+        }
+        let mut shoulds: Vec<(Occur, Box<dyn Query>)> = vec![];
+        for alt in alts {
+            let alt = norm_w(alt);
+            let s = skel(&alt);
+            if s.is_empty() {
+                continue;
+            }
+            let mut st = s;
+            if suf && (alt.ends_with('ה') || alt.ends_with('ת')) && alt.chars().count() > 1 {
+                let mut cut = alt.clone();
+                cut.pop();
+                st = skel(&cut);
+            }
+            let q: Box<dyn Query> = if suf {
+                Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?)
+            } else {
+                Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic))
+            };
+            shoulds.push((Occur::Should, q));
+        }
+        Ok(if shoulds.is_empty() { None } else { Some(Box::new(BooleanQuery::new(shoulds))) })
+    }
+
+    /// The whole library search (rsearch.rs): `{ q: {mode, terms, not, dist, order, notes, par}, from, limit, skip: [keys] }`.
+    /// Answers the matching lines found from candidate `from` on, at most `limit` of them and for about a
+    /// quarter of a second: { results: [{k, l, r, snip, score, words}], next, done, candidates, stale, ms }.
+    pub fn find(&self, a: &Value) -> Result<Value> {
+        let t0 = Instant::now();
+        let qin: rsearch::QueryIn = serde_json::from_value(a.get("q").cloned().unwrap_or_default())?;
+        let s = match rsearch::Search::new(qin) {
+            Ok(s) => s,
+            Err(e) => return Ok(json!({ "error": e })),
+        };
+        let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let limit = a.get("limit").and_then(|v| v.as_u64()).unwrap_or(500).clamp(1, 20000) as usize;
+        let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
+        let skip: HashSet<String> = a.get("skip").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let key = format!("find|{}", a.get("q").map(|v| v.to_string()).unwrap_or_default());
+        let searcher = self.reader.searcher();
+        {
+            let mut last = self.last.lock();
+            if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
+                let q: Box<dyn Query> = if s.is_par() {
+                    // a line that shares two pairs of neighbouring words with the passage holds two of its words
+                    // (or one word twice, when the passage repeats a word)
+                    let mut ws: Vec<String> = s.par_words.iter().map(|w| skel(&norm_w(w))).filter(|w| !w.is_empty()).collect();
+                    let repeats = s.par_words.windows(2).any(|p| rsearch::loose_w(&p[0]) == rsearch::loose_w(&p[1]));
+                    ws.sort();
+                    ws.dedup();
+                    let shoulds: Vec<(Occur, Box<dyn Query>)> = ws.iter().map(|w| (Occur::Should, Box::new(TermQuery::new(Term::from_field_text(self.f.words, w), IndexRecordOption::Basic)) as Box<dyn Query>)).collect();
+                    Box::new(BooleanQuery::with_minimum_required_clauses(shoulds, if repeats { 1 } else { 2.min(ws.len().max(1)) }))
+                } else {
+                    let mut musts: Vec<(Occur, Box<dyn Query>)> = vec![];
+                    for t in &s.terms {
+                        if let Some(q) = self.term_query(&t.alts, t.suf)? {
+                            musts.push((Occur::Must, q));
+                        }
+                    }
+                    // words with * or ? only: every line is a candidate
+                    if musts.is_empty() { Box::new(tantivy::query::AllQuery) } else { Box::new(BooleanQuery::new(musts)) }
+                };
+                let mut hits = searcher.search(&*q, &LinesCollector)?;
+                hits.sort_unstable_by_key(|h| (h.book, h.line));
+                *last = Some(Cached { key: key.clone(), hits });
+            }
+        }
+        let hits: Vec<Hit> = {
+            let last = self.last.lock();
+            let c = last.as_ref().unwrap();
+            c.hits.get(from..).unwrap_or(&[]).to_vec()
+        };
+        let candidates = from + hits.len();
+        let mut results = vec![];
+        let mut stale = vec![];
+        let mut i = 0;
+        while i < hits.len() {
+            if results.len() >= limit || t0.elapsed() > budget {
+                break;
+            }
+            let ord = hits[i].book;
+            let end = hits[i..].iter().position(|h| h.book != ord).map(|p| i + p).unwrap_or(hits.len());
+            let job = { let bs = self.books.read(); bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone()))) };
+            if let Some((k, src, sig)) = job {
+                if !skip.contains(&k) {
+                    match if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(&src).ok() } else { None } {
+                        None => stale.push(k),
+                        Some(mut text) => {
+                            for h in &hits[i..end] {
+                                let Ok(line) = text.line(h.off, h.len) else { continue };
+                                if let Some(hit) = s.test_line(&line) {
+                                    let d: TantivyDocument = searcher.doc(h.addr)?;
+                                    let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("");
+                                    results.push(rsearch::hit_json(&k, h.line, r, &hit));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i = end;
+        }
+        Ok(json!({ "results": results, "next": from + i, "done": i >= hits.len(), "candidates": candidates, "stale": stale, "ms": t0.elapsed().as_millis() as u64 }))
     }
 }
 

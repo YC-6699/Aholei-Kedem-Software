@@ -16,7 +16,7 @@ async function openLibrary(page, dirs) {
   await page.goto(READER);
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   for (const _ of dirs) await page.locator('#fxAdd').click();
-  await expect(page.locator('#fxDirs tr')).toHaveCount(dirs.length);
+  await expect(page.locator('#fxDirs .lbitem')).toHaveCount(dirs.length);
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
 }
@@ -26,7 +26,7 @@ test.describe.configure({ mode: 'serial' });
 test('a new installation asks for the folders and has no folder of its own', async ({ page }) => {
   await page.goto(READER);
   await expect(page.locator('#welcome')).toBeVisible();
-  await expect(page.locator('#fxDirs')).toContainText('לא נבחרה תיקייה');
+  await expect(page.locator('#fxDirs .lbitem')).toHaveCount(0);
   await expect(page.locator('#fxGo')).toBeDisabled();
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/setup.png' });
   expect(await page.evaluate(() => LIB.roots.length)).toBe(0);
@@ -174,6 +174,28 @@ test('the settings window: a side bar of sections, switches that save at once, s
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await expect(page.locator('#okSet .setwin')).toBeHidden();
+});
+
+test('a side-bar item is one button (the word too), and a tab closes with its X', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  // a click on the word under the icon opens the item
+  const item = page.locator('#rail a[data-r="lib"]');
+  const box = await item.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 6);
+  await expect(page).toHaveURL(/libpage=1/);
+  await expect(item).toHaveClass(/on/);
+  // a new tab, then its X closes it
+  const n = await page.locator('#tabs .tab[data-t]').count();
+  await page.locator('#tabAdd').click();
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n + 1);
+  await page.locator('#tabs .tab.cur b[data-close]').click();
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n);
+  // a click on the X's line itself (the svg inside) closes it too
+  await page.locator('#tabAdd').click();
+  const x = await page.locator('#tabs .tab.cur b[data-close] svg').boundingBox();
+  await page.mouse.click(x.x + x.width / 2, x.y + x.height / 2);
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n);
 });
 
 test('the fonts: the program brings its own, and the books and commentaries can use any Hebrew font of the computer', async ({ page }) => {

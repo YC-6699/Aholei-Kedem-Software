@@ -1,0 +1,372 @@
+//! A book's structure, exactly as the reader has always found it (parseBook in reader/src/01-core.js):
+//! its lines, its headings and the kind of each heading level (numbers, dafim, names), the address of
+//! every line (chapter.verse, daf, מסכת…), the units shown one at a time (chapters, dafim), and the
+//! numbering of the lines inside them. The reader gets it ready, and only draws it.
+
+use crate::hebnum::{gem, heb, js_space, js_trim, parse_heading, strip_tags, Ph, Val};
+use regex::Regex;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::sync::OnceLock;
+
+/// `undefined`, `null` or a list: the reader tells the three apart
+#[derive(Debug, Clone, PartialEq)]
+pub enum Addr {
+    Unset,
+    Null,
+    List(Vec<Val>),
+}
+impl Addr {
+    fn is_unset(&self) -> bool {
+        matches!(self, Addr::Unset)
+    }
+}
+impl Serialize for Addr {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Addr::Unset | Addr::Null => s.serialize_none(),
+            Addr::List(v) => v.serialize(s),
+        }
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Entry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub h: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    pub html: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ph: Option<Ph>,
+    pub raw: usize,
+    #[serde(skip_serializing_if = "is_false")]
+    pub sets: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub label: bool,
+    #[serde(skip_serializing_if = "Addr::is_unset")]
+    pub addr: Addr,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ord: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rend: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Unit {
+    pub title: String,
+    pub val: Option<String>,
+    pub start: usize,
+    pub end: usize,
+    pub lines: usize,
+}
+
+/// `<hN …>…</hN>` filling a whole line: the level and what is inside
+fn heading_line(l: &str) -> Option<(u8, &str)> {
+    let t = l.trim_start_matches(js_space);
+    let b = t.as_bytes();
+    if b.len() < 4 || b[0] != b'<' || !(b[1] == b'h' || b[1] == b'H') || !(b'1'..=b'6').contains(&b[2]) {
+        return None;
+    }
+    if b[3].is_ascii_alphanumeric() || b[3] == b'_' {
+        return None;
+    }
+    let lv = b[2] - b'0';
+    let gt = 3 + t[3..].find('>')?;
+    let start = gt + 1;
+    let te = t.trim_end_matches(js_space);
+    let close = format!("</h{lv}>");
+    if te.len() < close.len() || !te.is_char_boundary(te.len() - close.len()) {
+        return None;
+    }
+    let cs = te.len() - close.len();
+    if !te[cs..].eq_ignore_ascii_case(&close) || cs < start {
+        return None;
+    }
+    Some((lv, &t[start..cs]))
+}
+
+fn brackets() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"^\s*\[([א-ת]{1,3})\]").unwrap())
+}
+
+fn val_str(v: &Val) -> String {
+    match v {
+        Val::N(n) => n.to_string(),
+        Val::S(s) => s.clone(),
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Kinds {
+    num: usize,
+    daf: usize,
+    other: usize,
+    name: usize,
+}
+
+/// The reader's parseBook (without the parts that live only in the window).
+pub fn parse(text: &str, title: &str) -> Value {
+    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+    let mut e: Vec<Entry> = Vec::new();
+    let mut hcount = [0usize; 7];
+    let mut kinds = [Kinds::default(); 7];
+    let (mut bracket_lines, mut text_lines) = (0usize, 0usize);
+    let mut raw = 0usize;
+    let mut rest = text;
+    loop {
+        let (l, next) = match rest.find('\n') {
+            Some(i) => (&rest[..i], Some(&rest[i + 1..])),
+            None => (rest, None),
+        };
+        let l = l.strip_suffix('\r').unwrap_or(l);
+        if let Some((lv, inner)) = heading_line(l) {
+            let t = js_trim(&strip_tags(inner)).to_string();
+            let ph = if lv == 1 { Ph::other() } else { parse_heading(inner) };
+            if lv > 1 {
+                hcount[lv as usize] += 1;
+                let k = &mut kinds[lv as usize];
+                match ph.kind {
+                    "num" => k.num += 1,
+                    "daf" => k.daf += 1,
+                    "name" => k.name += 1,
+                    _ => k.other += 1,
+                }
+            }
+            e.push(Entry { h: Some(lv), text: Some(t), html: inner.to_string(), ph: Some(ph), raw, sets: false, label: false, addr: Addr::Unset, ord: None, rend: None });
+        } else if !js_trim(l).is_empty() {
+            text_lines += 1;
+            if brackets().is_match(l) {
+                bracket_lines += 1;
+            }
+            e.push(Entry { h: None, text: None, html: l.to_string(), ph: None, raw, sets: false, label: false, addr: Addr::Unset, ord: None, rend: None });
+        }
+        raw += 1;
+        match next {
+            Some(n) => rest = n,
+            None => break,
+        }
+    }
+    // which heading levels carry addresses
+    let levels: Vec<usize> = (2..=6).filter(|&lv| hcount[lv] > 0).collect();
+    let mut dom: [Option<&'static str>; 7] = [None; 7];
+    for &lv in &levels {
+        let k = kinds[lv];
+        let nd = k.num + k.daf;
+        if nd >= 1 && nd as f64 >= k.other as f64 * 0.5 && nd as f64 >= 0.3 * hcount[lv] as f64 {
+            dom[lv] = Some(if k.daf > k.num { "daf" } else { "num" });
+        } else if k.name >= 1 && k.name as f64 >= 0.5 * hcount[lv] as f64 {
+            dom[lv] = Some("name");
+        }
+    }
+    // a "name" level (מסכת / הלכות) counts only above a numbered level
+    let numbered = |d: Option<&str>| matches!(d, Some("num") | Some("daf"));
+    for &lv in &levels {
+        if dom[lv] == Some("name") && !levels.iter().any(|&l2| l2 > lv && numbered(dom[l2])) {
+            dom[lv] = None;
+        }
+    }
+    let addr_levels: Vec<usize> = levels.iter().copied().filter(|&lv| dom[lv].is_some()).collect();
+    let use_brackets = bracket_lines as f64 > 0.15 * text_lines as f64 && bracket_lines > 3;
+    // cur[lv]: None = not set, Some(None) = set to nothing, Some(Some(v)) = a value
+    let mut cur: [Option<Option<Val>>; 7] = Default::default();
+    let mut cur_end: [Option<Val>; 7] = Default::default();
+    let (mut ord, mut last_br) = (0i64, 0i64);
+    let mut units: Vec<Unit> = vec![];
+    let first_al: Option<usize> = addr_levels.iter().copied().find(|&lv| numbered(dom[lv])).or(addr_levels.first().copied());
+    let ud = first_al.map(|f| addr_levels.iter().position(|&x| x == f).unwrap() + 1).unwrap_or(0);
+    let mut name_text: [Option<String>; 7] = Default::default();
+    let min_level = levels.iter().copied().min();
+    let addr_of = |cur: &[Option<Option<Val>>; 7]| -> Addr {
+        let mut a = vec![];
+        for &lv in &addr_levels {
+            match &cur[lv] {
+                None => break,
+                Some(None) => return Addr::Null,
+                Some(Some(v)) => a.push(v.clone()),
+            }
+        }
+        Addr::List(a)
+    };
+    let unit_val = |cur: &[Option<Option<Val>>; 7]| -> Option<String> {
+        let mut a = vec![];
+        for &lv in addr_levels.iter().take(ud) {
+            match &cur[lv] {
+                Some(Some(v)) => a.push(val_str(v)),
+                _ => return None,
+            }
+        }
+        Some(a.join("."))
+    };
+    let new_unit = |units: &mut Vec<Unit>, title: String, val: Option<String>, start: usize| {
+        units.push(Unit { title, val, start, end: start, lines: 0 });
+    };
+    for idx in 0..e.len() {
+        if let Some(h) = e[idx].h {
+            let h = h as usize;
+            if h == 1 {
+                continue;
+            }
+            if let Some(d) = dom[h] {
+                let p = e[idx].ph.clone().unwrap();
+                if p.kind == d {
+                    cur[h] = Some(p.val.clone());
+                    cur_end[h] = match p.end {
+                        Some(x) if x != 0 => Some(Val::N(x)),
+                        _ => p.val.clone(),
+                    };
+                    for &lv in &addr_levels {
+                        if lv > h {
+                            cur[lv] = None;
+                        }
+                    }
+                    ord = 0;
+                    last_br = 0;
+                    e[idx].sets = true;
+                } else if p.kind == "other" {
+                    cur[h] = Some(None);
+                    for &lv in &addr_levels {
+                        if lv > h {
+                            cur[lv] = None;
+                        }
+                    }
+                    ord = 0;
+                    e[idx].sets = true;
+                } else {
+                    e[idx].label = true;
+                }
+            }
+            if dom[h] == Some("name") && e[idx].sets {
+                name_text[h] = e[idx].text.clone();
+            }
+            let et = e[idx].text.clone().unwrap_or_default();
+            if first_al.is_some() && e[idx].sets && h < first_al.unwrap() && dom[h].is_some() {
+                new_unit(&mut units, et, None, idx);
+            } else if match first_al {
+                Some(f) => h == f && e[idx].sets,
+                None => h == 2 || (hcount[2] == 0 && Some(h) == min_level),
+            } {
+                let (t, v) = if first_al.is_some() {
+                    let mut parts: Vec<String> = addr_levels.iter().take(ud.saturating_sub(1)).filter_map(|&lv| name_text[lv].clone()).filter(|s| !s.is_empty()).collect();
+                    parts.push(et);
+                    (parts.join(" · "), unit_val(&cur))
+                } else {
+                    (et, None)
+                };
+                new_unit(&mut units, t, v, idx);
+            }
+            e[idx].addr = addr_of(&cur);
+            continue;
+        }
+        // a line of text
+        if use_brackets {
+            if let Some(bm) = brackets().captures(&e[idx].html) {
+                if let Some(g) = gem(&bm[1]) {
+                    last_br = g as i64;
+                }
+            }
+            if last_br != 0 {
+                ord = last_br;
+            } else {
+                ord += 1;
+            }
+        } else {
+            ord += 1;
+        }
+        e[idx].ord = Some(ord);
+        let a = addr_of(&cur);
+        if let Addr::List(v) = &a {
+            if let Some(last) = v.last() {
+                let lv = addr_levels[v.len() - 1];
+                if let (Some(Val::N(end)), Val::N(x)) = (&cur_end[lv], last) {
+                    if end > x {
+                        e[idx].rend = Some(*end);
+                    }
+                }
+            }
+        }
+        e[idx].addr = a;
+        if units.is_empty() {
+            new_unit(&mut units, if first_al.is_some() { "פתיחה".to_string() } else { title.to_string() }, None, idx);
+        }
+        units.last_mut().unwrap().lines += 1;
+    }
+    // drop empty units (e.g. a tractate heading directly followed by a chapter heading)
+    if units.len() >= 2 {
+        let mut u = units.len() - 2;
+        loop {
+            if units[u].lines == 0 {
+                units[u + 1].start = units[u].start;
+                units.remove(u);
+            }
+            if u == 0 {
+                break;
+            }
+            u -= 1;
+        }
+    }
+    for u in 0..units.len() {
+        units[u].end = if u + 1 < units.len() { units[u + 1].start } else { e.len() };
+    }
+    // books with no headings: one unit, or pages of 400 lines
+    if units.is_empty() {
+        units.push(Unit { title: title.to_string(), val: None, start: 0, end: e.len(), lines: 0 });
+    }
+    if units.len() == 1 && e.len() > 600 && first_al.is_none() {
+        units.clear();
+        let mut s = 0;
+        while s < e.len() {
+            units.push(Unit { title: format!("עמוד {}", heb((s / 400 + 1) as i64)), val: None, start: s, end: (s + 400).min(e.len()), lines: 0 });
+            s += 400;
+        }
+    }
+    let mut domj = serde_json::Map::new();
+    for &lv in &levels {
+        if let Some(d) = dom[lv] {
+            domj.insert(lv.to_string(), json!(d));
+        }
+    }
+    let kind0 = first_al.and_then(|f| dom[f]).unwrap_or("num");
+    json!({
+        "E": e,
+        "units": units,
+        "depth": addr_levels.len(),
+        "ud": ud,
+        "addrLevels": addr_levels,
+        "dom": domj,
+        "kind0": kind0,
+        "size": text.encode_utf16().count(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn chapters_and_verses() {
+        let b = parse("<h1>ספר</h1>\n<h2>פרק א</h2>\nשורה\nשורה\n<h2>פרק ב</h2>\nשורה", "ספר");
+        assert_eq!(b["depth"], 1);
+        assert_eq!(b["units"].as_array().unwrap().len(), 2);
+        assert_eq!(b["units"][1]["val"], "2");
+        assert_eq!(b["E"][5]["addr"], json!([2]));
+        assert_eq!(b["E"][5]["ord"], 1);
+        assert!(b["E"][0].get("addr").is_none());
+    }
+    #[test]
+    fn talmud_dafim() {
+        let b = parse("<h1>ברכות</h1>\n<h2>דף ב.</h2>\nא\n<h2>דף ב:</h2>\nב", "ברכות");
+        assert_eq!(b["kind0"], "daf");
+        assert_eq!(b["units"][1]["val"], "5");
+    }
+    #[test]
+    fn heading_pattern() {
+        assert_eq!(heading_line("  <h2 class=x>פרק <b>א</b></h2>  "), Some((2, "פרק <b>א</b>")));
+        assert_eq!(heading_line("<h2>a</h3>"), None);
+        assert_eq!(heading_line("<h22>a</h2>"), None);
+    }
+}

@@ -22,6 +22,7 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "otzdb_book" => format!("otzdb#{}", a.get("id").and_then(|v| v.as_i64()).unwrap_or(0)),
         "pack_book" => format!("pack#{}#{}", a.get("path").and_then(|v| v.as_str()).unwrap_or(""), a.get("id").and_then(|v| v.as_i64()).unwrap_or(0)),
         "pack_catalog" => "pack_catalog".to_string(),
+        "book_text" | "book_open" => crate::booktext::Src::from_args(a).map(|s| s.key()).unwrap_or_default(),
         _ => a.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string(),
     };
     let id = e.guard.begin(format!("call {cmd}\t{key}"));
@@ -157,6 +158,19 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             std::fs::write(s(a, "path")?, s(a, "text")?)?;
             json!(true)
         }
+        // a book in the reader's format, from any kind of file (converted once, then kept on the disk)
+        "book_text" => {
+            let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
+            json!({ "text": bt.text, "bib": bt.bib })
+        }
+        // a book ready to show: its lines, headings, addresses and units
+        "book_open" => {
+            let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
+            let mut b = crate::bookparse::parse(&bt.text, a.get("title").and_then(|v| v.as_str()).unwrap_or(""));
+            b["bib"] = bt.bib.unwrap_or(Value::Null);
+            b
+        }
+        "book_parse" => crate::bookparse::parse(s(a, "text")?, a.get("title").and_then(|v| v.as_str()).unwrap_or("")),
         "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
         "corpus_search" => crate::corpus::get(&e.data_dir)?.search(a)?,

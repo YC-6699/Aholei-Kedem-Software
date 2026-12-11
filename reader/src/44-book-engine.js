@@ -1,0 +1,46 @@
+/* =====================================================================
+   פתיחת ספר בתוכנה במחשב: המנוע (Rust) קורא את הקובץ, ממיר אותו
+   (Word, PDF, ODT, RTF, JSON, טקסט בלי כותרות), שומר את ההמרה בדיסק,
+   ומוצא את מבנה הספר (כותרות, כתובות, פרקים ודפים). החלון רק מצייר.
+   crates/okcore/src/booktext.rs, bookparse.rs
+   ===================================================================== */
+const BOOKENG = { jsText: getBookText, jsData: bookData, mem: new Map() };
+if (DESK) {
+  /** where the engine finds the book: a file on the disk, a book of a pack, or of an Otzaria database */
+  BOOKENG.src = f => {
+    if (!f) return null;
+    if (f.pack) return { pack: f.pack.path, id: f.pack.id };
+    if (f.db) return f.dbPath && f.dbId != null ? { db: f.dbPath, id: f.dbId, lines: f.dbLines == null ? null : f.dbLines } : null;
+    const p = deskPathOf(f); return p ? { path: p, name: f.name } : null;
+  };
+  const failed = e => /^הקובץ לא נמצא/.test(String(e && e.message || e));
+  getBookText = async function(meta){
+    const src = BOOKENG.src(meta); if (!src) return BOOKENG.jsText(meta);
+    const ck = meta.path + '|' + (meta.size ?? '') + '|' + (meta.mtime ?? '');
+    if (BOOKENG.mem.has(ck)) return BOOKENG.mem.get(ck);
+    let r;
+    try { r = await DESK.call('book_text', src); }
+    catch(e) {
+      if (failed(e)) throw e;
+      if (meta.ext === 'pdf') return BOOKENG.jsText(meta); // a PDF the engine cannot read: PDF.js tries
+      return `<h1>${esc(meta.name)}</h1>\nלא ניתן היה לקרוא את הקובץ: ${esc(e.message || e)}`;
+    }
+    if (r.bib) BIBMETA[meta.path] = r.bib;
+    BOOKENG.mem.set(ck, r.text); if (BOOKENG.mem.size > 30) BOOKENG.mem.delete(BOOKENG.mem.keys().next().value);
+    return r.text;
+  };
+  bookData = async function(meta){
+    const src = BOOKENG.src(meta); if (!src) return BOOKENG.jsData(meta);
+    let r;
+    try { r = await DESK.call('book_open', Object.assign({ title: meta.title || '' }, src)); }
+    catch(e) { if (failed(e)) throw e; return BOOKENG.jsData(meta); }
+    if (r.bib) BIBMETA[meta.path] = r.bib;
+    return bookFromEngine(r, meta);
+  };
+}
+/** the engine's answer as the reader's book */
+function bookFromEngine(r, meta){
+  const b = { id: meta.id, meta, E: r.E, units: r.units, depth: r.depth, ud: r.ud, addrLevels: r.addrLevels, dom: r.dom, kind0: r.kind0, size: r.size, rawToIdx: null, mapCache: new Map(), parsha: null };
+  b.unitOfVal = new Map(); b.units.forEach((u, i) => { if (u.val != null && !b.unitOfVal.has(String(u.val))) b.unitOfVal.set(String(u.val), i); });
+  return b;
+}

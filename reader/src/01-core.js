@@ -350,13 +350,14 @@ const CACHE = new Map(); // id -> parsed
 async function loadBook(id){
   if (CACHE.has(id)) { const b = CACHE.get(id); CACHE.delete(id); CACHE.set(id, b); return b; }
   const meta = LIB.files[id];
-  const text = await getBookText(meta);
-  const b = parseBook(text, meta);
+  const b = await bookData(meta);
   CACHE.set(id, b);
   let total = 0; for (const x of CACHE.values()) total += x.size;
   for (const [k, x] of CACHE) { if (total < 60e6 || CACHE.size < 4) break; if (k !== id) { CACHE.delete(k); total -= x.size; } }
   return b;
 }
+/** a book ready to show (on the desktop the engine does all of it: 44-book-engine.js) */
+async function bookData(meta){ return parseBook(await getBookText(meta), meta); }
 function parseBook(text, meta){
   const rawLines = text.replace(/^﻿/, '').split(/\r?\n/);
   const E = []; // entries

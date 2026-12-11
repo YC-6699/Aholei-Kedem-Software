@@ -16,7 +16,7 @@ const DESK = (() => {
   const pump = () => { const max = fg() ? 1 : 3; while (Q.n < max && Q.q.length) { const [fn, res, rej] = Q.q.shift(); Q.n++; Promise.resolve().then(fn).then(res, rej).finally(() => { Q.n--; pump(); }); } };
   setInterval(() => { if (Q.q.length) pump(); }, 400);
   const sched = fn => fg() ? fn() : new Promise((res, rej) => { Q.q.push([fn, res, rej]); pump(); });
-  const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs']);
+  const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text']);
   const call = (cmd, args) => HEAVY.has(cmd) ? sched(() => call0(cmd, args)) : call0(cmd, args);
   // files that closed the program when they were read: not read again (the program keeps the list)
   const BAD = new Set();

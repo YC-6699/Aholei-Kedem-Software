@@ -8,13 +8,15 @@
 //! (or for words that begin with it, when suffixes are allowed). The reader then checks each candidate
 //! line with its own matcher, exactly as it did when it read every book.
 //!
-//! A book is a key chosen by the reader (its path in the library) and a source: a text file on the disk,
-//! or a book in an Otzaria .db. Only texts the reader shows line by line, as they are (books in the Otzaria
-//! text format, with <h1>…<h6> headings), are indexed: line numbers then match the reader's. Other books
-//! are reported as skipped and the reader searches them itself. Keeping the source behind `Source` lets a
-//! future book pack be added as one more kind of source.
+//! A book is a key chosen by the reader (its path in the library) and a source: a file on the disk, a book
+//! in an Otzaria .db, or a book of a book pack. Every book is indexed in the reader's own format, so line
+//! numbers match the reader's: a text in the Otzaria format as it is (lines are read straight from the
+//! file), and anything else (Word, PDF, ODT, RTF, JSON, a text without headings) as the engine converts it
+//! for the reader (booktext.rs; lines are read from the converted text kept on the disk).
 
-use crate::{okpack, otzdb, platform, rsearch};
+use crate::{booktext, platform, rsearch};
+#[cfg(test)]
+use crate::okpack;
 use anyhow::{anyhow, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
 use rusqlite::{params, Connection};
@@ -33,7 +35,7 @@ use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
 use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 /// Raise when the way lines are indexed changes: every book is indexed again.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const TOKENIZER: &str = "ok_ws";
 
 // ---------------------------------------------------------------- words, as the reader sees them
@@ -180,20 +182,37 @@ impl Source {
         let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
         Some(format!("{VERSION}|{}|{mt}", m.len()))
     }
-    /// The book's text, and where it begins in the file (after a BOM): line positions are kept, not the text.
-    fn text(&self) -> Result<(String, u64)> {
-        Ok(match self {
-            Source::File { p } => {
-                // a file that is not UTF-8 is left to the reader, which knows the other encodings
-                let s = String::from_utf8(std::fs::read(p)?)?;
-                match s.strip_prefix('\u{FEFF}') {
-                    Some(r) => (r.to_string(), 3),
+    fn book_src(&self) -> booktext::Src {
+        match self {
+            Source::File { p } => booktext::Src::File { path: p.clone(), name: Path::new(p).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default() },
+            Source::Db { db, id, n } => booktext::Src::Db { db: db.clone(), id: *id, lines: *n },
+            Source::Pack { pack, id, .. } => booktext::Src::Pack { pack: pack.clone(), id: *id },
+        }
+    }
+    /// The book's text in the reader's format, where it begins in the file (after a BOM), and whether it
+    /// is a conversion (then its lines are read from the converted text, not from the file).
+    fn text(&self, c: &Corpus) -> Result<(String, u64, bool)> {
+        if let Source::File { p } = self {
+            let b = std::fs::read(p)?;
+            if let Ok(s) = std::str::from_utf8(&b) {
+                let (t, base) = match s.strip_prefix('\u{FEFF}') {
+                    Some(r) => (r, 3),
                     None => (s, 0),
+                };
+                if is_structured(t) {
+                    return Ok((t.to_string(), base, false));
                 }
             }
-            Source::Db { db, id, n } => (otzdb::book_text(db, *id, *n)?, 0),
-            Source::Pack { pack, id, .. } => (okpack::book_text(pack, *id)?, 0),
-        })
+            // converted, as the reader shows it; a file that closed the program once is not read again
+            if c.bad.contains(p) {
+                anyhow::bail!("skipped");
+            }
+            c.guard.doing("corpus", &[p.as_str()]);
+            let r = booktext::get(&c.data_dir, &self.book_src());
+            c.guard.doing("corpus", &[]);
+            return Ok((r?.text, 0, true));
+        }
+        Ok((booktext::get(&c.data_dir, &self.book_src())?.text, 0, false))
     }
 }
 
@@ -208,6 +227,8 @@ struct BookIn {
 enum State {
     Pending,
     Ok,
+    /// indexed from the converted text (a file that is not in the reader's format)
+    Conv,
     Skip,
 }
 
@@ -251,6 +272,10 @@ struct Hit {
 }
 
 pub struct Corpus {
+    data_dir: PathBuf,
+    guard: crate::guard::Guard,
+    /// files that closed the program while they were read
+    bad: HashSet<String>,
     _index: Index,
     reader: IndexReader,
     writer: Mutex<IndexWriter>,
@@ -319,6 +344,7 @@ impl Corpus {
                 let Ok(src) = serde_json::from_str::<Source>(&r.2) else { continue };
                 let state = match r.4.as_str() {
                     "ok" => State::Ok,
+                    "conv" => State::Conv,
                     "skip" => State::Skip,
                     _ => State::Pending,
                 };
@@ -329,7 +355,12 @@ impl Corpus {
             }
         }
         let pending: VecDeque<String> = books.by_key.iter().filter(|(_, b)| b.state == State::Pending).map(|(k, _)| k.clone()).collect();
+        let guard = crate::guard::Guard::new(data_dir);
+        let bad = guard.bad_files().into_iter().collect();
         let c = Arc::new(Corpus {
+            data_dir: data_dir.to_path_buf(),
+            guard,
+            bad,
             _index: index,
             reader,
             writer: Mutex::new(writer),
@@ -429,7 +460,7 @@ impl Corpus {
         let mut skip: Vec<&String> = vec![];
         for (k, b) in &bs.by_key {
             match b.state {
-                State::Ok => ok += 1,
+                State::Ok | State::Conv => ok += 1,
                 State::Pending => pending += 1,
                 State::Skip => skip.push(k),
             }
@@ -472,9 +503,11 @@ impl Corpus {
     }
 
     fn index_book(&self, ord: u64, src: &Source) -> State {
+        // the text first (a conversion can take a while), then the writer
+        let read = src.text(self);
         let w = self.writer.lock();
         w.delete_term(Term::from_field_u64(self.f.book, ord));
-        let Ok((text, base)) = src.text() else { return State::Skip };
+        let Ok((text, base, conv)) = read else { return State::Skip };
         if !is_structured(&text) {
             return State::Skip;
         }
@@ -502,7 +535,11 @@ impl Corpus {
             let reference = head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
             let _ = w.add_document(doc!(self.f.book => ord, self.f.line => i as u64, self.f.words => terms, self.f.off => off, self.f.len => line.len() as u64, self.f.reference => reference));
         }
-        State::Ok
+        if conv {
+            State::Conv
+        } else {
+            State::Ok
+        }
     }
 
     fn commit(&self, done: &mut Vec<(String, State)>) {
@@ -519,7 +556,11 @@ impl Corpus {
                 // changed again while it was being read: it is in the queue again, and stays pending
                 if b.state == State::Pending && !self.queue.lock().contains(&k) {
                     b.state = st;
-                    let _ = tx.execute("UPDATE books SET state = ?1 WHERE key = ?2", params![if st == State::Ok { "ok" } else { "skip" }, k]);
+                    let _ = tx.execute("UPDATE books SET state = ?1 WHERE key = ?2", params![match st {
+                        State::Ok => "ok",
+                        State::Conv => "conv",
+                        _ => "skip",
+                    }, k]);
                 }
             }
         }
@@ -587,17 +628,17 @@ impl Corpus {
         let total = cached.hits.len();
         let page: Vec<Hit> = cached.hits.iter().skip(offset).take(limit).copied().collect();
         drop(last);
-        let jobs: Vec<(u64, Option<(String, Source, String)>)> = {
+        let jobs: Vec<(u64, Option<(String, Source, String, State)>)> = {
             let bs = self.books.read();
             let mut seen = HashSet::new();
-            page.iter().filter(|h| seen.insert(h.book)).map(|h| (h.book, bs.keys.get(&h.book).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone()))))).collect()
+            page.iter().filter(|h| seen.insert(h.book)).map(|h| (h.book, bs.keys.get(&h.book).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state))))).collect()
         };
         let mut items = Vec::with_capacity(page.len());
         let mut stale = vec![];
         for (ord, job) in jobs {
-            let Some((k, src, sig)) = job else { continue };
+            let Some((k, src, sig, st)) = job else { continue };
             // changed since it was indexed: the reader reads this book itself
-            let Some(text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(&src).ok() } else { None }) else {
+            let Some(text) = (if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st).ok() } else { None }) else {
                 stale.push(k);
                 continue;
             };
@@ -700,10 +741,10 @@ impl Corpus {
             }
             let ord = hits[i].book;
             let end = hits[i..].iter().position(|h| h.book != ord).map(|p| i + p).unwrap_or(hits.len());
-            let job = { let bs = self.books.read(); bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone()))) };
-            if let Some((k, src, sig)) = job {
+            let job = { let bs = self.books.read(); bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state))) };
+            if let Some((k, src, sig, st)) = job {
                 if !skip.contains(&k) {
-                    match if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(&src).ok() } else { None } {
+                    match if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st).ok() } else { None } {
                         None => stale.push(k),
                         Some(mut text) => {
                             for h in &hits[i..end] {
@@ -749,11 +790,10 @@ enum BookBytes {
     Text(String),
 }
 impl BookBytes {
-    fn open(src: &Source) -> Result<Self> {
+    fn open(c: &Corpus, src: &Source, st: State) -> Result<Self> {
         Ok(match src {
-            Source::File { p } => BookBytes::File(std::fs::File::open(p)?),
-            Source::Db { db, id, n } => BookBytes::Text(otzdb::book_text(db, *id, *n)?),
-            Source::Pack { pack, id, .. } => BookBytes::Text(okpack::book_text(pack, *id)?),
+            Source::File { p } if st != State::Conv => BookBytes::File(std::fs::File::open(p)?),
+            _ => BookBytes::Text(booktext::get(&c.data_dir, &src.book_src())?.text),
         })
     }
     fn line(&mut self, off: u64, len: u64) -> Result<String> {
@@ -871,10 +911,15 @@ mod tests {
             assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
             std::thread::sleep(Duration::from_millis(50));
         }
-        assert_eq!(c.status()["skip"], json!(["lib/plain.txt"]));
+        // a text without headings is indexed as the reader shows it (converted: a title line, then its lines)
+        assert_eq!(c.status()["skip"], json!([]));
+        let r = c.search(&json!({ "terms": [{ "alts": ["כותרות"], "suf": false }] })).unwrap();
+        assert_eq!(r["items"][0]["k"], "lib/plain.txt");
+        assert_eq!(r["items"][0]["l"], 1);
+        assert_eq!(r["items"][0]["t"], "שורה בלי כותרות, הארץ");
         // "והארץ" with prefixes and full spelling; line numbers as the reader counts them (the file's lines)
         let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"], "suf": false }] })).unwrap();
-        assert_eq!(r["total"], 1);
+        assert_eq!(r["total"], 2);
         assert_eq!(r["items"][0]["l"], 3);
         assert_eq!(r["items"][0]["r"], "פרק א");
         assert_eq!(r["items"][0]["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
@@ -892,7 +937,7 @@ mod tests {
         *c.last.lock() = None;
         let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"], "suf": false }] })).unwrap();
         assert_eq!(r["stale"], json!(["lib/b.txt"]));
-        assert_eq!(r["items"], json!([]));
+        assert_eq!(r["items"].as_array().unwrap().iter().map(|i| i["k"].clone()).collect::<Vec<_>>(), vec![json!("lib/plain.txt")]);
         // the book is removed from the library
         c.sync(&json!({ "books": [] })).unwrap();
         c.writer.lock().commit().unwrap();

@@ -1,14 +1,14 @@
 /* =====================================================================
-   חיפוש מהיר בספרייה (בתוכנה במחשב): אינדקס של המנוע (Rust) מחזיר את
-   השורות שיכולות להתאים, והבדיקה המדויקת נעשית כאן, כמו בחיפוש הרגיל.
-   ספרים שאינם באינדקס (Word, PDF, טקסט בלי כותרות) נסרקים כרגיל.
+   חיפוש מהיר בספרייה (בתוכנה במחשב): המנוע (Rust) מחפש באינדקס שלו
+   ובודק כל שורה בעצמו, ומחזיר תוצאות מוכנות. ספר שעוד לא נכנס לאינדקס
+   (או שהשתנה מאז) נקרא כאן כרגיל.
    ===================================================================== */
 const FAST = { sent: new Set(), skip: new Set(), st: null, timer: 0, gen: 0 };
-/** the books the engine can index: text books on the disk, and books of an Otzaria database */
+/** the books the engine indexes: every book on the disk (Word, PDF and the rest are converted by the engine), and the books of packs and of an Otzaria database */
 function fastBooks(){
   const out = [];
   for (const f of LIB.files) {
-    if (!f.supported || f.ext !== 'txt') continue;
+    if (!f.supported) continue;
     if (f.pack) { out.push({ k: f.path, pack: f.pack.path, id: f.pack.id, h: f.pack.hash || null }); continue; }
     if (f.db) { if (f.dbPath && f.dbId != null) out.push({ k: f.path, db: f.dbPath, id: f.dbId, n: f.dbLines == null ? null : f.dbLines }); continue; }
     const p = deskPathOf(f); if (p) out.push({ k: f.path, p });

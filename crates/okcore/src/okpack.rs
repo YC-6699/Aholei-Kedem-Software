@@ -1023,6 +1023,11 @@ fn read_text(p: &Path) -> Result<String> {
     })
 }
 
+/// The name of a file that gives the order of a folder's contents instead of being a book.
+const ORDER_FILE: &str = "סדר";
+/// Where names missing from a folder's order file go: after the listed ones.
+const ORDER_UNLISTED: i64 = 100_000;
+
 /// Turns a folder of books in the Otzaria layout (category folders with `.txt` books) into a pack.
 /// Returns the number of books written.
 pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Result<usize> {
@@ -1044,13 +1049,36 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
         .map(|e| e.into_path())
         .collect();
     files.sort();
-    let mut n = 0;
-    for f in files {
-        let rel = f.strip_prefix(&src.books).unwrap_or(&f);
+    let cat_of = |f: &Path| -> Vec<String> {
+        let rel = f.strip_prefix(&src.books).unwrap_or(f);
         let mut cat: Vec<String> = rel.parent().map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()).unwrap_or_default();
         cat.retain(|c| !c.is_empty());
+        cat
+    };
+    // a file named "סדר.txt" is not a book: it lists, one per line, the order of the folders and books
+    // beside it
+    let mut lists: HashMap<Vec<String>, Vec<String>> = HashMap::new();
+    files.retain(|f| {
+        if f.file_stem().map(|s| s.to_string_lossy().trim() == ORDER_FILE).unwrap_or(false) {
+            let names = read_text(f).unwrap_or_default().lines().map(|l| l.trim_start_matches('\u{feff}').trim().to_string()).filter(|l| !l.is_empty()).collect();
+            lists.insert(cat_of(f), names);
+            false
+        } else {
+            true
+        }
+    });
+    // the place of a folder or book within its folder: by the folder's list, else by the metadata
+    let place = |folder: &[String], name: &str| -> Option<i64> {
+        match lists.get(folder) {
+            Some(l) => Some(l.iter().position(|x| x == name).map(|i| i as i64).unwrap_or_else(|| ORDER_UNLISTED + ord_of(name).unwrap_or(0))),
+            None => ord_of(name),
+        }
+    };
+    let mut n = 0;
+    for f in files {
+        let cat = cat_of(&f);
         for i in 1..=cat.len() {
-            if let Some(o) = ord_of(&cat[i - 1]) {
+            if let Some(o) = place(&cat[..i - 1], &cat[i - 1]) {
                 w.category_order(&cat[..i], o);
             }
         }
@@ -1073,12 +1101,13 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
         let mut wp = cat.clone();
         wp.push(title.clone());
         let work = if src.work_prefix.is_empty() { wp.join("/") } else { format!("{}:{}", src.work_prefix, wp.join("/")) };
+        let ord = place(&cat, &title).unwrap_or(i64::from(i32::MAX));
         w.add(BookIn {
             work,
             title,
             authors,
             category: cat,
-            ord: e.and_then(|e| e["order"].as_f64()).map(|o| o.round() as i64).unwrap_or(i64::from(i32::MAX)),
+            ord,
             source: src.source.clone(),
             license: src.license.clone(),
             lines,
@@ -1371,7 +1400,7 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
         let mut rows = st.query([])?;
         let mut cur: Option<i64> = None;
         let mut acc: Vec<Value> = vec![];
-        let mut put = |w: &mut Writer, cur: Option<i64>, acc: &mut Vec<Value>| -> Result<()> {
+        let put = |w: &mut Writer, cur: Option<i64>, acc: &mut Vec<Value>| -> Result<()> {
             if let Some(pb) = cur.and_then(|c| ids.get(&c)) {
                 if !acc.is_empty() {
                     w.add_extra(*pb, "refs", &Value::Array(std::mem::take(acc)))?;
@@ -1751,5 +1780,27 @@ mod tests {
         assert_eq!(b["work"], "otz:תנך/תורה/בראשית");
         assert_eq!(b["authors"], json!(["משה רבנו"]));
         assert_eq!(book_text(&out.to_string_lossy(), b["id"].as_i64().unwrap()).unwrap(), "<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא");
+    }
+
+    #[test]
+    fn an_order_file_orders_its_folder_and_is_not_a_book() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = dir.path().join("ספרים");
+        for c in ["תנך", "משנה", "הלכה"] {
+            std::fs::create_dir_all(books.join(c)).unwrap();
+            std::fs::write(books.join(c).join(format!("ספר {c}.txt")), "<h1>ספר</h1>\nשורה\n").unwrap();
+        }
+        std::fs::write(books.join("משנה").join("א.txt"), "שורה\n").unwrap();
+        std::fs::write(books.join("סדר.txt"), "\u{feff}משנה\nתנך\n").unwrap();
+        std::fs::write(books.join("משנה").join("סדר.txt"), "א\nספר משנה\n").unwrap();
+        let out = dir.path().join("o.okpack");
+        let n = build_from_otzaria(&OtzariaSource { books, metadata: None, work_prefix: "x".into(), source: "t".into(), license: "t".into() }, &out, PackMeta { id: "o".into(), ..Default::default() }).unwrap();
+        assert_eq!(n, 4);
+        let info = open(&out.to_string_lossy()).unwrap();
+        assert!(info["books"].as_array().unwrap().iter().all(|b| b["title"] != "סדר"));
+        let ord = |list: &str, t: &str| info[list].as_array().unwrap().iter().find(|x| x["title"] == t).unwrap()["ord"].as_i64().unwrap();
+        // by the list: משנה, then תנך, then what the list leaves out
+        assert!(ord("cats", "משנה") < ord("cats", "תנך") && ord("cats", "תנך") < ord("cats", "הלכה"));
+        assert!(ord("books", "א") < ord("books", "ספר משנה"));
     }
 }

@@ -190,7 +190,7 @@ test('Otzaria\'s commentaries are put on their books in the engine exactly as th
   const od = mkdtempSync(join(tmpdir(), 'ok-otz-'));
   mkdirSync(join(od, 'links'));
   const links = (tgt, n, type, he) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ path_2: tgt + '.txt', line_index_1: i + 1, line_index_2: i + 2, 'Conection Type': typeof type === 'function' ? type(i) : type, heRef_2: he ? he(i) : '' })));
-  writeFileSync(join(od, 'links', 'רש"י על בראשית_links.json'), links('בראשית', 6, 'commentary', i => `בראשית א, ${'אבגדהו'[i]}`));
+  writeFileSync(join(od, 'links', 'רש״י על בראשית_links.json'), links('בראשית', 6, 'commentary', i => `בראשית א, ${'אבגדהו'[i]}`));
   writeFileSync(join(od, 'links', 'תרגום אונקלוס על בראשית_links.json'), links('בראשית', 5, 'targum'));
   writeFileSync(join(od, 'links', 'תוספות על ברכות_links.json'), links('ברכות', 4, 'commentary', i => `ברכות ${'בגדה'[i]}., א`));
   writeFileSync(join(od, 'links', 'פירוש חדש על הספר_links.json'), links('ספר בלי קשר', 4, i => i ? 'source' : 'other'));
@@ -200,7 +200,7 @@ test('Otzaria\'s commentaries are put on their books in the engine exactly as th
   writeFileSync(join(od, 'links', 'כסף משנה על הלכות שבת_links.json'), links('הלכות שבת', 3, 'commentary'));
   const paths = [
     'ספרייה/תנך/תורה/בראשית.txt', 'ספרייה/אוצריא/תנך/בראשית.txt', 'ספרייה/תנך/תורה/שמות.txt',
-    'ספרייה/שונות/רש"י על בראשית.txt', 'ספרייה/תרגומים/תרגום אונקלוס על בראשית.txt',
+    'ספרייה/שונות/רש״י על בראשית.txt', 'ספרייה/תרגומים/תרגום אונקלוס על בראשית.txt',
     'ספרייה/משנה/סדר זרעים/משנה פאה.txt', 'ספרייה/ירושלמי/ברכות.txt', 'ספרייה/תלמוד בבלי/סדר זרעים/ברכות.txt', 'ספרייה/תוספתא/ברכות.txt',
     'ספרייה/שונות/תוספות על ברכות.txt', 'ספרייה/שונות/ספר בלי קשר.txt', 'ספרייה/שונות/פירוש חדש על הספר.txt', 'ספרייה/שונות/מאמר על ברכות ופאה.txt', 'ספרייה/שונות/חידושי הרשבא.txt',
     'ספרייה/הלכה/משנה תורה/הלכות שבת.txt', 'ספרייה/הלכה/כסף משנה על הלכות שבת.txt',
@@ -223,7 +223,7 @@ test('Otzaria\'s commentaries are put on their books in the engine exactly as th
   }, { paths, od });
   expect(r.pairs).toBe(8);
   expect(r.used).toBe(true);
-  expect(r.otz).toContainEqual(['רש"י על בראשית', 'ספרייה/אוצריא/תנך/בראשית.txt', 'comm', 'רש"י']); // Otzaria's own copy first
+  expect(r.otz).toContainEqual(['רש״י על בראשית', 'ספרייה/אוצריא/תנך/בראשית.txt', 'comm', 'רש״י']); // Otzaria's own copy first
   expect(r.otz).toContainEqual(['חידושי הרשבא', 'ספרייה/תלמוד בבלי/סדר זרעים/ברכות.txt', 'comm', 'חידושי הרשבא']); // a daf: the Talmud
   expect(r.otz).toContainEqual(['פירוש חדש על הספר', 'ספרייה/שונות/ספר בלי קשר.txt', 'comm', 'פירוש חדש על הספר']);
   expect(r.eng).toBe(r.js);
@@ -365,7 +365,7 @@ test('commentaries, translations and editions are put on their base text in the 
   writeFileSync(join(d4, 'בראשית.txt'), verses('בראשית', 3));
   writeFileSync(join(d4, 'כתר', 'בראשית.txt'), verses('בראשית', 3, 'נוסח'));
   writeFileSync(join(d4, 'תרגום אונקלוס על בראשית.txt'), verses('תרגום אונקלוס על בראשית', 2, 'תרגום'));
-  writeFileSync(join(d4, 'רש"י על בראשית.txt'), ['<h1>רש"י על בראשית</h1>', '<h2>פרק א</h2>', '<h3>פסוק א</h3>', 'בראשית ברא', 'המשך', '<h3>פסוקים ב-ג</h3>', 'והארץ',
+  writeFileSync(join(d4, 'רש״י על בראשית.txt'), ['<h1>רש״י על בראשית</h1>', '<h2>פרק א</h2>', '<h3>פסוק א</h3>', 'בראשית ברא', 'המשך', '<h3>פסוקים ב-ג</h3>', 'והארץ',
     '<h2>פרק ב</h2>', '<h3>פסוק ד</h3>', 'אלה תולדות', '<h4>הערה</h4>', 'עוד'].join('\n'));
   writeFileSync(join(d4, 'פירוש אוצריא על בראשית.txt'), ['<h1>פירוש אוצריא על בראשית</h1>', '<h2>פרק א</h2>', 'דיבור ראשון', 'המשך', '<h3>הערה</h3>', 'דיבור שני', '<h2>פרק ב</h2>', 'דיבור שלישי', 'סוף'].join('\n'));
   writeFileSync(join(d4, 'ביצה.txt'), '<h1>ביצה</h1>\n<h2>דף ב.</h2>\nמשנה\nפרק ראשון ביצה\nעוד\n<h2>דף ב:</h2>\nגמרא\nשנייה\n<h2>דף ג.</h2>\nעוד');
@@ -395,7 +395,7 @@ test('commentaries, translations and editions are put on their base text in the 
   }, o4);
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
   rmSync(d4, { recursive: true, force: true }); rmSync(o4, { recursive: true, force: true });
-  expect(r.map(x => x.name).sort()).toEqual(['פירוש אוצריא על בראשית', 'רש"י על בראשית', 'תוספות אוצריא על ביצה', 'תרגום אונקלוס על בראשית']);
+  expect(r.map(x => x.name).sort()).toEqual(['פירוש אוצריא על בראשית', 'רש״י על בראשית', 'תוספות אוצריא על ביצה', 'תרגום אונקלוס על בראשית']);
   for (const x of r) {
     expect(x.eng, x.name).toBe(x.js);
     expect(x.used, x.name).toBe(true);

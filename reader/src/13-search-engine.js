@@ -143,8 +143,9 @@ async function runCorpusSearch(){
   };
   // the fast index (desktop): the books it holds are searched there, only the rest are read here
   let fast = null;
-  if (!isPar && typeof fastSearch === 'function') {
+  if (typeof fastSearch === 'function') {
     fast = await fastSearch(q, list, catSet, testLine, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
+    if (fast && fast.error) { SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!'; return; }
     if (fast) { total = fast.total; list = fast.rest; }
   }
   let nextP = readText(list[0]), lastDraw = performance.now(); SLICE.t = performance.now();

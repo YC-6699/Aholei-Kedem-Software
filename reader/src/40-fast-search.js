@@ -37,33 +37,42 @@ function fastNote(){
   const s = FAST.st; if (!DESK || !s || !s.books) return '';
   return s.pending ? `האינדקס המהיר נבנה ברקע: ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : '';
 }
-/** returns null when the fast index cannot answer (the caller then reads every book), else { total, rest } */
+/** The whole search runs in the engine (crates/okcore/src/rsearch.rs): it answers the matching lines with their
+ *  snippets. Returns null when the index cannot answer (the caller then reads every book), else { total, rest }:
+ *  `rest` = the books the index does not hold, which the page still reads itself. */
 async function fastSearch(q, list, catSet, testLine, MAX, progress){
   const s = FAST.st;
   if (!DESK || !s || !s.ready || !s.ok) return null;
-  const terms = q.terms.filter(t => t.text.trim()).map(t => ({ alts: t.text.split(/\s*\|\s*|\s+או\s+/).map(x => normW(x.trim())).filter(Boolean), suf: !!t.suf }));
-  if (!terms.some(t => t.alts.length && !t.alts.some(a => /[*?]/.test(a)))) return null; // nothing to narrow by
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
-  const inIndex = f => FAST.sent.has(f.path) && !FAST.skip.has(f.path) && !stale.has(f.path);
+  const skip = catSet ? LIB.files.filter(f => f.supported && FAST.sent.has(f.path) && !catSet.has(categoryOf(f))).map(f => f.path) : [];
+  const qq = { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: q.par || '' };
   const stale = new Set();
-  let total = 0, offset = 0, last = performance.now();
+  let total = 0, from = 0, last = performance.now();
   for (;;) {
     let page;
-    try { page = await DESK.call('corpus_search', { terms, offset, limit: 4000 }); } catch(e) { console.warn('corpus_search', e); return total ? { total, rest: list.filter(f => !inIndex(f)) } : null; }
+    try { page = await DESK.call('corpus_find', { q: qq, from, limit: Math.min(2000, MAX - total), skip }); } catch(e) { console.warn('corpus_find', e); return total ? null : null; }
+    if (page.error) { if ($('#sStat')) $('#sStat').textContent = page.error; return { total: 0, rest: [], error: page.error }; }
     for (const k of page.stale || []) stale.add(k);
-    for (const it of page.items) {
-      const f = byPath.get(it.k);
-      if (!f || !f.supported || (catSet && !catSet.has(categoryOf(f)))) continue;
-      if (testLine(f, it.l, it.t, () => it.r)) total++;
+    for (const r of page.results) {
+      const f = byPath.get(r.k); if (!f || !f.supported) continue;
+      fastAddHit(f, r); total++;
       if (total >= MAX) break;
     }
-    offset += page.items.length;
-    if (SRCH.stop || total >= MAX || !page.items.length || offset >= page.total) break;
+    from = page.next;
+    if (SRCH.stop || total >= MAX || page.done) break;
     if (performance.now() - last > 400) { last = performance.now(); progress(total); }
     await maybeYield();
   }
   if (stale.size) setTimeout(fastSync, 500); // changed books: index them again
+  const inIndex = f => FAST.sent.has(f.path) && !FAST.skip.has(f.path) && !stale.has(f.path);
   return { total, rest: list.filter(f => !inIndex(f)) };
+}
+/** one result from the engine, into the page's groups (category → book → lines), as the page's own search adds them */
+function fastAddHit(f, r){
+  const cat = categoryOf(f);
+  if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());
+  const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);
+  g.get(f.id).push({ i: r.l, ref: r.r, snip: r.snip, score: r.score, words: r.words });
 }
 { // keep the index in step with the library
   const as0 = afterScan; afterScan = function(){ const r = as0.apply(this, arguments); setTimeout(fastSync, 4000); return r; };

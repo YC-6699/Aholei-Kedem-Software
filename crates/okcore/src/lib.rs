@@ -13,6 +13,7 @@ pub mod otzlinks;
 pub mod packget;
 pub mod platform;
 pub mod query;
+pub mod rsearch;
 pub mod schema;
 pub mod snippet;
 

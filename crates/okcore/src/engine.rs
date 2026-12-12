@@ -164,6 +164,8 @@ fn mtime_of(m: &std::fs::Metadata) -> i64 {
 impl Engine {
     pub fn open(data_dir: &Path) -> Result<Arc<Engine>> {
         std::fs::create_dir_all(data_dir)?;
+        // updates of book packs that could not take the old pack's place last time (nothing holds them now)
+        crate::okpack::finish_pending(&crate::packget::dir(data_dir));
         let idx_dir = data_dir.join("index");
         // a new index format means a fresh index; the file list is reset with it
         let ver_file = data_dir.join("index.version");

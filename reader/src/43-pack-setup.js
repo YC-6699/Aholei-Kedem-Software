@@ -116,22 +116,30 @@ if (DESK) {
     }
     if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) return { state: 'current', version: v.version };
     if (opts.checkOnly) return { state: 'available', version: man.version, man };
+    if (opts.onStart) opts.onStart(man);
     const tick = opts.onTick;
-    const d = (man.deltas || []).find(x => x.from && (x.from === v.books_hash || x.from === v.version)); // a delta is made from one exact set of books
-    let done = false;
+    // a delta is made from one exact set of books: from our version, or from another version with the same books
+    // (its name says which: "<id>-from-<books_hash>.okdelta")
+    const hash = v.books_hash || '';
+    const d = (man.deltas || []).find(x => x.from && (x.from === hash || x.from === v.version || (hash && (x.from_hash === hash || (x.name || '').includes('-from-' + hash.slice(0, 12))))));
+    let done = false, now = true;
     if (d && d.url && d.sha256) {
       try {
         const tmp = h.path + '.delta', out = h.path + '.new';
         await pksRun(v.id, { url: d.url, sha256: d.sha256, size: d.size, out: tmp, token, swap: true }, tick);
         await DESK.call('pack_apply_delta', { old: h.path, delta: tmp, out });
-        await DESK.call('pack_swap', { target: h.path, new: out });
+        const r = await DESK.call('pack_swap', { target: h.path, new: out });
+        now = !(r && r.now === false);
         done = true;
       } catch(e) { console.warn('pack delta', e); }
     }
     if (!done) {
       if (!fileOk(man.file)) throw new Error('קובץ העדכונים של החבילה אינו שלם');
-      await pksRun(v.id, { ...fileArgs(man.file), out: h.path, token, swap: true }, tick);
+      const J = await pksRun(v.id, { ...fileArgs(man.file), out: h.path, token, swap: true }, tick);
+      now = !J.deferred;
     }
+    // Windows did not let the new file take the place of the open pack: it does so at the next start
+    if (!now) return { state: 'pending', version: man.version };
     PKS.info.delete(h.path); await pksInfo(h);
     return { state: 'updated', version: man.version };
   }
@@ -187,18 +195,37 @@ if (DESK) {
   // ---- every start: check the packs, update them in the background, tell the user when done
   async function pksAutoUpdate(){
     if (PKS.checking || !PACKS.list.length) return;
-    PKS.checking = true; const done = [];
+    PKS.checking = true; const done = [], pending = [], failed = [];
     try {
       const moved = await pksAdopt();
       if (moved.length) { await pksReload(); toast(`הספרייה הועתקה לתוכנה: ${moved.join(', ')}. הקובץ המקורי אינו נחוץ עוד לתוכנה.`, 9000); }
       if (S.packAuto === false) return;
       for (const h of PACKS.list.slice()) {
-        try { const r = await pksUpdate(h, {}); if (r.state === 'updated') done.push((PKS.info.get(h.path) || {}).name || h.name); }
-        catch(e) { console.warn('pack update', h.path, e); }
+        const name = (PKS.info.get(h.path) || {}).name || h.name;
+        try {
+          // the update runs in the background; the user is told it has begun (it may take some minutes)
+          const r = await pksUpdate(h, { onStart: man => toast(`מוריד עדכון לספרייה ${name} (גרסה ${man.version}). אפשר להמשיך לעבוד כרגיל.`, 6000) });
+          pksNote(h, r.state === 'pending' ? { pending: r.version } : null);
+          if (r.state === 'updated') done.push(name);
+          else if (r.state === 'pending') pending.push(name);
+        } catch(e) {
+          // the user is told, quietly, and the reason stays beside the library in "מקומות הספרייה"
+          const msg = String(e.message || e); console.warn('pack update', h.path, e);
+          pksNote(h, { err: msg }); failed.push(name + ': ' + msg);
+        }
       }
     } finally { PKS.checking = false; }
     if (done.length) { await pksReload(); toast(`הספרייה עודכנה: ${done.join(', ')}`, 6000); }
+    if (pending.length) toast(`העדכון של ${pending.join(', ')} הורד, ויושלם בהפעלה הבאה של התוכנה`, 8000);
+    if (failed.length) toast(`עדכון הספרייה לא הצליח. ${failed.join('; ')}`, 10000);
   }
+  /** what happened to the last automatic update of a pack (kept, so it is shown beside the pack) */
+  function pksNote(h, note){
+    const all = JSON.parse(localStorage.getItem('ok-desk-packNote') || '{}');
+    if (note) all[h.path] = Object.assign({ t: Date.now() }, note); else delete all[h.path];
+    localStorage.setItem('ok-desk-packNote', JSON.stringify(all));
+  }
+  const pksNoteOf = h => JSON.parse(localStorage.getItem('ok-desk-packNote') || '{}')[h.path] || null;
   PKS.autoUpdate = pksAutoUpdate; // the tests start it at once
   { const op0 = fxOpened; fxOpened = function(){ const r = op0.apply(this, arguments); setTimeout(pksAutoUpdate, 15000); return r; }; }
 
@@ -217,8 +244,10 @@ if (DESK) {
     // one plain screen: what the library has, what can be added (big tiles), and one button to open it
     const item = (ic, name, meta, acts, cls = '', extra = '') => `<div class="lbitem ${cls}"><span class="lbic">${ICON(ic)}</span><div class="lbname"><b>${name}</b>${meta ? `<small>${meta}</small>` : ''}${extra}</div><div class="lbacts">${acts}</div></div>`;
     const iconBtn = (ic, title, attr) => `<button class="lbbtn" title="${title}" aria-label="${title}" ${attr}>${ICON(ic)}</button>`;
+    const noteHtml = h => { const n = pksNoteOf(h); if (!n) return '';
+      return n.err ? `<div class="lberr pknote">העדכון האחרון לא הצליח: ${esc(n.err)}</div>` : n.pending ? `<div class="lbnote pknote">גרסה ${esc(n.pending)} הורדה, ותיכנס בהפעלה הבאה של התוכנה</div>` : ''; };
     const packItems = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
-      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id))); }).join('')
+      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id)) + noteHtml(h)); }).join('')
       + PACKS.gone.map((p, i) => item('book', esc(DESK.baseName(p)), 'לא נמצא', iconBtn('close', 'הסרה', `data-pkgone2="${i}"`), 'gone')).join('');
     const dirItems = FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
       + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
@@ -257,10 +286,12 @@ if (DESK) {
       try {
         const v = PKS.info.get(h.path) || {};
         const r = await pksUpdate(h, { ask: true, onTick: tickOf(v.id || h.path) });
+        pksNote(h, r.state === 'pending' ? { pending: r.version } : null);
         if (r.state === 'current') toast('הספרייה מעודכנת');
+        else if (r.state === 'pending') toast('העדכון הורד, ויושלם בהפעלה הבאה של התוכנה', 6000);
         else if (r.state === 'updated') { toast('הספרייה עודכנה לגרסה ' + r.version, 5000); if (LIB.ready) await pksReload(); }
         else if (r.state === 'token') toast(r.error || 'בלי מפתח גישה אי אפשר לקבל עדכונים לספרייה הזו', 6000);
-      } catch(e) { toast('העדכון נכשל: ' + (e.message || e), 8000); }
+      } catch(e) { pksNote(h, { err: String(e.message || e) }); toast('העדכון נכשל: ' + (e.message || e), 8000); }
       fxSetup();
     });
     $('#pkAddFile').onclick = async () => {

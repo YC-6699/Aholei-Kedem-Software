@@ -15,7 +15,7 @@ use parking_lot::Mutex;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// The format version written into every pack. A reader refuses a pack with a higher major format.
@@ -420,22 +420,78 @@ fn connect(path: &str) -> Result<Pack> {
 /// can happen in between, and the old file's cached connection is closed first, since Windows
 /// does not rename an open file. A failure leaves the old pack as it was.
 pub fn swap_in(target: &Path, new: &Path) -> Result<()> {
+    // Windows refuses to rename a file that another program holds open (an antivirus scanning the new
+    // file, a backup program…); such a hold is usually short, so the swap is tried again for a while.
+    // The packs' lock is held only during each attempt, so the books stay readable meanwhile.
+    let until = std::time::Instant::now() + SWAP_WAIT;
+    loop {
+        match swap_once(target, new) {
+            Ok(()) => return Ok(()),
+            Err(e) if std::time::Instant::now() >= until => return Err(e),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(400)),
+        }
+    }
+}
+const SWAP_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+fn swap_once(target: &Path, new: &Path) -> Result<()> {
     let mut g = packs().lock();
     g.remove(&target.to_string_lossy().to_string());
     let bak = target.with_extension("okpack.bak");
     let _ = std::fs::remove_file(&bak);
     let had = target.exists();
     if had {
-        std::fs::rename(target, &bak)?;
+        std::fs::rename(target, &bak).map_err(|e| anyhow!("{e} ({})", target.display()))?;
     }
     if let Err(e) = std::fs::rename(new, target) {
         if had {
             let _ = std::fs::rename(&bak, target);
         }
-        return Err(e.into());
+        return Err(anyhow!("{e} ({})", new.display()));
     }
     let _ = std::fs::remove_file(&bak);
     Ok(())
+}
+
+/// The finished update of a pack that could not take the pack's place yet: it waits beside it.
+pub fn pending_of(target: &Path) -> PathBuf {
+    target.with_extension("okpack.next")
+}
+
+/// Like [`swap_in`], but when the pack cannot be replaced now (on Windows: something still holds it
+/// open), the new file waits beside it and [`finish_pending`] puts it in place at the next start.
+/// Returns whether the pack was replaced now.
+pub fn swap_or_defer(target: &Path, new: &Path) -> Result<bool> {
+    if target.extension().and_then(|e| e.to_str()) != Some("okpack") {
+        return swap_in(target, new).map(|_| true); // only a pack waits for the next start
+    }
+    match swap_in(target, new) {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            let p = pending_of(target);
+            if new != p {
+                let _ = std::fs::remove_file(&p);
+                std::fs::rename(new, &p).map_err(|_| e)?;
+            }
+            Ok(false)
+        }
+    }
+}
+
+/// At the start of the program, before anything opens a pack: updates that waited are put in place.
+pub fn finish_pending(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for f in rd.flatten() {
+        let p = f.path();
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
+        let Some(base) = name.strip_suffix(".okpack.next") else { continue };
+        let target = p.with_file_name(format!("{base}.okpack"));
+        if version_info(&p).is_err() {
+            let _ = std::fs::remove_file(&p);
+            continue;
+        }
+        let _ = swap_once(&target, &p);
+    }
 }
 
 fn with_pack<T>(path: &str, f: impl FnOnce(&Pack) -> Result<T>) -> Result<T> {

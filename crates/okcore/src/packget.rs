@@ -73,6 +73,8 @@ struct Job {
     /// running | ok | error | stopped
     state: Mutex<(String, Option<String>)>,
     out: PathBuf,
+    /// the file is ready, but it could not take the old pack's place yet: it will at the next start
+    deferred: AtomicBool,
 }
 
 fn jobs() -> &'static Mutex<HashMap<u64, Arc<Job>>> {
@@ -104,7 +106,7 @@ pub fn start(a: &Value) -> Result<Value> {
 
 /// Runs a job in a background thread below normal priority; its number is returned at once.
 fn spawn(out: PathBuf, total: u64, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
-    let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out });
+    let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out, deferred: false.into() });
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     jobs().lock().insert(id, job.clone());
     std::thread::Builder::new().name("pack-download".into()).spawn(move || {
@@ -171,7 +173,9 @@ fn download(job: &Job, parts: &[(String, u64)], token: Option<&str>, sha: &str, 
             bail!("הקובץ שהורד פגום (החתימה אינה תואמת). נסו שוב מאוחר יותר.");
         }
         if swap || !out.exists() {
-            okpack::swap_in(out, &part)?;
+            if !okpack::swap_or_defer(out, &part)? {
+                job.deferred.store(true, Ordering::Relaxed);
+            }
         } else {
             bail!("כבר קיים קובץ בשם הזה: {}", out.display());
         }
@@ -188,7 +192,7 @@ pub fn status(a: &Value) -> Result<Value> {
     let id = a.get("job").and_then(|v| v.as_u64()).unwrap_or(0);
     let j = jobs().lock().get(&id).cloned().ok_or_else(|| anyhow!("אין הורדה כזו"))?;
     let st = j.state.lock().clone();
-    Ok(json!({ "state": st.0, "error": st.1, "done": j.done.load(Ordering::Relaxed), "total": j.total.load(Ordering::Relaxed), "out": j.out.to_string_lossy() }))
+    Ok(json!({ "state": st.0, "error": st.1, "done": j.done.load(Ordering::Relaxed), "total": j.total.load(Ordering::Relaxed), "out": j.out.to_string_lossy(), "deferred": j.deferred.load(Ordering::Relaxed) }))
 }
 
 pub fn stop(a: &Value) -> Result<Value> {
@@ -268,7 +272,10 @@ fn import(job: &Job, src: &Path, out: &Path) -> Result<()> {
         f.sync_all()?;
         drop(f);
         okpack::version_info(&part).map_err(|_| anyhow!("העותק של החבילה פגום. נסו שוב."))?;
-        okpack::swap_in(out, &part)
+        if !okpack::swap_or_defer(out, &part)? {
+            job.deferred.store(true, Ordering::Relaxed);
+        }
+        Ok(())
     })();
     if r.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -284,7 +291,7 @@ pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
         return Ok(json!(false));
     }
     okpack::forget(&p);
-    for x in [part_of(&p), p.with_extension("okpack.bak"), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
+    for x in [part_of(&p), p.with_extension("okpack.bak"), okpack::pending_of(&p), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
         let _ = std::fs::remove_file(x);
     }
     match std::fs::remove_file(&p) {
@@ -407,6 +414,28 @@ mod tests {
         assert_eq!(s["state"], "ok", "{s}");
         assert_eq!(s["total"], body.len());
         assert_eq!(std::fs::read(&out).unwrap(), body);
+    }
+
+    #[test]
+    fn an_update_that_waited_takes_the_packs_place_at_the_next_start() {
+        let d = tempfile::tempdir().unwrap();
+        let packs = dir(d.path());
+        std::fs::create_dir_all(&packs).unwrap();
+        let target = packs.join("p.okpack");
+        make_pack(&target, "p", "1");
+        // a finished update that could not replace the pack (on Windows: the pack was held open)
+        make_pack(&okpack::pending_of(&target), "p", "2");
+        // and a broken one of another pack, which is only removed
+        std::fs::write(packs.join("q.okpack.next"), b"not a pack").unwrap();
+        let _ = crate::engine::Engine::open(d.path()).unwrap();
+        assert_eq!(okpack::version_info(&target).unwrap()["version"], "2");
+        assert!(!okpack::pending_of(&target).exists());
+        assert!(!packs.join("q.okpack.next").exists() && !packs.join("q.okpack").exists());
+        // when nothing holds the pack, an update takes its place at once
+        let new = packs.join("p.okpack.part");
+        make_pack(&new, "p", "3");
+        assert!(okpack::swap_or_defer(&target, &new).unwrap());
+        assert_eq!(okpack::version_info(&target).unwrap()["version"], "3");
     }
 
     fn make_pack(p: &Path, id: &str, version: &str) {

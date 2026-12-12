@@ -180,3 +180,27 @@ test('a library added while the library is open joins it at once (no restart), a
   // the next tests start from a new installation
   await page.evaluate(() => localStorage.clear());
 });
+
+test('an automatic update that fails says why: a quiet notice, and the reason beside the library', async ({ page }) => {
+  writeManifest(lib.manifest, '1', lib.dl1);
+  await fresh(page, lib.indexUrl);
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+  // a new version whose file is broken (its signature does not match)
+  const m = JSON.parse(readFileSync(lib.manifest, 'utf8'));
+  writeFileSync(lib.manifest, JSON.stringify({ ...m, version: '3', file: { ...m.file, sha256: '0'.repeat(64) } }));
+  await page.evaluate(() => PKS.autoUpdate());
+  await expect(page.locator('#toast')).toContainText('עדכון הספרייה לא הצליח');
+  await expect(page.locator('#toast')).toContainText('פגום');
+  await page.evaluate(() => fxSetup());
+  await expect(page.locator('#pkHave .pknote')).toContainText('העדכון האחרון לא הצליח');
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1');
+  // once an update succeeds, the notice is gone
+  writeManifest(lib.manifest, '1', lib.dl1);
+  await page.evaluate(() => PKS.autoUpdate());
+  await page.evaluate(() => fxSetup());
+  await expect(page.locator('#pkHave .pknote')).toHaveCount(0);
+  await page.evaluate(() => localStorage.clear());
+});

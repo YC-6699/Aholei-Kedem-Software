@@ -141,7 +141,12 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_version" => okpack::version_info(std::path::Path::new(s(a, "path")?))?,
         "pack_sha256" => json!(okpack::sha256_file(std::path::Path::new(s(a, "path")?))?),
         "pack_apply_delta" => {
-            okpack::apply_delta(std::path::Path::new(s(a, "old")?), std::path::Path::new(s(a, "delta")?), std::path::Path::new(s(a, "out")?))?;
+            let delta = std::path::Path::new(s(a, "delta")?);
+            okpack::apply_delta(std::path::Path::new(s(a, "old")?), delta, std::path::Path::new(s(a, "out")?))?;
+            // the downloaded delta is not needed any more (only a file of the program's own folder is deleted)
+            if crate::packget::is_ours(&e.data_dir, delta) {
+                let _ = std::fs::remove_file(delta);
+            }
             okpack::version_info(std::path::Path::new(s(a, "out")?))?
         }
         "net_json" => crate::packget::get_json(a)?,
@@ -153,10 +158,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
         "pack_remove" => crate::packget::remove(&e.data_dir, a)?,
         "pack_is_ours" => json!(crate::packget::is_ours(&e.data_dir, std::path::Path::new(s(a, "path")?))),
-        "pack_swap" => {
-            okpack::swap_in(std::path::Path::new(s(a, "target")?), std::path::Path::new(s(a, "new")?))?;
-            Value::Null
-        }
+        "pack_swap" => json!({ "now": okpack::swap_or_defer(std::path::Path::new(s(a, "target")?), std::path::Path::new(s(a, "new")?))? }),
         "pack_sections" => okpack::sections(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
         "pack_links" => okpack::book_links(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
         "pack_link_pairs" => okpack::link_pairs(s(a, "path")?)?,

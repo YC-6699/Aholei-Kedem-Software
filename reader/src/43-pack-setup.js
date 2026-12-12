@@ -116,6 +116,7 @@ if (DESK) {
     }
     if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) return { state: 'current', version: v.version };
     if (opts.checkOnly) return { state: 'available', version: man.version, man };
+    if (opts.onStart) opts.onStart(man);
     const tick = opts.onTick;
     // a delta is made from one exact set of books: from our version, or from another version with the same books
     // (its name says which: "<id>-from-<books_hash>.okdelta")
@@ -202,7 +203,8 @@ if (DESK) {
       for (const h of PACKS.list.slice()) {
         const name = (PKS.info.get(h.path) || {}).name || h.name;
         try {
-          const r = await pksUpdate(h, {});
+          // the update runs in the background; the user is told it has begun (it may take some minutes)
+          const r = await pksUpdate(h, { onStart: man => toast(`מוריד עדכון לספרייה ${name} (גרסה ${man.version}). אפשר להמשיך לעבוד כרגיל.`, 6000) });
           pksNote(h, r.state === 'pending' ? { pending: r.version } : null);
           if (r.state === 'updated') done.push(name);
           else if (r.state === 'pending') pending.push(name);

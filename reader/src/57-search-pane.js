@@ -56,7 +56,7 @@ function srchRun(){
 searchViewHtml = function(){
   const q = SRCH.q || { mode: 'basic', terms: [{ text: '', pre: true, plene: true, suf: true }], not: '', dist: 5, order: false, notes: false, cats: null };
   if (!q.terms || !q.terms.length) q.terms = [{ text: '', pre: true, plene: true, suf: true }];
-  const cats = catOrder().filter(c => !c.hidden).map(c => c.name);
+  const cats = searchCats().cats;
   const t0 = q.terms[0];
   const chk = (id, on, t, tip) => `<label class="spchk" title="${tip}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}>${t}</label>`;
   const termBox = (t, i) => `<div class="spterm"><input class="stin" data-i="${i}" value="${esc(t.text)}" placeholder="מילה ${i + 1} (חלופות: א | ב)">${i ? `<button class="spx" data-rmt="${i}" title="הסרת המילה">✕</button>` : ''}<div class="spflags"><label title="קידומות"><input type="checkbox" data-f="pre" data-i="${i}" ${t.pre ? 'checked' : ''}>קידומות</label><label title="מלא וחסר"><input type="checkbox" data-f="plene" data-i="${i}" ${t.plene ? 'checked' : ''}>מלא וחסר</label><label title="סיומות"><input type="checkbox" data-f="suf" data-i="${i}" ${t.suf ? 'checked' : ''}>סיומות</label></div></div>`;
@@ -72,7 +72,7 @@ searchViewHtml = function(){
     <details class="spmore" ${S.srchMore ? 'open' : ''}><summary>אפשרויות</summary>
       ${q.mode !== 'par' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
       <div class="spline">${chk('sNotes', q.notes, 'גם בהערות השוליים', '')}</div>
-      <div class="spline"><button class="spsmall" id="sCats">${ICON('library')}מאגרים: ${q.cats ? q.cats.length + ' מתוך ' + cats.length : 'כולם'}</button><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
+      <div class="spline"><button class="spsmall" id="sCats">${ICON('library')}מאגרים: ${(k => k && k < cats.length ? k + ' מתוך ' + cats.length : 'כולם')((q.cats || []).filter(c => cats.includes(c)).length)}</button><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
     </details>
   </div>
   <div class="sphead2"><div id="sStat" class="sstat"></div><button class="spsmall" id="sKwicT" title="תצוגת שורות (קונקורדנציה)">${ICON('list')}</button></div>

@@ -48,6 +48,45 @@ test('the library\'s own order: a book may come before a folder, and a folder ma
   await page.locator('#tree > .tn.dir.cat', { hasText: 'מקרא' }).click();
   const rows = await page.locator('#tree > .kids > .tn').evaluateAll(n => n.map(x => (x.classList.contains('dir') ? 'D:' : 'B:') + x.textContent.replace(/\s*\d+$/, '').trim() + (x.classList.contains('bold') ? '*' : '')));
   expect(rows).toEqual(['B:הקדמה למקרא', 'D:תורה*']);
+  // the search's sections are the library's own (the pack's top categories), not a fixed list
+  expect(await page.evaluate(() => searchCats().cats)).toEqual(['מקרא']);
+  // the old fixed list of sections shows nowhere beside it: not in the sections manager (only the user's own folders'
+  // sections are arranged there), not in the search form's count, and a choice saved with old names searches everything
+  await page.evaluate(() => openCatManager());
+  expect(await page.locator('#panel table.links tr').count()).toBe(0);
+  expect(await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'א' }], cats: ['קבלה וחסידות'] }; return searchViewHtml(); })).toContain('מאגרים: כולם');
+});
+
+test('the books of the user\'s own folders go into the library\'s own sections, as one folder inside them', async ({ page }) => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'ok-own-'));
+  mkdirSync(join(dir, 'נביאים'), { recursive: true }); mkdirSync(join(dir, 'קבלה'), { recursive: true });
+  writeFileSync(join(dir, 'נביאים', 'יונה.txt'), 'פרק א\nויהי דבר ה׳ אל יונה\n');
+  writeFileSync(join(dir, 'קבלה', 'קונטרס.txt'), 'פרק א\nדברי קבלה\n');
+  const answers = [lib.orderedPack, dir];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(1);
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 4);
+  // the old fixed section of a prophet's book ("מקרא") is the library's מקרא; "קבלה וחסידות" has no section in this library, so it stays
+  expect(await page.evaluate(() => LIB.files.filter(f => f.supported && !f.pack).map(f => f.title + ':' + categoryOf(f)).sort())).toEqual(['יונה:מקרא', 'קונטרס:קבלה וחסידות']);
+  await page.evaluate(() => { S.treeMode = 'cat'; drawTree(); });
+  const top = await page.locator('#tree > .tn.dir.cat').allInnerTexts();
+  expect(top.map(t => t.replace(/\s*\d+$/, '').trim())).toEqual(['מקרא', 'קבלה וחסידות']);
+  await page.locator('#tree > .tn.dir.cat', { hasText: 'מקרא' }).click();
+  const rows = await page.locator('#tree > .kids > .tn').evaluateAll(n => n.map(x => x.textContent.replace(/\s*\d+$/, '').trim()));
+  expect(rows).toEqual(['הקדמה למקרא', 'תורה', 'מהתיקיות שלך']);
+  // the same in the list's steps and in the place of the book
+  expect(await page.evaluate(() => libKids(PACKS.root + '/מקרא').dirs.map(d => d.label))).toEqual(['תורה', 'מהתיקיות שלך']);
+  expect(await page.evaluate(() => libTrail(LIB.files.find(f => f.title === 'יונה')).map(s => s.label))).toEqual(['מקרא', 'מהתיקיות שלך']);
+  // the engine forgets the folder (the next tests start from a new installation)
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
 });
 
 test('the same book in two packs is shown from the pack with the higher priority', async ({ page }) => {

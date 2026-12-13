@@ -45,8 +45,8 @@ function renderSection(id){
   const list = LIB.files.filter(f => f.supported && homeSectionOf(f) === id);
   const groupOf = id === 'machon' ? (f => f.dirs.slice(1).join(' › ') || 'מכון תורת הגאונים') : categoryOf;
   const byCat = new Map(); for (const f of list) { const c = groupOf(f); if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(f); }
-  const order = catOrder().map(c => c.name);
-  const cats = [...byCat.keys()].sort((a, b) => id === 'machon' ? a.localeCompare(b, 'he') : order.indexOf(a) - order.indexOf(b));
+  const order = searchCats().cats;
+  const cats = [...byCat.keys()].sort((a, b) => id === 'machon' ? a.localeCompare(b, 'he') : (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
   const draw = q => {
     const nq = norm(q || '');
     $('#secBody').innerHTML = cats.map(c => {

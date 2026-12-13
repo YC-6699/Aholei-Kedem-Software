@@ -98,7 +98,10 @@ function renderLibX(){
   markTree(); setTimeout(syncTab, 0);
   const p = parseHash(); LX.key = p.lk || '';
   const n = homeCounts();
-  const chrono = HOME_SECTIONS.filter(s => !s.topic && n[s.id]), topic = HOME_SECTIONS.filter(s => s.topic && n[s.id]);
+  // "by subject" is the old fixed list of subjects; with book packs the library's own sections (just below, in the
+  // library's own names and order) are the subjects, so the old list is not shown beside them
+  const packs = LIB.files.some(f => f.pack);
+  const chrono = HOME_SECTIONS.filter(s => !s.topic && n[s.id]), topic = packs ? [] : HOME_SECTIONS.filter(s => s.topic && n[s.id]);
   const tile = s => `<button class="lxsec" data-sec="${s.id}"><b>${esc(s.name)}</b><small>${(n[s.id] || 0).toLocaleString()} ספרים</small></button>`;
   $('#view').innerHTML = `<div class="lx">
     <div class="lxhead"><h2>הספרייה</h2><label class="lxq">${ICON('search')}<input id="lxq" placeholder="סינון לפי שם ספר או מחבר" autocomplete="off"></label></div>

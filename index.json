@@ -5,7 +5,7 @@
       "name": "אוצריא",
       "kind": "open",
       "about": "ספריית אוצריא המלאה, עם הקישורים, הנוסחים ואינדקס חיפוש מוכן.",
-      "manifest": "https://raw.githubusercontent.com/YC-6699/Aholei-Kedem-Software/library/otzaria/manifest.json",
+      "manifest": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/otzaria/manifest.json",
       "size": 0
     },
     {
@@ -13,7 +13,7 @@
       "name": "ספרים שאינם באוצריא",
       "kind": "extra",
       "about": "ספרים נוספים מאת יאיר דניאל (Otzarya-Unofficial-Books). ההורדה על אחריות המשתמש.",
-      "manifest": "https://raw.githubusercontent.com/YC-6699/Aholei-Kedem-Software/library/extra/manifest.json",
+      "manifest": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/extra/manifest.json",
       "size": 0
     }
   ]

@@ -6,7 +6,10 @@
    הסדר וההסתרה בהגדרות (ספרייה ← ספרי יסוד).
    ===================================================================== */
 const BASE_ALL = [['tanakh', 'מקרא'], ['משנה', 'משנה'], ['בבלי', 'תלמוד בבלי'], ['ירושלמי', 'תלמוד ירושלמי'], ['תוספתא', 'תוספתא'], ['rambam', 'משנה תורה'], ['tur', 'טור'], ['sa', 'שלחן ערוך']];
-const BASE_DEEP = new Set(['rambam', 'tur', 'sa']); // down to the halacha / seif
+const BASE_DEEP = new Set(['tur', 'sa']); // always down to the seif
+const BASE_NOSUB = new Set(['בבלי', 'ירושלמי']); // the Talmud: by daf / chapter only
+if (S.chzRambam == null) S.chzRambam = false;
+const baseSubOn = c => BASE_DEEP.has(c) || (c === 'rambam' ? S.chzRambam : !BASE_NOSUB.has(c) && S.chzVerse);
 const BASE_PARTS = ['אורח חיים', 'יורה דעה', 'אבן העזר', 'חושן משפט'];
 const RAMBAM_BOOKS = ['ספר המדע', 'ספר אהבה', 'ספר זמנים', 'ספר נשים', 'ספר קדושה', 'ספר הפלאה', 'ספר זרעים', 'ספר עבודה', 'ספר הקרבנות', 'ספר טהרה', 'ספר נזיקין', 'ספר קנין', 'ספר משפטים', 'ספר שופטים'];
 if (!Array.isArray(S.baseOrder)) S.baseOrder = BASE_ALL.map(x => x[0]);
@@ -37,6 +40,10 @@ function baseBooks(c){
   }
   return [...seen.values()].sort((a, b) => (RAMBAM_BOOKS.indexOf(a.grp) + 1 || 99) - (RAMBAM_BOOKS.indexOf(b.grp) + 1 || 99) || a.ord - b.ord || a.nm.localeCompare(b.nm, 'he'));
 }
+{
+  const bb0 = baseBooks, C = { files: null, m: new Map() };
+  baseBooks = function(c){ if (C.files !== LIB.files) { C.files = LIB.files; C.m.clear(); } if (!C.m.has(c)) C.m.set(c, bb0(c)); return C.m.get(c); };
+}
 function baseOfFile(f){
   if (!f) return null;
   const t = f.target != null ? LIB.files[f.target] : f;
@@ -57,11 +64,13 @@ function basePanel(){
   BSP.corp = avail.some(a => a[0] === curC) ? curC : avail.some(a => a[0] === last.corp) ? last.corp : avail[0][0];
   BSP.book = null; BSP.unit = null; BSP.par = false;
   const p = document.createElement('div'); p.id = 'bsp'; p.className = 'bsp'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'ספרי יסוד');
-  p.innerHTML = `<div class="bsptabs" role="tablist">${avail.map(([c, n]) => `<button role="tab" data-corp="${c}">${n}</button>`).join('')}<span class="grow"></span><button class="bspx" title="סגירה (Esc)">${ICON('close')}</button></div><div class="bspbody" id="bspBody"></div>`;
+  p.innerHTML = `<div class="bsptabs"><div class="bspfind">${ICON('search')}<input id="bspQ" placeholder="איתור בספרי יסוד" autocomplete="off" title="למשל: שבת לא, ברכות ב א, הלכות תשובה ג, אורח חיים שכח"></div><div class="bsptl" role="tablist">${avail.map(([c, n]) => `<button role="tab" data-corp="${c}">${n}</button>`).join('')}</div><div class="bspend"><button class="bspx" title="סגירה (Esc)">${ICON('close')}</button></div></div><div class="bspbody" id="bspBody"></div>`;
   document.body.appendChild(p);
   $('#tbBase').classList.add('on');
   $('.bspx', p).onclick = basePanelClose;
-  $$('[data-corp]', p).forEach(x => x.onclick = () => { BSP.corp = x.dataset.corp; BSP.book = null; BSP.grp = null; BSP.unit = null; BSP.par = false; baseDraw(); });
+  $('#bspQ').oninput = () => baseFind();
+  $('#bspQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const r = $('#bspBody .bspres button'); if (r) r.click(); } };
+  $$('[data-corp]', p).forEach(x => x.onclick = () => { $('#bspQ').value = ''; BSP.corp = x.dataset.corp; BSP.book = null; BSP.grp = null; BSP.unit = null; BSP.par = false; baseDraw(); });
   baseDraw();
 }
 openNavigator = basePanel;
@@ -94,7 +103,8 @@ async function baseDraw(){
   const curF = ST.bookId != null ? LIB.files[ST.bookId] : null;
   const curT = curF && (curF.target != null ? LIB.files[curF.target] : curF);
   const last = S.baseLast || {};
-  if (!BSP.book || !books.includes(BSP.book)) BSP.book = books.find(x => curT && x.f.id === curT.id) || (last.corp === BSP.corp && books.find(x => x.f.path === last.book)) || books.find(x => x.grp === (BSP.grp || groups[0])) || books[0];
+  BSP.book = BSP.book && books.find(x => x.f.id === BSP.book.f.id);
+  if (!BSP.book) BSP.book = books.find(x => curT && x.f.id === curT.id) || (last.corp === BSP.corp && books.find(x => x.f.path === last.book)) || books.find(x => x.grp === (BSP.grp || groups[0])) || books[0];
   BSP.grp = BSP.book.grp;
   S.baseLast = { corp: BSP.corp, book: BSP.book.f.path }; save();
   const deep = BASE_DEEP.has(BSP.corp), isDaf = BSP.corp === 'בבלי';
@@ -106,14 +116,14 @@ async function baseDraw(){
     <div class="bsprow bspbooks">${books.filter(x => x.grp === BSP.grp).map(x => `<button data-bk="${x.f.id}" class="${x === BSP.book ? 'on' : ''}">${esc(x.nm)}</button>`).join('')}</div>
     <div class="bsphead"><b>${esc(BSP.book.nm)}</b><span class="grow"></span>
       ${isTorah ? `<span class="bspseg"><button data-par="0" class="${BSP.par ? '' : 'on'}">פרקים</button><button data-par="1" class="${BSP.par ? 'on' : ''}">פרשיות</button></span>` : ''}
-      ${deep ? '' : `<label class="bspchk"><input type="checkbox" id="bspV" ${S.chzVerse ? 'checked' : ''}> בחירה גם לפי ${subWord}</label>`}
+      ${deep || BASE_NOSUB.has(BSP.corp) ? '' : `<label class="bspchk"><input type="checkbox" id="bspV" ${(BSP.corp === 'rambam' ? S.chzRambam : S.chzVerse) ? 'checked' : ''}> בחירה גם לפי ${subWord}</label>`}
       <button class="bspopen" id="bspOpen">פתיחת הספר</button></div>
     <div id="bspU" class="bspgrid"><div class="bspload">טוען…</div></div>
     <div id="bspSub"></div>`;
   $$('#bspBody [data-grp]').forEach(x => x.onclick = () => { BSP.grp = x.dataset.grp; BSP.book = books.find(y => y.grp === BSP.grp); BSP.unit = null; baseDraw(); });
   $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => y.f.id === +x.dataset.bk); BSP.unit = null; BSP.par = false; baseDraw(); });
   $$('#bspBody [data-par]').forEach(x => x.onclick = () => { BSP.par = x.dataset.par === '1'; baseDraw(); });
-  if ($('#bspV')) $('#bspV').onchange = e => { S.chzVerse = e.target.checked; save(); BSP.unit = null; $('#bspSub').innerHTML = ''; baseUnitsMark(); };
+  if ($('#bspV')) $('#bspV').onchange = e => { if (BSP.corp === 'rambam') S.chzRambam = e.target.checked; else S.chzVerse = e.target.checked; save(); BSP.unit = null; $('#bspSub').innerHTML = ''; baseUnitsMark(); };
   const f = BSP.book.f;
   $('#bspOpen').onclick = () => baseOpen({ p: f.path });
   if (BSP.par) {
@@ -139,14 +149,13 @@ async function baseDraw(){
     x.onclick = () => baseUnit(+x.dataset.u);
     x.ondblclick = () => baseOpen({ p: f.path, u: +x.dataset.u });
   });
-  if (deep && curU >= 0) baseUnit(curU, true);
+  if (BASE_DEEP.has(BSP.corp) && curU >= 0) baseUnit(curU, true);
 }
 function baseUnitsMark(){ $$('#bspU [data-u]').forEach(x => x.classList.toggle('on', +x.dataset.u === BSP.unit)); }
 // a unit was chosen: open it, or (in the codes, or when asked) show its halachot / seifim / verses
 function baseUnit(ui, quiet){
   const f = BSP.book.f, b = BSP.b; if (!b) return;
-  const deep = BASE_DEEP.has(BSP.corp);
-  if (!deep && !S.chzVerse) { baseOpen({ p: f.path, u: ui }); return; }
+  if (!baseSubOn(BSP.corp)) { baseOpen({ p: f.path, u: ui }); return; }
   const u = b.units[ui];
   // the second level: headings inside the unit (סעיף א …), or else its lines (each line is a halacha / seif / verse)
   const subs = [];
@@ -163,6 +172,47 @@ function baseUnit(ui, quiet){
   $$('#bspSub [data-n]').forEach(x => x.onclick = () => { const it = items.find(y => y.n === +x.dataset.n); baseOpen({ p: f.path, u: ui, k: it.k }); });
 }
 function baseOpen(params){ basePanelClose(); openBook(params); }
+
+/* ---------- איתור בספרי יסוד: a name, and optionally a chapter / daf (and amud) / siman ---------- */
+function baseNumParse(w){
+  w = String(w || '').replace(/[׳״'"]/g, '');
+  if (/^\d+$/.test(w)) return +w;
+  if (/^[א-ת]{1,4}$/.test(w)) { const v = gem(w); return v > 0 ? v : null; }
+  return null;
+}
+function baseFind(){
+  const q = ($('#bspQ').value || '').trim(), body = $('#bspBody'); if (!body) return;
+  if (!q) { baseDraw(); return; }
+  // "שבת לא:" = daf 31 amud b; "שבת לא." = amud a
+  const words = q.replace(/:/g, ' ב ').replace(/\./g, ' א ').replace(/,/g, ' ').split(/\s+/).filter(Boolean);
+  const nums = [];
+  while (words.length > 1 && nums.length < 2) { const n = baseNumParse(words[words.length - 1]); if (n == null) break; nums.unshift(n); words.pop(); }
+  const name = norm(words.join(' ').replace(/^(מסכת|מסכתא|ספר)\s+/, ''));
+  const avail = baseList().filter(([c]) => !S.baseHide.includes(c));
+  const res = [];
+  for (const [c, cn] of avail) for (const bk of baseBooks(c)) {
+    const nm = norm(bk.nm), nm2 = norm(String(bk.nm).replace(/^הלכות\s+/, ''));
+    const hit = nm === name || nm2 === name ? 2 : nm.startsWith(name) || nm2.startsWith(name) ? 1 : nm.includes(name) ? 0 : -1;
+    if (hit >= 0) res.push({ c, cn, bk, hit });
+  }
+  res.sort((a, b) => b.hit - a.hit);
+  const top = res.slice(0, 40);
+  const unitWord = c => c === 'בבלי' ? 'דף' : c === 'tur' || c === 'sa' ? 'סימן' : 'פרק';
+  const place = c => !nums.length ? '' : c === 'בבלי' ? ` ${unitWord(c)} ${heb(nums[0])}${nums[1] === 2 ? ' ע״ב' : nums[1] === 1 ? ' ע״א' : ''}` : ` ${unitWord(c)} ${heb(nums[0])}${nums[1] ? ', ' + heb(nums[1]) : ''}`;
+  body.innerHTML = top.length ? `<div class="bspres">${top.map((r, i) => `<button data-r="${i}"><small>${esc(r.cn)}</small><b>${esc(r.bk.nm)}</b><span>${esc(place(r.c))}</span></button>`).join('')}</div>` : '<div class="bspload">לא נמצא ספר יסוד בשם הזה</div>';
+  $$('#bspBody [data-r]').forEach(x => x.onclick = async () => {
+    const r = top[+x.dataset.r];
+    if (!nums.length) { $('#bspQ').value = ''; BSP.corp = r.c; BSP.book = r.bk; BSP.grp = r.bk.grp; BSP.unit = null; BSP.par = false; baseDraw(); return; }
+    const b = await loadBook(r.bk.f.id);
+    const want = r.c === 'בבלי' ? nums[0] * 2 + (nums[1] === 2 ? 1 : 0) : nums[0];
+    let ui = b.units.findIndex(u => numOf(u) === want);
+    if (ui < 0) { toast('לא נמצא ' + unitWord(r.c) + ' ' + heb(nums[0]) + ' ב' + r.bk.nm); return; }
+    let k = null;
+    if (nums[1] && r.c !== 'בבלי') { const u = b.units[ui]; const e = unitLineIdx(b, u).map(i => b.E[i]).find(e => (b.depth >= 2 && e.addr && e.addr[1] === nums[1]) || e.ord === nums[1]); if (e) k = lineKey(b, e); }
+    baseOpen({ p: r.bk.f.path, u: ui, k });
+  });
+}
+
 
 /* ---------- the settings: which base texts, and in what order ---------- */
 {

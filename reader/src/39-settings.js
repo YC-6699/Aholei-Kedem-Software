@@ -117,7 +117,6 @@ function setSections(){
       { name: 'כללי', rows: [
         sw('sync', 'גלילת המפרשים עם הפסוק', ''),
         sw('flow', 'טקסט רציף', 'הפסוקים ברצף, כמו בספר'),
-        sw('vtools', 'כפתורים ליד פסוק מסומן', ''),
       ] },
     ] },
     { id: 'lib', name: 'ספרייה', icon: 'library', groups: [

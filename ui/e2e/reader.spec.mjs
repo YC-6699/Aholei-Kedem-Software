@@ -315,6 +315,14 @@ test('the selection menu: copy with the source, a highlight in colour, a bookmar
   await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x, clientY: y })), r);
   await expect(page.locator('#ctx.ctx2')).toBeVisible();
   await expect(page.locator('#ctx.ctx2 [data-a="copysrc"]')).toBeVisible();
+  // the searches are a sub-menu that opens on the hover; there is no "copy to Word" and no "read aloud"
+  await page.locator('#ctx.ctx2 [data-g="search"]').hover();
+  await expect(page.locator('#ctxSub [data-a="parsrch"]')).toBeVisible();
+  await page.locator('#ctx.ctx2 [data-g="dict"]').hover();
+  await expect(page.locator('#ctxSub [data-a="ja"]')).toBeVisible();
+  await expect(page.locator('#ctx [data-a="copyword"], #ctx [data-a="speak"]')).toHaveCount(0);
+  // the text has niqqud and the default copy keeps it: the menu offers the copy without it
+  await expect(page.locator('#ctx.ctx2 [data-a="copyalt"]')).toContainText('בלי ניקוד');
   // the text and its source, in the chosen form
   const cite = await page.evaluate(() => citeJoin(selCopyText(K5.lastSi), selCite(K5.lastSi)));
   expect(cite).toContain('תֹהוּ וָבֹהוּ');
@@ -389,6 +397,68 @@ test('the page is light: PDF.js is loaded only when a PDF is shown, and then wor
     return doc.numPages + ':' + tc.items.map(i => i.str).join('');
   });
   expect(text).toBe('1:Hello pages');
+});
+
+test('tabs: "+" always opens a tab; each tab has its own back and forward, grey when there is nowhere to go', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  // close every tab, then the last one too: "+" still opens a new tab, and only one
+  while (await page.locator('#tabs [data-close]').count() > 1) await page.locator('#tabs [data-close] svg').first().click();
+  await page.locator('#tabs [data-close] svg').first().click();
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(1);
+  await page.locator('#tabAdd').click();
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(2);
+  await page.locator('#tabAdd').click();
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(3);
+  // a new tab: nowhere to go back to
+  await expect(page.locator('#nvBack')).toBeDisabled();
+  await expect(page.locator('#nvFwd')).toBeDisabled();
+  const gen = await page.evaluate(() => LIB.files.find(f => f.title === 'בראשית').path);
+  await page.evaluate(p => go({ p, u: 0 }), gen);
+  await page.waitForFunction(() => ST.bookId != null);
+  await expect(page.locator('#nvBack')).toBeEnabled();
+  await page.evaluate(p => go({ p, u: 1 }), gen);
+  await page.waitForFunction(() => ST.unit === 1);
+  // another tab with a book of its own: its back is grey, it never leads into the first tab's pages
+  await page.evaluate(() => openInNewTab({ p: LIB.files.find(f => f.title === 'קונטרס הבדיקה').path }));
+  await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'קונטרס הבדיקה');
+  await expect(page.locator('#nvBack')).toBeDisabled();
+  // back in the first tab: chapter 2 → chapter 1 → the home page; then forward again
+  await page.locator('#tabs .tab[data-t="2"]').click();
+  await page.waitForFunction(() => ST.unit === 1);
+  await page.locator('#nvBack').click();
+  await page.waitForFunction(() => ST.bookId != null && ST.unit === 0);
+  await page.locator('#nvBack').click();
+  await page.waitForFunction(() => ST.bookId == null);
+  await expect(page.locator('#nvBack')).toBeDisabled();
+  await expect(page.locator('#nvFwd')).toBeEnabled();
+  await page.locator('#nvFwd').click();
+  await page.waitForFunction(() => ST.bookId != null && ST.unit === 0);
+});
+
+test('the book menu "…" opens also after moving to another chapter; a click on a verse adds no buttons', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  await page.evaluate(() => go({ p: LIB.files.find(f => f.title === 'בראשית').path, u: 0 }));
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  await page.evaluate(() => stepUnit(1));
+  await page.waitForFunction(() => ST.unit === 1);
+  await page.locator('#nvTools #bMore5').click();
+  await expect(page.locator('#nvTools #barMore')).toBeVisible();
+  await page.mouse.click(5, 300);
+  await page.locator('#content [data-i]').first().click();
+  await expect(page.locator('.vtools')).toHaveCount(0);
+});
+
+test('ספרי יסוד: finding a book and a chapter by typing', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  await page.locator('#tbBase').click();
+  await page.locator('#bspQ').fill('בראשית ב');
+  await expect(page.locator('#bsp .bspres button').first()).toContainText('בראשית');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'בראשית' && ST.unit === 1);
+  await expect(page.locator('.bsp')).toBeHidden();
 });
 
 test('the inbox folder: a new book put in it joins the library by itself (the engine signs the folder in one call)', async ({ page }) => {

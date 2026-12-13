@@ -2,7 +2,6 @@
 // Each view marks the searched words and supports next / previous.
 
 import { call, readBytes, readFile } from './api.js';
-import { markDom, matcher, rawTerms } from './he.js';
 
 let pdfMod = null, viewerMod = null;
 async function pdfjs() {
@@ -38,6 +37,39 @@ async function pdfSource(pdfjsLib, path) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+/** wraps the found words inside an element in <mark class="hit">; returns the marks. Which words, and where, the
+    engine says (snippet.rs, mark_ranges: the same Hebrew rules as the index); the window only draws them */
+async function markDom(root, search) {
+  const hl = search.highlight || {};
+  if (!(hl.words?.length || hl.wild?.length)) return [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement && /^(SCRIPT|STYLE|MARK)$/.test(n.parentElement.tagName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  while (walker.nextNode()) if (walker.currentNode.nodeValue.trim()) nodes.push(walker.currentNode);
+  if (!nodes.length) return [];
+  const ranges = await call('mark_ranges', { texts: nodes.map((n) => n.nodeValue), highlight: { words: hl.words || [], wild: hl.wild || [] }, prefixes: search.prefixes !== false });
+  const marks = [];
+  nodes.forEach((n, k) => {
+    const r = ranges[k];
+    if (!r || !r.length) return;
+    const text = n.nodeValue, frag = document.createDocumentFragment();
+    let p = 0;
+    for (let i = 0; i < r.length; i += 2) {
+      if (r[i] > p) frag.appendChild(document.createTextNode(text.slice(p, r[i])));
+      const m = document.createElement('mark');
+      m.className = 'hit';
+      m.textContent = text.slice(r[i], r[i + 1]);
+      frag.appendChild(m);
+      marks.push(m);
+      p = r[i + 1];
+    }
+    if (p < text.length) frag.appendChild(document.createTextNode(text.slice(p)));
+    n.parentNode.replaceChild(frag, n);
+  });
+  return marks;
+}
+
 /** a controller over a list of <mark> elements */
 function markNav(marks, onChange) {
   let i = -1;
@@ -57,7 +89,6 @@ export async function showPreview(body, hit, search, onCount) {
   const token = {};
   current = { destroy() {}, next() {}, prev() {}, token };
   const ext = (hit.ext || '').toLowerCase();
-  const match = matcher(search.highlight, search.prefixes);
   const stale = () => current?.token !== token;
   body.innerHTML = '<div class="pv-loading">טוען…</div>';
   try {
@@ -66,7 +97,7 @@ export async function showPreview(body, hit, search, onCount) {
     } else if (ext === 'docx') {
       const buf = await readFile(hit.path);
       if (stale()) return;
-      if (!buf) return showText(body, hit, match, onCount, stale, 'המסמך גדול מאוד – מוצג הטקסט שלו');
+      if (!buf) return showText(body, hit, search, onCount, stale, 'המסמך גדול מאוד – מוצג הטקסט שלו');
       const { renderAsync } = await import('docx-preview');
       body.innerHTML = '<div class="docx-host" dir="rtl"></div>';
       const host = body.firstChild;
@@ -75,21 +106,23 @@ export async function showPreview(body, hit, search, onCount) {
       } catch (err) {
         // a document the viewer cannot draw: show its text instead
         if (stale()) return;
-        return showText(body, hit, match, onCount, stale, 'לא ניתן להציג את עיצוב המסמך – מוצג הטקסט שלו');
+        return showText(body, hit, search, onCount, stale, 'לא ניתן להציג את עיצוב המסמך – מוצג הטקסט שלו');
       }
       if (stale()) return;
-      const nav = markNav(markDom(host, match), onCount);
+      const marks = await markDom(host, search);
+      if (stale()) return;
+      const nav = markNav(marks, onCount);
       Object.assign(current, nav);
       nav.first();
     } else {
-      await showText(body, hit, match, onCount, stale);
+      await showText(body, hit, search, onCount, stale);
     }
   } catch (e) {
     if (!stale()) body.innerHTML = `<div class="pv-note err">לא ניתן להציג את הקובץ: ${esc(e.message || e)}</div>`;
   }
 }
 
-async function showText(body, hit, match, onCount, stale, note) {
+async function showText(body, hit, search, onCount, stale, note) {
   const text = await call('text', { path: hit.path });
   if (stale()) return;
   const shown = text.length > 3_000_000 ? text.slice(0, 3_000_000) : text;
@@ -105,7 +138,9 @@ async function showText(body, hit, match, onCount, stale, note) {
     frag.appendChild(el);
   }
   host.appendChild(frag);
-  const nav = markNav(markDom(host, match), onCount);
+  const marks = await markDom(host, search);
+  if (stale()) return;
+  const nav = markNav(marks, onCount);
   Object.assign(current, nav);
   nav.first();
   if (note) body.insertAdjacentHTML('afterbegin', `<div class="pv-note">${esc(note)}</div>`);
@@ -130,7 +165,7 @@ async function showPdf(body, hit, search, onCount, stale) {
   viewer.setDocument(doc);
   linkService.setDocument(doc, null);
   eventBus.on('pagesinit', () => { viewer.currentScaleValue = 'page-width'; });
-  const terms = rawTerms(search.q);
+  const terms = search.highlight?.raw || [];   // the query's plain words, from the engine
   let total = 0;
   const base = { caseSensitive: false, entireWord: false, highlightAll: true, matchDiacritics: false, query: terms };
   eventBus.on('updatefindmatchescount', ({ matchesCount }) => { total = matchesCount.total; onCount(matchesCount.current, matchesCount.total); });

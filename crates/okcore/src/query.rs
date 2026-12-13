@@ -8,7 +8,7 @@
 //! AND / OR / NOT may also be written וגם / או / ללא when they stand between other words.
 
 use crate::hebrew;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
@@ -314,11 +314,48 @@ pub fn apply_near(node: Node, n: u32) -> Node {
     }
 }
 
-/// What to highlight in results and previews.
-#[derive(Debug, Clone, Serialize, Default)]
+/// What to highlight in results and previews. `raw`: the query's plain words as typed (operators, excluded
+/// words, brackets and quotes taken out), for the PDF viewer, which looks for them in a page's own text.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Highlight {
     pub words: Vec<String>,
     pub wild: Vec<String>,
+    #[serde(default)]
+    pub raw: Vec<String>,
+}
+
+/// The query's plain words as typed (the search window's rawTerms, he.js, before it moved here).
+pub fn raw_terms(q: &str) -> Vec<String> {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    static R: OnceLock<[Regex; 5]> = OnceLock::new();
+    let sp = r"[[\s\x{FEFF}]--\x{85}]";
+    let r = R.get_or_init(|| {
+        [
+            Regex::new(r"(?i-u:\b)(?i:AND|OR|NOT|NEAR/?[0-9]*|W/[0-9]+)(?-u:\b)").unwrap(),
+            Regex::new(&format!(r"(^|{sp})(?:וגם|או|ללא|בלי)({sp})")).unwrap(),
+            Regex::new(&format!(r"(^|{sp})-[^\s\x{{FEFF}}]+")).unwrap(),
+            Regex::new(r"[()|&!~*]").unwrap(),
+            Regex::new(&format!(r#"(^|{sp})["״“”]|["״“”]({sp}|$)"#)).unwrap(),
+        ]
+    });
+    let mut s = r[0].replace_all(q, " ").into_owned();
+    // JavaScript's (?=\s) does not take the space: here it is put back, and the next word is tried again
+    loop {
+        let t = r[1].replace_all(&s, " $2").into_owned();
+        if t == s {
+            break;
+        }
+        s = t;
+    }
+    let s = r[2].replace_all(&s, " ");
+    let s = r[3].replace_all(&s, " ");
+    let s = r[4].replace_all(&s, " ");
+    s.split(|c: char| crate::hebnum::js_space(c))
+        .map(|w| w.trim_end_matches(|c: char| c.is_ascii_digit()).trim_matches(|c: char| crate::hebnum::js_space(c)))
+        .filter(|w| w.chars().count() > 1)
+        .map(String::from)
+        .collect()
 }
 
 pub fn highlight_terms(n: &Node) -> Highlight {

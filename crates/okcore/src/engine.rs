@@ -768,7 +768,8 @@ impl Engine {
         if let Some(n) = o.near {
             node = query::apply_near(node, n);
         }
-        let hl = query::highlight_terms(&node);
+        let mut hl = query::highlight_terms(&node);
+        hl.raw = query::raw_terms(&o.q);
         let content = if o.names_only { None } else { self.field_query(&node, prefixes, false) };
         let Some(name_q) = self.field_query(&node, prefixes, true) else { return empty(None) };
         let mut main: Vec<(Occur, Box<dyn Query>)> = vec![(Occur::Should, Box::new(BoostQuery::new(name_q, 2.0)))];

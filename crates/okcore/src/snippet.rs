@@ -30,6 +30,47 @@ pub fn token_matches(tok: &str, h: &Highlight, prefixes: bool) -> bool {
     false
 }
 
+/// Where the search window's preview marks the found words: for each text (a text node of the preview),
+/// the found words as `[from, to, from, to, …]`, counted in UTF-16 units as the window counts them.
+/// `{texts, highlight: {words, wild}, prefixes}`. (The window's own copy of the Hebrew rules, he.js, is gone.)
+pub fn mark_ranges(a: &serde_json::Value) -> anyhow::Result<serde_json::Value> {
+    let h: Highlight = serde_json::from_value(a.get("highlight").cloned().unwrap_or_default()).unwrap_or_default();
+    let prefixes = a.get("prefixes").and_then(|v| v.as_bool()).unwrap_or(true);
+    let texts = a.get("texts").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut out = Vec::with_capacity(texts.len());
+    for t in &texts {
+        let text = t.as_str().unwrap_or("");
+        let mut r: Vec<u64> = vec![];
+        if !(h.words.is_empty() && h.wild.is_empty()) {
+            // byte offsets → UTF-16 offsets, walking the text once
+            let (mut b, mut u) = (0usize, 0u64);
+            let mut chars = text.char_indices();
+            let mut to16 = |at: usize| -> u64 {
+                while b < at {
+                    match chars.next() {
+                        Some((_, c)) => {
+                            b += c.len_utf8();
+                            u += c.len_utf16() as u64;
+                        }
+                        None => break,
+                    }
+                }
+                u
+            };
+            for tok in hebrew::tokenize(text) {
+                if token_matches(&tok.text, &h, prefixes) {
+                    let f = to16(tok.from);
+                    let e = to16(tok.to);
+                    r.push(f);
+                    r.push(e);
+                }
+            }
+        }
+        out.push(serde_json::json!(r));
+    }
+    Ok(serde_json::Value::Array(out))
+}
+
 /// Best window of the text around the matches, as HTML.
 pub fn snippet(text: &str, h: &Highlight, prefixes: bool, window: usize) -> (String, usize) {
     if text.is_empty() {
@@ -115,12 +156,21 @@ mod tests {
     use super::*;
     #[test]
     fn marks_with_prefix_and_niqqud() {
-        let h = Highlight { words: vec!["שבת".into()], wild: vec![] };
+        let h = Highlight { words: vec!["שבת".into()], ..Default::default() };
         let (s, n) = snippet("ויהי בַּשַּׁבָּת הזאת, ושבת שלום", &h, true, 20);
         assert_eq!(n, 2);
         assert!(s.contains("<mark>בַּשַּׁבָּת</mark>"), "{s}");
         assert!(s.contains("<mark>ושבת</mark>"), "{s}");
         let (_, n) = snippet("ויהי בַּשַּׁבָּת הזאת", &h, false, 20);
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn mark_ranges_in_utf16_like_the_window() {
+        let a = serde_json::json!({ "texts": ["𝔸 בַּשַּׁבָּת ושבת", "", "אין כאן"], "highlight": { "words": ["שבת"], "wild": [] }, "prefixes": true });
+        let r = mark_ranges(&a).unwrap();
+        // 𝔸 is two UTF-16 units; בַּשַּׁבָּת is 11 (letters and marks)
+        assert_eq!(r, serde_json::json!([[3, 14, 15, 19], [], []]));
+        assert_eq!(crate::query::raw_terms("שמים -חושך \"בראשית ברא\" OR ארץ* NEAR/3 x או לא"), vec!["שמים", "בראשית", "ברא", "ארץ", "לא"]);
     }
 }

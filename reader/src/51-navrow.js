@@ -15,7 +15,6 @@ function navPlain(){
   $('#nvTools').innerHTML = '';
   navArrows();
 }
-function navArrows(){ /* back / forward are always there; the browser knows if there is somewhere to go */ }
 
 // the sub-sections (סעיף, הלכה …) of the current unit, when the book has a second level
 function navSubs(b){
@@ -109,15 +108,30 @@ function crPop(anchor, parentKey, curKey, f, trail){
   $$('[data-f]', p).forEach(x => x.onclick = ev => { crClose(); const b = k.files[+x.dataset.f]; ST.hl = null; (ev.ctrlKey || ev.metaKey) ? openInNewTab({ p: b.path }) : go({ p: b.path }); });
   const bk = $('[data-back]', p); if (bk) bk.onclick = () => { const t = trail.slice(0, -1); const prev = trail[trail.length - 1]; crPop(anchor, prev.key, null, f, t); };
 }
+// the chapters / dapim / simanim, and the sections, by tens (as in ספרי יסוד): each number in a fixed place
+function crTens(anchor, list, daf, pick){
+  const items = [], named = [];
+  for (const x of list) { if (x.n != null && x.n > 0 && x.n < 5000 && !items.some(y => y.n === x.n)) items.push(x); else named.push(x); }
+  if (items.length < 3) {
+    const p = crOpen(anchor, list.map((x, j) => `<button class="crit ${x.on ? 'on' : ''}" data-j="${j}"><span>${esc(x.title)}</span></button>`).join(''));
+    p.classList.add('cols');
+    $$('[data-j]', p).forEach(b => b.onclick = () => { crClose(); pick(list[+b.dataset.j]); });
+    return;
+  }
+  const p = crOpen(anchor, (named.length ? `<div class="crnamed">${named.map((x, j) => `<button class="crit ${x.on ? 'on' : ''}" data-j="${j}"><span>${esc(x.title)}</span></button>`).join('')}</div>` : '') + tensGrid(items, daf));
+  p.classList.add('crtens'); if (daf) p.classList.add('daf');
+  $$('[data-j]', p).forEach(b => b.onclick = () => { crClose(); pick(named[+b.dataset.j]); });
+  $$('[data-n]', p).forEach(b => b.onclick = () => { crClose(); pick(items.find(y => y.n === +b.dataset.n)); });
+  const cur = $('.tc.on', p); if (cur) cur.scrollIntoView({ block: 'center' });
+}
 function crUnits(anchor, b){
-  const p = crOpen(anchor, b.units.map((u, i) => `<button class="crit ${i === ST.unit ? 'on' : ''}" data-u="${i}"><span>${esc(u.title || ('חלק ' + heb(i + 1)))}</span></button>`).join(''));
-  p.classList.add('cols');
-  $$('[data-u]', p).forEach(x => x.onclick = () => { crClose(); go(place({ u: +x.dataset.u, k: null, l: null })); $('#main').scrollTop = 0; });
+  const daf = NAV.f && baseOfFile(NAV.f) === 'בבלי';
+  const list = b.units.map((u, i) => { const n = numOf(u); return { i, n, on: i === ST.unit, title: u.title || ('חלק ' + heb(i + 1)), label: n == null ? '' : daf ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : heb(n) }; });
+  crTens(anchor, list, daf, x => { go(place({ u: x.i, k: null, l: null })); $('#main').scrollTop = 0; });
 }
 function crSubs(anchor, b){
-  const p = crOpen(anchor, NAV.subs.map((i, k) => `<button class="crit ${k === NAV.sub ? 'on' : ''}" data-k="${k}"><span>${esc(navSubTitle(b, i))}</span></button>`).join(''));
-  p.classList.add('cols');
-  $$('[data-k]', p).forEach(x => x.onclick = () => { crClose(); navSubGo(+x.dataset.k); });
+  const list = NAV.subs.map((i, k) => { const t = navSubTitle(b, i); const ph = parseHeading(b.E[i].html || b.E[i].text || ''); const n = ph.kind === 'num' ? ph.val : null; return { k, n, on: k === NAV.sub, title: t, label: n != null ? heb(n) : '' }; });
+  crTens(anchor, list, false, x => navSubGo(x.k));
 }
 
 /* ---------- a book: the path, and the book's own buttons beside it ---------- */
@@ -128,6 +142,8 @@ function navStar(){
 {
   const rb1 = renderBar;
   renderBar = function(f, b, hasMG){
+    // the old buttons go first: the book's bar finds its buttons by id (#bMore5 …)
+    const t0 = $('#nvTools'); if (t0) t0.innerHTML = '';
     rb1(f, b, hasMG);
     const bar = $('#bar'), tools = $('#nvTools');
     tools.innerHTML = '';

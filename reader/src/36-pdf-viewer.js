@@ -208,7 +208,7 @@ async function renderPdfView(f, token){
     <button class="bt" id="pText" title="הטקסט שחולץ מהמסמך (לחיפוש, העתקה וקישורים)">טקסט</button>
     <button class="bt" id="bFind" title="חיפוש בספר זה">בספר</button>
     <button class="bt" id="pExt" title="פתיחה בתוכנת ה־PDF של המחשב (להדפסה ולשמירה)">⇗ פתח בתוכנה</button>
-    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא ⇤</button>
+    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא</button>
     <button class="bt" id="bNewWin" title="פתח בלשונית חדשה">⧉</button>
     <button class="bt" id="pMark" title="הוסף סימניה">${ICON('bookmark')}</button>`;
   view.innerHTML = ''; view.appendChild(bar);

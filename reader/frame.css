@@ -76,6 +76,9 @@ body.resizing{cursor:col-resize;user-select:none}
 .nvb{flex:none;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:7px;background:transparent;color:var(--ink);cursor:pointer;opacity:.8}
 .nvb:hover{background:var(--hov);opacity:1}
 .nvb .ic{width:17px;height:17px;pointer-events:none}
+.nvb:disabled,.nvb.off{opacity:.28;cursor:default;background:transparent!important}
+#tabs.tabgrow .tab[data-t]{transition:flex-basis .2s ease}
+#tabs.tabgrow{transition:padding .2s ease}
 #nvStar.on{color:#c99a06;opacity:1}
 #nvStar.on .ic{fill:currentColor}
 #nvFwd{margin-inline-end:6px}
@@ -121,7 +124,18 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 
 /* ---------- ספרי יסוד: חלונית צפה בגובה קבוע ---------- */
 .bsp{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:930;width:min(900px,94vw);max-height:calc(100vh - 76px);display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 22px 60px rgba(0,0,0,.28);font-family:var(--ui);overflow:hidden}
-.bsptabs{flex:none;display:flex;align-items:flex-end;gap:2px;padding:8px 10px 0;background:var(--top);border-bottom:1px solid var(--line)}
+.bsptabs{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px;padding:8px 10px 0;background:var(--top);border-bottom:1px solid var(--line)}
+.bsptl{display:flex;align-items:flex-end;gap:2px;flex-wrap:wrap;justify-content:center}
+.bspend{display:flex;justify-content:flex-end}
+.bspfind{align-self:center;margin-bottom:5px;display:flex;align-items:center;gap:6px;max-width:210px;padding:0 9px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--muted)}
+.bspfind .ic{width:14px;height:14px;flex:none}
+.bspfind input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:13px var(--ui)}
+.bspres{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px}
+.bspres button{display:flex;align-items:baseline;gap:8px;text-align:right;border:1px solid var(--line);background:var(--box);color:var(--ink);border-radius:8px;padding:8px 12px;font:13.5px var(--ui);cursor:pointer}
+.bspres button:hover,.bspres button:first-child{border-color:var(--muted)}
+.bspres small{color:var(--muted);font-size:12px}
+.bspres span{color:var(--muted)}
+.bspgrp,.bspbooks{justify-content:center}
 .bsptabs button[data-corp]{position:relative;border:0;background:transparent;color:var(--topink);font:500 13.5px var(--ui);padding:8px 14px 9px;border-radius:9px 9px 0 0;cursor:pointer;white-space:nowrap}
 .bsptabs button[data-corp]:hover{background:var(--hov)}
 .bsptabs button[data-corp].on{background:var(--paper);color:var(--ink);font-weight:600;margin-bottom:-1px;border:1px solid var(--line);border-bottom-color:var(--paper)}
@@ -332,3 +346,48 @@ body.fpv #view{height:100%;padding:0;max-width:none}
 .tlrow span{display:flex;flex-direction:column}
 .tlrow b{font-weight:500;font-size:13.5px}
 .tlrow small{font-size:11.5px;color:var(--muted)}
+
+/* the side panel slides in and out */
+@keyframes sideInPin{from{margin-right:calc(-1 * var(--sideW,320px))}}
+@keyframes sideOutPin{to{margin-right:calc(-1 * var(--sideW,320px))}}
+@keyframes sideInFloat{from{transform:translateX(100%)}}
+@keyframes sideOutFloat{to{transform:translateX(100%)}}
+body.side-opening #side{animation:sideInPin .22s cubic-bezier(.2,.8,.2,1)}
+body.side-opening.side-float #side{animation:sideInFloat .22s cubic-bezier(.2,.8,.2,1)}
+body.side-closing #side{display:flex;animation:sideOutPin .2s cubic-bezier(.4,0,.6,1) forwards}
+body.side-closing-float #side{display:flex;position:absolute;top:0;bottom:0;right:0;z-index:60;box-shadow:-10px 0 30px rgba(0,0,0,.16);animation:sideOutFloat .2s cubic-bezier(.4,0,.6,1) forwards}
+#wrap{overflow:hidden}
+/* the library filter's clear button, and the reset button */
+.libfw{position:relative;width:100%}
+.libfw #libfilter{padding-left:30px}
+.libclr{position:absolute;left:5px;top:50%;transform:translateY(-50%);width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
+.libclr:hover{background:var(--hov);color:var(--ink)}
+.libclr .ic{width:13px;height:13px;stroke-width:2;pointer-events:none}
+#libReset .ic{width:15px;height:15px}
+#sidePin.on{color:var(--accent)}
+
+/* the path's lists by tens */
+.crpop.crtens{width:min(430px,92vw);max-width:none;padding:8px}
+.crpop.crtens.daf{width:min(640px,92vw)}
+.crpop.crtens .tens{display:flex;flex-direction:column;gap:3px}
+.crpop.crtens .crnamed{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:6px}
+.crpop.crtens .crnamed .crit{width:auto}
+#nvTools #barMore .crumbs,#nvTools #barMore nav{display:none}
+body #view .v.sel{background:transparent!important}
+
+/* the menu's sub-menus */
+#ctx.ctx2 button[data-g] .ctxar{display:flex;margin-inline-start:14px;opacity:.55}
+#ctx.ctx2 button[data-g] .ctxar svg{width:13px;height:13px;opacity:1}
+#ctx.ctx2 button[data-g].open{background:var(--hov,var(--sel))}
+#ctx.ctx2 .ctxsub{position:fixed;display:flex;z-index:71;flex-direction:column;width:max-content;max-width:300px;padding:4px;border-radius:10px;border:1px solid var(--line);background:var(--bg);box-shadow:0 8px 28px rgba(0,0,0,.18),0 1px 3px rgba(0,0,0,.08)}
+
+/* the book's view buttons, now in the path row */
+#nvTools .modes5{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+#nvTools .modes5 button{border:0;border-inline-start:1px solid var(--line);background:var(--paper);padding:3px 7px;cursor:pointer;line-height:0}
+#nvTools .modes5 button:first-child{border-inline-start:0}
+#nvTools .modes5 button:hover{background:var(--hov)}
+#nvTools .modes5 button.on{background:var(--accent)}
+#nvTools .modes5 svg{width:24px;height:20px;stroke:var(--accent2);fill:none;stroke-width:1.6}
+#nvTools .modes5 button.on svg{stroke:#fff}
+.otzdir{margin:10px 0}
+.otzdir summary{cursor:pointer;font-weight:600;margin-bottom:6px}

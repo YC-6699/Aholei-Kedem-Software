@@ -35,7 +35,8 @@ use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
 use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 /// Raise when the way lines are indexed changes: every book is indexed again.
-const VERSION: u32 = 4;
+/// The index's format: an index made by another version is not used (a pack's ready index is then built here)
+pub const VERSION: u32 = 4;
 const TOKENIZER: &str = "ok_ws";
 
 // ---------------------------------------------------------------- words, as the reader sees them
@@ -197,6 +198,99 @@ fn refs_of_line(i: u64, line: &str, out: &mut Vec<Ref>) {
         let r = if c.get(1).is_some() { Ref { line: i, t: g(1), a: g(2), b: g(3), s: String::new() } } else { Ref { line: i, t: g(4), a: g(5), b: String::new(), s: g(6) } };
         out.push(r);
     }
+}
+
+/// Adds the lines of one book to the index (book number `ord`), and gives the references written in it.
+/// The one place that decides what the index holds: the user's library and the packs' ready indexes both use it.
+fn index_text(w: &IndexWriter, f: &F, ord: u64, text: &str, base: u64) -> Vec<Ref> {
+    let mut refs = vec![];
+    let mut head: [String; 7] = Default::default();
+    let mut pos = base;
+    for (i, raw) in text.split('\n').enumerate() {
+        let off = pos;
+        pos += raw.len() as u64 + 1;
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        refs_of_line(i as u64, line, &mut refs);
+        if let Some((lv, t)) = heading(line) {
+            head[lv] = t;
+            for h in head.iter_mut().skip(lv + 1) {
+                h.clear();
+            }
+            continue;
+        }
+        let plain = strip_tags(line);
+        if plain.trim().is_empty() {
+            continue;
+        }
+        let terms = line_terms(&plain);
+        if terms.is_empty() {
+            continue;
+        }
+        let reference = head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+        let _ = w.add_document(doc!(f.book => ord, f.line => i as u64, f.words => terms, f.off => off, f.len => line.len() as u64, f.reference => reference));
+    }
+    refs
+}
+
+/// A book pack's ready search index, built once where the pack is built (packtool), so that the program
+/// does not index the pack's books itself: `out/index` (the lines, one segment; the book number is the
+/// pack's own book id) and `out/pack.sqlite` (`meta`: corpus_version, id, version, books_hash;
+/// `books(id, hash, state)`; `refs`: the references written in each book, by book id).
+pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
+    let t0 = Instant::now();
+    let path = pack.to_string_lossy().to_string();
+    let cat = crate::okpack::open(&path)?;
+    let _ = std::fs::remove_dir_all(out);
+    let dir = out.join("index");
+    std::fs::create_dir_all(&dir)?;
+    let (sch, f) = schema();
+    let index = Index::create_in_dir(&dir, sch)?;
+    index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
+    let mut w = index.writer_with_num_threads(threads, 100_000_000 * threads)?;
+    let db = Connection::open(out.join("pack.sqlite"))?;
+    db.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
+        CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE books(id INTEGER PRIMARY KEY, hash TEXT NOT NULL, state TEXT NOT NULL);
+        CREATE TABLE refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);")?;
+    let tx = db.unchecked_transaction()?;
+    let (mut books, mut skipped) = (0u64, 0u64);
+    for b in cat["books"].as_array().into_iter().flatten() {
+        let id = b["id"].as_i64().unwrap_or(0);
+        let hash = b["hash"].as_str().unwrap_or("");
+        let text = crate::booktext::text_of_pack_book(&path, id).ok().filter(|t| is_structured(t));
+        let state = match &text {
+            Some(t) => {
+                let refs = index_text(&w, &f, id as u64, t, 0);
+                let mut ins = tx.prepare_cached("INSERT INTO refs(book, line, t, a, b, s) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+                for r in &refs {
+                    ins.execute(params![id, r.line as i64, r.t, r.a, r.b, r.s])?;
+                }
+                books += 1;
+                "ok"
+            }
+            None => {
+                skipped += 1;
+                "skip"
+            }
+        };
+        tx.execute("INSERT INTO books(id, hash, state) VALUES (?1, ?2, ?3)", params![id, hash, state])?;
+    }
+    let m = &cat["meta"];
+    for (k, v) in [("corpus_version", VERSION.to_string()), ("id", m["id"].as_str().unwrap_or("").to_string()), ("version", m["version"].as_str().unwrap_or("").to_string()), ("books_hash", m["books_hash"].as_str().unwrap_or("").to_string())] {
+        tx.execute("INSERT INTO meta(key, value) VALUES (?1, ?2)", params![k, v])?;
+    }
+    tx.execute_batch("CREATE INDEX refs_t ON refs(t); CREATE INDEX refs_book ON refs(book);")?;
+    tx.commit()?;
+    w.commit()?;
+    // one segment: smaller, and searched as fast as possible
+    let ids = index.searchable_segment_ids()?;
+    if ids.len() > 1 {
+        w.merge(&ids).wait()?;
+    }
+    w.wait_merging_threads()?;
+    let lines = index.reader()?.searcher().num_docs();
+    Ok(json!({ "books": books, "skipped": skipped, "lines": lines, "ms": t0.elapsed().as_millis() as u64 }))
 }
 
 // ---------------------------------------------------------------- books
@@ -567,32 +661,7 @@ impl Corpus {
         if !is_structured(&text) {
             return (State::Skip, vec![]);
         }
-        let mut refs = vec![];
-        let mut head: [String; 7] = Default::default();
-        let mut pos = base;
-        for (i, raw) in text.split('\n').enumerate() {
-            let off = pos;
-            pos += raw.len() as u64 + 1;
-            let line = raw.strip_suffix('\r').unwrap_or(raw);
-            refs_of_line(i as u64, line, &mut refs);
-            if let Some((lv, t)) = heading(line) {
-                head[lv] = t;
-                for h in head.iter_mut().skip(lv + 1) {
-                    h.clear();
-                }
-                continue;
-            }
-            let plain = strip_tags(line);
-            if plain.trim().is_empty() {
-                continue;
-            }
-            let terms = line_terms(&plain);
-            if terms.is_empty() {
-                continue;
-            }
-            let reference = head[2..=5].iter().filter(|h| !h.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
-            let _ = w.add_document(doc!(self.f.book => ord, self.f.line => i as u64, self.f.words => terms, self.f.off => off, self.f.len => line.len() as u64, self.f.reference => reference));
-        }
+        let refs = index_text(&w, &self.f, ord, &text, base);
         (if conv { State::Conv } else { State::Ok }, refs)
     }
 
@@ -1043,6 +1112,56 @@ mod tests {
         assert_eq!(r["items"][0]["l"], 2);
         assert_eq!(r["items"][0]["r"], "פרק א");
         assert_eq!(r["items"][0]["t"], "וְהָאָרֶץ הָיְתָה תֹהוּ");
+    }
+
+    #[test]
+    fn a_packs_ready_index_holds_what_the_program_would_index() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack = tmp.path().join("p.okpack");
+        let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), version: "7".into(), ..Default::default() }).unwrap();
+        w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ (בראשית א, ב)".into()], ..Default::default() }).unwrap();
+        w.add(okpack::BookIn { work: "w2".into(), title: "שני".into(), category: vec!["ק".into()], lines: vec!["<h1>שני</h1>".into(), "<h2>פרק ב</h2>".into(), "ויכלו השמים".into(), "והארץ".into()], ..Default::default() }).unwrap();
+        w.finish().unwrap();
+        let out = tmp.path().join("ix");
+        let r = build_pack_index(&pack, &out).unwrap();
+        assert_eq!(r["books"], 2);
+        assert_eq!(r["lines"], 3);
+        let db = Connection::open(out.join("pack.sqlite")).unwrap();
+        let meta = |k: &str| db.query_row("SELECT value FROM meta WHERE key = ?1", params![k], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(meta("corpus_version"), VERSION.to_string());
+        assert_eq!(meta("version"), "7");
+        assert_eq!(db.query_row("SELECT t || ' ' || a || ' ' || b FROM refs WHERE book = 1", [], |r| r.get::<_, String>(0)).unwrap(), "בראשית א ב");
+        // the same documents as the program's own index of that pack: book, line, place in the text, words
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = Corpus::open(&data).unwrap();
+        c.sync(&json!({ "books": [{ "k": "a", "pack": pack.to_string_lossy(), "id": 1, "h": "1" }, { "k": "b", "pack": pack.to_string_lossy(), "id": 2, "h": "2" }] })).unwrap();
+        let t0 = Instant::now();
+        while !c.status()["ready"].as_bool().unwrap() {
+            assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let docs = |idx: &Index, ord_of: &dyn Fn(u64) -> u64| {
+            let (_, f) = schema();
+            let s = idx.reader().unwrap().searcher();
+            let mut v = vec![];
+            for w in ["ארצ", "שמימ", "יכלו"] {
+                let q = TermQuery::new(Term::from_field_text(f.words, &skel(w)), IndexRecordOption::Basic);
+                for h in s.search(&q, &LinesCollector).unwrap() {
+                    let d: TantivyDocument = s.doc(h.addr).unwrap();
+                    v.push((w, ord_of(h.book), h.line, h.off, h.len, d.get_first(f.reference).and_then(|x| x.as_str()).unwrap_or("").to_string()));
+                }
+            }
+            v.sort();
+            v
+        };
+        let ready = Index::open_in_dir(out.join("index")).unwrap();
+        ready.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
+        let mine = Index::open_in_dir(data.join("corpus")).unwrap();
+        let ords: HashMap<u64, u64> = { let bs = c.books.read(); bs.by_key.iter().map(|(k, b)| (b.ord, if k == "a" { 1 } else { 2 })).collect() };
+        let a = docs(&ready, &|b| b);
+        assert_eq!(a.len(), 4, "{a:?}");
+        assert_eq!(a, docs(&mine, &|b| ords[&b]));
     }
 
     #[test]

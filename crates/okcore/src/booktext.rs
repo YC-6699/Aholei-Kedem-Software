@@ -91,6 +91,11 @@ pub fn get(data_dir: &Path, src: &Src) -> Result<BookText> {
     }
 }
 
+/// A pack's book in the reader's format, exactly as `get` gives it (for the packs' ready search index).
+pub fn text_of_pack_book(pack: &str, id: i64) -> Result<String> {
+    Ok(from_txt(crate::okpack::book_text(pack, id)?, "").text)
+}
+
 fn from_txt(t: String, name: &str) -> BookText {
     let t = match t.strip_prefix('\u{FEFF}') {
         Some(r) => r.to_string(),

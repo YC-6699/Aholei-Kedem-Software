@@ -208,12 +208,33 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)
-        "lib_dates" => crate::bookmeta::dates(a)?,
+        // the library's list of books (the reader's scanLibrary); the next two name its books by number
+        "lib_scan" => crate::libscan::scan(&e.data_dir, a)?,
+        "lib_dates" => crate::libscan::memo(
+            "dates",
+            a,
+            None,
+            || match crate::libscan::dates_files(a) {
+                Some(files) => json!({ "files": files }),
+                None => json!({ "files": a.get("files").cloned().unwrap_or_default() }),
+            },
+            crate::bookmeta::dates,
+        )?,
         "meta_find" => crate::bookmeta::find(a)?,
         "lib_links" => {
             // with the Otzaria links folder: which of its commentaries go on which books
             let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok());
-            crate::library::links(a, otz.as_ref().and_then(|s| s.get("pairs")))?
+            let pairs = otz.as_ref().and_then(|s| s.get("pairs"));
+            crate::libscan::memo(
+                "links",
+                a,
+                pairs,
+                || match crate::libscan::links_files(a) {
+                    Some(files) => json!({ "files": files }),
+                    None => json!({ "files": a.get("files").cloned().unwrap_or_default() }),
+                },
+                |input| crate::library::links(input, pairs),
+            )?
         }
         // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
         "xlsx_read" => crate::synopsis::read_xlsx(s(a, "path")?)?,

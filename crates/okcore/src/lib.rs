@@ -16,6 +16,7 @@ pub mod guard;
 pub mod hebnum;
 pub mod hebrew;
 pub mod library;
+pub mod libscan;
 pub mod ocr;
 pub mod okorder;
 pub mod okpack;

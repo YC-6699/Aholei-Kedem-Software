@@ -178,3 +178,38 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   await expect(page.locator('#okSet .setbody h2')).toContainText('ספרי יסוד');
   await expect(page.locator('#okSet .borow')).toHaveCount(8);
 });
+
+test('the context menu: its order, what is in a sub-menu, what is hidden, and new groups are set in the settings', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => { S.ctxLayout = null; S.ctxHidden = []; save(); openSettings(['ctx', 'layout']); });
+  await expect(page.locator('#okSet .setbody h2')).toContainText('סידור התפריט');
+  const row = name => page.locator('#okSet .ctxe', { hasText: name }).first();
+  // hide "הוספה למחברת"
+  await row('הוספה למחברת').locator('[data-vis]').click();
+  expect(await page.evaluate(() => S.ctxHidden)).toContain('clip');
+  expect(await page.evaluate(() => JSON.stringify(ctxLayout()))).not.toContain('"clip"');
+  // "מקבילות" out of the search group into the main menu
+  await row('מקבילות').locator('[data-where]').selectOption('');
+  expect(await page.evaluate(() => ctxLayout().filter(x => typeof x === 'string'))).toContain('parsrch');
+  // "העתקה עם מקור" up, above "העתקה"
+  await row('העתקה עם מקור').locator('[data-up]').click();
+  expect(await page.evaluate(() => ctxLayout().slice(0, 2))).toEqual(['copysrc', 'copy']);
+  // a new group, and "חיפוש במילון" into it
+  await page.evaluate(() => { window.prompt = () => 'שלי'; });
+  await page.locator('#okSet [data-addgrp]').click();
+  await row('חיפוש במילון').locator('[data-where]').selectOption({ label: 'בתוך "שלי"' });
+  const g = await page.evaluate(() => ctxLayout().find(x => x && x.t === 'שלי'));
+  expect(g.items).toEqual(['dict']);
+  // the menu itself follows
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await page.evaluate(() => go({ p: LIB.files.find(f => f.title === 'בראשית').path, u: 0 }));
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  await page.evaluate(() => { const ln = document.querySelector('#content [data-i]'); const r = document.createRange(); r.selectNodeContents(ln); getSelection().removeAllRanges(); getSelection().addRange(r); showCtx(200, 200, selInfo()); });
+  await expect(page.locator('#ctx [data-a="clip"]')).toHaveCount(0);
+  await expect(page.locator('#ctx [data-a="parsrch"]')).toBeVisible();
+  await expect(page.locator('#ctx', { hasText: 'שלי' })).toBeVisible();
+  // the page's reset brings the default menu back
+  await page.evaluate(() => openSettings(['ctx', 'layout']));
+  await page.locator('#okSet .setreset').click();
+  expect(await page.evaluate(() => [S.ctxLayout, S.ctxHidden.length])).toEqual([null, 0]);
+});

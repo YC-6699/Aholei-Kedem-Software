@@ -214,7 +214,7 @@ if (DESK) {
     }, true);
     // buttons for the original file, in every book's toolbar
     const add = () => {
-      const bar = $('#bar'); if (!bar || bar.querySelector('#bOrig')) return;
+      const bar = $('#bar'); if (!bar || document.getElementById('bOrig')) return; // (the book's menu may have moved it out of the bar)
       const f = ST.bookId != null ? LIB.files[ST.bookId] : null; if (!f || !deskPathOf(f)) return;
       bar.insertAdjacentHTML('beforeend', `<button class="bt" id="bOrig" title="פתיחת הקובץ המקורי בתוכנה שלו (Word, PDF…)">קובץ מקורי</button><button class="bt" id="bReveal" title="פתיחת התיקייה, עם הקובץ מסומן">מיקום</button>`);
       $('#bOrig').onclick = () => deskOpen(f, f.ext === 'docx' || f.ext === 'doc' || f.ext === 'rtf' ? 'open_word' : 'open');

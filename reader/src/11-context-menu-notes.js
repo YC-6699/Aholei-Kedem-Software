@@ -110,7 +110,7 @@ async function openDict(word){
 document.addEventListener('dblclick', ev => { if (!S.dictClick || !ev.target.closest('#content')) return; const s = window.getSelection().toString().trim(); if (s && s.length < 30) openDict(s); });
 /* box "more" menu */
 function boxMenu(btn, k, b){
-  const m = $('#ctx'); const r = btn.getBoundingClientRect();
+  const m = $('#ctx'); m.className = ''; const r = btn.getBoundingClientRect();
   m.innerHTML = `<div class="ctxh">${esc(k.label)}</div><a data-a="about">ℹ אודות הספר</a><a data-a="open">↗ פתח את הספר במקום זה</a><a data-a="search">חיפוש בספר הזה</a><a data-a="copy">העתק את הפירוש</a><a data-a="link">תיקון קישור</a><a data-a="only">הצג רק מפרש זה</a><a data-a="bib">פרטי מהדורה וציטוט</a>`;
   m.style.display = 'block'; m.style.left = Math.max(5, r.left - 180) + 'px'; m.style.top = (r.bottom + 4) + 'px';
   m.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; m.style.display = 'none';

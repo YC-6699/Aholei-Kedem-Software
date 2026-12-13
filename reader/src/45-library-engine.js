@@ -78,8 +78,9 @@ if (DESK) {
     return out;
   };
 }
-/* quick open (Ctrl+K): the engine keeps the books' names and ranks them for every key typed */
-if (DESK) {
+/* quick open (Ctrl+K): the engine keeps the books' names and ranks them for every key typed
+   (the quick open window itself was removed from the program; this stays for when it has a new place) */
+if (DESK && typeof qkBooks === 'function') {
   const QKE = { of: null, n: -1, res: null, busy: null };
   BOOKENG.qkJS = qkBooks;
   const qkSend = () => {

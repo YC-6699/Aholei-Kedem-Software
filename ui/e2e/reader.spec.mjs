@@ -96,8 +96,8 @@ test('search in the library finds a word', async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.goto(READER + '#search=1');
   await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('רימונית');
-  await page.getByRole('button', { name: 'חפש!' }).click();
-  await expect(page.locator('#view')).toContainText('ספר נוסף', { timeout: 30_000 });
+  await page.locator('#sGo').click();
+  await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
 
 test('the engine finds exactly the lines the page finds, in every kind of search', async ({ page }) => {
@@ -163,15 +163,22 @@ test('a new version is announced, and one click installs it', async ({ page }) =
   expect(await page.evaluate(() => window.__installed)).toBe(true);
 });
 
-test('one clean top row: the tabs sit in it, the side bar has line icons, no emoji, themes switch', async ({ page }) => {
+test('one clean top row of buttons; the library panel beside the tabs; line icons, no emoji, themes switch', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready);
-  // the tabs are inside the top row, and the row is a single line
-  await expect(page.locator('#top #tabs .tab').first()).toBeVisible();
+  // the top row: ספרייה, חיפוש, ספרי יסוד, שולחנות עבודה … כלים, הגדרות, one line
+  for (const id of ['#tbLib', '#tbSearch', '#tbBase', '#tbDesk', '#tbTools', '#tbSet']) await expect(page.locator('#top ' + id)).toBeVisible();
   expect(await page.locator('#top').evaluate(e => e.getBoundingClientRect().height)).toBeLessThanOrEqual(44);
+  // the side panel goes from the top row down, and the tabs row is beside it (not above it)
+  await expect(page.locator('#side')).toBeVisible();
+  const [side, tabs] = await Promise.all([page.locator('#side').boundingBox(), page.locator('#stage #tabs').boundingBox()]);
+  expect(Math.abs(side.y - tabs.y)).toBeLessThan(2);
+  expect(tabs.x + tabs.width).toBeLessThanOrEqual(side.x + 1);
+  // no rail any more
+  await expect(page.locator('#rail')).toBeHidden();
   // line icons, no pictures
-  await expect(page.locator('#rail a svg.ic').first()).toBeVisible();
-  const text = await page.evaluate(() => document.querySelector('#top').innerText + document.querySelector('#rail').innerText + document.querySelector('#view').innerText);
+  await expect(page.locator('#tbLib svg.ic').first()).toBeVisible();
+  const text = await page.evaluate(() => document.querySelector('#top').innerText + document.querySelector('#side').innerText + document.querySelector('#view').innerText);
   expect(text).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
   // every theme in the list applies
   for (const t of ['clear', 'dark', 'navy']) {
@@ -180,10 +187,11 @@ test('one clean top row: the tabs sit in it, the side bar has line icons, no emo
   }
 });
 
-test('the settings window: a side bar of sections, switches that save at once, search in the settings', async ({ page }) => {
+test('the settings: they slide over the page, a side bar of sections, switches that save at once, search in the settings', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready);
-  await page.locator('#rail a[data-r="set"]').click();
+  await page.locator('#tbSet').click();
+  await expect(page.locator('body')).toHaveClass(/set-open/);
   await expect(page.locator('#okSet .setwin')).toBeVisible();
   await expect(page.locator('#okSet .setbody h2')).toHaveText('מראה');
   // a theme is chosen with one click
@@ -199,18 +207,32 @@ test('the settings window: a side bar of sections, switches that save at once, s
   await expect(page.locator('#okSet .setrow')).toContainText(['מילון בלחיצה כפולה']);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#okSet .setwin')).toBeHidden();
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  // the button rolls them up again
+  await page.locator('#tbSet').click();
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  await page.locator('#tbSet').click();
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
 });
 
-test('a side-bar item is one button (the word too), and a tab closes with its X', async ({ page }) => {
+test('ספרייה opens and closes the panel, a book opens in a new tab, and a tab closes with its X', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready);
-  // a click on the word under the icon opens the item
-  const item = page.locator('#rail a[data-r="lib"]');
-  const box = await item.boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 6);
-  await expect(page).toHaveURL(/libpage=1/);
-  await expect(item).toHaveClass(/on/);
+  await page.evaluate(() => { S.side = 'lib'; S.sideView = 'tree'; S.bookNewTab = true; save(); frameApply(); });
+  await expect(page.locator('#side')).toBeVisible();
+  await page.locator('#tbLib').click();
+  await expect(page.locator('#side')).toBeHidden();
+  await page.waitForTimeout(500); // (not a double click)
+  await page.locator('#tbLib').click();
+  await expect(page.locator('#side')).toBeVisible();
+  // two books from the list: two tabs
+  const n0 = await page.locator('#tabs .tab[data-t]').count();
+  await page.evaluate(() => { const fs = LIB.files.filter(f => f.supported && f.target == null); openBook({ p: fs[0].path }); });
+  await page.waitForFunction(() => ST.bookId != null);
+  await page.evaluate(() => { const fs = LIB.files.filter(f => f.supported && f.target == null); openBook({ p: fs[1].path }); });
+  await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n0 + 1);
+  // the row under the tabs says where we are
+  await expect(page.locator('#crumbs2 .cr').first()).toBeVisible();
   // a new tab, then its X closes it
   const n = await page.locator('#tabs .tab[data-t]').count();
   await page.locator('#tabAdd').click();
@@ -239,7 +261,7 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   expect(loaded.ui).toMatch(/^"Noto Sans Hebrew"/);
   // the choice lists the computer's Hebrew fonts, read by the engine
   const sys = await page.evaluate(() => DESK.call('fonts_list', {}));
-  await page.locator('#rail a[data-r="set"]').click();
+  await page.locator('#tbSet').click();
   const books = page.locator('#okSet select[data-font="font"]'), comm = page.locator('#okSet select[data-font="cfont"]');
   await expect(books).toBeVisible();
   await expect(books.locator('optgroup[label="מובנים בתוכנה"] option')).toHaveText(['Frank Ruehl CLM', 'Noto Rashi Hebrew']);
@@ -256,4 +278,86 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   await books.selectOption(''); await comm.selectOption('');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font'))).toMatch(/^"Noto Serif Hebrew"/);
   await page.keyboard.press('Escape');
+});
+
+test('ספרי יסוד: a panel with its own tabs, numbers by tens, and it stays where it is', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  await page.locator('#tbBase').click();
+  await expect(page.locator('.bsp')).toBeVisible();
+  await expect(page.locator('#bsp [data-corp]').first()).toBeVisible();
+  const at = await page.locator('.bsp').boundingBox();
+  // Genesis is there, and its chapters are a grid of rows of ten
+  await page.locator('#bsp [data-corp="tanakh"]').click();
+  await expect(page.locator('#bsp .bsphead b')).toHaveText('בראשית');
+  await expect(page.locator('.bsp .trow').first()).toBeVisible();
+  const after = await page.locator('.bsp').boundingBox();
+  expect(Math.abs(after.y - at.y)).toBeLessThan(2);
+  await page.locator('#bsp .trow button.tc').first().click();
+  await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'בראשית');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.bsp')).toBeHidden();
+});
+
+test('the selection menu: copy with the source, a highlight in colour, a bookmark', async ({ page, context }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  await page.evaluate(() => go({ p: LIB.files.find(f => f.title === 'בראשית').path, u: 0 }));
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  // select a few words of the second verse: the menu opens by itself
+  const r = await page.evaluate(() => {
+    const ln = [...document.querySelectorAll('#content [data-i]')].find(e => e.textContent.includes('תֹהוּ'));
+    const tw = document.createTreeWalker(ln, NodeFilter.SHOW_TEXT); let t; while ((t = tw.nextNode()) && !t.textContent.includes('תֹהוּ'));
+    const i = t.textContent.indexOf('תֹהוּ'); const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 'תֹהוּ וָבֹהוּ'.length);
+    getSelection().removeAllRanges(); getSelection().addRange(rg);
+    const b = rg.getBoundingClientRect(); return { x: b.left + 5, y: b.top + b.height / 2 };
+  });
+  await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x, clientY: y })), r);
+  await expect(page.locator('#ctx.ctx2')).toBeVisible();
+  await expect(page.locator('#ctx.ctx2 [data-a="copysrc"]')).toBeVisible();
+  // the text and its source, in the chosen form
+  const cite = await page.evaluate(() => citeJoin(selCopyText(K5.lastSi), selCite(K5.lastSi)));
+  expect(cite).toContain('תֹהוּ וָבֹהוּ');
+  expect(cite).toContain('(בראשית א, ב)');
+  expect(await page.evaluate(() => { S.copyOpt.nik = false; const t = selCopyText(K5.lastSi); S.copyOpt.nik = true; return t; })).toBe('תהו ובהו');
+  // a colour marks the words, kept on this computer
+  await page.locator('#ctx.ctx2 [data-col]').first().click();
+  await expect(page.locator('#content mark.uhl').first()).toBeVisible();
+  // a bookmark of the place, listed with the favourites
+  await page.evaluate(() => ctxBookmark(K5.lastSi));
+  await page.evaluate(() => { S.side = 'lib'; S.sideView = 'fav'; save(); frameApply(); sideDraw(); });
+  await expect(page.locator('#sideList')).toContainText('בראשית');
+});
+
+test('work desks: a new desk has its own tabs, and the old desk comes back as it was', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  await page.evaluate(() => go({ p: LIB.files.find(f => f.title === 'בראשית').path }));
+  await page.waitForFunction(() => ST.bookId != null);
+  const before = await page.evaluate(() => S.tabs.map(t => t.title));
+  await page.evaluate(() => deskNew());
+  await page.waitForFunction(n => S.tabs.length === 1 && !S.tabs[0].params.p, before.length);
+  expect(await page.evaluate(() => S.desks.length)).toBeGreaterThan(1);
+  await page.locator('#tbDesk').click();
+  await expect(page.locator('#deskPop')).toBeVisible();
+  await page.locator('#deskPop [data-go]').first().click();
+  await page.waitForFunction(b => JSON.stringify(S.tabs.map(t => t.title)) === b, JSON.stringify(before));
+});
+
+test('the search panel: books or files, and the old search page opens the panel', async ({ page }) => {
+  await page.goto(READER + '#search=1');
+  await page.waitForFunction(() => LIB.ready);
+  await expect(page.locator('#srchPane #sBasic')).toBeVisible();
+  await expect(page.locator('#lib')).toBeHidden();
+  await expect(page).not.toHaveURL(/search=1/);
+  // the files: the same panel, no other window
+  await page.locator('#srchPane [data-sm="files"]').click();
+  const fr = page.frameLocator('#spFiles iframe');
+  await expect(fr.locator('#q')).toBeVisible();
+  await expect(fr.locator('#preview')).toBeHidden();
+  // a file opens in a tab
+  await page.evaluate(p => okFileTab({ path: p, q: 'ארץ', pfx: 1 }), lib.lib + '/תנך/בראשית.txt');
+  await expect(page).toHaveURL(/fpv=/);
+  await expect(page.locator('#view iframe.fpvframe')).toBeVisible();
+  await page.evaluate(() => { S.srchMode = 'books'; save(); });
 });

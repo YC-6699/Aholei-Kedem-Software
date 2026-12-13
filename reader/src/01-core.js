@@ -576,7 +576,7 @@ async function route(){
   if (p.find) { ST.bookId = null; markTree(); renderFind(); syncTab(); markRail(); return; }
   if (p.sec) { ST.bookId = null; markTree(); renderSection(p.sec); syncTab(); markRail(); return; }
   if (p.dups) { ST.bookId = null; markTree(); renderDups(); syncTab(); markRail(); return; }
-  if (p.editor) { ST.bookId = null; markTree(); p.ep != null ? renderEditor(+p.ep) : renderEditorHome(); syncTab(); markRail(); return; }
+  if (p.editor) { go({}, false); return; } // (the edition editor was removed: an old tab of it shows the home page)
   markRail();
   if (!p.p) { ST.bookId = null; renderHome(); return; }
   const f = LIB.byPath.get(p.p);

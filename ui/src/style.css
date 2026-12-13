@@ -165,3 +165,39 @@ table.help td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical
 .fatal { background: #f3d2cd; color: #8a2a1e; padding: 10px; }
 .err { color: #b3372c; }
 @media (max-width: 900px) { #main { grid-template-columns: 1fr; } #split, #preview { display: none; } .tools span { display: none; } }
+
+/* ---- inside the reader's window (frame.js) ---- */
+/* the side panel: search and results only; a result opens in a tab of the reader */
+html[data-mode=pane] body { background: var(--panel); }
+html[data-mode=pane] #top { background: var(--panel); color: var(--ink); padding: 8px 10px 6px; gap: 6px; flex-wrap: wrap; border-bottom: 0; }
+html[data-mode=pane] .brand { display: none; }
+html[data-mode=pane] .searchwrap { flex: 1 1 100%; max-width: none; }
+html[data-mode=pane] #q { font-size: 1em; padding: 6px 10px; }
+html[data-mode=pane] .searchwrap .ghost, html[data-mode=pane] .tools button { color: var(--muted); }
+html[data-mode=pane] .tools { flex: 1; justify-content: space-between; }
+html[data-mode=pane] .tools button { flex-direction: row; gap: 5px; padding: 3px 6px; }
+html[data-mode=pane] .tools button span { font-size: .78em; }
+html[data-mode=pane] #opts { padding: 6px 10px 8px; gap: 6px 10px; font-size: .84em; }
+html[data-mode=pane] #opts .sep { display: none; }
+html[data-mode=pane] #main { grid-template-columns: 1fr; }
+html[data-mode=pane] #split, html[data-mode=pane] #preview { display: none; }
+html[data-mode=pane] #results { border-left: 0; }
+html[data-mode=pane] .hit { padding: 8px 10px; }
+html[data-mode=pane] #drawer { width: 100%; max-width: none; }
+/* a tab: one file's preview */
+html[data-mode=view] body { grid-template-rows: 1fr; }
+html[data-mode=view] #top, html[data-mode=view] #opts, html[data-mode=view] #results, html[data-mode=view] #split, html[data-mode=view] #status { display: none; }
+html[data-mode=view] #main { grid-template-columns: 1fr; }
+html[data-mode=view] #pvtitle small { display: block; }
+html[data-mode=view] #preview { display: flex !important; }
+html[data-mode=pane] body { overflow-x: hidden; }
+html[data-mode=pane] #main { grid-template-columns: minmax(0, 1fr); }
+html[data-mode=pane] #opts:not(.open) { display: none; }
+html[data-mode=pane] #opts input[type=date] { width: 120px; }
+html[data-mode=pane] .tools { justify-content: flex-start; gap: 0; }
+html[data-mode=pane] .tools button.on { background: var(--hov); color: var(--ink); }
+html[data-mode=pane] .hit, html[data-mode=pane] .hsnip { overflow-wrap: anywhere; }
+html[data-mode=pane] body { grid-template-columns: minmax(0, 1fr); }
+html[data-mode=pane] #status { padding: 4px 10px; gap: 8px; }
+html[data-mode=pane] #sBar { width: 70px; flex: none; }
+html[data-mode=pane] #sText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

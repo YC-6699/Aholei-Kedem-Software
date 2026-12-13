@@ -648,41 +648,7 @@ window.addEventListener('click', e => {
   };
 }
 
-/* ---------- selecting text opens a small menu (like Al HaTorah) ---------- */
-document.addEventListener('mouseup', ev => {
-  if (ev.button !== 0 || S.selMenu === false) return;
-  if (ev.target.closest('#ctx,.okpop,#panel,input,textarea,select,button,#bar')) return;
-  if (!ev.target.closest('#view')) return;
-  clearTimeout(K5.selTimer);
-  K5.selTimer = setTimeout(() => {
-    const si = selInfo(); if (!si || si.text.length < 2) return;
-    const sel = window.getSelection(); if (!sel.rangeCount) return;
-    const r = sel.getRangeAt(0).getBoundingClientRect();
-    showCtx(r.left, r.bottom + 6, si);
-    const m = $('#ctx'); m.classList.add('selmenu'); K5.lastSi = si;
-    m.innerHTML = `<a data-a="copyword">העתק לוורד</a><a data-a="copybib">העתק עם מידע ביבליוגרפי מלא</a><a data-a="copytitle">העתק עם כותרת</a><hr><a data-a="hlall">הדגש את כל המופעים</a>${ST.bookId != null && corpOfFile(LIB.files[ST.bookId]) === 'tanakh' ? '<a data-a="conc">קונקורדנציה</a>' : ''}<a data-a="dict">מילון</a><a data-a="search">חיפוש בכל הספרייה</a>`;
-    const w = m.offsetWidth, h = m.offsetHeight;
-    m.style.left = Math.max(6, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 6)) + 'px';
-    m.style.top = (r.bottom + h + 10 > innerHeight ? Math.max(6, r.top - h - 6) : r.bottom + 6) + 'px';
-  }, 30);
-});
-document.addEventListener('contextmenu', () => { const m = $('#ctx'); if (m) m.classList.remove('selmenu'); }, true);
-$('#ctx').addEventListener('click', async ev => {
-  const a = ev.target.closest('[data-a]'); if (!a || a.dataset.a !== 'copytitle') return;
-  ev.stopPropagation(); $('#ctx').style.display = 'none';
-  const si = K5.lastSi; if (!si) return;
-  const f = ST.bookId != null ? LIB.files[ST.bookId] : null; const b = f && CACHE.get(f.id);
-  let title = f ? f.title : '';
-  if (f && b) {
-    let idx = si.i != null ? si.i : (si.k ? b.E.findIndex(x => !x.h && lineKey(b, x) === si.k) : b.units[ST.unit].start); if (idx < 0) idx = b.units[ST.unit].start;
-    const box = si.cid != null ? LIB.files[si.cid] : null;
-    title = (box ? box.label + ' ' : '') + citeOf(f, b, idx);
-  }
-  const html = `<div dir="rtl" style="font-family:David,'Times New Roman';font-size:14pt"><b>${esc(title)}</b><br>${esc(si.text)}</div>`;
-  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([title + '\n' + si.text], { type: 'text/plain' }) })]); }
-  catch(e) { await navigator.clipboard.writeText(title + '\n' + si.text); }
-  toast('הועתק עם כותרת');
-}, true);
+/* (selecting text opens the menu: 56-context.js) */
 
 /* ---------- settings menu, search window explanation, wiping the program's library ---------- */
 function openSettings5(){

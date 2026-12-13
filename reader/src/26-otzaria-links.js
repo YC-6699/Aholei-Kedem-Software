@@ -80,7 +80,7 @@ function openOtzPanel(){
 }
 
 /* ---------------- start ---------------- */
-function afterScan(){ otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); buildRefRe(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else if (S.lastPlace) go(S.lastPlace, false); else renderHome(); }
+function afterScan(){ otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else if (S.lastPlace) go(S.lastPlace, false); else renderHome(); }
 async function start(){
   applySettings();
   if (LOGO_SRC) $('#logoImg').innerHTML = LOGO_IMG('36px');

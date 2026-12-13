@@ -22,7 +22,7 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "otzdb_book" => format!("otzdb#{}", a.get("id").and_then(|v| v.as_i64()).unwrap_or(0)),
         "pack_book" => format!("pack#{}#{}", a.get("path").and_then(|v| v.as_str()).unwrap_or(""), a.get("id").and_then(|v| v.as_i64()).unwrap_or(0)),
         "pack_catalog" => "pack_catalog".to_string(),
-        "book_text" | "book_open" => crate::booktext::Src::from_args(a).map(|s| s.key()).unwrap_or_default(),
+        "book_text" | "book_open" | "book_refs" => crate::booktext::Src::from_args(a).map(|s| s.key()).unwrap_or_default(),
         _ => a.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string(),
     };
     let id = e.guard.begin(format!("call {cmd}\t{key}"));
@@ -191,7 +191,14 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             let mut b = p.to_json();
             crate::bookmap::remember(&src, title, p);
             b["bib"] = bt.bib.unwrap_or(Value::Null);
+            // the references written in it, resolved to the library's books (the window links only these)
+            b["refs"] = Value::Array(crate::refs::of_book(&bt.text));
             b
+        }
+        // the same references alone (after the library's names changed)
+        "book_refs" => {
+            let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
+            json!({ "refs": crate::refs::of_book(&bt.text) })
         }
         // the reader's "חיפוש בטקסט": the lines of the given books that match, a slice at a time
         "text_grep" => crate::grep::grep(&e.data_dir, a)?,
@@ -239,7 +246,14 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "align_rows" => crate::synopsis::align_rows_many(a)?,
         "align_pars" => crate::synopsis::align_pars_many(a)?,
         "diff_words" => crate::synopsis::diff_many(a)?,
-        "book_parse" => crate::bookparse::parse(s(a, "text")?, a.get("title").and_then(|v| v.as_str()).unwrap_or("")),
+        "book_parse" => {
+            let text = s(a, "text")?;
+            let mut b = crate::bookparse::parse(text, a.get("title").and_then(|v| v.as_str()).unwrap_or(""));
+            if b.is_object() {
+                b["refs"] = Value::Array(crate::refs::of_book(text));
+            }
+            b
+        }
         "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
         "corpus_search" => crate::corpus::get(&e.data_dir)?.search(a)?,

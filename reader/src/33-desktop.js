@@ -20,7 +20,7 @@ const DESK = (() => {
     if (Q.q.length && !Q.t) Q.t = setTimeout(() => { Q.t = 0; pump(); }, 400);
   };
   const sched = fn => fg() ? fn() : new Promise((res, rej) => { Q.q.push([fn, res, rej]); pump(); });
-  const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text']);
+  const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text', 'book_refs']);
   const call = (cmd, args) => HEAVY.has(cmd) ? sched(() => call0(cmd, args)) : call0(cmd, args);
   // files that closed the program when they were read: not read again (the program keeps the list)
   const BAD = new Set();

@@ -156,6 +156,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_dir" => json!(crate::packget::dir(&e.data_dir).to_string_lossy()),
         "fonts_list" => crate::fonts::list(a),
         "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
+        "pack_index_download" => crate::packget::start_index(&e.data_dir, a)?,
         "pack_remove" => crate::packget::remove(&e.data_dir, a)?,
         "pack_is_ours" => json!(crate::packget::is_ours(&e.data_dir, std::path::Path::new(s(a, "path")?))),
         "pack_swap" => json!({ "now": okpack::swap_or_defer(std::path::Path::new(s(a, "target")?), std::path::Path::new(s(a, "new")?))? }),

@@ -32,7 +32,7 @@ use tantivy::columnar::Column;
 use tantivy::query::{BooleanQuery, Occur, Query, RegexQuery, TermQuery};
 use tantivy::schema::{Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions, Value as _, FAST, INDEXED, STORED};
 use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
-use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
+use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, Searcher, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 /// Raise when the way lines are indexed changes: every book is indexed again.
 /// The index's format: an index made by another version is not used (a pack's ready index is then built here)
@@ -370,6 +370,8 @@ enum State {
     /// indexed from the converted text (a file that is not in the reader's format)
     Conv,
     Skip,
+    /// in a pack's ready index (see `PackIx`): not indexed here
+    Ready,
 }
 
 struct Book {
@@ -377,13 +379,171 @@ struct Book {
     src: Source,
     sig: String,
     state: State,
+    /// for `Ready`: the pack index (its pack id) and the book's id there
+    cov: Option<(String, u64)>,
 }
+
+fn state_str(st: State, cov: &Option<(String, u64)>) -> String {
+    match (st, cov) {
+        (State::Ready, Some((p, id))) => format!("pack\t{p}\t{id}"),
+        (State::Ok, _) => "ok".into(),
+        (State::Conv, _) => "conv".into(),
+        (State::Skip, _) => "skip".into(),
+        _ => "pending".into(),
+    }
+}
+
+/// A book pack's ready index (built by `build_pack_index`, downloaded with the pack), in `<data>/corpus-packs/<id>-<n>`.
+/// A book of the library is searched there when the pack index holds the same text: the same (work, hash).
+struct PackIx {
+    id: String,
+    version: String,
+    books_hash: String,
+    dir: PathBuf,
+    _index: Index,
+    reader: IndexReader,
+    db: Mutex<Connection>,
+    /// (work, hash) → the book's id in the pack index (books it could index)
+    by_wh: HashMap<(String, String), u64>,
+}
+
+impl PackIx {
+    fn open(dir: &Path) -> Result<PackIx> {
+        let db = Connection::open_with_flags(dir.join("pack.sqlite"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let meta = |k: &str| db.query_row("SELECT value FROM meta WHERE key = ?1", params![k], |r| r.get::<_, String>(0));
+        if meta("corpus_version")? != VERSION.to_string() {
+            return Err(anyhow!("a pack index of another version"));
+        }
+        let (id, version, books_hash) = (meta("id")?, meta("version").unwrap_or_default(), meta("books_hash").unwrap_or_default());
+        let mut by_wh = HashMap::new();
+        {
+            let mut st = db.prepare("SELECT id, work, hash FROM books WHERE state = 'ok'")?;
+            for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?.flatten() {
+                by_wh.insert((r.1, r.2), r.0 as u64);
+            }
+        }
+        let index = Index::open_in_dir(dir.join("index"))?;
+        if index.schema() != schema().0 {
+            return Err(anyhow!("a pack index of another format"));
+        }
+        index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
+        let reader = index.reader_builder().reload_policy(ReloadPolicy::Manual).try_into()?;
+        Ok(PackIx { id, version, books_hash, dir: dir.to_path_buf(), _index: index, reader, db: Mutex::new(db), by_wh })
+    }
+}
+
+/// Where the packs' ready indexes are kept
+fn packs_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("corpus-packs")
+}
+
+/// The ready indexes of the data folder: the newest of each pack; the rest (an older one, a broken one,
+/// one of another version) are deleted (at the start nothing holds them open).
+fn load_pack_indexes(data_dir: &Path) -> Vec<Arc<PackIx>> {
+    let d = packs_dir(data_dir);
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&d).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    dirs.sort();
+    let mut by_id: HashMap<String, Arc<PackIx>> = HashMap::new();
+    for p in dirs {
+        if !p.is_dir() {
+            if p.extension().and_then(|e| e.to_str()) != Some("okindex") {
+                let _ = std::fs::remove_file(&p);
+            }
+            continue;
+        }
+        match PackIx::open(&p) {
+            Ok(ix) => {
+                // the dirs are numbered in the order they came: a later one replaces an earlier one
+                if let Some(old) = by_id.insert(ix.id.clone(), Arc::new(ix)) {
+                    let dir = old.dir.clone();
+                    drop(old);
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+            }
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(&p);
+            }
+        }
+    }
+    by_id.into_values().collect()
+}
+
+/// Unpacks a downloaded pack index (`<id>.okindex`: tar + zstd of `build_pack_index`'s folder) into the
+/// data folder and checks it; it is used from then on. Gives the pack index's description.
+pub fn install_pack_index(data_dir: &Path, archive: &Path) -> Result<Value> {
+    let d = packs_dir(data_dir);
+    std::fs::create_dir_all(&d)?;
+    let n = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0);
+    let tmp = d.join(format!("new-{n}.tmp"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let r = (|| -> Result<Value> {
+        let f = std::fs::File::open(archive)?;
+        let mut ar = tar::Archive::new(zstd::stream::read::Decoder::new(f)?);
+        // only plain files and folders, only inside the new folder
+        for e in ar.entries()? {
+            let mut e = e?;
+            let raw = e.path()?.to_path_buf();
+            if raw.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+                return Err(anyhow!("קובץ האינדקס פגום"));
+            }
+            let path: PathBuf = raw.components().filter(|c| matches!(c, std::path::Component::Normal(_))).collect();
+            match e.header().entry_type() {
+                tar::EntryType::Directory => std::fs::create_dir_all(tmp.join(&path))?,
+                tar::EntryType::Regular => {
+                    let to = tmp.join(&path);
+                    if let Some(p) = to.parent() {
+                        std::fs::create_dir_all(p)?;
+                    }
+                    e.unpack(&to)?;
+                }
+                _ => {}
+            }
+        }
+        // the archive may hold the folder itself or its contents
+        let root = if tmp.join("pack.sqlite").exists() {
+            tmp.clone()
+        } else {
+            std::fs::read_dir(&tmp)?.flatten().map(|e| e.path()).find(|p| p.join("pack.sqlite").exists()).ok_or_else(|| anyhow!("קובץ האינדקס אינו שלם"))?
+        };
+        let ix = PackIx::open(&root).map_err(|e| anyhow!("קובץ האינדקס אינו מתאים לגרסה הזו של התוכנה ({e})"))?;
+        let id: String = ix.id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+        drop(ix);
+        let fin = d.join(format!("{id}-{n}"));
+        std::fs::rename(&root, &fin)?;
+        let ix = Arc::new(PackIx::open(&fin)?);
+        let out = json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.by_wh.len() });
+        get(data_dir)?.add_pack_index(ix);
+        Ok(out)
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    let _ = std::fs::remove_file(archive);
+    r
+}
+
 
 #[derive(Default)]
 struct Books {
     by_key: HashMap<String, Book>,
     keys: HashMap<u64, String>,
     next: u64,
+    /// pack id → (the book's id in the pack index → the book's number here)
+    cov: HashMap<String, HashMap<u64, u64>>,
+}
+impl Books {
+    fn rebuild_cov(&mut self) {
+        self.cov.clear();
+        for b in self.by_key.values() {
+            if let (State::Ready, Some((p, id))) = (b.state, &b.cov) {
+                self.cov.entry(p.clone()).or_default().insert(*id, b.ord);
+            }
+        }
+    }
+}
+
+/// A pack's books by id: its id (the pack's own), and each book's (work, hash)
+struct PackCat {
+    id: String,
+    books: HashMap<i64, (String, String)>,
 }
 
 #[derive(Clone, Copy)]
@@ -399,6 +559,8 @@ struct F {
 struct Cached {
     key: String,
     hits: Vec<Hit>,
+    /// the searchers the hits came from (their documents are read from the same ones)
+    searchers: Vec<Searcher>,
 }
 
 /// a matching line: book, line number, where its bytes are in the book, and its document
@@ -409,6 +571,8 @@ struct Hit {
     off: u64,
     len: u64,
     addr: DocAddress,
+    /// which searcher found it: 0 the library's own index, n the n-th pack index
+    ix: u32,
 }
 
 pub struct Corpus {
@@ -431,6 +595,10 @@ pub struct Corpus {
     gen: std::sync::atomic::AtomicU64,
     /// which names written in references mean which book: (library's names, gen, book key → names)
     ref_names: Mutex<Option<(u64, u64, HashMap<String, Vec<String>>)>>,
+    /// the packs' ready indexes
+    packs: RwLock<Vec<Arc<PackIx>>>,
+    /// the books of each pack file (by path): its signature, and the catalog
+    cats: Mutex<HashMap<String, (String, Arc<PackCat>)>>,
 }
 
 fn schema() -> (Schema, F) {
@@ -488,18 +656,38 @@ impl Corpus {
             let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
             for r in rows.flatten() {
                 let Ok(src) = serde_json::from_str::<Source>(&r.2) else { continue };
+                let mut cov = None;
                 let state = match r.4.as_str() {
                     "ok" => State::Ok,
                     "conv" => State::Conv,
                     "skip" => State::Skip,
+                    x if x.starts_with("pack\t") => {
+                        let mut it = x.split('\t').skip(1);
+                        match (it.next(), it.next().and_then(|v| v.parse::<u64>().ok())) {
+                            (Some(p), Some(id)) => {
+                                cov = Some((p.to_string(), id));
+                                State::Ready
+                            }
+                            _ => State::Pending,
+                        }
+                    }
                     _ => State::Pending,
                 };
                 let ord = r.1 as u64;
                 books.next = books.next.max(ord + 1);
                 books.keys.insert(ord, r.0.clone());
-                books.by_key.insert(r.0, Book { ord, src, sig: r.3, state });
+                books.by_key.insert(r.0, Book { ord, src, sig: r.3, state, cov });
             }
         }
+        // a book whose pack index is gone is indexed here again
+        let packs = load_pack_indexes(data_dir);
+        for b in books.by_key.values_mut() {
+            if b.state == State::Ready && !b.cov.as_ref().map(|(p, _)| packs.iter().any(|x| &x.id == p)).unwrap_or(false) {
+                b.state = State::Pending;
+                b.cov = None;
+            }
+        }
+        books.rebuild_cov();
         let pending: VecDeque<String> = books.by_key.iter().filter(|(_, b)| b.state == State::Pending).map(|(k, _)| k.clone()).collect();
         let guard = crate::guard::Guard::new(data_dir);
         let bad = guard.bad_files().into_iter().collect();
@@ -520,6 +708,8 @@ impl Corpus {
             last: Mutex::new(None),
             gen: std::sync::atomic::AtomicU64::new(0),
             ref_names: Mutex::new(None),
+            packs: RwLock::new(packs),
+            cats: Mutex::new(HashMap::new()),
         });
         let w = c.clone();
         std::thread::Builder::new().name("corpus".into()).spawn(move || w.work())?;
@@ -536,6 +726,27 @@ impl Corpus {
         }
         let mut gone: Vec<(String, u64)> = vec![];
         let mut todo: Vec<String> = vec![];
+        // which pack books a pack index holds already (the same work with the same text)
+        let covers: HashMap<String, (String, u64)> = {
+            let packs = self.packs.read().clone();
+            let mut out = HashMap::new();
+            if !packs.is_empty() {
+                for (k, (src, _)) in &want {
+                    if let Source::Pack { pack, id, .. } = src {
+                        let Some(cat) = self.pack_cat(pack) else { continue };
+                        let Some(ix) = packs.iter().find(|x| x.id == cat.id) else { continue };
+                        if let Some((work, hash)) = cat.books.get(id) {
+                            let h = match src { Source::Pack { h: Some(h), .. } => h.clone(), _ => hash.clone() };
+                            if let Some(old) = ix.by_wh.get(&(work.clone(), h)) {
+                                out.insert(k.clone(), (ix.id.clone(), *old));
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        };
+        let mut dropped: Vec<u64> = vec![];
         {
             let mut bs = self.books.write();
             let db = self.db.lock();
@@ -562,8 +773,31 @@ impl Corpus {
                     }
                     continue;
                 };
-                let same = bs.by_key.get(&k).map(|b| b.sig == sig && b.src == src && b.state != State::Pending).unwrap_or(false);
+                let cov = covers.get(&k).cloned();
+                let same = bs.by_key.get(&k).map(|b| b.sig == sig && b.src == src && b.state != State::Pending && (b.state == State::Ready) == cov.is_some() && b.cov == cov).unwrap_or(false);
                 if same {
+                    continue;
+                }
+                if let Some(cov) = cov {
+                    // in a pack index: nothing to index here, and what was indexed here goes
+                    let ord = match bs.by_key.get(&k) {
+                        Some(b) => {
+                            if matches!(b.state, State::Ok | State::Conv | State::Pending) {
+                                dropped.push(b.ord);
+                            }
+                            b.ord
+                        }
+                        None => {
+                            let o = bs.next;
+                            bs.next += 1;
+                            o
+                        }
+                    };
+                    let st = state_str(State::Ready, &Some(cov.clone()));
+                    tx.execute("INSERT OR REPLACE INTO books(key, ord, src, sig, state) VALUES (?1, ?2, ?3, ?4, ?5)", params![k, ord as i64, src_json(&src), sig, st])?;
+                    tx.execute("DELETE FROM refs WHERE book = ?1", params![ord as i64])?;
+                    bs.keys.insert(ord, k.clone());
+                    bs.by_key.insert(k.clone(), Book { ord, src, sig, state: State::Ready, cov: Some(cov) });
                     continue;
                 }
                 let ord = match bs.by_key.get(&k) {
@@ -576,10 +810,27 @@ impl Corpus {
                 };
                 tx.execute("INSERT OR REPLACE INTO books(key, ord, src, sig, state) VALUES (?1, ?2, ?3, ?4, 'pending')", params![k, ord as i64, src_json(&src), sig])?;
                 bs.keys.insert(ord, k.clone());
-                bs.by_key.insert(k.clone(), Book { ord, src, sig, state: State::Pending });
+                bs.by_key.insert(k.clone(), Book { ord, src, sig, state: State::Pending, cov: None });
                 todo.push(k);
             }
             tx.commit()?;
+            bs.rebuild_cov();
+        }
+        if !dropped.is_empty() {
+            let w = self.writer.lock();
+            for ord in &dropped {
+                w.delete_term(Term::from_field_u64(self.f.book, *ord));
+            }
+            drop(w);
+            let mut q = self.queue.lock();
+            let bs = self.books.read();
+            q.retain(|k| bs.by_key.get(k).map(|b| b.state != State::Ready).unwrap_or(false));
+            drop(q);
+            drop(bs);
+            if self.writer.lock().commit().is_ok() {
+                let _ = self.reader.reload();
+            }
+            *self.last.lock() = None;
         }
         if !gone.is_empty() {
             let w = self.writer.lock();
@@ -610,12 +861,22 @@ impl Corpus {
         let mut skip: Vec<&String> = vec![];
         for (k, b) in &bs.by_key {
             match b.state {
-                State::Ok | State::Conv => ok += 1,
+                State::Ok | State::Conv | State::Ready => ok += 1,
                 State::Pending => pending += 1,
                 State::Skip => skip.push(k),
             }
         }
-        json!({ "books": bs.by_key.len(), "ok": ok, "pending": pending, "skip": skip, "ready": pending == 0 && !bs.by_key.is_empty() })
+        let packs: Vec<Value> = self.packs.read().iter().map(|ix| {
+            let covered = bs.cov.get(&ix.id).map(|m| m.len()).unwrap_or(0);
+            // the books of this pack in the library (its catalog's id), covered by the index or not
+            let total = bs.by_key.values().filter(|b| match (&b.src, &b.cov) {
+                (_, Some((p, _))) => p == &ix.id,
+                (Source::Pack { pack, .. }, None) => self.cats.lock().get(pack).map(|(_, c)| c.id == ix.id).unwrap_or(false),
+                _ => false,
+            }).count();
+            json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.by_wh.len(), "covered": covered, "total": total })
+        }).collect();
+        json!({ "books": bs.by_key.len(), "ok": ok, "pending": pending, "skip": skip, "ready": pending == 0 && !bs.by_key.is_empty(), "corpus_version": VERSION, "packs": packs })
     }
 
     fn work(self: Arc<Self>) {
@@ -708,9 +969,19 @@ impl Corpus {
             if !matches!(&*rn, Some((l, g, _)) if *l == lib && *g == gen) {
                 let db = self.db.lock();
                 let mut st = db.prepare("SELECT DISTINCT t FROM refs")?;
-                let all: Vec<String> = st.query_map([], |r| r.get::<_, String>(0))?.flatten().collect();
+                let mut all: Vec<String> = st.query_map([], |r| r.get::<_, String>(0))?.flatten().collect();
                 drop(st);
                 drop(db);
+                for ix in self.packs.read().iter() {
+                    let db = ix.db.lock();
+                    let ts: Vec<String> = match db.prepare("SELECT DISTINCT t FROM refs") {
+                        Ok(mut st) => st.query_map([], |r| r.get::<_, String>(0))?.flatten().collect(),
+                        Err(_) => vec![],
+                    };
+                    all.extend(ts);
+                }
+                all.sort();
+                all.dedup();
                 let mut m: HashMap<String, Vec<String>> = HashMap::new();
                 for t in all {
                     if let Some(p) = crate::library::resolve_book(&t) {
@@ -730,18 +1001,25 @@ impl Corpus {
                 let rows = st.query_map(params![t], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
                 for (book, line, a, b, s) in rows.flatten() {
                     let Some(from) = bs.keys.get(&(book as u64)) else { continue };
-                    let place = if !s.is_empty() {
-                        match crate::hebnum::gem(&a).filter(|&g| g > 0) {
-                            Some(g) => format!("{}|", g * 2 + u32::from(s == ":")),
-                            None => continue,
-                        }
-                    } else {
-                        match (crate::hebnum::gem(&a).filter(|&g| g > 0), crate::hebnum::gem(&b).filter(|&g| g > 0)) {
-                            (Some(x), Some(y)) => format!("{x}|{y}"),
-                            _ => continue,
-                        }
-                    };
+                    let Some(place) = ref_place(&a, &b, &s) else { continue };
                     hits.push((from.clone(), line as u64, place));
+                }
+            }
+            drop(st);
+            drop(db);
+            // the references written in the books that the packs' ready indexes hold
+            for ix in self.packs.read().iter() {
+                let Some(map) = bs.cov.get(&ix.id) else { continue };
+                let pdb = ix.db.lock();
+                let Ok(mut st) = pdb.prepare_cached("SELECT book, line, a, b, s FROM refs WHERE t = ?1") else { continue };
+                for t in &names {
+                    let rows = st.query_map(params![t], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
+                    for (book, line, a, b, s) in rows.flatten() {
+                        let Some(from) = map.get(&(book as u64)).and_then(|o| bs.keys.get(o)) else { continue };
+                        if let Some(place) = ref_place(&a, &b, &s) {
+                            hits.push((from.clone(), line as u64, place));
+                        }
+                    }
                 }
             }
         }
@@ -846,17 +1124,16 @@ impl Corpus {
             return Err(anyhow!("no word to look for"));
         }
         let key = serde_json::to_string(&terms.iter().map(|t| (&t.alts, t.suf)).collect::<Vec<_>>())?;
-        let searcher = self.reader.searcher();
         let mut last = self.last.lock();
         if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
             let q = BooleanQuery::new(musts);
-            let mut hits = searcher.search(&q, &LinesCollector)?;
-            hits.sort_unstable_by_key(|h| (h.book, h.line));
-            *last = Some(Cached { key, hits });
+            let (hits, searchers) = self.candidates(&q)?;
+            *last = Some(Cached { key, hits, searchers });
         }
         let cached = last.as_ref().unwrap();
         let total = cached.hits.len();
         let page: Vec<Hit> = cached.hits.iter().skip(offset).take(limit).copied().collect();
+        let searchers = cached.searchers.clone();
         drop(last);
         let jobs: Vec<(u64, Option<(String, Source, String, State)>)> = {
             let bs = self.books.read();
@@ -875,7 +1152,7 @@ impl Corpus {
             let mut text = text;
             for h in page.iter().filter(|h| h.book == ord) {
                 let Ok(line) = text.line(h.off, h.len) else { continue };
-                let d: TantivyDocument = searcher.doc(h.addr)?;
+                let d: TantivyDocument = searchers[h.ix as usize].doc(h.addr)?;
                 let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("").to_string();
                 items.push(json!({ "k": k, "l": h.line, "r": r, "t": line }));
             }
@@ -885,6 +1162,70 @@ impl Corpus {
 }
 
 impl Corpus {
+    /// The candidate lines of a query, from the library's own index and from the packs' ready indexes (only books
+    /// of the library whose text is there), in the order of the books and their lines; and the searchers they came from.
+    fn candidates(&self, q: &dyn Query) -> Result<(Vec<Hit>, Vec<Searcher>)> {
+        let main = self.reader.searcher();
+        let mut hits = main.search(q, &LinesCollector)?;
+        let mut searchers = vec![main];
+        let packs = self.packs.read().clone();
+        if !packs.is_empty() {
+            let bs = self.books.read();
+            for ix in packs.iter() {
+                let Some(map) = bs.cov.get(&ix.id) else { continue };
+                let s = ix.reader.searcher();
+                let n = searchers.len() as u32;
+                for mut h in s.search(q, &LinesCollector)? {
+                    if let Some(ord) = map.get(&h.book) {
+                        h.book = *ord;
+                        h.ix = n;
+                        hits.push(h);
+                    }
+                }
+                searchers.push(s);
+            }
+        }
+        hits.sort_unstable_by_key(|h| (h.book, h.line));
+        Ok((hits, searchers))
+    }
+
+    /// A pack file's catalog (its id and each book's work and hash), read once for each version of the file.
+    fn pack_cat(&self, pack: &str) -> Option<Arc<PackCat>> {
+        // the pack's own version says when its books changed (a file's time can stay the same after a fast update)
+        let v = crate::okpack::version_info(Path::new(pack)).ok()?;
+        let sig = format!("{}|{}|{}", v["id"].as_str().unwrap_or(""), v["version"].as_str().unwrap_or(""), v["books_hash"].as_str().unwrap_or(""));
+        if let Some((s0, c)) = self.cats.lock().get(pack) {
+            if *s0 == sig {
+                return Some(c.clone());
+            }
+        }
+        crate::okpack::forget(Path::new(pack)); // a connection to the earlier file would give its old catalog
+        let v = crate::okpack::open(pack).ok()?;
+        let id = v["meta"]["id"].as_str()?.to_string();
+        let books = v["books"].as_array()?.iter().filter_map(|b| Some((b["id"].as_i64()?, (b["work"].as_str()?.to_string(), b["hash"].as_str()?.to_string())))).collect();
+        let c = Arc::new(PackCat { id, books });
+        self.cats.lock().insert(pack.to_string(), (sig, c.clone()));
+        Some(c)
+    }
+
+    /// A pack index takes the place of the pack's earlier one; the reader then syncs its books again (`corpus_sync`),
+    /// and the books it holds stop being indexed here.
+    fn add_pack_index(&self, ix: Arc<PackIx>) {
+        let mut ps = self.packs.write();
+        let old: Vec<Arc<PackIx>> = ps.iter().filter(|x| x.id == ix.id).cloned().collect();
+        ps.retain(|x| x.id != ix.id);
+        ps.push(ix);
+        drop(ps);
+        *self.last.lock() = None;
+        self.gen.fetch_add(1, Ordering::SeqCst);
+        // the earlier one's folder is deleted when nothing reads it any more (else at the next start)
+        for o in old {
+            let dir = o.dir.clone();
+            drop(o);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
     /// The words of one search term, as index terms (skeletons; with suffixes, every word that starts with one).
     fn term_query(&self, alts: &[String], suf: bool) -> Result<Option<Box<dyn Query>>> {
         if alts.is_empty() || alts.iter().any(|x| x.contains('*') || x.contains('?')) {
@@ -928,7 +1269,6 @@ impl Corpus {
         let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
         let skip: HashSet<String> = a.get("skip").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
         let key = format!("find|{}", a.get("q").map(|v| v.to_string()).unwrap_or_default());
-        let searcher = self.reader.searcher();
         {
             let mut last = self.last.lock();
             if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
@@ -951,15 +1291,14 @@ impl Corpus {
                     // words with * or ? only: every line is a candidate
                     if musts.is_empty() { Box::new(tantivy::query::AllQuery) } else { Box::new(BooleanQuery::new(musts)) }
                 };
-                let mut hits = searcher.search(&*q, &LinesCollector)?;
-                hits.sort_unstable_by_key(|h| (h.book, h.line));
-                *last = Some(Cached { key: key.clone(), hits });
+                let (hits, searchers) = self.candidates(&*q)?;
+                *last = Some(Cached { key: key.clone(), hits, searchers });
             }
         }
-        let hits: Vec<Hit> = {
+        let (hits, searchers): (Vec<Hit>, Vec<Searcher>) = {
             let last = self.last.lock();
             let c = last.as_ref().unwrap();
-            c.hits.get(from..).unwrap_or(&[]).to_vec()
+            (c.hits.get(from..).unwrap_or(&[]).to_vec(), c.searchers.clone())
         };
         let candidates = from + hits.len();
         let mut results = vec![];
@@ -980,7 +1319,7 @@ impl Corpus {
                             for h in &hits[i..end] {
                                 let Ok(line) = text.line(h.off, h.len) else { continue };
                                 if let Some(hit) = s.test_line(&line) {
-                                    let d: TantivyDocument = searcher.doc(h.addr)?;
+                                    let d: TantivyDocument = searchers[h.ix as usize].doc(h.addr)?;
                                     let r = d.get_first(self.f.reference).and_then(|v| v.as_str()).unwrap_or("");
                                     results.push(rsearch::hit_json(&k, h.line, r, &hit));
                                 }
@@ -992,6 +1331,18 @@ impl Corpus {
             i = end;
         }
         Ok(json!({ "results": results, "next": from + i, "done": i >= hits.len(), "candidates": candidates, "stale": stale, "ms": t0.elapsed().as_millis() as u64 }))
+    }
+}
+
+/// The place a reference points to, as the reader keys it: "chapter|verse", or "daf-side|"
+fn ref_place(a: &str, b: &str, s: &str) -> Option<String> {
+    if !s.is_empty() {
+        let g = crate::hebnum::gem(a).filter(|&g| g > 0)?;
+        Some(format!("{}|", g * 2 + u32::from(s == ":")))
+    } else {
+        let x = crate::hebnum::gem(a).filter(|&g| g > 0)?;
+        let y = crate::hebnum::gem(b).filter(|&g| g > 0)?;
+        Some(format!("{x}|{y}"))
     }
 }
 
@@ -1068,7 +1419,7 @@ impl SegmentCollector for LinesSeg {
     type Fruit = Vec<Hit>;
     fn collect(&mut self, doc: DocId, _: Score) {
         if let (Some(book), Some(line), Some(off), Some(len)) = (self.book.first(doc), self.line.first(doc), self.off.first(doc), self.len.first(doc)) {
-            self.out.push(Hit { book, line, off, len, addr: DocAddress::new(self.seg, doc) });
+            self.out.push(Hit { book, line, off, len, addr: DocAddress::new(self.seg, doc), ix: 0 });
         }
     }
     fn harvest(self) -> Self::Fruit {
@@ -1163,6 +1514,78 @@ mod tests {
         let a = docs(&ready, &|b| b);
         assert_eq!(a.len(), 4, "{a:?}");
         assert_eq!(a, docs(&mine, &|b| ords[&b]));
+    }
+
+    #[test]
+    fn a_packs_ready_index_is_searched_instead_of_indexing_its_books() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mk = |p: &Path, version: &str, second: &str| {
+            let _ = std::fs::remove_file(p);
+            let mut w = okpack::Writer::create(p, okpack::PackMeta { id: "t".into(), name: "t".into(), version: version.into(), ..Default::default() }).unwrap();
+            w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default() }).unwrap();
+            w.add(okpack::BookIn { work: "w2".into(), title: "שני".into(), category: vec!["ק".into()], lines: vec!["<h1>שני</h1>".into(), "<h2>פרק ב</h2>".into(), second.into()], ..Default::default() }).unwrap();
+            w.finish().unwrap();
+            okpack::forget(p);
+        };
+        let pack = tmp.path().join("t.okpack");
+        mk(&pack, "1", "והארץ נתנה");
+        // built where the pack is built, and shipped as tar + zstd
+        let built = tmp.path().join("built");
+        build_pack_index(&pack, &built).unwrap();
+        let archive = tmp.path().join("t.okindex");
+        {
+            let enc = zstd::stream::write::Encoder::new(std::fs::File::create(&archive).unwrap(), 3).unwrap().auto_finish();
+            let mut tb = tar::Builder::new(enc);
+            tb.append_dir_all(".", &built).unwrap();
+            tb.finish().unwrap();
+        }
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = get(&data).unwrap();
+        let books = |c: &Corpus| {
+            let cat = crate::okpack::open(&pack.to_string_lossy()).unwrap();
+            let list: Vec<Value> = cat["books"].as_array().unwrap().iter().map(|b| json!({ "k": format!("pack/{}", b["title"].as_str().unwrap()), "pack": pack.to_string_lossy(), "id": b["id"], "h": b["hash"] })).collect();
+            c.sync(&json!({ "books": list })).unwrap();
+            let t0 = Instant::now();
+            while !c.status()["ready"].as_bool().unwrap() {
+                assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        books(&c);
+        let found = |c: &Corpus| {
+            let r = c.search(&json!({ "terms": [{ "alts": ["ארצ"] }] })).unwrap();
+            let mut v: Vec<String> = r["items"].as_array().unwrap().iter().map(|i| format!("{} {} {} {}", i["k"].as_str().unwrap(), i["l"], i["r"].as_str().unwrap(), i["t"].as_str().unwrap())).collect();
+            v.sort();
+            v
+        };
+        let local = found(&c);
+        assert_eq!(local.len(), 2, "{local:?}");
+        // the ready index comes: the same results, and the books are no longer in the program's own index
+        let r = install_pack_index(&data, &archive).unwrap();
+        assert_eq!(r["books"], 2);
+        assert!(!archive.exists());
+        books(&c);
+        let st = c.status();
+        assert_eq!(st["packs"][0]["covered"], 2, "{st}");
+        assert_eq!(found(&c), local);
+        assert_eq!(c.reader.searcher().num_docs(), 0);
+        // a new version of the pack: the changed book is indexed here, the other stays in the ready index
+        mk(&pack, "2", "והארץ היתה שממה");
+        books(&c);
+        let st = c.status();
+        assert_eq!(st["packs"][0]["covered"], 1, "{st}");
+        assert_eq!(st["packs"][0]["total"], 2, "{st}");
+        let now = found(&c);
+        assert_eq!(now.len(), 2, "{now:?}");
+        assert!(now.iter().any(|x| x.ends_with("והארץ היתה שממה")), "{now:?}");
+        assert_eq!(c.reader.searcher().num_docs(), 1);
+        // and after a restart the ready index is found again, with the books it holds
+        let ps = load_pack_indexes(&data);
+        assert_eq!(ps.len(), 1);
+        assert_eq!(ps[0].id, "t");
+        let st: String = c.db.lock().query_row("SELECT state FROM books WHERE key = 'pack/ספר'", [], |r| r.get(0)).unwrap();
+        assert!(st.starts_with("pack\tt\t"), "{st}");
     }
 
     #[test]

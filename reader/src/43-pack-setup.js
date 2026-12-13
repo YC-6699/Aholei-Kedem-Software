@@ -78,6 +78,31 @@ if (DESK) {
     if (J.state === 'stopped') throw new Error(what + ' הופסקה');
     return J;
   }
+  // ---- a pack's ready search index (the manifest's `index`): it comes once, with the pack, so this computer does
+  // not index the pack's books itself. After an update of the pack it stays: only the books that changed are indexed
+  // here. A new one is downloaded only when it no longer holds most of the pack's books, or for a new version of the
+  // program's index (corpus_version).
+  async function pksIndexEnsure(h, man, token, onTick){
+    const x = man && man.index; if (!x || !fileOk(x) || (typeof isMainWin === 'function' && !isMainWin())) return false;
+    const v = PKS.info.get(h.path) || await pksInfo(h); if (!v || !v.id) return false;
+    const st = await DESK.call('corpus_status', {});
+    if (String(x.corpus_version) !== String(st.corpus_version)) return false; // made for another version of the program: the books are indexed here
+    const have = (st.packs || []).find(p => p.id === v.id);
+    if (have && (!have.total || have.covered >= 0.7 * have.total)) return false;
+    if (x.books_hash && x.books_hash !== v.books_hash) return false; // made for another set of the pack's books
+    const key = 'index:' + v.id; if (PKS.jobs.has(key)) return false;
+    const { job } = await DESK.call('pack_index_download', { ...fileArgs(x), token, id: v.id });
+    await pksWatch(key, job, x.size || 0, onTick, 'הורדת אינדקס החיפוש');
+    if (typeof fastSync === 'function') await fastSync();
+    return true;
+  }
+  // in the background: the library can be used meanwhile (its books are searched as before until the index is in)
+  function pksIndexLater(h, man, token){
+    pksIndexEnsure(h, man, token).then(ok => { if (ok) toast(`אינדקס החיפוש של ${(PKS.info.get(h.path) || {}).name || h.name} מוכן`, 4000); })
+      .catch(e => console.warn('pack index', e));
+  }
+  PKS.indexEnsure = pksIndexEnsure; // the tests wait for it
+
   async function pksDownloadNew(p, onTick){
     const token = p.byKey ? libKey() : tokenFor(p.id);
     const man = await DESK.call('net_json', { url: p.manifest, token });
@@ -88,6 +113,7 @@ if (DESK) {
     const h = await deskFile2(out); if (!h) throw new Error('הקובץ שהורד לא נמצא');
     if (!PACKS.list.some(x => x.path === out)) PACKS.list.push(h);
     await fxSave(); await pksInfo(h);
+    pksIndexLater(h, man, token);
     return h;
   }
 
@@ -114,7 +140,7 @@ if (DESK) {
         asked = true; token = await pksAskToken(v, true); if (!token) return { state: 'token', error: msg };
       }
     }
-    if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) return { state: 'current', version: v.version };
+    if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) { pksIndexLater(h, man, token); return { state: 'current', version: v.version }; }
     if (opts.checkOnly) return { state: 'available', version: man.version, man };
     if (opts.onStart) opts.onStart(man);
     const tick = opts.onTick;
@@ -141,6 +167,7 @@ if (DESK) {
     // Windows did not let the new file take the place of the open pack: it does so at the next start
     if (!now) return { state: 'pending', version: man.version };
     PKS.info.delete(h.path); await pksInfo(h);
+    pksIndexLater(h, man, token);
     return { state: 'updated', version: man.version };
   }
   function pksAskToken(v, refused){

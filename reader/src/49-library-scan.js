@@ -43,6 +43,7 @@ if (DESK) {
     PACKS.cat = { packs: out.packs || [], cats: out.cats || [], errors: out.errors || [] };
     for (const e of PACKS.cat.errors) toast(`לא ניתן לפתוח את החבילה ${DESK.baseName(e.path)}: ${e.error}`, 8000);
     PACKS.dirOrd = new Map(PACKS.cat.cats.map(c => [[r.name, ...c.path.map(safeSeg)].join('/'), c.ord]));
+    PACKS.bold = new Set(PACKS.cat.cats.filter(c => c.bold).map(c => [r.name, ...c.path.map(safeSeg)].join('/')));
     const mtimes = new Map(PACKS.list.map(h => [h.path, h.mtime || 0]));
     const pk = PACKS.cat.packs.map(p => ({ path: p.path, name: (p.meta && p.meta.name) || DESK.baseName(p.path), mtime: mtimes.get(p.path) || 0 }));
     return out.rows.map(([path, title, lines, author, pi, id, work, hash, ord, cat0, alts, source, license], i) => {

@@ -18,6 +18,7 @@ pub mod hebrew;
 pub mod library;
 pub mod libscan;
 pub mod ocr;
+pub mod okorder;
 pub mod okpack;
 pub mod otzdb;
 pub mod otzlinks;

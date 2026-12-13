@@ -10,6 +10,8 @@
 //!   packtool verify <pack.okpack>      reads every book back and checks it against the source's fingerprint
 //!   packtool set <pack.okpack> <key> <value>   e.g. a private pack's update_token
 //!   packtool info <pack.okpack>
+//!   packtool catalog <pack.okpack>...   the packs joined as the program shows them (JSON)
+//!   packtool order <pack.okpack> <order.json>   the library's own order (okcore::okorder), applied in place
 //!   packtool text <pack.okpack> <book id>
 
 use anyhow::{anyhow, bail, Result};
@@ -71,6 +73,15 @@ fn main() -> Result<()> {
             let (p, k, v) = (args.get(1), args.get(2), args.get(3));
             let (Some(p), Some(k), Some(v)) = (p, k, v) else { bail!("usage: set <pack> <key> <value>") };
             okpack::set_key(&PathBuf::from(p), k, v)?;
+        }
+        Some("catalog") => {
+            println!("{}", serde_json::to_string(&okpack::catalog(&args[1..])?)?);
+        }
+        Some("order") => {
+            let (Some(p), Some(r)) = (args.get(1), args.get(2)) else { bail!("usage: order <pack> <order.json>") };
+            let rules: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(r)?)?;
+            let rep = okcore::okorder::apply(&PathBuf::from(p), &rules)?;
+            println!("{}", serde_json::to_string_pretty(&rep)?);
         }
         Some("verify") => {
             let p = args.get(1).ok_or_else(|| anyhow!("usage: verify <pack>"))?;

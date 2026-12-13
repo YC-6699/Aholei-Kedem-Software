@@ -745,7 +745,7 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             works.insert(work, (pi, e));
         }
     }
-    let books: Vec<Value> = seq
+    let mut books: Vec<Value> = seq
         .iter()
         .filter_map(|w| {
             let (_, mut e) = works.remove(w)?;
@@ -755,8 +755,59 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             Some(e)
         })
         .collect();
+    // the order's flags (okorder): bold categories, and categories whose children go by name, books of
+    // every pack and folders together
+    let mut flags: BTreeMap<Vec<String>, serde_json::Map<String, Value>> = BTreeMap::new();
+    for &pi in &order {
+        let Some(f) = ps[pi].meta.get("cat_flags").and_then(|v| v.as_str()) else { continue };
+        for e in serde_json::from_str::<Value>(f).unwrap_or(json!([])).as_array().into_iter().flatten() {
+            let path: Vec<String> = e["path"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+            let m = flags.entry(path).or_default();
+            for (k, v) in e.as_object().into_iter().flatten() {
+                if k != "path" {
+                    m.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+    for (path, f) in &flags {
+        if f.get("alpha").is_none() {
+            continue;
+        }
+        let mid = crate::okorder::ALPHA_MID;
+        // (title, is a folder, index)
+        let mut kids: Vec<(String, bool, usize)> = vec![];
+        let cat_keys: Vec<Vec<String>> = cat_ord.iter().filter(|(k, o)| **o == mid && k.len() == path.len() + 1 && k[..path.len()] == path[..]).map(|(k, _)| k.clone()).collect();
+        for (i, k) in cat_keys.iter().enumerate() {
+            kids.push((k.last().cloned().unwrap_or_default(), true, i));
+        }
+        for (i, b) in books.iter().enumerate() {
+            if b["ord"].as_i64() == Some(mid) && b["path"].as_array().map(|a| a.len() == path.len() && a.iter().zip(path).all(|(x, y)| x.as_str() == Some(y))).unwrap_or(false) {
+                kids.push((b["title"].as_str().unwrap_or("").to_string(), false, i));
+            }
+        }
+        kids.sort_by(|a, b| crate::okorder::alpha_key(&a.0).cmp(&crate::okorder::alpha_key(&b.0)).then(a.0.cmp(&b.0)));
+        for (n, (_, is_cat, i)) in kids.into_iter().enumerate() {
+            let o = mid + n as i64;
+            if is_cat {
+                cat_ord.insert(cat_keys[i].clone(), o);
+            } else {
+                books[i]["ord"] = json!(o);
+            }
+        }
+    }
     let packs: Vec<Value> = ps.iter().map(|p| json!({ "path": p.path, "meta": p.meta, "books": p.info["books"].as_array().map(|a| a.len()).unwrap_or(0) })).collect();
-    let cats: Vec<Value> = cat_ord.into_iter().map(|(k, v)| json!({ "path": k, "ord": v })).collect();
+    let cats: Vec<Value> = cat_ord
+        .into_iter()
+        .map(|(k, v)| {
+            let bold = flags.get(&k).map(|f| f.contains_key("bold")).unwrap_or(false);
+            if bold {
+                json!({ "path": k, "ord": v, "bold": true })
+            } else {
+                json!({ "path": k, "ord": v })
+            }
+        })
+        .collect();
     Ok(json!({ "packs": packs, "cats": cats, "books": books, "errors": errors }))
 }
 
@@ -766,7 +817,7 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
 
 /// A fingerprint of a whole catalog: every work with the fingerprint of its text, and the tree.
 /// After an update is applied, the result must have the same fingerprint as the new version.
-fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
+pub(crate) fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     let mut parts: Vec<String> = vec![];
     let mut st = conn.prepare(&format!("SELECT work, hash, title, category, ord FROM {db}.book ORDER BY work"))?;
     for r in st.query_map([], |r| Ok(format!("{}\t{}\t{}\t{:?}\t{}", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?, r.get::<_, i64>(4)?)))? {
@@ -775,6 +826,10 @@ fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     let mut st = conn.prepare(&format!("SELECT id, parent, title, ord FROM {db}.category ORDER BY id"))?;
     for r in st.query_map([], |r| Ok(format!("c{}\t{:?}\t{}\t{}", r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))? {
         parts.push(r?);
+    }
+    // the order's flags (bold, alphabetical), when the pack has them (`okorder`)
+    if let Some(f) = conn.query_row(&format!("SELECT value FROM {db}.pack WHERE key = 'cat_flags'"), [], |r| r.get::<_, String>(0)).optional()? {
+        parts.push(format!("f{f}"));
     }
     // links, relations and extras, when the pack has them (older packs keep their fingerprint)
     let mut more = |sql: String| -> Result<()> {

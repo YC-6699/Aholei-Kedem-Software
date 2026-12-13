@@ -399,6 +399,23 @@ test('the search panel: books or files, and the old search page opens the panel'
   await page.evaluate(() => { S.srchMode = 'books'; save(); });
 });
 
+test('switching from the library to the search: the new panel slides in over the old one, and the settings slide down the first time too', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  await page.locator('#tbSet').click();
+  await page.waitForTimeout(40);
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('#okSet')).transform)).not.toBe('none');
+  await page.locator('#tbSet').click();
+  await page.evaluate(() => { S.side = 'lib'; S.sideView = 'tree'; frameApply(); });
+  await page.waitForTimeout(300);
+  await page.locator('#tbSearch').click();
+  expect(await page.evaluate(() => [...document.querySelectorAll('#side .sw-new')].map(e => e.id))).toEqual(['srchPane']);
+  expect(await page.evaluate(() => [...document.querySelectorAll('#side .sw-old')].map(e => e.id))).toEqual(['libTop', 'lib']);
+  await expect(page.locator('#lib')).toBeHidden();
+  await expect(page.locator('#srchPane')).toBeVisible();
+  expect(await page.evaluate(() => document.querySelectorAll('#side .sw-new, #side .sw-old').length)).toBe(0);
+});
+
 test('the page is light: PDF.js is loaded only when a PDF is shown, and then works', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => typeof ensurePdfJs === 'function');

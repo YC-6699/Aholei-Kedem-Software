@@ -1,36 +1,6 @@
 /* =====================================================================
    Excel (xlsx) – קריאה, וסינופסיס של כתבי יד (פרויקט פרידברג)
    ===================================================================== */
-async function readXlsx(buf){
-  const parse = s => new DOMParser().parseFromString(s, 'application/xml');
-  const wb = parse(await unzipEntry(buf, 'xl/workbook.xml'));
-  const rels = parse(await unzipEntry(buf, 'xl/_rels/workbook.xml.rels') || '<r/>');
-  const relMap = new Map([...rels.getElementsByTagName('Relationship')].map(r => [r.getAttribute('Id'), r.getAttribute('Target')]));
-  const ssx = await unzipEntry(buf, 'xl/sharedStrings.xml');
-  const shared = ssx ? [...parse(ssx).getElementsByTagName('si')].map(si => [...si.getElementsByTagName('t')].map(t => t.textContent).join('')) : [];
-  const colIdx = ref => { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
-  const sheets = [];
-  for (const sh of wb.getElementsByTagName('sheet')) {
-    const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
-    let target = relMap.get(rid) || ''; target = target.replace(/^\//, ''); if (!target.startsWith('xl/')) target = 'xl/' + target;
-    const sx = await unzipEntry(buf, target); if (!sx) continue;
-    const doc = parse(sx); const rows = [];
-    for (const r of doc.getElementsByTagName('row')) {
-      const ri = +r.getAttribute('r') - 1; const row = rows[ri] = [];
-      for (const c of r.getElementsByTagName('c')) {
-        const t = c.getAttribute('t'); const v = c.getElementsByTagName('v')[0];
-        let val = '';
-        if (t === 's') val = shared[+v?.textContent] ?? '';
-        else if (t === 'inlineStr') val = [...c.getElementsByTagName('t')].map(x => x.textContent).join('');
-        else val = v ? v.textContent : '';
-        row[colIdx(c.getAttribute('r'))] = val;
-      }
-    }
-    for (let i = 0; i < rows.length; i++) if (!rows[i]) rows[i] = [];
-    sheets.push({ name: sh.getAttribute('name'), rows });
-  }
-  return sheets;
-}
 const SYN = new Map(); // key -> [file meta]
 const MASECHTOT = ['ברכות','פאה','דמאי','כלאים','שביעית','תרומות','מעשרות','מעשר שני','חלה','ערלה','בכורים','שבת','ערובין','פסחים','שקלים','יומא','סוכה','ביצה','ראש השנה','תענית','מגילה','מועד קטן','חגיגה','יבמות','כתובות','נדרים','נזיר','סוטה','גיטין','קידושין','בבא קמא','בבא מציעא','בבא בתרא','סנהדרין','מכות','שבועות','עדיות','עבודה זרה','אבות','הוריות','זבחים','מנחות','חולין','בכורות','ערכין','תמורה','כריתות','מעילה','תמיד','מדות','קנים','כלים','אהלות','נגעים','פרה','טהרות','מקואות','נדה','מכשירין','זבים','טבול יום','ידים','עוקצין'];
 const MAS_N = MASECHTOT.map(norm);
@@ -70,7 +40,8 @@ function synInfoFor(f, b, u){
 }
 const SYNCACHE = new Map();
 /** the sheets of an Excel file of the library (on the desktop the engine reads it: 46-synopsis-engine.js) */
-async function readXlsxOf(fmeta){ return readXlsx(await (await fmeta.getFile()).arrayBuffer()); }
+/** an Excel file of a synopsis: the engine reads it (xlsx_read; 46-synopsis-engine.js) */
+async function readXlsxOf(fmeta){ throw new Error('הסינופסיס נפתח רק בתוכנה'); }
 async function loadSynopsis(fmeta){
   if (SYNCACHE.has(fmeta.path)) return SYNCACHE.get(fmeta.path);
   const sheets = await readXlsxOf(fmeta);
@@ -106,31 +77,8 @@ function synClass(w, base){
   if (synLoose(w) === synLoose(base) || synN(w).startsWith(synN(base).slice(0, 3)) && Math.abs(synN(w).length - synN(base).length) <= 2) return 'sv1';
   return 'sv2';
 }
-/* align the words of every witness to the first witness (for row-synopsis files) */
-function alignRows(texts){
-  const baseIdx = texts.findIndex(Boolean); if (baseIdx < 0) return null;
-  const base = texts[baseIdx].split(/\s+/).filter(Boolean); const nb = base.map(synLoose);
-  const cols = base.map(() => texts.map(() => ''));
-  const extra = base.map(() => texts.map(() => []));
-  texts.forEach((t, j) => {
-    const W = (t || '').split(/\s+/).filter(Boolean); if (!W.length) return;
-    const nw = W.map(synLoose); const n = nb.length, m = nw.length;
-    if (n * m > 600000) { W.forEach((w, i) => { if (i < n) cols[i][j] = w; }); return; }
-    const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-    for (let i = n - 1; i >= 0; i--) for (let k = m - 1; k >= 0; k--) dp[i][k] = nb[i] === nw[k] ? dp[i + 1][k + 1] + 1 : Math.max(dp[i + 1][k], dp[i][k + 1]);
-    let i = 0, k = 0;
-    while (i < n && k < m) {
-      if (nb[i] === nw[k]) { cols[i][j] = W[k]; i++; k++; }
-      else if (dp[i + 1][k] > dp[i][k + 1]) i++;
-      else if (dp[i][k + 1] > dp[i + 1][k]) { extra[Math.max(0, i - 1)][j].push(W[k]); k++; }
-      else { cols[i][j] = W[k]; i++; k++; }
-    }
-    while (k < m) { extra[n - 1][j].push(W[k++]); }
-  });
-  return { cols, extra, baseIdx };
-}
-/** alignRows for many rows at once (on the desktop in the engine: 46-synopsis-engine.js) */
-async function alignRowsMany(sets){ return sets.map(alignRows); }
+/** the words of every witness aligned to the first witness, for many rows: the engine (align_rows; 46-synopsis-engine.js) */
+async function alignRowsMany(sets){ throw new Error('הסינופסיס נפתח רק בתוכנה'); }
 function synTableHtml(wit, cols, extra, label){
   const hide = new Set(S.synHide || []);
   const vis = wit.map((w, j) => j).filter(j => !hide.has(wit[j]) && (!S.synSkipEmpty || cols.some(c => c[j])));

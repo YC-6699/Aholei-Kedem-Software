@@ -6,15 +6,8 @@
    ===================================================================== */
 if (DESK) {
   const CITED = new Map(); // book path -> how far the engine's index was when it was asked
-  BOOKENG.indexJS = { loadIndex, buildIndex, ensureBlooms };
-  loadIndex = async function(){
-    INDEX.blooms = new Map(); INDEX.have = new Set(); INDEX.refs = new Map(); INDEX.stale = 0; INDEX.bloomsP = Promise.resolve();
-    INDEX.ready = true; INDEX.engine = true; CITED.clear();
-    if (typeof updateLibStat === 'function') updateLibStat();
-  };
-  // the engine keeps its index up to date by itself
-  buildIndex = async function(){ fastSync(); };
-  ensureBlooms = function(){ return Promise.resolve(); };
+  const loadIndex0 = loadIndex;
+  loadIndex = async function(){ CITED.clear(); return loadIndex0(); };
   /** the places that cite this book, into INDEX.refs (as the window's own index kept them) */
   async function citedLoad(f){
     if (!f || !f.supported) return;

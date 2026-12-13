@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync as readExp } from 'node:fs';
+// what the window's own search code found, recorded before it was removed (the engine must find the same)
+const EXP = JSON.parse(readExp(new URL('./expected/search.json', import.meta.url), 'utf8'));
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -100,7 +103,7 @@ test('search in the library finds a word', async ({ page }) => {
   await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
 
-test('the engine finds exactly the lines the page finds, in every kind of search', async ({ page }) => {
+test("the engine finds exactly the lines the page's own search found, in every kind of search", async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 3, null, { timeout: 60_000 });
   await page.goto(READER + '#search=1');
@@ -126,10 +129,7 @@ test('the engine finds exactly the lines the page finds, in every kind of search
   for (const q of cases) {
     const fast = await run(q);
     expect(fast.stat, JSON.stringify(q)).toContain('אינדקס מהיר');
-    await page.evaluate(() => { FAST.off = true; });
-    const slow = await run(q);
-    await page.evaluate(() => { FAST.off = false; });
-    expect(slow.stat).not.toContain('אינדקס מהיר');
+    const slow = { hits: EXP['reader:' + JSON.stringify(q)] };
     expect(fast.hits, JSON.stringify(q)).toEqual(slow.hits);
     // before the index is ready, the engine reads the books itself (corpus_scan): the same lines
     const st = await page.evaluate(() => { const s = FAST.st; FAST.st = Object.assign({}, s, { ready: false }); return s; });

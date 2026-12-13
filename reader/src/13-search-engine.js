@@ -2,43 +2,9 @@
    מנוע חיפוש מתקדם (כמו ספריית על התורה) – עם קידומות, מלא/חסר, סיומות,
    מרחק בין מילים, סדר, חלופות, מילים לשלילה, בחירת מאגרים
    ===================================================================== */
-const PREFIXES = ['ו','ה','ב','כ','ל','מ','ש','וה','וב','וכ','ול','ומ','וש','שה','שב','שכ','של','שמ','מה','לה','כה','בה','ושה','ושב','ושל','ומה','וכש','כש','לכש','ולכש','דה','ד','וד','ודה','א'];
-const SUFFIXES = ['ים','ות','ה','ת','ו','י','ך','ם','ן','נו','כם','כן','הם','הן','יה','יו','יך','ינו','יכם','יהם','יהן','תי','תם','תן','ני','ית','יות','ין','א','יא','ותיו','ותיה','ותינו','ותיהם'];
-const looseW = w => w.length > 2 ? w[0] + w.slice(1).replace(/[וי]/g, '') : w;
-const NORM_LINE_RE = /[֑-ׇ"'׳״`ךםןףץ]/g;
-function normLine(s){ return s.replace(NORM_LINE_RE, c => c === '־' ? ' ' : (FINAL[c] || '')); } // char-by-char, like normW
-function normW(w){ return stripAllMarks(w).replace(/["'׳״`]/g, '').replace(/[ךםןףץ]/g, c => FINAL[c]); }
-function makeTermMatcher(t){
-  // t: {text, pre, plene, suf}
-  const alts = t.text.split(/\s*\|\s*|\s+או\s+/).map(x => normW(x.trim())).filter(Boolean);
-  const res = alts.map(a => {
-    if (/[*?]/.test(a)) { const re = new RegExp('^' + (t.pre ? '(?:' + PREFIXES.join('|') + ')?' : '') + a.replace(/\*/g, '[א-ת]*').replace(/\?/g, '[א-ת]') + (t.suf ? '(?:' + SUFFIXES.join('|') + ')?' : '') + '$'); return w => re.test(w); }
-    const core = t.plene ? looseW(a) : a;
-    return (w) => {
-      const cands = [w];
-      if (t.pre) for (const p of PREFIXES) if (w.length > p.length + 1 && w.startsWith(p)) cands.push(w.slice(p.length));
-      for (const c of cands) {
-        const forms = [c]; if (t.suf) for (const s of SUFFIXES) if (c.length > s.length + 1 && c.endsWith(s)) forms.push(c.slice(0, -s.length));
-        for (const fm of forms) { if ((t.plene ? looseW(fm) : fm) === core) return true; if (t.suf && /[הת]$/.test(a) && fm === a.slice(0, -1)) return true; }
-      }
-      return false;
-    };
-  });
-  const memo = new Map();
-  // superset pattern on the normalised line: the stem letters in order, allowing ו/י between them (מלא/חסר)
-  const pat = s => s ? s[0] + s.slice(1).split('').map(c => '[וי]*' + c).join('') : null;
-  let lineRe = null;
-  if (!alts.some(a => /[*?]/.test(a))) {
-    const ps = [];
-    for (const a of alts) { ps.push(pat(looseW(a)), pat(a)); if (t.suf && /[הת]$/.test(a) && a.length > 1) ps.push(pat(a.slice(0, -1))); }
-    const uniq = [...new Set(ps.filter(Boolean))];
-    if (uniq.length) lineRe = new RegExp(uniq.join('|'));
-  }
-  return { lineRe, test: w => { let r = memo.get(w); if (r === undefined) { r = res.some(f => f(w)); if (memo.size < 300000) memo.set(w, r); } return r; }, alts };
-}
-function bloomTermOK(bl, term){ // can this book contain the term at all?
-  return term.alts.some(a => /[*?]/.test(a) || bloomHas(bl, a) || bloomHas(bl, looseW(a)) || bloomHas(bl, 'L:' + looseW(a)) || (a.length > 3 && bloomHas(bl, 'L:' + looseW(a.replace(/[הת]$/, '')))));
-}
+/* the search itself runs in the engine (rsearch.rs, corpus.rs; 40-fast-search.js): here only the form and the results */
+const NORM_FINAL_RE = /[ךםןףץ]/g;
+function normW(w){ return stripAllMarks(w).replace(/["'׳״`]/g, '').replace(NORM_FINAL_RE, c => FINAL[c]); }
 const SRCH = { running: false, stop: false, results: [], q: null };
 function searchViewHtml(){
   const q = SRCH.q || { mode: 'basic', terms: [{ text: '', pre: true, plene: true, suf: true }], not: '', dist: 5, order: false, notes: false, cats: null };
@@ -90,101 +56,22 @@ function openCatPicker(){
 }
 async function runCorpusSearch(){
   const q = SRCH.q; if (!q) return;
-  const isPar = q.mode === 'par';
-  let terms, notT = [], parWords = null;
-  if (isPar) {
-    parWords = idxWords(q.par || '').map(normW); if (parWords.length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; return; }
-  } else {
-    terms = q.terms.filter(t => t.text.trim()).map(t => Object.assign(makeTermMatcher(t), { raw: t.text }));
-    if (!terms.length) { $('#sStat').textContent = 'לא הוקלדו מילים'; return; }
-    if (q.not) notT = q.not.split(/\s+/).filter(Boolean).map(w => makeTermMatcher({ text: w, pre: true, plene: true, suf: true }));
-  }
+  if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; return; } }
+  else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; return; }
   const catSet = q.cats ? new Set(q.cats) : null;
-  let list = LIB.files.filter(f => f.supported && (!catSet || catSet.has(categoryOf(f))));
-  // prefilter with the index
-  let skipped = 0;
-  if (INDEX.ready) {
-    if (!INDEX.bloomsP && $('#sStat')) $('#sStat').textContent = 'טוען את האינדקס…';
-    await ensureBlooms();
-    if (isPar) { const rare = [...new Set(parWords.filter(w => w.length > 2))]; list = list.filter(f => { const bl = INDEX.blooms.get(f.path); if (!bl) return true; const hit = rare.filter(w => bloomHas(bl, w) || bloomHas(bl, 'L:' + looseW(w))).length; const ok = hit >= Math.max(3, rare.length * 0.5); if (!ok) skipped++; return ok; }); }
-    else list = list.filter(f => { const bl = INDEX.blooms.get(f.path); if (!bl) return true; const ok = terms.every(t => bloomTermOK(bl, t)); if (!ok) skipped++; return ok; });
-  }
+  const list = LIB.files.filter(f => f.supported && (!catSet || catSet.has(categoryOf(f))));
   SRCH.running = true; SRCH.stop = false; $('#sGo').textContent = 'עצור';
   SRCH.results = []; SRCH.groups = new Map(); $('#sMain').innerHTML = ''; $('#sSide').innerHTML = '';
-  const t0 = performance.now(); let done = 0, total = 0; const MAX = 20000;
-  const parBig = isPar ? new Set(parWords.slice(0, -1).map((w, i) => looseW(w) + ' ' + looseW(parWords[i + 1]))) : null;
-  const NWC = new Map(); const nwOf = w => { let r = NWC.get(w); if (r === undefined) { r = normW(w); if (NWC.size < 400000) NWC.set(w, r); } return r; };
-  const readText = f => f ? getBookText(f).catch(() => null) : null;
-  // one line of one book: does it match? (shared by the fast path and the scan)
-  const testLine = (f, i, L, refOf) => {
-    let plain = q.notes ? stripTags(L) : stripTags(L.replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, ''));
-    if (!plain.trim()) return false;
-    if (!isPar) { const nl = normLine(plain); if (!terms.every(t => !t.lineRe || t.lineRe.test(nl))) return false; }
-    const words = plain.split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean); const nw = words.map(nwOf);
-    let hitIdx = null, score = 0;
-    if (isPar) {
-      let sc = 0; const hits = new Set();
-      for (let k = 0; k + 1 < nw.length; k++) if (parBig.has(looseW(nw[k]) + ' ' + looseW(nw[k + 1]))) { sc++; hits.add(k); hits.add(k + 1); }
-      if (sc < 2) return false; hitIdx = [...hits]; score = sc;
-    } else {
-      const pos = terms.map(t => { const a = []; for (let k = 0; k < nw.length; k++) if (t.test(nw[k])) a.push(k); return a; });
-      if (pos.some(a => !a.length)) return false;
-      if (notT.length && nw.some(w => notT.some(t => t.test(w)))) return false;
-      hitIdx = proximity(pos, q.dist, q.order); if (!hitIdx) return false;
-    }
-    const lo = Math.max(0, Math.min(...hitIdx) - 12), hi = Math.min(words.length, Math.max(...hitIdx) + 13);
-    const hs = new Set(hitIdx);
-    const snip = (lo > 0 ? '… ' : '') + words.slice(lo, hi).map((w, k) => hs.has(lo + k) ? `<mark>${esc(w)}</mark>` : esc(w)).join(' ') + (hi < words.length ? ' …' : '');
-    const cat = categoryOf(f);
-    if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());
-    const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);
-    g.get(f.id).push({ i, ref: refOf(), snip, score, words: hitIdx.map(k => words[k]) });
-    return true;
-  };
-  // the fast index (desktop): the books it holds are searched there, only the rest are read here
-  let fast = null;
-  if (typeof fastSearch === 'function') {
-    fast = await fastSearch(q, list, catSet, testLine, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
-    if (fast && fast.error) { SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!'; return; }
-    if (fast) { total = fast.total; list = fast.rest; }
-  }
-  let nextP = readText(list[0]), lastDraw = performance.now(); SLICE.t = performance.now();
-  for (let fi = 0; fi < list.length; fi++) {
-    const f = list[fi];
-    if (SRCH.stop || total >= MAX) break;
-    done++;
-    if (performance.now() - lastDraw > 500) { lastDraw = performance.now(); if ($('#sStat')) $('#sStat').textContent = `נסרקו ${done.toLocaleString()} מתוך ${list.length.toLocaleString()} ספרים · ${total.toLocaleString()} תוצאות${skipped ? ` · האינדקס דילג על ${skipped.toLocaleString()} ספרים` : ''}`; drawSearchResults(true); }
-    const text = await nextP; nextP = readText(list[fi + 1]); // read the next book while this one is searched
-    if (text == null) continue;
-    const lines = text.split(/\r?\n/); const head = {};
-    for (let i = 0; i < lines.length && total < MAX; i++) {
-      if ((i & 31) === 0) { await maybeYield(); if (SRCH.stop) break; }
-      const L = lines[i]; const hm = L.match(/^\s*<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/i);
-      if (hm) { const lv = +hm[1]; head[lv] = stripTags(hm[2]).trim(); for (let k = lv + 1; k <= 6; k++) delete head[k]; continue; }
-      if (testLine(f, i, L, () => [2, 3, 4, 5].map(l => head[l]).filter(Boolean).join(' · '))) total++;
-    }
-  }
+  const t0 = performance.now(); const MAX = 20000;
+  // the engine searches its index, and reads by itself the books the index does not hold yet
+  const fast = await fastSearch(q, list, catSet, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
   SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!';
-  SRCH.stat = `${total.toLocaleString()}${total >= MAX ? '+' : ''} תוצאות ב־${[...SRCH.groups.values()].reduce((a, g) => a + g.size, 0).toLocaleString()} חיבורים ב־${SRCH.groups.size} מאגרים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${fast ? ' · אינדקס מהיר' : (typeof fastNote === 'function' && fastNote() ? ' · ' + fastNote() : '')}${skipped ? ` · האינדקס חסך קריאה של ${skipped.toLocaleString()} ספרים` : INDEX.ready ? '' : ' · (בניית אינדקס תאיץ מאוד את החיפוש)'}${SRCH.stop ? ' · נעצר' : ''}`;
+  if (fast && fast.error) return;
+  const total = fast ? fast.total : 0;
+  const missed = fast ? fast.rest.length : list.length;
+  SRCH.stat = `${total.toLocaleString()}${total >= MAX ? '+' : ''} תוצאות ב־${[...SRCH.groups.values()].reduce((a, g) => a + g.size, 0).toLocaleString()} חיבורים ב־${SRCH.groups.size} מאגרים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${fast ? ' · אינדקס מהיר' : ''}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && total < MAX ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
   if ($('#sStat')) { $('#sStat').innerHTML = SRCH.stat + ` <button class="pbtn" id="sExpW">ייצוא לוורד</button> <button class="pbtn" id="sExpC">ייצוא לאקסל (CSV)</button>`; $('#sExpW').onclick = () => exportResults('doc'); $('#sExpC').onclick = () => exportResults('csv'); }
   drawSearchResults();
-}
-function proximity(pos, dist, order){
-  // choose one position per term so that all lie within a window of dist words between neighbours
-  const n = pos.length; if (n === 1) return [pos[0][0]];
-  const best = { span: Infinity, pick: null };
-  const rec = (i, picked) => {
-    if (best.span === 0) return;
-    if (i === n) { const mn = Math.min(...picked), mx = Math.max(...picked); const span = mx - mn - (n - 1); if (span <= dist * (n - 1) && span < best.span && new Set(picked).size === n) { best.span = span; best.pick = picked.slice(); } return; }
-    for (const p of pos[i]) {
-      if (order && i && p <= picked[i - 1]) continue;
-      if (picked.length && Math.abs(p - picked[0]) > (dist + 1) * n) continue;
-      picked.push(p); rec(i + 1, picked); picked.pop();
-      if (pos[i].length > 30 && best.pick) break;
-    }
-  };
-  rec(0, []);
-  return best.pick;
 }
 function drawSearchResults(partial){
   const side = $('#sSide'), main = $('#sMain'); if (!side || !main) return;

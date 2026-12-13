@@ -108,7 +108,7 @@ fn api(method: &str, path: &str, body: &Value) -> Result<Value> {
 fn post(rep: &Value) -> Result<u64> {
     let g = |k: &str| rep.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let at = rep.get("at").and_then(|v| v.as_u64()).unwrap_or(0);
-    let kind = match g("kind").as_str() { "bug" => "תקלה", "idea" => "הצעה", "book" => "ספר", _ => "משוב" };
+    let kind = match g("kind").as_str() { "bug" => "תקלה", "idea" => "בקשת פונקציה", "typo" | "book" => "טעות בספר", _ => "משוב" };
     let text = g("text");
     let mut shots = Vec::new();
     if let Some(imgs) = rep.get("images").and_then(|v| v.as_array()) {

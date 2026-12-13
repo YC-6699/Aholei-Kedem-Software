@@ -9,7 +9,7 @@ Object.assign(ICONS, {
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
 });
 const FB = { kind: 'bug', text: '', email: localStorage.getItem('ok-feedback-email') || '', imgs: [], busy: false };
-const FB_KINDS = [['bug', 'תקלה'], ['idea', 'הצעה'], ['book', 'ספר חסר'], ['other', 'אחר']];
+const FB_KINDS = [['bug', 'תקלה'], ['idea', 'בקשת פונקציה'], ['typo', 'טעות בספר'], ['other', 'אחר']];
 
 (function(){
   const t = $('#tbTools'); if (!t) return;
@@ -49,7 +49,9 @@ textarea.fbin{min-height:150px;resize:vertical;padding:8px 10px}
 })();
 
 function feedbackClose(){ const p = $('#fbp'); if (p) { feedbackKeep(); p.remove(); } const b = $('#tbFeed'); if (b) b.classList.remove('on'); }
-function feedbackKeep(){ const t = $('#fbText'), m = $('#fbMail'); if (t) FB.text = t.value; if (m) FB.email = m.value.trim(); }
+function feedbackKeep(){ const t = $('#fbText'), m = $('#fbMail'); if (t) FB.text = t.value; if (m) { FB.email = m.value.trim(); feedbackMailKeep(); } }
+// the e-mail is remembered for the next time as soon as it is typed (only a valid one, or none)
+function feedbackMailKeep(){ if (!FB.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(FB.email)) try { localStorage.setItem('ok-feedback-email', FB.email); } catch(e) {} }
 
 function feedbackPanel(){
   if ($('#fbp')) { feedbackClose(); return; }
@@ -57,12 +59,12 @@ function feedbackPanel(){
   p.innerHTML = `<div class="fbwin" role="dialog" aria-label="כתבו לנו"><button class="fbx" id="fbX" title="סגירה (Esc)">${ICON('close')}</button>
     <div class="fbbody">
       <h2>כתבו לנו</h2>
-      <p class="fblead">נשמח לשמוע מכם: תקלה שמצאתם, רעיון לשיפור, ספר שחסר, או כל דבר אחר. כל הודעה נקראת.</p>
+      <p class="fblead">נשמח לשמוע מכם: תקלה שמצאתם, פונקציה שחסרה לכם, טעות בספר, או כל דבר אחר. כל הודעה נקראת.</p>
       <div class="fbseg" role="radiogroup">${FB_KINDS.map(([k, n]) => `<button data-k="${k}" role="radio">${n}</button>`).join('')}</div>
       <textarea class="fbin" id="fbText" placeholder="כתבו כאן…"></textarea>
       <div><div class="fblbl">צילום מסך (לא חובה)</div>
         <div class="fbshots" id="fbShots"></div></div>
-      <div><div class="fblbl">מייל, אם נצטרך לברר פרטים (לא חובה)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"></div>
+      <div><div class="fblbl">מייל, אם נצטרך לברר פרטים (לא חובה)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">המייל נשמר, ובפעם הבאה הוא כבר יופיע כאן.</div></div>
     </div>
     <div class="fbfoot"><span class="fbmsg" id="fbMsg">יצורפו גם מספר הגרסה וסוג מערכת ההפעלה.</span><button class="setbtn" id="fbCancel">ביטול</button><button class="setbtn pri" id="fbSend">שליחה</button></div></div>`;
   document.body.appendChild(p);
@@ -71,6 +73,7 @@ function feedbackPanel(){
   $('#fbX').onclick = $('#fbCancel').onclick = feedbackClose;
   $$('[data-k]', p).forEach(b => b.onclick = () => { FB.kind = b.dataset.k; feedbackKinds(); });
   $('#fbSend').onclick = feedbackSend;
+  $('#fbMail').onchange = () => { FB.email = $('#fbMail').value.trim(); feedbackMailKeep(); };
   p.addEventListener('paste', e => {
     const it = [...(e.clipboardData && e.clipboardData.items || [])].find(x => x.type.startsWith('image/'));
     if (!it) return;

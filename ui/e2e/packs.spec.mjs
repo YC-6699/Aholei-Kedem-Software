@@ -48,6 +48,8 @@ test('the library\'s own order: a book may come before a folder, and a folder ma
   await page.locator('#tree > .tn.dir.cat', { hasText: 'מקרא' }).click();
   const rows = await page.locator('#tree > .kids > .tn').evaluateAll(n => n.map(x => (x.classList.contains('dir') ? 'D:' : 'B:') + x.textContent.replace(/\s*\d+$/, '').trim() + (x.classList.contains('bold') ? '*' : '')));
   expect(rows).toEqual(['B:הקדמה למקרא', 'D:תורה*']);
+  // the search's sections are the library's own (the pack's top categories), not a fixed list
+  expect(await page.evaluate(() => searchCats().cats)).toEqual(['מקרא']);
 });
 
 test('the same book in two packs is shown from the pack with the higher priority', async ({ page }) => {

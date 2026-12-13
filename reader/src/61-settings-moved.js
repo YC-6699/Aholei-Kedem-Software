@@ -35,23 +35,65 @@ function setInBox(box, draw){
   try { draw(); } finally { openPanel = op; closePanel = cp; }
 }
 
-/* ---------- מאגרים: their order, which are shown, new ones ---------- */
+/* ---------- מאגרים: the library's top sections — their order, and which are shown ----------
+   The sections are what the library list shows at its top: the packs' own sections (in the order the
+   library's owner set) and the sections of the user's folders. S.topSec = { order: [names], hide: [names] }
+   (an empty order = the library's own order). Applied to the list in the side panel, the expanded
+   library and the breadcrumb (libKids), and to the panel's tree (drawCatTree). */
+if (!S.topSec || typeof S.topSec !== 'object') {
+  // the older manager hid sections of the user's folders in S.cats: those stay hidden, now here
+  S.topSec = { order: [], hide: (S.cats || []).filter(c => c.hidden).map(c => c.name) };
+  if (S.cats) S.cats.forEach(c => { delete c.hidden; });
+}
+const topSecOn = () => S.topSec && ((S.topSec.order || []).length || (S.topSec.hide || []).length);
+const topSecSort = list => {   // list: [{ label, … }] in the library's own order
+  const ord = S.topSec.order || [], hide = new Set(S.topSec.hide || []);
+  const pos = l => { const i = ord.indexOf(l); return i < 0 ? ord.length + 1 : i; };
+  return list.map((x, i) => ({ x, i })).filter(({ x }) => !hide.has(x.label)).sort((a, b) => pos(a.x.label) - pos(b.x.label) || a.i - b.i).map(({ x }) => x);
+};
+let libKidsAll = null;   // the sections before hiding and ordering (for the editor)
+{
+  const lk = libKids;
+  libKidsAll = () => { const k = lk(null); return k.dirs; };
+  libKids = function(key){
+    const r = lk(key);
+    if (key || !topSecOn() || (S.treeMode || 'cat') !== 'cat') return r;
+    return { dirs: topSecSort(r.dirs), files: r.files };
+  };
+  const dct = drawCatTree;
+  drawCatTree = function(){
+    const r = dct.apply(this, arguments);
+    if (!topSecOn()) return r;
+    // the tree's top rows: each section row with the open part after it
+    const tree = $('#tree'); if (!tree) return r;
+    const groups = []; let cur = null;
+    for (const el of [...tree.children]) {
+      if (el.classList.contains('tn') && el.classList.contains('cat')) { cur = { label: (el.firstChild && el.firstChild.textContent || '').trim(), els: [el] }; groups.push(cur); }
+      else if (cur) cur.els.push(el);
+      else groups.push({ label: null, els: [el] });
+    }
+    const named = groups.filter(g => g.label != null), lead = groups.filter(g => g.label == null);
+    const sorted = topSecSort(named);
+    tree.replaceChildren(...lead.flatMap(g => g.els), ...sorted.flatMap(g => g.els));
+    return r;
+  };
+}
 function catEditorHtml(){
-  const cats = catOrder(), counts = {};
-  if (typeof LIB !== 'undefined' && LIB.files) for (const f of LIB.files) if (f.supported) { const c = categoryOf(f); counts[c] = (counts[c] || 0) + 1; }
-  const mv = (i) => `<button class="bomv" data-cu="${i}" ${i ? '' : 'disabled'} title="למעלה">${ICON('chev', 'up')}</button><button class="bomv" data-cd="${i}" ${i < cats.length - 1 ? '' : 'disabled'} title="למטה">${ICON('chev')}</button>`;
-  return `<div class="ctxed">${cats.map((c, i) => `<div class="ctxe ${c.hidden ? 'off' : ''}"><button class="setsw ${c.hidden ? '' : 'on'}" data-cv="${i}" role="switch" aria-checked="${!c.hidden}" aria-label="הצגת ${esc(c.name)}"><i></i></button><span class="nm">${esc(c.name)} <small>${(counts[c.name] || 0).toLocaleString()} ספרים</small></span>${mv(i)}</div>`).join('')}</div>
-    <div class="ctxadd"><input class="settxt" id="catNewName" placeholder="שם של מאגר חדש" aria-label="שם של מאגר חדש"><button class="setbtn" id="catNewAdd">הוספת מאגר</button></div>`;
+  if (typeof LIB === 'undefined' || !LIB.ready) return '<span class="setmuted">ממתין לספרייה</span>';
+  const all = libKidsAll(), ord = S.topSec.order || [], hide = new Set(S.topSec.hide || []);
+  const pos = l => { const i = ord.indexOf(l); return i < 0 ? ord.length + 1 : i; };
+  const list = all.map((x, i) => ({ x, i })).sort((a, b) => pos(a.x.label) - pos(b.x.label) || a.i - b.i).map(({ x }) => x);
+  const mv = (i) => `<button class="bomv" data-cu="${i}" ${i ? '' : 'disabled'} title="למעלה">${ICON('chev', 'up')}</button><button class="bomv" data-cd="${i}" ${i < list.length - 1 ? '' : 'disabled'} title="למטה">${ICON('chev')}</button>`;
+  return `<div class="ctxed" data-n="${list.length}">${list.map((d, i) => { const off = hide.has(d.label); let n = 0; try { n = lxCount(d.key); } catch(e) {}
+    return `<div class="ctxe ${off ? 'off' : ''}" data-lab="${esc(d.label)}"><button class="setsw ${off ? '' : 'on'}" data-cv="${i}" role="switch" aria-checked="${!off}" aria-label="הצגת ${esc(d.label)}"><i></i></button><span class="nm">${esc(d.label)} <small>${n.toLocaleString()} ספרים</small></span>${mv(i)}</div>`; }).join('') || '<div class="setmuted">אין מאגרים בספרייה</div>'}</div>`;
 }
 function catEditorWire(box){
-  const commit = l => { S.cats = l; save(); resetCats(); if (LIB.ready) drawTree(); setRedraw(); };
-  $$('[data-cv]', box).forEach(b => b.onclick = () => { const l = catOrder(); const c = l[+b.dataset.cv]; c.hidden = !c.hidden || undefined; commit(l); });
-  const mv = (i, d) => { const l = catOrder(), j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; commit(l); };
+  const labs = $$('[data-lab]', box).map(x => x.dataset.lab);
+  const commit = () => { save(); if (LIB.ready) drawTree(); try { if (typeof sideDraw === 'function') sideDraw(); } catch(e) {} setRedraw(); };
+  $$('[data-cv]', box).forEach(b => b.onclick = () => { const l = labs[+b.dataset.cv], h = new Set(S.topSec.hide || []); h.has(l) ? h.delete(l) : h.add(l); S.topSec.hide = [...h]; commit(); });
+  const mv = (i, d) => { const o = labs.slice(), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; S.topSec.order = o; commit(); };
   $$('[data-cu]', box).forEach(b => b.onclick = () => mv(+b.dataset.cu, -1));
   $$('[data-cd]', box).forEach(b => b.onclick = () => mv(+b.dataset.cd, 1));
-  const add = () => { const n = $('#catNewName', box).value.trim(); if (!n) return; const l = catOrder(); if (!l.some(x => x.name === n)) l.push({ name: n }); commit(l); };
-  $('#catNewAdd', box).onclick = add;
-  $('#catNewName', box).onkeydown = e => { if (e.key === 'Enter') add(); };
 }
 
 /* ---------- חיפוש בקבצים: the engine's settings of the files search ---------- */
@@ -152,11 +194,11 @@ function filesSection(){
         base.kw = (base.kw || '') + ' פסוק הלכה סעיף בחירה';
       }
       const order = { name: 'סידור הספרייה', rows: [
-        page('cats', 'מאגרים', 'המאגרים שברשימת הספרייה (בתצוגה לפי מאגרים): הסדר שלהם, אילו מוצגים, ומאגרים חדשים', () => [
-          { name: '', note: 'כל ספר משויך אוטומטית למאגר לפי שם התיקייה שלו. שיוך של ספר או תיקייה למאגר אחר: בלחיצה ימנית עליהם ברשימת הספרייה. הקבצים במחשב לא זזים.', rows: [
+        page('cats', 'מאגרים', 'המאגרים שבראש רשימת הספרייה: הסדר שלהם, ואילו מוצגים', () => [
+          { name: '', note: 'הסדר הרגיל הוא של הספרייה עצמה. ספרים מהתיקיות שלך נכנסים לבד למאגר המתאים; שיוך של ספר או תיקייה למאגר אחר: בלחיצה ימנית עליהם ברשימת הספרייה. הקבצים במחשב לא זזים.', rows: [
             { kind: 'html', t: '', d: '', wideRow: true, html: catEditorHtml, wire: catEditorWire },
           ] },
-        ], { val: () => { const l = catOrder(); return l.filter(c => !c.hidden).length + ' מתוך ' + l.length + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה', reset: () => { if (confirm('לאפס את סדר המאגרים ואת כל השיוכים הידניים?')) { S.cats = null; S.catMap = {}; save(); resetCats(); if (LIB.ready) drawTree(); } } }),
+        ], { val: () => { if (typeof LIB === 'undefined' || !LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה', reset: () => { S.topSec = { order: [], hide: [] }; save(); if (LIB.ready) drawTree(); } }),
         ...(base ? [base] : []),
         page('links', 'קישורים בין ספרים', 'מפרשים, תרגומים ומהדורות: הקישורים של אוצריא, וקישורים שקבעתם בעצמכם', () => [
           { name: 'הקישורים של אוצריא', note: 'הקישורים מחברים פירוש לשורה המדויקת שהוא מפרש, ומראים אילו ספרים מצטטים שורה ("מצוטט ב…"). בספרים של חבילות הספרים הם כבר מוכנים, ואין צורך לעשות דבר.', rows: [

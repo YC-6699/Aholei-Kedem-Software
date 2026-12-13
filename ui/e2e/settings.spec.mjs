@@ -249,10 +249,19 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
   await page.locator('#libCats').click();
   expect(await at()).toEqual([true, 'lib', 'cats']);
-  const n0 = await page.evaluate(() => catOrder().filter(c => !c.hidden).length);
+  // the sections at the top of the library list: hidden and ordered here, and so in the list
+  const tops = () => page.evaluate(() => libKids(null).dirs.map(d => d.label));
+  const t0 = await tops();
+  expect(t0.length).toBeGreaterThan(1);
   await page.locator('#okSet [data-cv="0"]').click();
-  expect(await page.evaluate(() => catOrder().filter(c => !c.hidden).length)).toBe(n0 - 1);
+  expect(await tops()).toEqual(t0.slice(1));
+  await expect(page.locator('#tree .tn.cat', { hasText: t0[0] })).toHaveCount(0);
   await page.locator('#okSet [data-cv="0"]').click();
+  await page.locator('#okSet [data-cd="0"]').click();
+  expect((await tops()).slice(0, 2)).toEqual([t0[1], t0[0]]);
+  expect(await page.evaluate(() => [...document.querySelectorAll('#tree > .tn.cat')].slice(0, 2).map(r => r.firstChild.textContent.trim()))).toEqual([t0[1], t0[0]]);
+  await page.locator('#okSet .setreset').click();
+  expect(await tops()).toEqual(t0);
   await shut();
   // the tools menu: the links between books, and the manual links inside them
   await page.locator('#tbTools').click();

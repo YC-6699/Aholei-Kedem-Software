@@ -18,7 +18,8 @@ function fastBooks(){
 async function fastSync(){
   if (!DESK || !LIB.files) return;
   const books = fastBooks(); const gen = ++FAST.gen;
-  try { FAST.st = await DESK.call('corpus_sync', { books }); } catch(e) { console.warn('corpus_sync', e); return; }
+  // only the main window tells the engine the library's books; another window only asks how far the index is
+  try { FAST.st = await DESK.call(isMainWin() ? 'corpus_sync' : 'corpus_status', isMainWin() ? { books } : {}); } catch(e) { console.warn('corpus_sync', e); return; }
   if (gen !== FAST.gen) return;
   FAST.sent = new Set(books.map(b => b.k)); FAST.skip = new Set(FAST.st.skip || []);
   fastPoll(gen);

@@ -628,3 +628,16 @@ test('references written in a book, like (בראשית א, ב) or (בראשית 
   expect(got.out).toEqual(EXP_REFS);
   expect(got.re).toBe(false);   // the window has no recognizer of its own
 });
+
+test('a new version downloaded in the background: a card with "הפעלה מחדש" and "אחר כך", once for each version; the checks repeat every 6 hours', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof updReadyCard === 'function');
+  await page.evaluate(() => updReadyCard('9.9.9'));
+  await expect(page.locator('#updReady')).toContainText('גרסה 9.9.9 ירדה');
+  await expect(page.locator('#updReady #updRestart')).toHaveText('הפעלה מחדש');
+  await page.locator('#updReady #updReadyLater').click();
+  await expect(page.locator('#updReady')).toHaveCount(0);
+  await page.evaluate(() => updReadyCard('9.9.9'));   // the next check finds the same version: no second card
+  await expect(page.locator('#updReady')).toHaveCount(0);
+  expect(await page.evaluate(() => [typeof checksPeriodic, CHECK_EVERY / 3600e3])).toEqual(['function', 6]);
+});

@@ -314,8 +314,11 @@ test('a new version found by the automatic check downloads and waits for the pro
   // the window's own connection is stubbed: the test server has none
   await page.evaluate(() => { window.__calls = []; DESK.T = { invoke: async (c) => { __calls.push(c); return c === 'update_fetch' ? '9.9.9' : null; } }; });
   await page.evaluate(() => updBanner({ version: '9.9.9', current: '1.0.0' }));
-  await expect(page.locator('#toast')).toContainText('9.9.9');
-  await expect(page.locator('#toast')).toContainText('כשתסגור');
+  // a card: open the program again now, or later (installed when it closes)
+  await expect(page.locator('#updReady')).toContainText('9.9.9');
+  await expect(page.locator('#updReady')).toContainText('כשתסגרו');
+  await expect(page.locator('#updReady #updRestart')).toBeVisible();
+  await page.locator('#updReady #updReadyLater').click();
   expect(await page.evaluate(() => [UPD.pending, !!document.querySelector('#updBar'), __calls.join()])).toEqual(['9.9.9', false, 'update_fetch']);
   // turned off: the download is forgotten, and a new version shows the notice
   await page.evaluate(() => { S.updClose = false; updCloseChanged(); });

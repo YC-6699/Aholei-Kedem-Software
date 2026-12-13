@@ -142,6 +142,10 @@ if (DESK) {
     }
     if (!man.version || man.version === v.version || (man.books_hash && man.books_hash === v.books_hash)) { pksIndexLater(h, man, token); return { state: 'current', version: v.version }; }
     if (opts.checkOnly) return { state: 'available', version: man.version, man };
+    // this version was already downloaded and waits for the next start (Windows held the old file open):
+    // not downloaded again (the check every few hours would otherwise bring the whole pack each time)
+    const note = pksNoteOf(h);
+    if (note && note.pending === man.version && await deskFile2(h.path.replace(/\.[^.\\/]*$/, '') + '.okpack.next')) return { state: 'pending', version: man.version, again: true };
     if (opts.onStart) opts.onStart(man);
     const tick = opts.onTick;
     // a delta is made from one exact set of books: from our version, or from another version with the same books
@@ -234,7 +238,7 @@ if (DESK) {
           const r = await pksUpdate(h, { onStart: man => toast(`מוריד עדכון לספרייה ${name} (גרסה ${man.version}). אפשר להמשיך לעבוד כרגיל.`, 6000) });
           pksNote(h, r.state === 'pending' ? { pending: r.version } : null);
           if (r.state === 'updated') done.push(name);
-          else if (r.state === 'pending') pending.push(name);
+          else if (r.state === 'pending' && !r.again) pending.push(name);
         } catch(e) {
           // the user is told, quietly, and the reason stays beside the library in "מקומות הספרייה"
           const msg = String(e.message || e); console.warn('pack update', h.path, e);

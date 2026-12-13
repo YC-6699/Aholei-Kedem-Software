@@ -258,35 +258,6 @@ test('the duplicates tool finds in the engine exactly the groups the reader foun
   expect(r.eng).toBe(r.js);
 });
 
-test('quick open ranks the books in the engine exactly as the reader did', async ({ page }) => {
-  const dirs = [lib.lib, lib.second];
-  page.on('dialog', d => d.type() === 'prompt' ? d.accept(dirs.shift() ?? '') : d.accept());
-  await page.goto('/search.html');
-  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
-  await page.goto(READER);
-  await page.locator('#fxAdd').click();
-  await page.locator('#fxAdd').click();
-  await page.locator('#fxGo').click();
-  await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 3);
-  const r = await page.evaluate(async () => {
-    const out = [];
-    for (const q of ['בראשית', 'ברא', 'קונטרס', 'ספר', 'נוסף', 'בדיקה', 'בראשת', 'ספרייה', 'xyz']) {
-      const js = BOOKENG.qkJS(q).map(f => f.path), eng = (await BOOKENG.qkFind(q)).map(f => f.path);
-      out.push({ q, js, eng });
-    }
-    return out;
-  });
-  let found = 0;
-  for (const x of r) { expect(x.eng, x.q).toEqual(x.js); found += x.eng.length; }
-  expect(found).toBeGreaterThan(3);
-  // typing and Enter opens the book
-  await page.keyboard.press('Control+k');
-  await page.locator('#qkin').fill('קונטרס');
-  await page.locator('#qkin').press('Enter');
-  await expect(page.locator('#view')).toContainText('אבטיחון');
-  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
-});
-
 test('the engine reads Excel files and aligns witnesses and paragraphs exactly as the reader did', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => typeof BOOKENG !== 'undefined' && BOOKENG.rowsJS);

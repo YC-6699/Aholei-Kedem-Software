@@ -119,6 +119,6 @@ function dupDrawHidden(){
   $('#dupBody').innerHTML = `<h3>ספרים מוסתרים</h3>` + Object.entries(h).map(([p, k]) => `<div class="dupg"><div class="di"><button class="pbtn" data-un="${esc(p)}">החזרה</button> <span>${esc(p)}</span> <small>← הוסתר לטובת ${esc(k)}</small></div></div>`).join('');
   $$('[data-un]').forEach(b => b.onclick = async () => { delete S.dupHidden[b.dataset.un]; save(); await dupApply(); dupDrawHidden(); });
 }
-async function dupApply(){ CACHE.clear(); await scanLibrary({ keepRaw: true }); afterScanQuiet(); QK.idx = null; }
+async function dupApply(){ CACHE.clear(); await scanLibrary({ keepRaw: true }); afterScanQuiet(); if (typeof QK !== 'undefined') QK.idx = null; }
 
 

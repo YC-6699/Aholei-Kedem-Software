@@ -1,3 +1,4 @@
+import { MODE, HOST } from './frame.js';
 import './style.css';
 import { call, pickFolder, pickSaveFile, isApp } from './api.js';
 import { showPreview, clearPreview, previewNav, renderPdfPages } from './preview.js';
@@ -143,7 +144,15 @@ function select(i, focusList = true) {
   S.sel = i;
   $$('#rlist .hit').forEach((el) => { const on = +el.dataset.i === i; el.classList.toggle('sel', on); el.setAttribute('aria-selected', on); if (on) el.scrollIntoView({ block: 'nearest' }); });
   if (focusList) $('#rlist').focus({ preventScroll: true });
+  if (MODE === 'pane') return;
   openPreview(S.hits[i]);
+}
+// pane: the file opens in a tab of the reader, with the search's words marked
+function openInTab(h, ev) {
+  if (!h || !HOST || !HOST.okFileTab) return;
+  addHistory();
+  const o = S.opts || currentOpts();
+  HOST.okFileTab({ path: h.path, name: h.name, q: o.q, pfx: o.prefixes ? 1 : 0, near: o.near || '' }, ev);
 }
 
 let pvHit = null;
@@ -165,6 +174,7 @@ async function act(what, h = pvHit) {
     return;
   }
   if (what === 'reader') {
+    if (HOST && HOST.__deskOpenPath) { HOST.__deskOpenPath(h.path); return; }
     try { await window.__TAURI_INTERNALS__.invoke('open_in_reader', { path: h.path }); } catch (e) { toast(String(e)); }
     return;
   }
@@ -219,7 +229,8 @@ async function openDrawer(which) {
       const p = list[+el.dataset.f].path;
       const info = (await safe(call('info', { path: p }))) || {};
       const ext = (p.split('.').pop() || '').toLowerCase();
-      openPreview({ path: p, name: baseName(p), ext, status: info.status || 'ok', root: info.root || '', dir: '', mtime: info.mtime || 0, size: info.size || 0 });
+      const hit = { path: p, name: baseName(p), ext, status: info.status || 'ok', root: info.root || '', dir: '', mtime: info.mtime || 0, size: info.size || 0 };
+      if (MODE === 'pane') { closeDrawer(); openInTab(hit); } else openPreview(hit);
     }));
   }
   if ($('#dClear')) $('#dClear').onclick = async () => { await safe(call('clear', { which })); openDrawer(which); };
@@ -350,7 +361,7 @@ function wire() {
   ['#oPfx', '#oNear', '#oSort', '#fFrom', '#fTo'].forEach((s) => $(s).addEventListener('change', () => search()));
   $('#oNearN').addEventListener('input', () => $('#oNear').checked && scheduleSearch());
   $('#fClear').onclick = () => { S.roots.clear(); S.types.clear(); $('#fFrom').value = ''; $('#fTo').value = ''; drawFilters(); search(); };
-  $('#rlist').addEventListener('click', (e) => { const h = e.target.closest('.hit'); if (h) select(+h.dataset.i); });
+  $('#rlist').addEventListener('click', (e) => { const h = e.target.closest('.hit'); if (!h) return; select(+h.dataset.i); if (MODE === 'pane') openInTab(S.hits[+h.dataset.i], e); });
   $('#rlist').addEventListener('dblclick', (e) => { if (e.target.closest('.hit')) act('open'); });
   $('#rlist').addEventListener('scroll', async (e) => {
     const l = e.target;
@@ -402,6 +413,7 @@ function wire() {
     if (!inList) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); select(Math.min(S.hits.length - 1, S.sel + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (S.sel <= 0) { $('#q').focus(); } else select(S.sel - 1); }
+    else if (e.key === 'Enter' && document.activeElement === $('#rlist') && MODE === 'pane') { e.preventDefault(); openInTab(S.hits[S.sel], e); }
     else if (e.key === 'Enter' && document.activeElement === $('#rlist')) { e.preventDefault(); act(e.ctrlKey ? 'word' : 'open'); }
     else if (e.key === 'PageDown') { e.preventDefault(); select(Math.min(S.hits.length - 1, S.sel + 10)); }
     else if (e.key === 'PageUp') { e.preventDefault(); select(Math.max(0, S.sel - 10)); }
@@ -419,8 +431,29 @@ async function start() {
   S.favs = new Set(favs.map((f) => f.path));
   drawFilters();
   wire();
+  if (MODE === 'view') return startView();
+  if (MODE === 'pane') {
+    // narrow: the filters fold under one button
+    $('.tools').insertAdjacentHTML('afterbegin', `<button id="bOpts" title="אפשרויות וסינון"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>אפשרויות</span></button>`);
+    $('#bOpts').onclick = () => { const o = $('#opts').classList.toggle('open'); $('#bOpts').classList.toggle('on', o); };
+  }
   if (!S.settings.roots.length) drawWelcome(); else drawResults();
   pollStatus();
   $('#q').focus();
 }
+// view: one file, as a tab of the reader
+async function startView() {
+  const u = new URLSearchParams(location.search), path = u.get('path') || '', q = u.get('q') || '';
+  const prefixes = u.get('pfx') !== '0', near = +u.get('near') || null;
+  $('#q').value = q;
+  if (q.trim()) {
+    S.opts = { q, prefixes, near, sort: 'rel', roots: [], exts: [], from: null, to: null };
+    S.res = await call('search', { ...S.opts, offset: 0, limit: 1 }).catch(() => null);
+  }
+  const info = (await call('info', { path }).catch(() => null)) || {};
+  const name = baseName(path), ext = (name.split('.').pop() || '').toLowerCase();
+  openPreview({ path, name, ext, status: info.status || 'ok', root: info.root || '', dir: '', mtime: info.mtime || 0, size: info.size || 0 });
+}
+// the reader asks the pane to search for words
+window.okFilesSearch = (q) => { $('#q').value = q; search(); };
 start().catch((e) => { document.body.insertAdjacentHTML('afterbegin', `<div class="fatal">שגיאה בהפעלה: ${esc(e.message || e)}</div>`); });

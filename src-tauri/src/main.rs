@@ -1,4 +1,4 @@
-// אהלי קדם: the Windows desktop app (the reader, the file search and the updates).
+// אהלי קדם: the Windows desktop app (one window: the reader, with the file search in its side panel; and the updates).
 // All the work is done by `okcore`; this file only connects it to the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -33,35 +33,6 @@ fn read_bytes(state: tauri::State<'_, AppState>, path: String, start: u64, end: 
     let _ = &state;
     let end = end.filter(|&e| e > 0);
     okcore::fsx::read_range(&path, start, end).map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"))
-}
-
-/// The full-text search window (opened from the reader; one window only).
-#[tauri::command]
-async fn open_search(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("search") {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        return Ok(());
-    }
-    tauri::WebviewWindowBuilder::new(&app, "search", tauri::WebviewUrl::App("search.html".into()))
-        .title(concat!(env!("OK_APP_NAME"), " – חיפוש בקבצים"))
-        .inner_size(1300.0, 840.0)
-        .min_inner_size(900.0, 560.0)
-        .disable_drag_drop_handler()
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-/// A search result opened in the reader window.
-#[tauri::command]
-fn open_in_reader(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let w = app.get_webview_window("main").ok_or("חלון הקורא סגור")?;
-    let arg = serde_json::to_string(&path).map_err(|e| e.to_string())?;
-    w.eval(&format!("window.__deskOpenPath && window.__deskOpenPath({arg})")).map_err(|e| e.to_string())?;
-    let _ = w.unminimize();
-    let _ = w.set_focus();
-    Ok(())
 }
 
 /// The version that is running, and whether a newer one was published.
@@ -130,7 +101,7 @@ fn main() {
             app.manage(AppState(eng));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, read_bytes, open_search, open_in_reader, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![call, read_bytes, update_check, update_install])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

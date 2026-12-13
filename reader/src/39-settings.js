@@ -151,7 +151,7 @@ function setSections(){
         act('בנייה מחדש', 'מאפס, לכל הספרייה', 'בנייה', async () => { if (INDEX.building) return; await IDB.clear('idx'); await IDB.clear('bloom'); buildIndex(false); setTimeout(() => setShow('search'), 300); }),
       ] },
       ...(desk ? [{ name: 'חיפוש בקבצים', rows: [
-        act('חיפוש בקובצי Word ו־PDF', 'חלון החיפוש המלא בכל הקבצים שבתיקיות', 'פתיחה', () => deskSearchWindow()),
+        act('חיפוש בקובצי Word ו־PDF', 'החיפוש בכל הקבצים שבתיקיות, בחלונית הצד', 'פתיחה', () => deskSearchWindow()),
       ] }] : []),
     ] },
     { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: [

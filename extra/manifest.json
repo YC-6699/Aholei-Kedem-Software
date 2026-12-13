@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "extra",
+  "name": "ספרים שאינם באוצריא",
+  "kind": "extra",
+  "version": "2026.12.13.1807",
+  "books_hash": "2918727516c7e74b",
+  "file": {
+    "name": "extra.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.13.1807/extra.okpack",
+    "size": 1088585728,
+    "sha256": "2e4c62027a711ab1fbf9465478f390c12020a6da74d4df97f2270c351952ae62"
+  },
+  "deltas": [],
+  "index": {
+    "name": "extra.okindex",
+    "size": 509896949,
+    "sha256": "a1c527a4e1f3db63c0fb60dd4eb4f4bf363b6bcf15db06b3c1e4b599df1b880e",
+    "corpus_version": 4,
+    "books_hash": "2918727516c7e74b",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.13.1807/extra.okindex"
+  },
+  "source_version": "e60df1d0d876+order-db5446d3"
+}

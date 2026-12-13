@@ -7,6 +7,10 @@ use tauri::Manager;
 
 struct AppState(Arc<okcore::Engine>);
 
+/// A new version downloaded in the background (its signature already checked), installed when the program closes.
+#[derive(Default)]
+struct PendingUpdate(std::sync::Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>);
+
 /// Let the preview read files inside the chosen folders (and nothing else).
 fn allow_roots(app: &tauri::AppHandle, eng: &okcore::Engine) {
     let scope = app.asset_protocol_scope();
@@ -48,11 +52,46 @@ async fn update_check(app: tauri::AppHandle) -> Result<serde_json::Value, String
     })
 }
 
+/// Downloads the new version in the background and keeps it, to be installed when the program closes
+/// (the setting הגדרות ← עזרה ואודות ← עדכוני התוכנה). Answers the version that is ready, or null.
+#[tauri::command]
+async fn update_fetch(app: tauri::AppHandle, pending: tauri::State<'_, PendingUpdate>) -> Result<serde_json::Value, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let Some(update) = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())? else {
+        return Ok(serde_json::Value::Null);
+    };
+    if let Some((u, _)) = pending.0.lock().unwrap().as_ref() {
+        if u.version == update.version {
+            return Ok(serde_json::json!(u.version));
+        }
+    }
+    // download() checks the signature before it answers
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    let version = update.version.clone();
+    *pending.0.lock().unwrap() = Some((update, bytes));
+    Ok(serde_json::json!(version))
+}
+
+/// Forget a version downloaded by update_fetch (the user turned the setting off).
+#[tauri::command]
+fn update_drop(pending: tauri::State<'_, PendingUpdate>) {
+    pending.0.lock().unwrap().take();
+}
+
 /// Downloads the new version (its signature is verified), installs it and starts the program again.
 /// The reader window is told about the progress (window.__okUpdateProgress(done, total)).
 #[tauri::command]
 async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
+    // already downloaded in the background: install it at once
+    let ready = app.try_state::<PendingUpdate>().and_then(|p| p.0.lock().unwrap().take());
+    if let Some((update, bytes)) = ready {
+        if let Some(s) = app.try_state::<AppState>() {
+            s.0.shutdown();
+        }
+        update.install(bytes).map_err(|e| e.to_string())?;
+        app.restart();
+    }
     let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?.ok_or("אין גרסה חדשה")?;
     let mut done: u64 = 0;
     let a = app.clone();
@@ -99,15 +138,22 @@ fn main() {
             }
             allow_roots(app.handle(), &eng);
             app.manage(AppState(eng));
+            app.manage(PendingUpdate::default());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, read_bytes, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![call, read_bytes, update_check, update_install, update_fetch, update_drop])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(s) = app.try_state::<AppState>() {
                     s.0.shutdown();
+                }
+                // a new version that was downloaded while the program ran: installed now, quietly,
+                // without opening the program again (the user closed it)
+                let ready = app.try_state::<PendingUpdate>().and_then(|p| p.0.lock().ok().and_then(|mut g| g.take()));
+                if let Some((update, bytes)) = ready {
+                    let _ = update.restart_after_install(false).install(bytes);
                 }
             }
         });

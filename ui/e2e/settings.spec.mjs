@@ -306,3 +306,21 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await shut();
   await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
 });
+
+test('a new version found by the automatic check downloads and waits for the program to close; with the setting off, the notice', async ({ page }) => {
+  await ready(page);
+  // the window's own connection is stubbed: the test server has none
+  await page.evaluate(() => { window.__calls = []; DESK.T = { invoke: async (c) => { __calls.push(c); return c === 'update_fetch' ? '9.9.9' : null; } }; });
+  await page.evaluate(() => updBanner({ version: '9.9.9', current: '1.0.0' }));
+  await expect(page.locator('#toast')).toContainText('9.9.9');
+  await expect(page.locator('#toast')).toContainText('כשתסגור');
+  expect(await page.evaluate(() => [UPD.pending, !!document.querySelector('#updBar'), __calls.join()])).toEqual(['9.9.9', false, 'update_fetch']);
+  // turned off: the download is forgotten, and a new version shows the notice
+  await page.evaluate(() => { S.updClose = false; updCloseChanged(); });
+  expect(await page.evaluate(() => [UPD.pending, __calls.join()])).toEqual([null, 'update_fetch,update_drop']);
+  await page.evaluate(() => updBanner({ version: '9.9.9', current: '1.0.0' }));
+  await expect(page.locator('#updBar')).toBeVisible();
+  // a skipped version: nothing at all
+  await page.evaluate(() => { document.querySelector('#updBar').remove(); S.updClose = true; S.updSkip = '9.9.9'; __calls.length = 0; updBanner({ version: '9.9.9', current: '1.0.0' }); });
+  expect(await page.evaluate(() => [__calls.length, !!document.querySelector('#updBar')])).toEqual([0, false]);
+});

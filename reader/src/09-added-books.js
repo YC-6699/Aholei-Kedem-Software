@@ -43,7 +43,7 @@ function openAddBooks(preFiles){
     $$('[data-del]', el).forEach(a => a.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); if (!(await okConfirm('למחוק את "' + a.dataset.del + '" מהתוכנה?\nהקובץ המקורי במחשב לא יימחק.', { ok: 'מחיקה', danger: true }))) return; await IDB.del('files', a.dataset.del); await scanLibrary(); afterScanQuiet(); openAddBooks(); });
     $$('[data-open]', el).forEach(d => d.onclick = () => go({ p: d.dataset.open })); });
 }
-function afterScanQuiet(){ buildRefRe(); buildSynIndex(); loadIndex(); }
+function afterScanQuiet(){ refsRefresh(); buildSynIndex(); loadIndex(); }
 document.addEventListener('dragover', ev => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
 document.addEventListener('drop', ev => { if (ev.target.closest && ev.target.closest('#drop')) return; if (ev.dataTransfer && ev.dataTransfer.files.length) { ev.preventDefault(); openAddBooks(ev.dataTransfer.files); } });
 

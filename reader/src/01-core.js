@@ -287,34 +287,36 @@ function mapOnto(c, b){ return new Map(); }
 /* ---------------- HTML rendering of a line ---------------- */
 const ALLOWED = new Set(['B','I','U','EM','STRONG','BIG','SMALL','SUP','SUB','SPAN','BR','ABB','OPENABB','EMNM','ALIYAH','DIV','CENSORED','UNCENSORED','DOTS','FONT','S','STRIKE','Q','CITE','A','MARK','P','UL','OL','LI','TABLE','TR','TD','TH','TBODY','HR','CODE','PRE','BLOCKQUOTE']);
 const tpl = document.createElement('template');
-let REF_RE = null;
-function buildRefRe(){
-  const names = new Set();
-  for (const k of LIB.keyMap.keys()) if (k.length >= 2) names.add(k);
-  // references written in the text are like (בראשית א׳:ג׳) or (שמות כ״ה, ח) or (בבלי ביצה ב.)
-  REF_RE = /\(([^()\d]{2,40}?)\s+([א-ת][א-ת׳״'"]{0,5})(?:\s*[:,]\s*|\s+)([א-ת][א-ת׳״'"]{0,5})(?:\s*[-–]\s*[א-ת׳״'"]{1,6})?\)|\(([^()\d]{2,40}?)\s+([א-ת][א-ת׳״'"]{0,5})\s*([.:])\)/g;
+/* references written in the text, like (בראשית א׳:ג׳), (שמות כ״ה, ח) or (בבלי ביצה ב.): the engine finds them and
+   resolves them to the library's books (refs.rs) when a book is opened (book_open → refs); the window links a bracket
+   only when its text is one of them */
+const REFS = new Map();   // a reference's text, with its brackets, as written → [path, u, v]
+function refsAdd(list){
+  if (!list || !list.length) return;
+  if (REFS.size > 200000) REFS.clear();
+  for (const [t, p, u, v] of list) REFS.set(t, [p, u, v]);
 }
-function resolveRefText(bookTxt, a, b2, dafSep){
-  const toks = tokensOf(bookTxt);
-  let hit = null;
-  for (let i = 0; i < toks.length && hit == null; i++) { const sub = toks.slice(i).join(' '); const id = LIB.keyMap.get(sub); if (id != null) hit = id; else { const s = LIB.shortMap.get(sub); if (s && s.length) { const pref = s.find(x => !x.coll) || (s.length === 1 ? s[0] : null); if (pref) hit = pref.id; } } }
-  if (hit == null) return null;
-  if (dafSep) { const g = gem(a); if (!(g > 0)) return null; return { id: hit, u: g * 2 + (dafSep === ':' ? 1 : 0) }; }
-  const ga = gem(a), gb = gem(b2); if (!(ga > 0) || !(gb > 0)) return null;
-  return { id: hit, u: ga, v: gb };
+// after a scan the library's names may have changed: the references of the books already open are asked for again
+function refsRefresh(){
+  if (typeof DESK === 'undefined' || !DESK || typeof BOOKENG === 'undefined' || !BOOKENG.src) return;
+  for (const b of CACHE.values()) { const src = b && b.meta && BOOKENG.src(b.meta); if (src) DESK.call('book_refs', src).then(r => refsAdd(r.refs)).catch(() => {}); }
 }
 function linkifyText(node){
-  if (!REF_RE) return;
-  const s = node.nodeValue; if (s.indexOf('(') < 0) return;
-  REF_RE.lastIndex = 0; let m, last = 0, frag = null;
-  while ((m = REF_RE.exec(s))) {
-    const r = m[1] ? resolveRefText(m[1], m[2], m[3]) : resolveRefText(m[4], m[5], null, m[6]);
-    if (!r) continue;
-    frag = frag || document.createDocumentFragment();
-    frag.appendChild(document.createTextNode(s.slice(last, m.index)));
-    const a = document.createElement('a'); a.className = 'ref'; a.textContent = m[0];
-    a.dataset.id = r.id; a.dataset.u = r.u; if (r.v) a.dataset.v = r.v;
-    frag.appendChild(a); last = m.index + m[0].length;
+  if (!REFS.size) return;
+  const s = node.nodeValue; let k = s.indexOf('('); if (k < 0) return;
+  let last = 0, frag = null;
+  while (k >= 0) {
+    const j = s.indexOf(')', k); if (j < 0) break;
+    const k2 = s.lastIndexOf('(', j);   // a reference has no bracket inside it
+    const r = REFS.get(s.slice(k2, j + 1)), f = r && LIB.byPath.get(r[0]);
+    if (f) {
+      frag = frag || document.createDocumentFragment();
+      frag.appendChild(document.createTextNode(s.slice(last, k2)));
+      const a = document.createElement('a'); a.className = 'ref'; a.textContent = s.slice(k2, j + 1);
+      a.dataset.id = f.id; a.dataset.u = r[1]; if (r[2]) a.dataset.v = r[2];
+      frag.appendChild(a); last = j + 1;
+    }
+    k = s.indexOf('(', j + 1);
   }
   if (frag) { frag.appendChild(document.createTextNode(s.slice(last))); node.parentNode.replaceChild(frag, node); }
 }

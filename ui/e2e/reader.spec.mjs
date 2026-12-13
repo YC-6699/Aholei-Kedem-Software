@@ -1,9 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { readFileSync as readExp } from 'node:fs';
+import { readFileSync as readExp, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 // what the window's own search code found, recorded before it was removed (the engine must find the same)
 const EXP = JSON.parse(readExp(new URL('./expected/search.json', import.meta.url), 'utf8'));
 // what the window's own "חיפוש בטקסט" found, recorded before it moved to the engine (grep.rs)
 const EXP_TEXT = JSON.parse(readExp(new URL('./expected/text-search.json', import.meta.url), 'utf8'));
+// the references the window linked in a book (REF_RE, resolveRefText), recorded before they moved to the engine (refs.rs)
+const EXP_REFS = JSON.parse(readExp(new URL('./expected/refs.json', import.meta.url), 'utf8'));
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -582,4 +585,35 @@ test("the program's own dialogs: confirm and prompt in its look, the update wind
   await expect(page.locator('.oknote')).toContainText('הודעה');
   await page.locator('.oknote button').click();
   await expect(page.locator('.oknote')).toHaveCount(0);
+
+test('references written in a book, like (בראשית א, ב) or (בראשית ב.), are found by the engine and linked as before', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  const text = [
+    '<h1>מראי מקומות לבדיקה</h1>',
+    '<h2>פרק א</h2>',
+    'כמו שכתוב (בראשית א, ב) וגם (בראשית ב:א) ועוד (בראשית א׳:ב׳).',
+    'בלי פסיק (בראשית א ב) ועם טווח (בראשית א, א-ב) ועם קו ארוך (בראשית ב, א – ג).',
+    'שם ארוך (ספר בראשית א, א) ושם לא ידוע (ספר שאינו קיים א, ב).',
+    'דף (בראשית ב.) ועמוד ב (בראשית ב:) ובלי ספר (א, ב).',
+    'מספרים (בראשית 1, 2) לא נמצא, וגם (בראשית) לבד.',
+    '<b>מודגש (בראשית א, א)</b> ובתוך תגית <i>(בראשית ב, א)</i>.',
+    'שניים בשורה (בראשית א, א) ו(בראשית א, ב) וסוגריים כפולים ((בראשית ב, א)).',
+    'גרשיים (בראשית כ״ה, ח) ופסוק גבוה (בראשית נ, כו) וקונטרס (קונטרס הבדיקה א, ב).',
+    'ניקוד (בְּרֵאשִׁית א, ב) וטעמים, ושם הספר בסוף: (פרק א בראשית א, א).',
+    '<h2>פרק ב</h2>',
+    'ראה (ספר נוסף ב, ג) ו(הבדיקה א, א).',
+  ].join('\n') + '\n';
+  const p = join(lib.base, 'מראי מקומות.txt'); writeFileSync(p, text);
+  const got = await page.evaluate(async p => {
+    const f = { path: p, name: 'מראי מקומות.txt', ext: 'txt', title: 'מראי מקומות לבדיקה' };
+    const b = bookFromEngine(await DESK.call('book_open', { path: p, name: f.name, title: f.title }), f);
+    const out = [];
+    b.E.forEach((e, i) => {
+      const d = document.createElement('div'); d.innerHTML = render(e.html);
+      for (const a of d.querySelectorAll('a.ref')) out.push([i, a.textContent, LIB.files[+a.dataset.id].path, +a.dataset.u, a.dataset.v ? +a.dataset.v : 0]);
+    });
+    return { out, re: typeof REF_RE !== 'undefined' };
+  }, p);
+  expect(got.out).toEqual(EXP_REFS);
+  expect(got.re).toBe(false);   // the window has no recognizer of its own
 });

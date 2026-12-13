@@ -1,0 +1,204 @@
+# Builds the open book packs and publishes them in this (public) repository, beside the program.
+#   - the pack files are releases "library-<id>-<version>", never marked latest (the program's own updater
+#     reads releases/latest, which must stay the program's);
+#   - the manifests, index.json and order/order.json live on the branch `library` (so nothing here starts the
+#     program's build), read by the program from raw.githubusercontent.com.
+#   - each version of a pack is a release "<id>-<version>" with the full pack and an update from the previous version;
+#   - <id>/manifest.json (a file in the repository, so its address never changes) tells the program what is new.
+# Everything here is public: the packs carry NO token, and nothing needs one to download or update them.
+# The tool (packtool) comes from the program's own repository.
+name: library
+
+on:
+  # every night: each pack is rebuilt only when its source has a new version
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+    inputs:
+      which:
+        description: "Which packs: otzaria, extra or both"
+        default: both
+        required: true
+      force:
+        description: "Build even if the source did not change (yes/no)"
+        default: "no"
+        required: true
+      publish:
+        description: "Publish the result (yes), or build and check only (no)"
+        default: "yes"
+        required: true
+      index:
+        description: "Also make the pack's ready search index (yes/no)"
+        default: "yes"
+        required: true
+      app_ref:
+        description: "Branch of the program's repository to take packtool from"
+        default: "main"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: library
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [otzaria, extra]
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      ID: ${{ matrix.id }}
+    steps:
+      - name: Skip?
+        id: want
+        run: |
+          w="${{ inputs.which || 'both' }}"
+          if [ "$w" = "both" ] || [ "$w" = "$ID" ]; then echo "go=1" >> $GITHUB_OUTPUT; else echo "go=0" >> $GITHUB_OUTPUT; fi
+      - uses: actions/checkout@v4
+        if: steps.want.outputs.go == '1'
+        with:
+          ref: library
+          path: books
+      - name: Find the source version
+        if: steps.want.outputs.go == '1'
+        id: src
+        run: |
+          if [ "$ID" = otzaria ]; then
+            v=$(gh release view -R Otzaria/SeforimLibrary --json tagName --jq .tagName)
+          else
+            v=$(git ls-remote https://github.com/YairDaniel11/Otzarya-Unofficial-Books HEAD | cut -c1-12)
+          fi
+          # the library's own order is part of the version: a change to order.json alone makes a new version too
+          if [ -f books/order/order.json ]; then v="$v+order-$(sha256sum books/order/order.json | cut -c1-8)"; fi
+          echo "source version: $v"
+          old=$(jq -r '.source_version // ""' books/$ID/manifest.json 2>/dev/null || true)
+          if [ "$v" = "$old" ] && [ "${{ inputs.force || 'no' }}" != "yes" ]; then echo "unchanged"; echo "go=0" >> $GITHUB_OUTPUT; else echo "go=1" >> $GITHUB_OUTPUT; fi
+          echo "v=$v" >> $GITHUB_OUTPUT
+      - name: Make room on the disk
+        if: steps.src.outputs.go == '1'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h .
+      - uses: actions/checkout@v4
+        if: steps.src.outputs.go == '1'
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.app_ref || 'main' }}
+          path: app
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.src.outputs.go == '1'
+      - name: Build packtool
+        if: steps.src.outputs.go == '1'
+        working-directory: app
+        run: cargo build --release -p packtool && cp target/release/packtool $RUNNER_TEMP/packtool
+      - name: Get the source
+        if: steps.src.outputs.go == '1'
+        run: |
+          mkdir -p src && cd src
+          if [ "$ID" = otzaria ]; then
+            gh release download -R Otzaria/SeforimLibrary --pattern 'seforim*.db.zst*'
+            if ls seforim*.db.zst.part-* >/dev/null 2>&1; then
+              base=$(ls seforim*.db.zst.part-* | head -1 | sed 's/\.part-.*//')
+              cat $(ls ${base}.part-* | sort) > joined.db.zst && rm -f ${base}.part-*
+            else
+              mv $(ls seforim*.db.zst | head -1) joined.db.zst
+            fi
+            zstd -d --rm joined.db.zst -o seforim.db
+          else
+            git clone --depth 1 https://github.com/YairDaniel11/Otzarya-Unofficial-Books repo
+          fi
+          ls -la && df -h .
+      - name: Build the pack
+        if: steps.src.outputs.go == '1'
+        run: |
+          ver=$(date -u +%Y.%m.%d.%H%M)
+          echo "VER=$ver" >> $GITHUB_ENV
+          url="https://raw.githubusercontent.com/$REPO/library/$ID/manifest.json"
+          if [ "$ID" = otzaria ]; then
+            $RUNNER_TEMP/packtool build-otzaria-db src/seforim.db $ID.okpack --id otzaria --name "אוצריא" --priority 10 --kind open \
+              --source "אוצריא" --version "$ver" --update-url "$url" --report report.json
+          else
+            books=src/repo; for d in "src/repo/ספרים" "src/repo/אוצריא" "src/repo/books"; do [ -d "$d" ] && books="$d" && break; done
+            echo "files by type in $books:"; find "$books" -type f | sed 's/.*\.//' | sort | uniq -c | sort -rn | head -20
+            meta=(); [ -f src/repo/metadata.json ] && meta=(--metadata src/repo/metadata.json)
+            $RUNNER_TEMP/packtool build-otzaria "$books" $ID.okpack "${meta[@]}" --id extra --name "ספרים שאינם באוצריא" --priority 20 --kind extra \
+              --source "Otzarya-Unofficial-Books" --version "$ver" --update-url "$url"
+          fi
+          rm -rf src
+          $RUNNER_TEMP/packtool verify $ID.okpack
+          # the library's own order (order/order.json, made from the order editor): applied again at every build,
+          # so an update from the source never undoes it; one file serves every pack
+          if [ -f books/order/order.json ]; then $RUNNER_TEMP/packtool order $ID.okpack books/order/order.json; fi
+          # the ready search index, made by the program's own indexing code (the program takes it only when
+          # its corpus_version and the pack's books_hash match; otherwise it indexes the pack itself)
+          if [ "${{ inputs.index || 'yes' }}" = yes ]; then
+            $RUNNER_TEMP/packtool index $ID.okpack idx --okindex $ID.okindex | tee index.json
+            du -sh idx && rm -rf idx && ls -la $ID.okindex
+          fi
+          $RUNNER_TEMP/packtool info $ID.okpack | tee info.txt | head -c 2000; echo
+          # a public pack must never carry a token
+          if grep -q '"update_token"' info.txt; then echo "::error::the pack carries an update_token; a public pack must not"; exit 1; fi
+          ls -la $ID.okpack
+      - name: Make the update from the previous version
+        if: steps.src.outputs.go == '1'
+        run: |
+          deltas=()
+          if [ -f books/$ID/manifest.json ]; then
+            from=$(jq -r .books_hash books/$ID/manifest.json)
+            # the previous version: one file, or its parts joined in order
+            rm -f prev.okpack
+            for u in $(jq -r 'if .file.parts then .file.parts[].url else .file.url end' books/$ID/manifest.json); do
+              curl -fsSL "$u" >> prev.okpack
+            done
+            [ "$(sha256sum prev.okpack | cut -d' ' -f1)" = "$(jq -r .file.sha256 books/$ID/manifest.json)" ] || { echo "::error::the previous version did not download whole"; exit 1; }
+            $RUNNER_TEMP/packtool diff prev.okpack $ID.okpack "$ID-from-${from:0:12}.okdelta"
+            rm -f prev.okpack
+            deltas=(--delta "$ID-from-${from:0:12}.okdelta")
+          fi
+          $RUNNER_TEMP/packtool manifest $ID.okpack "https://example.invalid/" manifest.json "${deltas[@]}"
+          if [ -f $ID.okindex ]; then
+            jq --arg n $ID.okindex --argjson s $(stat -c %s $ID.okindex) --arg h $(jq -r .okindex.sha256 index.json) \
+               --argjson cv $(jq .corpus_version index.json) \
+              '.index = {name: $n, size: $s, sha256: $h, corpus_version: $cv, books_hash: .books_hash}' manifest.json > m0.json && mv m0.json manifest.json
+            if [ $(stat -c %s $ID.okindex) -ge 2000000000 ]; then split -b 1900M -d -a 3 $ID.okindex $ID.okindex.part- && rm $ID.okindex; fi
+          fi
+          # the program matches a delta to its installed copy by the books fingerprint it was made from
+          if [ -n "${from:-}" ]; then jq --arg h "$from" '.deltas = [.deltas[]? | .from_hash = $h]' manifest.json > m0.json && mv m0.json manifest.json; fi
+          # GitHub takes files of up to 2 GB: a bigger pack is published in parts, joined again by the program
+          if [ $(stat -c %s $ID.okpack) -ge 2000000000 ]; then
+            split -b 1900M -d -a 3 $ID.okpack $ID.okpack.part-
+            rm $ID.okpack
+            ls -la $ID.okpack.part-*
+          fi
+          cat manifest.json
+      - name: Publish
+        if: steps.src.outputs.go == '1' && (inputs.publish || 'yes') == 'yes'
+        run: |
+          tag="library-$ID-$VER"
+          files=(); for f in $ID.okpack $ID.okpack.part-* $ID.okindex $ID.okindex.part-* *.okdelta; do [ -f "$f" ] && files+=("$f"); done
+          [ -f report.json ] && files+=(report.json)
+          gh release create "$tag" -R "$REPO" --title "ספרייה: $(jq -r .name manifest.json) $VER" --notes "source: ${{ steps.src.outputs.v }}" --latest=false "${files[@]}"
+          assets=$(gh api "repos/$REPO/releases/tags/$tag" --jq '[.assets[] | {(.name): .browser_download_url}] | add')
+          parts=$(for f in $ID.okpack.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
+          iparts=$(for f in $ID.okindex.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
+          jq --argjson a "$assets" --argjson parts "$parts" --argjson iparts "$iparts" --arg sv "${{ steps.src.outputs.v }}" '
+            (if ($parts | length) > 0 then .file.parts = [$parts[] | {url: $a[.name], size}] | del(.file.url) else .file.url = $a[.file.name] end)
+            | .deltas = [.deltas[]? | .url = $a[.name]] | .source_version = $sv
+            | (if .index then (if ($iparts | length) > 0 then .index.parts = [$iparts[] | {url: $a[.name], size}] else .index.url = $a[.index.name] end) else . end)' manifest.json > m.json
+          mkdir -p books/$ID && mv m.json books/$ID/manifest.json && cat books/$ID/manifest.json
+          # the size shown in the program's download list
+          size=$(jq .file.size books/$ID/manifest.json)
+          jq --arg id "$ID" --argjson s "$size" '(.packs[] | select(.id == $id) | .size) = $s' books/index.json > i.json && mv i.json books/index.json
+          cd books
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add $ID/manifest.json index.json && git commit -m "$ID $VER"
+          for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep $((i*5)); done
+          # keep the releases page tidy: only this pack's two newest versions stay (the newest, and the one the
+          # delta is made from, for whoever is still updating from it)
+          gh api "repos/$REPO/releases?per_page=100" --paginate --jq ".[] | select(.tag_name | startswith(\"library-$ID-\")) | [.created_at, .tag_name] | @tsv" \
+            | sort -r | tail -n +3 | cut -f2 | while read t; do echo "removing old $t"; gh release delete "$t" -R "$REPO" --yes --cleanup-tag; done

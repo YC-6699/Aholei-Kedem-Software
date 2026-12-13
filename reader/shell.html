@@ -345,11 +345,12 @@ body.present #view{font-size:130%}
 <style id="framecss">/*@@FRAME_CSS@@*/</style>
 <style id="guidecss">/*@@GUIDE_CSS@@*/</style>
 <style id="splashcss">
+@font-face{font-family:"EFT Pnina Splash";src:url("fonts/eft-pnina-mibeit.woff2") format("woff2");font-display:block}
 /* the opening screen (65-splash.js): the program's logo, then "מבית" and the institute's logo; it stays until the program is ready */
 #splash{position:fixed;inset:0;z-index:2147483000;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:"Noto Sans Hebrew",system-ui,sans-serif;transition:opacity .42s ease,visibility .42s}
 #splash.out{opacity:0;visibility:hidden}
 #splash .sp-main{width:min(46vw,420px);height:auto;opacity:0;transform:translateY(12px) scale(.94);filter:blur(8px)}
-#splash .sp-from{margin-top:min(4.2vh,34px);font-size:20px;color:#b3854b;letter-spacing:.7em;opacity:0;padding-inline-start:.3em}
+#splash .sp-from{margin-top:min(4.2vh,34px);font-family:"EFT Pnina Splash",serif;font-size:26px;line-height:1;color:#b3854b;letter-spacing:.7em;opacity:0;padding-inline-end:.7em;direction:rtl;text-align:center}
 #splash .sp-org{margin-top:14px;width:min(12vw,104px);height:auto;opacity:0;transform:translateY(8px) scale(.86)}
 #splash .sp-bar{margin-top:min(5vh,40px);width:120px;height:2px;border-radius:2px;background:#ece5d8;overflow:hidden;opacity:0;transition:opacity .4s}
 #splash .sp-bar i{display:block;width:40%;height:100%;background:#b3854b;border-radius:2px;animation:spBar 1.2s ease-in-out infinite}
@@ -358,7 +359,7 @@ body.present #view{font-size:130%}
 #splash.go .sp-org{animation:spOrg .75s cubic-bezier(.2,.75,.25,1) 1.25s forwards}
 #splash.wait .sp-bar{opacity:1}
 @keyframes spMain{to{opacity:1;transform:none;filter:none}}
-@keyframes spFrom{to{opacity:1;letter-spacing:.3em}}
+@keyframes spFrom{to{opacity:1;letter-spacing:.3em;padding-inline-end:.3em}}
 @keyframes spOrg{to{opacity:1;transform:none}}
 @keyframes spBar{0%{transform:translateX(160%)}100%{transform:translateX(-260%)}}
 @media (prefers-reduced-motion:reduce){#splash.go .sp-main,#splash.go .sp-from,#splash.go .sp-org{animation-duration:.01s;animation-delay:0s}}
@@ -376,7 +377,7 @@ body.present #view{font-size:130%}
   if ((!T && !/[?&]splash=1/.test(q)) || /[?&]ws=/.test(q)) { sp.remove(); window.__SPLASH = null; requestAnimationFrame(show); return; }
   window.__SPLASH = { t0: 0 };
   var imgs = sp.querySelectorAll('img'), go = function(){ if (sp.classList.contains('go')) return; window.__SPLASH.t0 = performance.now(); sp.classList.add('go'); requestAnimationFrame(function(){ requestAnimationFrame(show); }); };
-  Promise.all(Array.prototype.map.call(imgs, function(i){ return i.decode ? i.decode().catch(function(){}) : 0; })).then(go);
+  Promise.all(Array.prototype.map.call(imgs, function(i){ return i.decode ? i.decode().catch(function(){}) : 0; }).concat(document.fonts ? [document.fonts.load('26px "EFT Pnina Splash"', 'מבית').catch(function(){})] : [])).then(go);
   setTimeout(go, 1200);
 })();
 </script>

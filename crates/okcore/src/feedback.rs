@@ -81,9 +81,20 @@ pub fn pending(data: &Path) -> Value {
 }
 
 fn api(method: &str, path: &str, body: &Value) -> Result<Value> {
+    match api1(REPO, method, path, body) {
+        // the repository was renamed (app.json → repoMoves)
+        Err(e) if e.to_string().contains("404") => match crate::packget::moved(&format!("/{REPO}/")) {
+            Some(r) => api1(r.trim_matches('/'), method, path, body),
+            None => Err(e),
+        },
+        r => r,
+    }
+}
+
+fn api1(repo: &str, method: &str, path: &str, body: &Value) -> Result<Value> {
     let tok = token().ok_or_else(|| anyhow!("שליחת משוב אינה זמינה בעותק זה של התוכנה"))?;
-    if REPO.is_empty() { bail!("לא הוגדר לאן לשלוח משוב"); }
-    let url = if path.is_empty() { format!("https://api.github.com/repos/{REPO}") } else { format!("https://api.github.com/repos/{REPO}/{path}") };
+    if repo.is_empty() { bail!("לא הוגדר לאן לשלוח משוב"); }
+    let url = if path.is_empty() { format!("https://api.github.com/repos/{repo}") } else { format!("https://api.github.com/repos/{repo}/{path}") };
     let ag = crate::packget::agent();
     let auth = |r: ureq::RequestBuilder<ureq::typestate::WithoutBody>| r.header("Accept", "application/vnd.github+json").header("User-Agent", "ohalei-kedem-feedback")
         .header("Authorization", &format!("Bearer {tok}")).header("X-GitHub-Api-Version", "2022-11-28");

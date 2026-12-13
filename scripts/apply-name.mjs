@@ -24,7 +24,12 @@ export function appInfo() {
 }
 /** fills the name into a text of the user interface */
 export function fillName(text, a = appInfo()) {
-  return text.split('@@APP_NAME_EN@@').join(a.nameEn).split('@@APP_NAME@@').join(a.name).split('@@APP_SITE_SHORT@@').join(a.site.replace(/^https?:\/\//, '').replace(/\/$/, '')).split('@@APP_SITE@@').join(a.site);
+  return text.split('@@APP_MAKER_EN@@').join(a.makerEn || a.nameEn).split('@@APP_MAKER@@').join(a.maker || a.name).split('@@APP_NAME_EN@@').join(a.nameEn).split('@@APP_NAME@@').join(a.name).split('@@APP_SITE_SHORT@@').join(a.site.replace(/^https?:\/\//, '').replace(/\/$/, '')).split('@@APP_SITE@@').join(a.site);
+}
+
+/** the name of the Start menu shortcut: both names, so that Windows search finds either */
+export function startMenuName(a) {
+  return (a.name && a.name !== a.nameEn ? `${a.name} - ${a.nameEn}` : a.nameEn).replace(/["$`\\/:*?<>|]/g, '');
 }
 
 /** NSIS steps run by the installer after it has installed the program (Tauri's NSIS_HOOK_POSTINSTALL).
@@ -33,12 +38,17 @@ export function fillName(text, a = appInfo()) {
  *  live under the identifier, which never changes. */
 function installerHooks(a) {
   const q = s => s.replace(/["$`\\]/g, '');
+  const sc = startMenuName(a);
   const D = '$'; // NSIS variables start with $, which is special in these JS templates
   const one = n => `
   ; ---- "${q(n)}"
   ; (installations for the current user, as this installer makes; one for all users would need administrator rights)
   ReadRegStr ${D}R0 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${q(n)}" "InstallLocation"
   ${D}{If} ${D}R0 != ""
+    ; it had a shortcut on the desktop: the new name gets one too
+    ${D}{If} ${D}{FileExists} "${D}DESKTOP\\${q(n)}.lnk"
+      StrCpy ${D}R6 1
+    ${D}{EndIf}
     !insertmacro OK_REMOVE_FORMER "${D}R0" "${q(n)}"
   ${D}{EndIf}`;
   return `; Written by scripts/apply-name.mjs from app.json – do not edit by hand.
@@ -63,7 +73,31 @@ function installerHooks(a) {
   ${D}{EndIf}
 !macroend
 
-!macro NSIS_HOOK_POSTINSTALL${a.formerNamesEn.map(one).join('')}
+!macro NSIS_HOOK_POSTINSTALL
+  StrCpy ${D}R6 0${a.formerNamesEn.map(one).join('')}
+  ; the Start menu entry holds the Hebrew and the English name, so that a search in Windows finds the
+  ; program in either language (Windows searches the names of the Start menu's shortcuts)
+  ${D}{If} ${D}{FileExists} "${D}SMPROGRAMS\\${D}{PRODUCTNAME}.lnk"
+    Delete "${D}SMPROGRAMS\\${sc}.lnk"
+    Rename "${D}SMPROGRAMS\\${D}{PRODUCTNAME}.lnk" "${D}SMPROGRAMS\\${sc}.lnk"
+  ${D}{EndIf}
+  ; an update, or a copy under a former name that was just replaced, makes no shortcut by itself
+  ${D}{IfNot} ${D}{FileExists} "${D}SMPROGRAMS\\${sc}.lnk"
+    CreateShortcut "${D}SMPROGRAMS\\${sc}.lnk" "${D}INSTDIR\\${D}{MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "${D}SMPROGRAMS\\${sc}.lnk"
+  ${D}{EndIf}
+  ${D}{If} ${D}R6 = 1
+  ${D}{AndIfNot} ${D}{FileExists} "${D}DESKTOP\\${D}{PRODUCTNAME}.lnk"
+    CreateShortcut "${D}DESKTOP\\${D}{PRODUCTNAME}.lnk" "${D}INSTDIR\\${D}{MAINBINARYNAME}.exe"
+    !insertmacro SetLnkAppUserModelId "${D}DESKTOP\\${D}{PRODUCTNAME}.lnk"
+  ${D}{EndIf}
+!macroend
+
+; the uninstaller removes the Start menu entry made above (not on an update)
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${D}{If} ${D}UpdateMode <> 1
+    Delete "${D}SMPROGRAMS\\${sc}.lnk"
+  ${D}{EndIf}
 !macroend
 `;
 }
@@ -74,11 +108,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const c = JSON.parse(readFileSync(p, 'utf8'));
   c.productName = a.nameEn;
   c.app.windows[0].title = a.name;
-  c.bundle.publisher = a.nameEn;
-  c.bundle.copyright = a.nameEn;
+  c.bundle.publisher = a.makerEn || a.nameEn;
+  c.bundle.copyright = a.makerEn || a.nameEn;
   c.bundle.shortDescription = `${a.nameEn} - Torah library reader and Hebrew full-text search`;
   c.bundle.windows.nsis.installerHooks = './windows/installer-hooks.nsh';
   writeFileSync(p, JSON.stringify(c, null, 2) + '\n');
-  writeFileSync(join(root, 'src-tauri/windows/installer-hooks.nsh'), installerHooks(a));
+  // with a byte order mark: NSIS reads the file as UTF-8 only so (the Hebrew name of the shortcut)
+  writeFileSync(join(root, 'src-tauri/windows/installer-hooks.nsh'), '\ufeff' + installerHooks(a));
   console.log(`name: ${a.name} / ${a.nameEn} (installer file: ${a.slug}_<version>_x64-setup.exe)`);
 }

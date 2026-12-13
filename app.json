@@ -1,11 +1,19 @@
 {
-  "name": "אהלי קדם",
-  "nameEn": "Aholei Kedem",
+  "name": "אשכולות",
+  "nameEn": "Eshkolot",
+  "maker": "מכון אהלי קדם",
+  "makerEn": "Aholei Kedem Institute",
   "site": "https://aholeikedem.org/",
   "formerNamesEn": [
-    "Ohalei Kedem Search"
+    "Ohalei Kedem Search",
+    "Aholei Kedem"
   ],
   "packsIndex": "",
-  "privateIndex": "https://api.github.com/repos/YC-6699/Aholei-Kedem-Books/contents/index.json",
-  "feedbackRepo": "YC-6699/Aholei-Kedem-Feedback"
+  "privateIndex": "https://api.github.com/repos/YC-6699/Eshkolot-Books/contents/index.json",
+  "feedbackRepo": "YC-6699/Eshkolot-Feedback",
+  "repoMoves": {
+    "YC-6699/Aholei-Kedem-Software": "YC-6699/Eshkolot",
+    "YC-6699/Aholei-Kedem-Books": "YC-6699/Eshkolot-Books",
+    "YC-6699/Aholei-Kedem-Feedback": "YC-6699/Eshkolot-Feedback"
+  }
 }

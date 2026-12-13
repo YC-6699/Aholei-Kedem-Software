@@ -1,4 +1,4 @@
-# בנייה של "אהלי קדם" במחשב Windows (קובץ התקנה לבדיקה מקומית, בלי חתימת עדכון).
+# בנייה של "אשכולות" במחשב Windows (קובץ התקנה לבדיקה מקומית, בלי חתימת עדכון).
 # דרישות (פעם אחת): Node.js 22, Rust (rustup), ו-Visual Studio Build Tools עם "Desktop development with C++".
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot

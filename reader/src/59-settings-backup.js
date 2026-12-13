@@ -93,7 +93,7 @@ setTimeout(() => { const m = sessionStorage.getItem('ok-bkMsg'); if (m) { sessio
 
 /** Resets the settings themselves to the program's defaults (notes, desks, the library's order and places stay). */
 async function bkResetAll(){
-  if (!confirm('להחזיר את כל ההגדרות לברירת המחדל?\nהסימניות, ההערות, שולחנות העבודה והספרייה נשארים. לפני כן נשמר גיבוי.')) return;
+  if (!(await okConfirm('להחזיר את כל ההגדרות לברירת המחדל?\nהסימניות, ההערות, שולחנות העבודה והספרייה נשארים. לפני כן נשמר גיבוי.', { ok: 'איפוס', danger: true }))) return;
   try { await bkKeep('לפני איפוס ההגדרות', true); } catch(e) {}
   let st = {}; try { st = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}'); } catch(e) {}
   for (const k of Object.keys(st)) if (bkPartOf(k) === 'settings' && !BK_SKIP.has(k)) delete st[k];
@@ -151,7 +151,7 @@ async function bkList(){
       <table class="links bklist">${list.map((b, i) => `<tr><td>${esc(new Date(b.time).toLocaleString('he-IL'))}</td><td>${esc(b.note || (b.auto ? 'גיבוי אוטומטי' : 'גיבוי'))}</td><td>${Math.max(1, Math.round(b.size / 1024))} KB</td><td><button class="pbtn" data-r="${i}">שחזור…</button> <button class="pbtn" data-x="${i}" title="מחיקת הגיבוי">מחיקה</button></td></tr>`).join('') || '<tr><td class="empty">אין עדיין גיבויים</td></tr>'}</table>`;
     $('#bkNow', body).onclick = async () => { try { await bkKeep('גיבוי ידני', false); list = await DESK.call('settings_backups', {}); draw(); toast('נשמר גיבוי'); } catch(e) { toast('הגיבוי נכשל: ' + (e.message || e)); } };
     $$('[data-r]', body).forEach(b => b.onclick = async () => { const x = list[+b.dataset.r]; try { const t = await DESK.call('settings_backup_read', { name: x.name }); bkOffer(bkCheck(JSON.parse(t.text)), 'גיבוי מ־' + new Date(x.time).toLocaleString('he-IL')); } catch(e) { toast('לא ניתן לקרוא את הגיבוי: ' + (e.message || e)); } });
-    $$('[data-x]', body).forEach(b => b.onclick = async () => { const x = list[+b.dataset.x]; if (!confirm('למחוק את הגיבוי הזה?')) return; try { await DESK.call('settings_backup_remove', { name: x.name }); list.splice(+b.dataset.x, 1); draw(); } catch(e) { toast(e.message || e); } });
+    $$('[data-x]', body).forEach(b => b.onclick = async () => { const x = list[+b.dataset.x]; if (!(await okConfirm('למחוק את הגיבוי הזה?', { ok: 'מחיקה', danger: true }))) return; try { await DESK.call('settings_backup_remove', { name: x.name }); list.splice(+b.dataset.x, 1); draw(); } catch(e) { toast(e.message || e); } });
   };
   draw();
 }

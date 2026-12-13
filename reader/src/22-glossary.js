@@ -2,9 +2,9 @@
    מילון אישי (ערבית־יהודית ← עברית)
    ===================================================================== */
 function glossary(){ S.gl = S.gl || {}; return S.gl; }
-function addGloss(word){
+async function addGloss(word){
   const k = normW(word).replace(/^ו?אל/, ''); const g = glossary(); const cur = g[k] || {};
-  const v = prompt(`תרגום / משמעות של "${word}":`, cur.he || ''); if (v == null) return;
+  const v = await okPrompt(`תרגום או משמעות של "${word}":`, cur.he || '', { title: 'המילון האישי', ok: 'שמירה' }); if (v == null) return;
   g[k] = { w: word, he: v, t: Date.now(), n: (cur.n || 0) + 1 }; save(); toast('נשמר במילון האישי');
 }
 function glossLookup(word){ const g = glossary(); const w = normW(word); return g[w] || g[w.replace(/^ו?אל/, '')] || g[w.replace(/^[ופבל]/, '').replace(/^אל/, '')] || null; }

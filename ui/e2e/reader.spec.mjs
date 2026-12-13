@@ -417,6 +417,16 @@ test('switching from the library to the search: the new panel slides in over the
   await expect(page.locator('#lib')).toBeHidden();
   await expect(page.locator('#srchPane')).toBeVisible();
   expect(await page.evaluate(() => document.querySelectorAll('#side .sw-new, #side .sw-old').length)).toBe(0);
+  // with the settings open, חיפוש (already open) closes them and keeps the panel; ספרייה closes them and shows the library
+  await page.locator('#tbSet').click();
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  await page.locator('#tbSearch').click();
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  await expect(page.locator('#srchPane')).toBeVisible();
+  await page.locator('#tbSet').click();
+  await page.locator('#tbLib').click();
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  await expect(page.locator('#lib')).toBeVisible();
 });
 
 test('the page is light: PDF.js is loaded only when a PDF is shown, and then works', async ({ page }) => {
@@ -500,6 +510,11 @@ test('ספרי יסוד: finding a book and a chapter by typing', async ({ page 
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready);
   await page.locator('#tbBase').click();
+  // the box is ready for typing, and the tabs do not move when another one is chosen
+  await expect(page.locator('#bspQ')).toBeFocused();
+  const xs = () => page.evaluate(() => [...document.querySelectorAll('.bsptabs [data-corp]')].map(b => Math.round(b.getBoundingClientRect().left)));
+  const x0 = await xs();
+  if (x0.length > 1) { await page.locator('.bsptabs [data-corp]').nth(1).click(); expect(await xs()).toEqual(x0); }
   await page.locator('#bspQ').fill('בראשית ב');
   await expect(page.locator('#bsp .bspres button').first()).toContainText('בראשית');
   await page.keyboard.press('Enter');
@@ -547,6 +562,39 @@ test('the guide opens from the settings, with every chapter and every picture', 
   // a chapter from the table of contents
   await page.locator('.guide .gtoc a', { hasText: 'ספרי יסוד' }).click();
   await expect(page.locator('#g-base')).toBeInViewport();
+});
+
+test("the program's own dialogs: confirm and prompt in its look, the update window, the quiet notice", async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready);
+  // confirm: Esc says no, the button says yes
+  let r = page.evaluate(() => okConfirm('למחוק?', { ok: 'מחיקה', danger: true }));
+  await expect(page.locator('.okdlg p')).toHaveText('למחוק?');
+  await page.keyboard.press('Escape');
+  expect(await r).toBe(false);
+  r = page.evaluate(() => okConfirm('למחוק?'));
+  await page.locator('.okdlg .okdlg-ok').click();
+  expect(await r).toBe(true);
+  // prompt: the text typed, or null
+  r = page.evaluate(() => okPrompt('שם:', 'א'));
+  await expect(page.locator('.okdlg-in')).toBeFocused();
+  await page.locator('.okdlg-in').fill('שלום');
+  await page.keyboard.press('Enter');
+  expect(await r).toBe('שלום');
+  await expect(page.locator('.okdlg')).toHaveCount(0);
+  // up to date: a check mark, and the settings of the updates are only a link to the settings
+  await page.evaluate(() => { DESK.T = { invoke: async cmd => cmd === 'update_check' ? { current: '9.9.9' } : null }; openUpdatePanel(); });
+  await expect(page.locator('.updwin')).toContainText('התוכנה מעודכנת');
+  await expect(page.locator('.updwin input[type=checkbox]')).toHaveCount(0);
+  await page.locator('#updSet').click();
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  await expect(page.locator('.updwin')).toHaveCount(0);
+  await page.locator('#tbSet').click();
+  // the notice at the top, with a line-icon close button
+  await page.evaluate(() => deskNotice('הודעה'));
+  await expect(page.locator('.oknote')).toContainText('הודעה');
+  await page.locator('.oknote button').click();
+  await expect(page.locator('.oknote')).toHaveCount(0);
 });
 
 test('references written in a book, like (בראשית א, ב) or (בראשית ב.), are found by the engine and linked as before', async ({ page }) => {

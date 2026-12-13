@@ -143,7 +143,8 @@ test('loading settings: only the chosen parts replace those here; reset keeps th
   expect(await page.evaluate(() => [S.fs, S.bookmarks.length])).toEqual([18, 1]);
   // reset: the settings go back, the bookmark stays (a backup was kept before)
   await page.evaluate(() => { S.fs = 33; save(); });
-  await Promise.all([page.waitForEvent('load'), page.evaluate(() => { bkResetAll(); })]);
+  await page.evaluate(() => { bkResetAll(); });
+  await Promise.all([page.waitForEvent('load'), page.locator('.okdlg .okdlg-ok').click()]);
   await page.waitForFunction(() => typeof LIB !== 'undefined' && LIB.ready);
   expect(await page.evaluate(() => [S.fs, S.bookmarks.length])).toEqual([22, 1]);
   const notes = await page.evaluate(async () => (await DESK.call('settings_backups', {})).map(b => b.note));
@@ -222,8 +223,9 @@ test('the context menu: its order, what is in a sub-menu, what is hidden, and ne
   await row('העתקה עם מקור').locator('[data-up]').click();
   expect(await page.evaluate(() => ctxLayout().slice(0, 2))).toEqual(['copysrc', 'copy']);
   // a new group, and "חיפוש במילון" into it
-  await page.evaluate(() => { window.prompt = () => 'שלי'; });
   await page.locator('#okSet [data-addgrp]').click();
+  await page.locator('.okdlg .okdlg-in').fill('שלי');
+  await page.locator('.okdlg .okdlg-ok').click();
   await row('חיפוש במילון').locator('[data-where]').selectOption({ label: 'בתוך "שלי"' });
   const g = await page.evaluate(() => ctxLayout().find(x => x && x.t === 'שלי'));
   expect(g.items).toEqual(['dict']);

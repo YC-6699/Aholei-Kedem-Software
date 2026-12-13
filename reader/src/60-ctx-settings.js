@@ -71,8 +71,8 @@ function ctxEditorWire(box){
   $$('[data-gname]', box).forEach(inp => inp.onchange = () => { const { i } = at(inp); L[i].t = inp.value.trim() || L[i].t; done(); });
   $$('[data-gdel]', box).forEach(b => b.onclick = () => { const { i } = at(b); const grp = L[i]; L.splice(i, 1, ...grp.items); done(); });
   $('[data-addline]', box).onclick = () => { const k = L.lastIndexOf('hl'); L.splice(k >= 0 ? k : L.length, 0, '-'); done(); };
-  $('[data-addgrp]', box).onclick = () => {
-    const name = prompt('שם הקבוצה החדשה:', 'קבוצה חדשה'); if (!name || !name.trim()) return;
+  $('[data-addgrp]', box).onclick = async () => {
+    const name = await okPrompt('שם הקבוצה החדשה:', 'קבוצה חדשה', { ok: 'הוספה' }); if (!name || !name.trim()) return;
     const k = L.findIndex(x => x && x.g === 'more');
     L.splice(k >= 0 ? k : L.length, 0, { g: 'u' + Date.now().toString(36), t: name.trim(), ic: 'list', items: [] });
     done();

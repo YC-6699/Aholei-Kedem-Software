@@ -69,5 +69,5 @@ function openCatManager(){
   $$('[data-dn]', body).forEach(b => b.onclick = () => { const l = catOrder(); const i = +b.dataset.dn, j = step(i, 1); if (j >= 0) [l[j], l[i]] = [l[i], l[j]]; commit(l); });
   $$('[data-hid]', body).forEach(c => c.onchange = () => { const l = catOrder(); l[+c.dataset.hid].hidden = !c.checked; commit(l); });
   $('#cmAdd').onclick = () => { const n = $('#cmNew').value.trim(); if (!n) return; const l = catOrder(); if (!l.some(x => x.name === n)) l.push({ name: n }); commit(l); };
-  $('#cmReset').onclick = () => { if (confirm('לאפס את סדר המאגרים ואת כל השיוכים הידניים?')) { S.cats = null; S.catMap = {}; save(); resetCats(); drawTree(); openCatManager(); } };
+  $('#cmReset').onclick = async () => { if (await okConfirm('לאפס את סדר המאגרים ואת כל השיוכים הידניים?', { ok: 'איפוס', danger: true })) { S.cats = null; S.catMap = {}; save(); resetCats(); drawTree(); openCatManager(); } };
 }

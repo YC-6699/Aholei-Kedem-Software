@@ -182,7 +182,7 @@ jobs:
           tag="library-$ID-$VER"
           files=(); for f in $ID.okpack $ID.okpack.part-* $ID.okindex $ID.okindex.part-* *.okdelta; do [ -f "$f" ] && files+=("$f"); done
           [ -f report.json ] && files+=(report.json)
-          gh release create "$tag" -R "$REPO" --title "$(jq -r .name manifest.json) $VER" --notes "source: ${{ steps.src.outputs.v }}" --latest=false "${files[@]}"
+          gh release create "$tag" -R "$REPO" --title "ספרייה: $(jq -r .name manifest.json) $VER" --notes "source: ${{ steps.src.outputs.v }}" --latest=false "${files[@]}"
           assets=$(gh api "repos/$REPO/releases/tags/$tag" --jq '[.assets[] | {(.name): .browser_download_url}] | add')
           parts=$(for f in $ID.okpack.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
           iparts=$(for f in $ID.okindex.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
@@ -198,3 +198,7 @@ jobs:
           git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add $ID/manifest.json index.json && git commit -m "$ID $VER"
           for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep $((i*5)); done
+          # keep the releases page tidy: only this pack's two newest versions stay (the newest, and the one the
+          # delta is made from, for whoever is still updating from it)
+          gh api "repos/$REPO/releases?per_page=100" --paginate --jq ".[] | select(.tag_name | startswith(\"library-$ID-\")) | [.created_at, .tag_name] | @tsv" \
+            | sort -r | tail -n +3 | cut -f2 | while read t; do echo "removing old $t"; gh release delete "$t" -R "$REPO" --yes --cleanup-tag; done

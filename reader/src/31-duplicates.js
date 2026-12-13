@@ -23,7 +23,7 @@ function renderDups(){
     dupDraw();
   };
   if ($('#dupShowH')) $('#dupShowH').onclick = () => dupDrawHidden();
-  if ($('#dupClearAll')) $('#dupClearAll').onclick = async () => { if (!confirm('להחזיר לספרייה את כל הספרים שהוסתרו?')) return; S.dupHidden = {}; save(); await dupApply(); renderDups(); };
+  if ($('#dupClearAll')) $('#dupClearAll').onclick = async () => { if (!(await okConfirm('להחזיר לספרייה את כל הספרים שהוסתרו?', { ok: 'החזרה' }))) return; S.dupHidden = {}; save(); await dupApply(); renderDups(); };
   if (DUP.groups.length) dupDraw();
 }
 const dupSrc = f => f.mine ? 'שלך' : f.db ? 'מאגר אוצריא' : 'אוצריא';

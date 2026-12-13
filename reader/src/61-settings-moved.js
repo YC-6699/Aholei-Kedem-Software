@@ -132,7 +132,7 @@ function filesSection(){
         };
         $$('[data-frm]', box).forEach(b => b.onclick = async () => {
           const r = FSET.st.roots[+b.dataset.frm];
-          if (!confirm(`להסיר את "${r.name || DESK.baseName(r.path)}" מהחיפוש?\nהקבצים במחשב לא יימחקו.`)) return;
+          if (!(await okConfirm(`להסיר את "${r.name || DESK.baseName(r.path)}" מהחיפוש?\nהקבצים במחשב לא יימחקו.`, { ok: 'הסרה', danger: true }))) return;
           FSET.st.roots = FSET.st.roots.filter(x => x !== r); await fsetSave();
         });
       }), { wideRow: true }),
@@ -140,7 +140,7 @@ function filesSection(){
     { name: 'האינדקס', rows: [
       eng('watch', 'מעקב אחרי שינויים בתיקיות', 'קובץ חדש או שהשתנה נכנס לחיפוש מעצמו'),
       act('סריקה עכשיו', 'בדיקת כל התיקיות, וקליטה של מה שנוסף או השתנה', 'סריקה', () => { DESK.call('scan', {}); toast('הסריקה התחילה'); }),
-      act('בנייה מחדש מאפס', 'כשהחיפוש מחזיר תוצאות לא נכונות. עלול לקחת זמן', 'בנייה', async () => { if (!confirm('לבנות את האינדקס מחדש מאפס? זה עלול לקחת זמן.')) return; await DESK.call('rebuild', {}); toast('הבנייה מחדש התחילה'); }),
+      act('בנייה מחדש מאפס', 'כשהחיפוש מחזיר תוצאות לא נכונות. עלול לקחת זמן', 'בנייה', async () => { if (!(await okConfirm('לבנות את האינדקס מחדש מאפס?\nזה עלול לקחת זמן.', { ok: 'בנייה' }))) return; await DESK.call('rebuild', {}); toast('הבנייה מחדש התחילה'); }),
     ] },
     { name: 'חיפוש ותצוגה', rows: [
       eng('prefixes', 'חיפוש כולל תחיליות', 'ברירת המחדל: מוצא את המילה גם עם ו, ה, ב, כ, ל, מ, ש בתחילתה'),

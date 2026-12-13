@@ -241,8 +241,8 @@ test('ספרייה opens and closes the panel, a book opens in a new tab, and a 
   await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n);
   // a click on the X's line itself (the svg inside) closes it too
   await page.locator('#tabAdd').click();
-  const x = await page.locator('#tabs .tab.cur b[data-close] svg').boundingBox();
-  await page.mouse.click(x.x + x.width / 2, x.y + x.height / 2);
+  // (the tab row may be drawn again meanwhile: the click waits for the X that is there)
+  await page.locator('#tabs .tab.cur b[data-close] svg').click();
   await expect(page.locator('#tabs .tab[data-t]')).toHaveCount(n);
 });
 
@@ -333,15 +333,18 @@ test('work desks: a new desk has its own tabs, and the old desk comes back as it
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready);
   await page.evaluate(() => go({ p: LIB.files.find(f => f.title === 'בראשית').path }));
-  await page.waitForFunction(() => ST.bookId != null);
-  const before = await page.evaluate(() => S.tabs.map(t => t.title));
+  await page.waitForFunction(() => ST.bookId != null && S.tabs[S.tabIdx].params.p && !document.querySelector("#view .loading"));
+  // (the tabs' books, not their titles: a title may still change while the book finishes opening)
+  const tabsNow = () => JSON.stringify(S.tabs.map(t => t.params.p || ''));
+  const before = await page.evaluate(tabsNow);
+  const first = await page.evaluate(() => deskMine());
   await page.evaluate(() => deskNew());
-  await page.waitForFunction(n => S.tabs.length === 1 && !S.tabs[0].params.p, before.length);
+  await page.waitForFunction(() => S.tabs.length === 1 && !S.tabs[0].params.p);
   expect(await page.evaluate(() => S.desks.length)).toBeGreaterThan(1);
   await page.locator('#tbDesk').click();
   await expect(page.locator('#deskPop')).toBeVisible();
-  await page.locator('#deskPop [data-go]').first().click();
-  await page.waitForFunction(b => JSON.stringify(S.tabs.map(t => t.title)) === b, JSON.stringify(before));
+  await page.locator(`#deskPop [data-go="${first}"]`).click();
+  await page.waitForFunction(b => JSON.stringify(S.tabs.map(t => t.params.p || '')) === b, before);
 });
 
 test('the search panel: books or files, and the old search page opens the panel', async ({ page }) => {

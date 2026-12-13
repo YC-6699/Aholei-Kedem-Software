@@ -355,6 +355,12 @@ body.fpv #view{height:100%;padding:0;max-width:none}
 body.side-opening #side{animation:sideInPin .22s cubic-bezier(.2,.8,.2,1)}
 body.side-opening.side-float #side{animation:sideInFloat .22s cubic-bezier(.2,.8,.2,1)}
 body.side-closing #side{display:flex;animation:sideOutPin .2s cubic-bezier(.4,0,.6,1) forwards}
+body.side-swap #side{overflow:hidden}
+#side .sw-old{position:absolute!important;left:0;right:0;z-index:0;margin:0;pointer-events:none}
+#side .sw-new{position:relative;z-index:2;background:var(--paper);box-shadow:-8px 0 22px rgba(0,0,0,.14);animation:sideCover .22s cubic-bezier(.2,.8,.2,1)}
+#side #lib.sw-new{background:var(--paper)!important}
+@keyframes sideCover{from{transform:translateX(100%)}}
+@starting-style{body.set-open #okSet{transform:translateY(-100%)}}
 body.side-closing-float #side{display:flex;position:absolute;top:0;bottom:0;right:0;z-index:60;box-shadow:-10px 0 30px rgba(0,0,0,.16);animation:sideOutFloat .2s cubic-bezier(.4,0,.6,1) forwards}
 #wrap{overflow:hidden}
 /* the library filter's clear button, and the reset button */

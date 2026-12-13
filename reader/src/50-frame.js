@@ -101,11 +101,16 @@ function frameApply(){
   document.body.classList.toggle('side-open', open);
   document.body.classList.toggle('side-float', open && !S.sidePin);
   document.documentElement.style.setProperty('--sideW', (S.sideW || 320) + 'px');
+  // switching between the library and the search: the new panel slides in over the old one, so it is clear a new panel opened
+  const swap = was && open && frameApply.last && S.side !== frameApply.last && !document.body.classList.contains('side-opening');
+  const SWEL = ['#libTop', '#lib', '#sideList', '#srchPane'];
+  const olds = swap ? SWEL.map(q => $(q)).filter(e => e && e.offsetParent !== null).map(e => [e, e.offsetTop, e.offsetHeight]) : [];
   const v = S.side || frameApply.last; if (S.side) frameApply.last = S.side;
   $('#lib').classList.toggle('hidden', v !== 'lib' || S.sideView !== 'tree');
   $('#libTop').hidden = v !== 'lib';
   $('#sideList').hidden = v !== 'lib' || S.sideView === 'tree';
   $('#srchPane').hidden = v !== 'search';
+  if (swap) sideSwapAnim(olds, SWEL.map(q => $(q)).filter(e => e && e.offsetParent !== null && !olds.some(o => o[0] === e)));
   $('#tbLib').classList.toggle('on', S.side === 'lib');
   $('#tbSearch').classList.toggle('on', S.side === 'search');
   $$('#libTop [data-sv]').forEach(x => { x.classList.toggle('on', x.dataset.sv === S.sideView); x.setAttribute('aria-selected', x.dataset.sv === S.sideView); });
@@ -121,6 +126,21 @@ function frameApply(){
     const r = document.documentElement.style;
     r.setProperty('--pageW', S.pageW === 'a4' ? '21cm' : S.pageW === 'cm' ? Math.max(8, Math.min(80, +S.pageCm || 21)) + 'cm' : 'none');
   };
+}
+/** The cover animation of a panel switch: the old contents stay under, the new ones slide in over them from the outer edge. */
+function sideSwapAnim(olds, news){
+  clearTimeout(sideSwapAnim.t); sideSwapEnd();
+  olds.forEach(([e, top, h]) => { e.classList.add('sw-old'); e.classList.remove('hidden'); e.hidden = false; e.style.top = top + 'px'; e.style.height = h + 'px'; });
+  news.forEach(e => e.classList.add('sw-new'));
+  document.body.classList.add('side-swap');
+  sideSwapAnim.olds = olds.map(o => o[0]);
+  sideSwapAnim.t = setTimeout(() => { sideSwapEnd(); frameApply(); }, 240);
+}
+function sideSwapEnd(){
+  document.body.classList.remove('side-swap');
+  (sideSwapAnim.olds || []).forEach(e => { e.classList.remove('sw-old'); e.style.top = e.style.height = ''; });
+  $$('#side .sw-new').forEach(e => e.classList.remove('sw-new'));
+  sideSwapAnim.olds = [];
 }
 function sideToggle(which){
   S.side = S.side === which ? null : which; save(); frameApply();

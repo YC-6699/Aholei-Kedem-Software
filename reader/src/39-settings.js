@@ -136,7 +136,6 @@ function setSections(){
       { name: 'כללי', rows: [
         sw('flow', 'טקסט רציף', 'הפסוקים ברצף, כמו בספר'),
         sw('sync', 'גלילת המפרשים עם הפסוק', ''),
-        sw('vtools', 'כפתורים ליד פסוק מסומן', ''),
       ] },
     ] },
     { id: 'ctx', name: 'תפריט ההקשר', icon: 'list', groups: [

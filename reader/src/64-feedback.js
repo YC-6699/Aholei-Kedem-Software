@@ -17,9 +17,9 @@ const FB_KINDS = [['bug', 'תקלה'], ['idea', 'הצעה'], ['book', 'ספר ח
   $('#tbFeed').onclick = feedbackPanel;
   const st = document.createElement('style');
   st.textContent = `
-.fbbg{position:fixed;inset:0;z-index:99980;background:rgba(15,15,20,.26);display:flex;align-items:center;justify-content:center;font-family:var(--ui)}
+.fbbg{position:fixed;inset:0;z-index:99980;background:rgba(15,15,20,.26);animation:dlgFade .16s ease-out;display:flex;align-items:center;justify-content:center;font-family:var(--ui)}
 .fbbg.shoot{visibility:hidden}
-.fbwin{position:relative;width:min(560px,92vw);max-height:88vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.24);overflow:hidden}
+.fbwin{position:relative;animation:dlgPop .18s cubic-bezier(.2,.8,.2,1);width:min(560px,92vw);max-height:88vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.24);overflow:hidden}
 .fbx{position:absolute;top:12px;left:12px;width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:9px;background:transparent;color:var(--muted);cursor:pointer}
 .fbx:hover{background:var(--box);color:var(--ink)}
 .fbx .ic{width:18px;height:18px;pointer-events:none}

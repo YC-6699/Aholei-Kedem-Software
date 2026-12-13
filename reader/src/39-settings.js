@@ -52,7 +52,7 @@ async function setFontsLoad(){
   $$('select[data-font]').forEach(el => { el.innerHTML = setFontOpts(el.dataset.font); });
 }
 // settings that need the open book drawn again
-const SET_REDRAW = new Set(['nikud', 'teamim', 'vn', 'flow', 'vtools', 'showEmpty', 'boxChapter', 'hashem', 'layout', 'fnMode', 'vcols']);
+const SET_REDRAW = new Set(['nikud', 'teamim', 'vn', 'flow', 'vtools', 'showEmpty', 'boxChapter', 'hashem', 'hashemV', 'elokim', 'layout', 'fnMode', 'fn', 'vcols']);
 
 /* ---------- row kinds ---------- */
 const sw = (k, t, d) => ({ kind: 'toggle', k, t, d });
@@ -72,29 +72,26 @@ function setSections(){
   const desk = typeof DESK !== 'undefined' && DESK;
   const app = desk && DESK.T;
   const close = () => setClose();
+  const redraw = { after: () => setRedraw() };
+  // footnotes: one switch for both the marks in the text and the commentaries' popup (S.fn and S.fnHide were two)
+  const fnOn = () => S.fn !== false && !S.fnHide;
   return [
     { id: 'look', name: 'מראה', icon: 'palette', groups: [
       { name: 'ערכת נושא', rows: [{ kind: 'themes', t: 'ערכת נושא', d: 'צבעי החלון, הדף והטקסט' }] },
       { name: 'כתב', rows: [
         { kind: 'font', k: 'font', t: 'גופן הספרים', d: 'הטקסט של הספרים עצמם. אפשר לבחור כל גופן עברי שמותקן במחשב' },
-        { kind: 'font', k: 'cfont', t: 'גופן המפרשים', d: 'המפרשים שליד הטקסט ובמקראות גדולות' },
         rng('fs', 'גודל הטקסט', '', 14, 40),
+        { kind: 'font', k: 'cfont', t: 'גופן המפרשים', d: 'המפרשים שליד הטקסט ובמקראות גדולות' },
         rng('cfs', 'גודל המפרשים', '', 12, 30),
+        sw('rashi', 'כתב רש״י למפרשים', 'במקום גופן המפרשים'),
         rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
         Object.assign(sw('justify', 'יישור לשני הצדדים', 'שורות ישרות משני צידי העמוד'), { on: () => S.justify !== false }),
-        sw('rashi', 'כתב רש״י למפרשים', ''),
       ] },
     ] },
     { id: 'text', name: 'טקסט', icon: 'text', groups: [
       { name: 'ניקוד וטעמים', rows: [
         sw('nikud', 'ניקוד', ''), sw('teamim', 'טעמי המקרא', ''),
         sw('shva', 'סימון שווא נע', ''), sw('dagesh', 'סימון דגש חזק', ''),
-      ] },
-      { name: 'מספרים וסימונים', rows: [
-        sw('vn', 'מספרי פסוקים', ''), sw('aliyah', 'פרשות ועליות', ''),
-        sw('par', 'פרשיות פתוחות וסתומות', 'הסימנים {פ} ו־{ס}'),
-        sw('pg', 'עמודי הדפוס', 'בספרים מפרויקט פרידברג'),
-        sw('emnm', 'עין משפט', 'סימני עין משפט נר מצוה'),
       ] },
       { name: 'נוסח', rows: [
         page('hashem', 'שמות ה׳', 'איך שם הוי״ה ושם אלהים מוצגים בספרים', [
@@ -108,17 +105,22 @@ function setSections(){
         sw('abb', 'פתיחת ראשי תיבות', ''),
         sw('censor', 'נוסח הצנזורה', 'במקום הנוסח המקורי'),
       ] },
+      { name: 'מספרים וסימונים', rows: [
+        sw('vn', 'מספרי פסוקים', ''), sw('aliyah', 'פרשות ועליות', ''),
+        sw('par', 'פרשיות פתוחות וסתומות', 'הסימנים {פ} ו־{ס}'),
+        sw('pg', 'עמודי הדפוס', 'בספרים מפרויקט פרידברג'),
+        sw('emnm', 'עין משפט', 'סימני עין משפט נר מצוה'),
+      ] },
+      { name: 'הערות שוליים', rows: [
+        Object.assign(sw('fn', 'הערות שוליים', 'מספר קטן בטקסט, ולחיצה עליו מציגה את ההערה'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, after: () => setRedraw() }),
+        ...(fnOn() ? [Object.assign(seg('fnMode', 'מקום ההערות', '', [['pane', 'בתחתית הפסקה'], ['popup', 'בחלון קופץ'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
+          get: () => S.fninline ? 'inline' : (S.fnMode || 'pane'),
+          set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true })] : []),
+      ] },
     ] },
     { id: 'read', name: 'קריאה', icon: 'reading', groups: [
-      { name: 'הערות שוליים', rows: [
-        sw('fn', 'הערות שוליים', 'מספר קטן בטקסט, ולחיצה עליו מציגה את ההערה'),
-        seg('fnMode', 'מקום ההערות', '', [['pane', 'בתחתית'], ['popup', 'בחלון קופץ'], ['bottom', 'ליד הפסוק']]),
-        sw('fninline', 'ההערות בתוך הטקסט', ''),
-      ] },
-      { name: 'פעולות', rows: [
-        sw('ctxmenu', 'תפריט בלחיצה ימנית', 'על טקסט מסומן: העתקה, חיפוש, מילון ועוד'),
-        sw('dictClick', 'מילון בלחיצה כפולה', ''),
-        sw('infinite', 'גלילה רציפה', 'הפרק הבא נטען בסוף הפרק'),
+      { name: 'גלילה', rows: [
+        sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ'),
       ] },
     ] },
     { id: 'mg', name: 'מקראות גדולות', icon: 'columns', groups: [
@@ -132,62 +134,57 @@ function setSections(){
         seg('layout', 'פריסה', '', [['below', 'מפרשים מתחת'], ['around', 'צורת הדף']]),
       ] },
       { name: 'כללי', rows: [
-        sw('sync', 'גלילת המפרשים עם הפסוק', ''),
         sw('flow', 'טקסט רציף', 'הפסוקים ברצף, כמו בספר'),
+        sw('sync', 'גלילת המפרשים עם הפסוק', ''),
         sw('vtools', 'כפתורים ליד פסוק מסומן', ''),
       ] },
     ] },
+    { id: 'ctx', name: 'תפריט ההקשר', icon: 'list', groups: [
+      { name: 'מתי נפתח', rows: [
+        Object.assign(sw('ctxmenu', 'בלחיצה ימנית', 'על טקסט בספר'), { on: () => S.ctxmenu !== false }),
+        Object.assign(sw('selMenu', 'כשמסמנים טקסט', 'בלי לחיצה ימנית'), { on: () => S.selMenu !== false }),
+        sw('dictClick', 'מילון בלחיצה כפולה על מילה', 'לחיצה כפולה על מילה בספר פותחת אותה במילון'),
+      ] },
+      { name: 'הזרחה', rows: [
+        { kind: 'html', t: 'צבעי ההזרחה', d: 'לחיצה מסתירה או מחזירה צבע', html: () => `<div class="hlpick">${(typeof HL_COLORS !== 'undefined' ? HL_COLORS : []).map(([c, n], i) => `<button data-hl="${i}" class="${(S.hlHide || []).includes(i) ? 'off' : ''}" title="${n}"><i style="background:${c}"></i></button>`).join('')}</div>`, wire: box => $$('[data-hl]', box).forEach(b => b.onclick = () => { const i = +b.dataset.hl; S.hlHide = (S.hlHide || []).includes(i) ? S.hlHide.filter(x => x !== i) : (S.hlHide || []).concat([i]); save(); setRedraw(); }) },
+      ] },
+    ] },
     { id: 'lib', name: 'ספרייה', icon: 'library', groups: [
-      { name: 'תיקיות', rows: [
-        act('מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', 'ניהול', () => { close(); fxSetup(); }),
+      { name: 'הספרים', rows: [
+        act('מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', 'ניהול', () => { close(); fxSetup(); }, { pri: true }),
         act('הוספת ספרים', 'Word, PDF או טקסט, גם בגרירה לחלון', 'הוספה', () => openAddBooks()),
         act('סריקה מחדש', 'קריאה מחדש של כל התיקיות', 'סריקה', async () => { CACHE.clear(); await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); }),
-        act('קישורים בין ספרים', 'פירושים ותרגומים שמקושרים לספרים', 'ניהול', () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks())),
-        act('ניקוי כפולים', 'הסתרת ספרים כפולים בתוכנה בלבד', 'פתיחה', () => { close(); go({ dups: 1 }); }),
+        ...(app ? [Object.assign(sw('packAuto', 'עדכון הספריות מעצמן', 'בכל הפעלה התוכנה בודקת אם יש ספרים חדשים או מתוקנים, ומורידה רק את השינויים'), { on: () => S.packAuto !== false })] : []),
       ] },
       { name: 'קליטה אוטומטית', rows: [
-        htm('תיקיית קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט לבד', () => {
+        htm('תיקיות קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט לבד', () => {
           const rs = LIB.roots.filter(r => r.handle && r.handle.kind !== 'file');
           return rs.length ? `<div class="setchips">${rs.map(r => `<button class="setchip ${(S.watch || []).includes(r.name) ? 'on' : ''}" data-watch="${esc(r.name)}">${esc(r.name)}</button>`).join('')}</div>` : '<span class="setmuted">אין תיקיות</span>';
         }, box => $$('[data-watch]', box).forEach(b => b.onclick = () => {
           b.classList.toggle('on'); S.watch = $$('[data-watch].on', box).map(x => x.dataset.watch); save(); startWatch();
         })),
-        ...(desk ? [] : [Object.assign(sw('autoIndex', 'אינדקס לספרים חדשים', 'ספר חדש או שהשתנה נכנס לאינדקס לבד'), { after: () => { if (S.autoIndex) buildIndex(true); } })]),
       ] },
-    ] },
-    { id: 'search', name: 'חיפוש', icon: 'search', groups: [
-      { name: 'אינדקס החיפוש', rows: desk ? [
+      { name: 'אינדקס החיפוש', rows: [
         htm('מצב האינדקס', 'התוכנה בונה אותו לבד ומעדכנת כל ספר חדש או שהשתנה. ממנו החיפוש בספרייה ו"מצוטט ב…" ליד כל פסוק', () => {
-          const s = FAST.st; if (!s || !s.books) return '<span class="setmuted">ממתין לספרייה</span>';
+          const s = typeof FAST !== 'undefined' && FAST.st; if (!s || !s.books) return '<span class="setmuted">ממתין לספרייה</span>';
           return `<span class="setmuted">${s.pending ? `בבנייה · ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : `מוכן · ${s.ok.toLocaleString()} ספרים`}</span>`;
         }),
-      ] : [
-        htm('מצב האינדקס', 'מאיץ את החיפוש ומראה ליד כל פסוק היכן הוא מצוטט', () =>
-          `<span class="setmuted">${INDEX.building ? 'בבנייה' : INDEX.ready ? `מוכן · ${INDEX.blooms.size.toLocaleString()} ספרים${INDEX.stale ? ` · ${INDEX.stale} ממתינים` : ''}` : 'לא נבנה'} <span id="idxProg"></span></span>`),
-        act('עדכון האינדקס', 'רק ספרים חדשים או שהשתנו', INDEX.building ? 'עצירה' : INDEX.ready ? 'עדכון' : 'בנייה', () => { buildIndex(true); setTimeout(() => setShow('search'), 300); }, { pri: true }),
-        act('בנייה מחדש', 'מאפס, לכל הספרייה', 'בנייה', async () => { if (INDEX.building) return; await IDB.clear('idx'); await IDB.clear('bloom'); buildIndex(false); setTimeout(() => setShow('search'), 300); }),
       ] },
-      ...(desk ? [{ name: 'חיפוש בקבצים', rows: [
-        act('חיפוש בקובצי Word ו־PDF', 'החיפוש בכל הקבצים שבתיקיות, בחלונית הצד', 'פתיחה', () => deskSearchWindow()),
-      ] }] : []),
     ] },
     { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: [
       { name: '', rows: [{ kind: 'keys', t: 'קיצורי מקשים', d: '' }] },
     ] },
     bkSection(),
-    { id: 'about', name: 'אודות', icon: 'info', groups: [
+    { id: 'about', name: 'עזרה ואודות', icon: 'info', groups: [
       { name: '', rows: [{ kind: 'about', t: 'אודות @@APP_NAME@@', d: '' }] },
-      { name: 'עדכונים', rows: [
-        ...(app ? [
-          act('בדיקת עדכונים', 'גרסה מותקנת: @@APP_VERSION@@', 'בדיקה', () => openUpdatePanel(), { pri: true }),
-          Object.assign(sw('packAuto', 'עדכון הספריות מעצמן', 'בכל הפעלה התוכנה בודקת אם יש ספרים חדשים או מתוקנים, ומורידה רק את השינויים'), { on: () => S.packAuto !== false }),
-          Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'הודעה כשיוצאת גרסה חדשה'), { on: () => S.updAuto !== false }),
-        ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')]),
-      ] },
       { name: 'עזרה', rows: [
-        act('מדריך לתוכנה', '', 'פתיחה', () => { close(); go({ guide: 1 }); }),
+        act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה', 'פתיחה', () => { close(); openInNewTab({ guide: 1 }); }),
         act('אתר @@APP_NAME@@', '@@APP_SITE_SHORT@@', 'מעבר', () => okOpenUrl(SITE)),
       ] },
+      { name: 'עדכוני התוכנה', rows: app ? [
+        act('בדיקת עדכונים', 'גרסה מותקנת: @@APP_VERSION@@', 'בדיקה', () => openUpdatePanel(), { pri: true }),
+        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'הודעה כשיוצאת גרסה חדשה'), { on: () => S.updAuto !== false }),
+      ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')] },
     ] },
   ];
 }
@@ -274,7 +271,7 @@ function setShow(id, path){
     trail = setTrail(secs);
     const node = trail[trail.length - 1].node;
     const head = trail.length > 1
-      ? `<div class="setcrumb"><button class="setback" title="חזרה" aria-label="חזרה">${ICON('prev')}</button>${trail.map((t, k) => k < trail.length - 1 ? `<button data-crumb="${k}">${esc(t.name)}</button><span class="sep">${ICON('next')}</span>` : '').join('')}</div><h2>${esc(node.t)}${node.reset ? `<button class="setbtn setreset">שחזור ברירת המחדל</button>` : ''}</h2>${node.d && node.dd !== false ? `<div class="setlead">${node.d}</div>` : ''}`
+      ? `<div class="setcrumb"><button class="setback" title="חזרה" aria-label="חזרה">${ICON('prev')}</button>${trail.map((t, k) => k < trail.length - 1 ? `<button data-crumb="${k}">${esc(t.name)}</button>${k < trail.length - 2 ? `<span class="sep">${ICON('next')}</span>` : ''}` : '').join('')}</div><h2>${esc(node.t)}${node.reset ? `<button class="setbtn setreset">שחזור ברירת המחדל</button>` : ''}</h2>${node.d && node.dd !== false ? `<div class="setlead">${node.d}</div>` : ''}`
       : `<h2>${node.name}</h2>`;
     html = head + setGroups(node).map(groupHtml).join('');
   }

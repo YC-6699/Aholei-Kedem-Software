@@ -151,3 +151,30 @@ test('loading settings: only the chosen parts replace those here; reset keeps th
   expect(notes).toContain('לפני טעינת הגדרות');
   await page.evaluate(() => { S.bookmarks = []; save(); });
 });
+
+test('the settings are in order: no duplicates, footnotes in one switch, base texts as a sub-page of the library', async ({ page }) => {
+  await ready(page);
+  const r = await page.evaluate(() => {
+    const titles = [];
+    for (const s of setSections()) for (const x of setAllRows(s)) if (x.row.t) titles.push(x.where + '|' + x.row.t);
+    const dup = titles.filter((t, i) => titles.indexOf(t) !== i);
+    return { dup, secs: setSections().map(s => s.name), guide: titles.filter(t => t.endsWith('|מדריך לתוכנה')).length };
+  });
+  expect(r.dup).toEqual([]);
+  expect(r.guide).toBe(1);
+  expect(r.secs).toEqual(['מראה', 'טקסט', 'קריאה', 'מקראות גדולות', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
+  // one switch for the footnotes: the marks and the commentaries' popup together
+  await page.evaluate(() => openSettings('text'));
+  await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
+  expect(await page.evaluate(() => [S.fn, S.fnHide])).toEqual([false, true]);
+  await expect(page.locator('#okSet .setseg', { hasText: 'בתוך הטקסט' })).toHaveCount(0);
+  await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
+  await page.locator('#okSet .setseg button', { hasText: 'בתוך הטקסט' }).click();
+  expect(await page.evaluate(() => [S.fn, S.fnHide, S.fninline])).toEqual([true, false, true]);
+  await page.locator('#okSet .setseg button', { hasText: 'בתחתית הפסקה' }).click();
+  expect(await page.evaluate(() => [S.fninline, S.fnMode])).toEqual([false, 'pane']);
+  // ספרי יסוד: a sub-page of the library
+  await page.evaluate(() => openSettings(['lib', 'base']));
+  await expect(page.locator('#okSet .setbody h2')).toContainText('ספרי יסוד');
+  await expect(page.locator('#okSet .borow')).toHaveCount(8);
+});

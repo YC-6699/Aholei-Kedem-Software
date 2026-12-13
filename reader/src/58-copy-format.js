@@ -254,7 +254,7 @@ function citeCorpPage(c){
       { kind: 'html', t: '', d: '', html: pre, wideRow: true, wire: box => $$('[data-pre]', box).forEach(b => b.onclick = () => { S.citeF[c] = Object.assign({}, F.def, F.presets[+b.dataset.pre], { custom: false, tpl: o().tpl || '' }); save(); setKeep(); }) },
     ] },
     { name: 'מבנה המקור', rows: F.fields.map(fld) },
-    { name: 'תבנית חופשית', note: `כמו "אחר" בבר אילן: כותבים את המקור כרצונכם, והקודים מתחלפים במקום. ${F.codes.map(([k, d]) => `<b>%${k}</b> ${d}`).join(' · ')}`, rows: [
+    { name: 'תבנית חופשית', note: `כמו "אחר" בבר אילן: כותבים את המקור כרצונכם, והקודים מתחלפים במקום.<div class="citecodes">${F.codes.map(([k, d]) => `<span><b>%${k}</b> ${d}</span>`).join('')}</div>`, rows: [
       Object.assign(sw('custom', 'שימוש בתבנית החופשית', 'במקום המבנה שלמעלה'), { get: () => !!o().custom, set: v => { o().custom = v; if (v && !o().tpl) o().tpl = citeTplOf(c); }, after: () => setKeep() }),
       Object.assign(txt('tpl', 'התבנית', '', { wide: true, ph: citeTplOf(c) }), { get: () => o().tpl || '', set: v => { o().tpl = v; if (v) o().custom = true; }, after: () => setKeep(), live: el => { const p = el.closest('.setbody').querySelector('.citeprev'); if (p) p.innerHTML = citeExamples(c).map(x => `<div>${esc(x)}</div>`).join(''); } }),
     ] },
@@ -304,10 +304,6 @@ function citeTplOf(c){
         co('join', 'פסוקי תנ״ך ברצף', 'כמה פסוקים בפסקה אחת, ולא כל אחד בשורה'),
         co('vnum', 'עם מספרי הפסוקים', 'כשמעתיקים כמה פסוקים'),
       ] },
-      { name: 'תפריט ההקשר', rows: [
-        Object.assign(sw('selMenu', 'התפריט נפתח כשמסמנים טקסט', 'בלי לחיצה ימנית'), { on: () => S.selMenu !== false }),
-        { kind: 'html', t: 'צבעי ההזרחה', d: 'לחיצה מסתירה או מחזירה צבע', html: () => `<div class="hlpick">${HL_COLORS.map(([c, n], i) => `<button data-hl="${i}" class="${S.hlHide.includes(i) ? 'off' : ''}" title="${n}"><i style="background:${c}"></i></button>`).join('')}</div>`, wire: box => $$('[data-hl]', box).forEach(b => b.onclick = () => { const i = +b.dataset.hl; S.hlHide = S.hlHide.includes(i) ? S.hlHide.filter(x => x !== i) : S.hlHide.concat([i]); save(); setKeep(); }) },
-      ] },
     ] };
     const at = secs.findIndex(s => s.id === 'mg'); secs.splice(at >= 0 ? at + 1 : secs.length, 0, copy);
     return secs;
@@ -318,6 +314,8 @@ function citeTplOf(c){
   st.textContent = `.citepre{display:flex;flex-direction:column;gap:2px;width:100%}
 .citepre button{border:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:start;padding:7px 10px;border-radius:7px;cursor:pointer}
 .citepre button:hover{background:var(--hov)}
-.citepre button.on{background:var(--on);font-weight:600}`;
+.citepre button.on{background:var(--on);font-weight:600}
+.citecodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 16px;margin-top:6px}
+.citecodes b{display:inline-block;min-width:28px;direction:ltr;text-align:right;color:var(--ink)}`;
   document.head.appendChild(st);
 }

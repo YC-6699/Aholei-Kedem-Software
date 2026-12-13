@@ -36,8 +36,8 @@ function renderFind(){
    <label>מאגר<select id="fC"><option value="">הכל</option>${catOrder().filter(c => !c.hidden).map(c => `<option ${q.c === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
    <label>מתקופה (לספירה)<input id="fY1" type="number" style="width:80px" value="${q.y1 || ''}"></label><label>עד<input id="fY2" type="number" style="width:80px" value="${q.y2 || ''}"></label></div>
    <div id="fStat" class="sstat"></div><div id="fRes"></div>
-   ${META.ready ? `<div class="notice">האיתור משתמש גם בנתוני הספרים של אוצריא (מחבר, זמן ומקום חיבור) – ${META.list.length.toLocaleString()} ספרים. ספר שקיים באוצריא ולא בספרייה שלך יופיע באפור.</div>` : ''}</div>`;
-  const run = () => {
+   ${META.ready ? `<div class="notice">האיתור משתמש גם בנתוני הספרים של אוצריא (מחבר, זמן ומקום חיבור) – ${META.count.toLocaleString()} ספרים. ספר שקיים באוצריא ולא בספרייה שלך יופיע באפור.</div>` : ''}</div>`;
+  const run = async () => {
     const t = norm($('#fT').value), a = norm($('#fA').value), c = $('#fC').value, y1 = +$('#fY1').value || null, y2 = +$('#fY2').value || null;
     S.findQ = { t: $('#fT').value, a: $('#fA').value, c, y1, y2 }; save();
     if (!t && !a && !c && !y1 && !y2) { $('#fRes').innerHTML = ''; $('#fStat').textContent = ''; return; }
@@ -51,7 +51,9 @@ function renderFind(){
       return true;
     }).slice(0, 500);
     const have = new Set(res.map(f => norm(f.title)));
-    const extra = META.ready && (tt.length || at.length) ? META.list.filter(m => !have.has(norm(m.title)) && (!tt.length || tt.every(w => norm(m.title).includes(w))) && (!at.length || at.every(w => norm(m.author || '').includes(w))) && (!y1 || (m.year && m.year >= y1)) && (!y2 || (m.year && m.year <= y2))).slice(0, 100) : [];
+    const tok = run.tok = (run.tok || 0) + 1;
+    const extra = META.ready && (tt.length || at.length) ? (await DESK.call('meta_find', { tt, at, y1, y2, have: [...have], limit: 100 }).catch(() => ({ list: [] }))).list : [];
+    if (tok !== run.tok || !$('#fRes')) return; // a newer search started meanwhile
     $('#fStat').textContent = `${res.length} ספרים בספרייה שלך${extra.length ? ` · ${extra.length} נוספים באוצריא` : ''}`;
     $('#fRes').innerHTML = res.sort((x, y) => chronoKey(x) - chronoKey(y)).map(f => { const d = dateInfo(f); return `<div class="res" data-p="${esc(f.path)}"><span class="rt">${esc(f.title)}</span> ${authorOf(f) ? '· ' + esc(authorOf(f)) : ''} ${d ? `<small class="dbadge">(${esc(d.text)})</small>` : ''}<br><small>${esc(categoryOf(f))} · ${esc(f.dirs.slice(1).join(' › '))}</small></div>`; }).join('') + extra.map(m => `<div class="res dim"><span class="rt">${esc(m.title)}</span> · ${esc(m.author || '')} ${m.year ? `<small class="dbadge">(${m.year}${m.compPlace ? ', ' + esc(m.compPlace) : ''})</small>` : ''}<br><small>באוצריא – לא בספרייה שלך</small></div>`).join('');
     $$('#fRes .res[data-p]').forEach(d => d.onclick = ev => { const prm = { p: d.dataset.p }; (ev.ctrlKey || ev.metaKey) ? openInNewTab(prm) : go(prm); });

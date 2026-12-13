@@ -212,6 +212,7 @@ async function scanLibrary(opts = {}){
   LIB.files = shown; LIB.byPath = new Map(shown.map(f => [f.path, f]));
   await prepareLinks();
   buildLinks();
+  await datesFetch();
   buildSynIndex();
   buildTree();
   LIB.ready = true;

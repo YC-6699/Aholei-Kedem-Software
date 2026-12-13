@@ -58,6 +58,13 @@ function applyUi() {
 }
 // a theme changed in the reader window applies here at once
 window.addEventListener('storage', (e) => { if (e.key === 'ohalei-kedem' && S.settings) applyUi(); });
+// the reader's settings changed the engine's settings of this search (folders, prefixes, font size, OCR)
+window.addEventListener('storage', async (e) => {
+  if (e.key !== 'ok-files-rev' || !S.settings) return;
+  const st = await call('settings', {}).catch(() => null); if (!st) return;
+  S.settings = st; S.settings.ui = st.ui && typeof st.ui === 'object' ? st.ui : {};
+  applyUi(); $('#oPfx').checked = S.settings.prefixes !== false; drawFilters();
+});
 async function saveUi(patch) {
   S.settings.ui = Object.assign({}, S.settings.ui || {}, patch);
   applyUi();
@@ -193,7 +200,10 @@ async function act(what, h = pvHit) {
 }
 
 // ---------------------------------------------------------------- drawers: history, favourites, recent, settings
+// inside the reader, every setting is in the reader's settings (הגדרות ← חיפוש בקבצים): the gear only opens them there
+const readerSettings = (() => { try { return window.parent !== window && typeof window.parent.openSettings === 'function' ? window.parent.openSettings : null; } catch (e) { return null; } })();
 async function openDrawer(which) {
+  if (which === 'settings' && readerSettings) { closeDrawer(); readerSettings(['files']); return; }
   const d = $('#drawer');
   d.hidden = false;
   d.dataset.which = which;
@@ -288,6 +298,8 @@ async function drawSettings(body) {
 }
 
 // ---------------------------------------------------------------- OCR (optional, Windows only)
+// started from the reader's settings (הגדרות ← חיפוש בקבצים)
+window.__okRunOcr = () => { if (!S.ocr.running) runOcr(); };
 async function runOcr() {
   const files = (await safe(call('scanned', {}))) || [];
   if (!files.length) return toast('אין קבצים סרוקים');

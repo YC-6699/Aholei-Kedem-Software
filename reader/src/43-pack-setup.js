@@ -284,7 +284,9 @@ if (DESK) {
     const noOffer = !offer.length && !PACKS.list.length;
     const has = PACKS.list.length || PACKS.gone.length || FX.dirs.length || (FX.gone || []).length || otzItems;
     const key = libKey();
-    $('#view').innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
+    // on the first start the main view; later, inside the settings (61-settings-moved.js)
+    const host = typeof fxHostEl === 'function' ? fxHostEl() : $('#view'); if (!host) return;
+    host.innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
      ${has ? `<div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
      ${offerItems ? `<div class="lblabel">להורדה</div><div class="lblist" id="pkOffer">${offerItems}</div>` : ''}
      ${PKS.keyErr ? `<div class="lberr" id="pkKeyErr">${esc(PKS.keyErr)}</div>` : ''}
@@ -300,13 +302,13 @@ if (DESK) {
      <button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button></div>`;
     $('#pkKeyBtn').onclick = () => { PKS.keyOpen = true; $('#pkKeyRow').hidden = false; const i = $('#pkKey'); if (i) i.focus(); };
     if ($('#pkKey')) $('#pkKey').onkeydown = e => { if (e.key === 'Enter') $('#pkKeySave').click(); };
-    $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxSetup(); });
+    $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxRedraw(); });
     const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
     $$('[data-pkget]').forEach(b => b.onclick = async () => {
       const p = offer.find(x => x.id === b.dataset.pkget); b.disabled = true; b.textContent = 'מוריד…';
       try { const h = await pksDownloadNew(p, tickOf(p.id)); toast(`הורדה הושלמה: ${(PKS.info.get(h.path) || {}).name || p.name}`, 5000); if (LIB.ready) await pksReload(); }
       catch(e) { toast('ההורדה נכשלה: ' + (e.message || e), 8000); }
-      fxSetup();
+      fxRedraw();
     });
     $$('[data-pkupd]').forEach(b => b.onclick = async () => {
       const h = PACKS.list[+b.dataset.pkupd]; b.disabled = true; b.textContent = 'בודק…';
@@ -319,7 +321,7 @@ if (DESK) {
         else if (r.state === 'updated') { toast('הספרייה עודכנה לגרסה ' + r.version, 5000); if (LIB.ready) await pksReload(); }
         else if (r.state === 'token') toast(r.error || 'בלי מפתח גישה אי אפשר לקבל עדכונים לספרייה הזו', 6000);
       } catch(e) { pksNote(h, { err: String(e.message || e) }); toast('העדכון נכשל: ' + (e.message || e), 8000); }
-      fxSetup();
+      fxRedraw();
     });
     $('#pkAddFile').onclick = async () => {
       const p = await DESK.pick(false, 'ייבוא קובץ ספרייה', ['okpack']); if (!p) return;
@@ -333,14 +335,14 @@ if (DESK) {
         else { toast(`יובאה הספרייה ${info.meta.name || r.h.name}: ${info.books.length.toLocaleString()} ספרים. הקובץ שבחרתם אינו נחוץ עוד לתוכנה.`, 7000); if (LIB.ready) await pksReload(); }
       } catch(e) { toast('הייבוא נכשל: ' + (e.message || e), 8000); }
       PKS.jobs.delete('import');
-      fxSetup();
+      fxRedraw();
     };
     if ($('#pkKeySave')) $('#pkKeySave').onclick = async () => {
       const k = $('#pkKey').value.trim(); if (!k) return;
-      DESK.store.set('libKey', k); PKS.index = null; await fxSetup();
+      DESK.store.set('libKey', k); PKS.index = null; await fxRedraw();
       if (!PKS.keyErr) toast('מפתח הספרייה נשמר', 4000);
     };
-    if ($('#pkKeyOff')) $('#pkKeyOff').onclick = async () => { DESK.store.set('libKey', ''); PKS.index = null; fxSetup(); };
+    if ($('#pkKeyOff')) $('#pkKeyOff').onclick = async () => { DESK.store.set('libKey', ''); PKS.index = null; fxRedraw(); };
     $$('[data-pkrm2]').forEach(b => b.onclick = async () => {
       const h = PACKS.list[+b.dataset.pkrm2]; if (!h) return;
       const mine = await DESK.call('pack_is_ours', { path: h.path }).catch(() => false);
@@ -349,13 +351,13 @@ if (DESK) {
       PACKS.list = PACKS.list.filter(x => x !== h); PKS.info.delete(h.path); await fxSave();
       if (mine) { try { await DESK.call('pack_remove', { path: h.path }); } catch(e) { toast('לא ניתן היה למחוק את הקובץ: ' + (e.message || e), 7000); } }
       if (LIB.ready) await pksReload();
-      fxSetup();
+      fxRedraw();
     });
-    $$('[data-pkgone2]').forEach(b => b.onclick = async () => { PACKS.gone.splice(+b.dataset.pkgone2, 1); await fxSave(); fxSetup(); });
-    $('#fxAdd').onclick = async () => { if (await fxAddDir()) fxSetup(); };
-    $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); fxSetup(); });
-    $$('[data-fxoff]').forEach(b => b.onclick = async () => { FX.handles[b.dataset.fxoff] = null; await fxSave(); fxSetup(); });
-    $('#fxGo').onclick = async () => { CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
+    $$('[data-pkgone2]').forEach(b => b.onclick = async () => { PACKS.gone.splice(+b.dataset.pkgone2, 1); await fxSave(); fxRedraw(); });
+    $('#fxAdd').onclick = async () => { if (await fxAddDir()) fxRedraw(); };
+    $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); fxRedraw(); });
+    $$('[data-fxoff]').forEach(b => b.onclick = async () => { FX.handles[b.dataset.fxoff] = null; await fxSave(); fxRedraw(); });
+    $('#fxGo').onclick = async () => { if (typeof setClose === 'function') setClose(); CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
     fxSetupExtras(); // folders that are not found now, the restore button after a wipe
   };
   window.fxSetupOld = fxSetupOld; // the older screen (folders and Otzaria), kept for reference

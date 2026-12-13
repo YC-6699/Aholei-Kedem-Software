@@ -116,14 +116,15 @@ async function baseDraw(){
     <div class="bsprow bspbooks">${books.filter(x => x.grp === BSP.grp).map(x => `<button data-bk="${x.f.id}" class="${x === BSP.book ? 'on' : ''}">${esc(x.nm)}</button>`).join('')}</div>
     <div class="bsphead"><b>${esc(BSP.book.nm)}</b><span class="grow"></span>
       ${isTorah ? `<span class="bspseg"><button data-par="0" class="${BSP.par ? '' : 'on'}">פרקים</button><button data-par="1" class="${BSP.par ? 'on' : ''}">פרשיות</button></span>` : ''}
-      ${deep || BASE_NOSUB.has(BSP.corp) ? '' : `<label class="bspchk"><input type="checkbox" id="bspV" ${(BSP.corp === 'rambam' ? S.chzRambam : S.chzVerse) ? 'checked' : ''}> בחירה גם לפי ${subWord}</label>`}
+      ${deep || BASE_NOSUB.has(BSP.corp) ? '' : `<button class="bspset" id="bspSet" title="בחירה גם לפי ${subWord}: בהגדרות ← ספרייה ← ספרי יסוד" aria-label="הגדרות ספרי יסוד">${ICON('settings')}</button>`}
       <button class="bspopen" id="bspOpen">פתיחת הספר</button></div>
     <div id="bspU" class="bspgrid"><div class="bspload">טוען…</div></div>
     <div id="bspSub"></div>`;
   $$('#bspBody [data-grp]').forEach(x => x.onclick = () => { BSP.grp = x.dataset.grp; BSP.book = books.find(y => y.grp === BSP.grp); BSP.unit = null; baseDraw(); });
   $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => y.f.id === +x.dataset.bk); BSP.unit = null; BSP.par = false; baseDraw(); });
   $$('#bspBody [data-par]').forEach(x => x.onclick = () => { BSP.par = x.dataset.par === '1'; baseDraw(); });
-  if ($('#bspV')) $('#bspV').onchange = e => { if (BSP.corp === 'rambam') S.chzRambam = e.target.checked; else S.chzVerse = e.target.checked; save(); BSP.unit = null; $('#bspSub').innerHTML = ''; baseUnitsMark(); };
+  // the choice down to a verse is a setting (הגדרות ← ספרייה ← ספרי יסוד); the button only opens it there
+  if ($('#bspSet')) $('#bspSet').onclick = () => { basePanelClose(); openSettings(['lib', 'base']); };
   const f = BSP.book.f;
   $('#bspOpen').onclick = () => baseOpen({ p: f.path });
   if (BSP.par) {

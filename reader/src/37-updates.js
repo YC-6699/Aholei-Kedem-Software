@@ -29,7 +29,8 @@ async function openUpdatePanel(startNow){
   let u;
   try { u = await updCheck(); }
   catch(e) { box.innerHTML = `<div class="notice">לא ניתן היה לבדוק עדכונים (אין חיבור לאינטרנט?).<br><small>${esc(String(e.message || e))}</small></div><div class="row"><button class="pbtn" id="updRetry">ניסיון נוסף</button></div>`; $('#updRetry').onclick = () => openUpdatePanel(); return; }
-  const auto = `<label class="chk"><input type="checkbox" id="updAuto" ${S.updAuto === false ? '' : 'checked'}> לבדוק לבד בכל הפעלה אם יצאה גרסה חדשה</label>`;
+  // the automatic check is a setting: הגדרות ← עזרה ואודות ← עדכוני התוכנה
+  const auto = `<div class="row"><button class="pbtn" id="updSet">הגדרות העדכונים</button></div>`;
   if (!u || !u.version) {
     box.innerHTML = `<div class="notice">התוכנה מעודכנת. הגרסה המותקנת: <b>${esc(u ? u.current : '')}</b></div>${auto}`;
   } else {
@@ -41,7 +42,7 @@ async function openUpdatePanel(startNow){
     $('#updSkip').onclick = () => { S.updSkip = u.version; save(); closePanel(); toast('לא תוצג שוב הודעה על גרסה ' + u.version); };
     if (startNow) updInstall();
   }
-  $('#updAuto').onchange = e => { S.updAuto = e.target.checked; save(); };
+  $('#updSet').onclick = () => openSettings('about');
 }
 window.__okUpdateProgress = function(done, total){
   const f = $('#updFill'), t = $('#updTxt'); if (!f) return;

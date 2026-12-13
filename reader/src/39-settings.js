@@ -177,7 +177,7 @@ function setSections(){
     { id: 'about', name: 'עזרה ואודות', icon: 'info', groups: [
       { name: '', rows: [{ kind: 'about', t: 'אודות @@APP_NAME@@', d: '' }] },
       { name: 'עזרה', rows: [
-        act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה', 'פתיחה', () => { close(); openInNewTab({ guide: 1 }); }),
+        act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה, עם תמונות', 'פתיחה', () => { close(); openInNewTab({ guide: 1 }); }),
         act('אתר @@APP_NAME@@', '@@APP_SITE_SHORT@@', 'מעבר', () => okOpenUrl(SITE)),
       ] },
       { name: 'עדכוני התוכנה', rows: app ? [

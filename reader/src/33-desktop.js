@@ -10,11 +10,15 @@ const DESK = (() => {
     : async (cmd, args) => { const r = await fetch('/api/' + cmd, { method: 'POST', body: JSON.stringify(args || {}) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'שגיאה'); return j; };
   // requests to the program: what the user just asked for goes first. Reading books in the background
   // (for the index) waits its turn and never takes all the window's connections, so a click is answered at once.
-  const Q = { n: 0, q: [], last: 0 };
+  const Q = { n: 0, q: [], last: 0, t: 0 };
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { Q.last = performance.now(); }, { capture: true, passive: true });
   const fg = () => performance.now() - Q.last < 2500;
-  const pump = () => { const max = fg() ? 1 : 3; while (Q.n < max && Q.q.length) { const [fn, res, rej] = Q.q.shift(); Q.n++; Promise.resolve().then(fn).then(res, rej).finally(() => { Q.n--; pump(); }); } };
-  setInterval(() => { if (Q.q.length) pump(); }, 400);
+  // while the user is active only one background request runs; the rest wait, and a timer wakes them only while some wait
+  const pump = () => {
+    const max = fg() ? 1 : 3;
+    while (Q.n < max && Q.q.length) { const [fn, res, rej] = Q.q.shift(); Q.n++; Promise.resolve().then(fn).then(res, rej).finally(() => { Q.n--; pump(); }); }
+    if (Q.q.length && !Q.t) Q.t = setTimeout(() => { Q.t = 0; pump(); }, 400);
+  };
   const sched = fn => fg() ? fn() : new Promise((res, rej) => { Q.q.push([fn, res, rej]); pump(); });
   const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text']);
   const call = (cmd, args) => HEAVY.has(cmd) ? sched(() => call0(cmd, args)) : call0(cmd, args);

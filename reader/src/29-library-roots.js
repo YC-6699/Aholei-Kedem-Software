@@ -149,7 +149,7 @@ async function fxInboxTick(force){
   const ib = FX.inbox || (FX.inbox = await fxInboxHandle()); if (!ib) return;
   FX.busy = true;
   try {
-    const sig = (await folderSig(ib.h, ib.root.name + '/' + ib.root.inbox, [])).sort().join('\n');
+    const sig = await folderSig(ib.h);
     if (FX.inboxSig != null && sig !== FX.inboxSig) {
       const before = new Set(LIB.files.map(f => f.path));
       ib.root.raw = null; // re-read only this folder

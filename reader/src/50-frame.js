@@ -143,7 +143,10 @@ function sideSwapEnd(){
   sideSwapAnim.olds = [];
 }
 function sideToggle(which){
-  S.side = S.side === which ? null : which; save(); frameApply();
+  // with the settings open, ספרייה / חיפוש close them and show the panel (never close it)
+  const fromSet = document.body.classList.contains('set-open');
+  if (fromSet && typeof setClose === 'function') setClose();
+  S.side = S.side === which && !fromSet ? null : which; save(); frameApply();
   if (S.side === 'lib' && S.sideView === 'tree') setTimeout(() => { const c = $('#tree .tn.cur'); if (c) c.scrollIntoView({ block: 'nearest' }); }, 0);
   if (S.side === 'search' && typeof srchPaneShow === 'function') srchPaneShow();
 }

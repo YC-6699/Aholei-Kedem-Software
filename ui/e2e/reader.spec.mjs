@@ -417,6 +417,16 @@ test('switching from the library to the search: the new panel slides in over the
   await expect(page.locator('#lib')).toBeHidden();
   await expect(page.locator('#srchPane')).toBeVisible();
   expect(await page.evaluate(() => document.querySelectorAll('#side .sw-new, #side .sw-old').length)).toBe(0);
+  // with the settings open, חיפוש (already open) closes them and keeps the panel; ספרייה closes them and shows the library
+  await page.locator('#tbSet').click();
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  await page.locator('#tbSearch').click();
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  await expect(page.locator('#srchPane')).toBeVisible();
+  await page.locator('#tbSet').click();
+  await page.locator('#tbLib').click();
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  await expect(page.locator('#lib')).toBeVisible();
 });
 
 test('the page is light: PDF.js is loaded only when a PDF is shown, and then works', async ({ page }) => {

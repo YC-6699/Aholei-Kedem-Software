@@ -585,6 +585,7 @@ test("the program's own dialogs: confirm and prompt in its look, the update wind
   await expect(page.locator('.oknote')).toContainText('הודעה');
   await page.locator('.oknote button').click();
   await expect(page.locator('.oknote')).toHaveCount(0);
+});
 
 test('references written in a book, like (בראשית א, ב) or (בראשית ב.), are found by the engine and linked as before', async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);

@@ -45,6 +45,13 @@ jobs:
       - name: Test the engine
         run: cargo test -p okcore --release
 
+      - name: Check the feedback key (כתבו לנו)
+        env:
+          FEEDBACK_TOKEN: ${{ secrets.FEEDBACK_TOKEN }}
+        run: |
+          if (-not $env:FEEDBACK_TOKEN) { Write-Output "::warning::The repository secret FEEDBACK_TOKEN is missing: this build cannot send feedback."; exit 0 }
+          cargo run --release -p okcore --example feedback_check
+
       - name: Test the program in a browser
         working-directory: ui
         run: |

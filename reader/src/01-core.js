@@ -342,7 +342,7 @@ const ST = { bookId: null, unit: 0, sel: null, mode: 'mg', hl: null, line: null,
 function corpusOf(f){ if (TANAKH_N.has(norm(f.name)) || TANAKH_N.has(norm(f.title))) return 'תנך'; return f.coll || (f.dirs[1] || f.dirs[0] || 'כללי'); }
 function go(params, push = true){
   const h = '#' + Object.entries(params).filter(([k, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
-  if (push) { if (location.hash === h) route(); else location.hash = h; } else { history.replaceState(null, '', h); route(); }
+  if (push) { if ((location.hash || '#') === h) route(); else location.hash = h; } else { history.replaceState(null, '', h); route(); }
 }
 function parseHash(){ const o = {}; location.hash.slice(1).split('&').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
 async function route(){

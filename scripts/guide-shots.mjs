@@ -263,6 +263,12 @@ async function shots(page) {
     await page.locator('#okSet button', { hasText: s }).first().click(); await page.waitForTimeout(900);
     await snap(page, n);
   }
+  // sub-pages: the source form of the Tanakh, and the context menu's layout
+  for (const [path, n] of [[['copy', 'cite', 'tanakh'], 'settings-cite'], [['ctx', 'layout'], 'settings-ctx']]) {
+    await page.mouse.move(300, 780); // away from the side bar, so no section looks hovered
+    await page.evaluate(p => openSettings(p), path); await page.waitForTimeout(900);
+    await snap(page, n);
+  }
   await $('#tbSet').click(); await page.waitForTimeout(600);
 
   // the dark theme

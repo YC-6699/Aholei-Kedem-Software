@@ -67,19 +67,23 @@ async function docxToText(file, meta){
   }
   return out.join('\n');
 }
-async function ensurePdfJs(){
+async function ensurePdfJs(){ // PDF.js is a file beside the page, loaded the first time a PDF is shown
   if (window.pdfjsLib) return window.pdfjsLib;
-  const s = document.createElement('script'); s.textContent = $('#pdfjs-main').textContent; document.head.appendChild(s);
+  if (!PDFW.load) PDFW.load = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'vendor/pdf.js';
+    s.onload = res; s.onerror = () => { PDFW.load = null; rej(new Error('רכיב ה־PDF לא נטען')); };
+    document.head.appendChild(s);
+  });
+  await PDFW.load;
   const lib = window.pdfjsLib;
-  try { // PDF work runs in a background worker (a file:// page must hand PDF.js a ready worker)
-    const url = URL.createObjectURL(new Blob([$('#pdfjs-worker').textContent], { type: 'text/javascript' }));
+  try { // PDF work runs in a background worker
+    const url = new URL('vendor/pdf.worker.js', location.href).href;
     lib.GlobalWorkerOptions.workerSrc = url; lib.GlobalWorkerOptions.workerPort = new Worker(url);
     PDFW.url = url;
-  }
-  catch(e) { const w = document.createElement('script'); w.textContent = $('#pdfjs-worker').textContent; document.head.appendChild(w); }
+  } catch(e) {}
   return lib;
 }
-const PDFW = { url: null };
+const PDFW = { url: null, load: null };
 function pdfWorker(kind){
   const lib = window.pdfjsLib; if (!lib || !PDFW.url || !lib.PDFWorker) return undefined;
   if (!PDFW[kind] || PDFW[kind].destroyed) { try { PDFW[kind] = new lib.PDFWorker({ port: new Worker(PDFW.url) }); } catch(e) { return undefined; } }

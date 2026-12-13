@@ -4,24 +4,8 @@
 const OTZDB = new Map(); // root name -> { w, call, info, sig }
 const DB_EXT = /\.(db|sqlite|sqlite3)$/i;
 const dbRootName = n => n.replace(DB_EXT, '');
-function otzdbWorker(){
-  const src = $('#otzdb-worker').textContent;
-  const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-  let n = 0; const pend = new Map();
-  w.onmessage = e => { const p = pend.get(e.data.id); if (!p) return; pend.delete(e.data.id); e.data.ok ? p[0](e.data.result) : p[1](new Error(e.data.error)); };
-  w.onerror = e => { for (const p of pend.values()) p[1](new Error(e.message || 'שגיאה ברכיב המאגר')); pend.clear(); };
-  return { w, call: (op, args) => new Promise((a, b) => { const id = ++n; pend.set(id, [a, b]); w.postMessage({ id, op, args }); }) };
-}
-async function otzdbOpen(name, file){
-  const sig = file.size + '|' + file.lastModified;
-  const cur = OTZDB.get(name);
-  if (cur && cur.sig === sig) return cur;
-  if (cur) cur.w.terminate();
-  const c = otzdbWorker();
-  c.info = await c.call('open', { file }); c.sig = sig;
-  OTZDB.set(name, c);
-  return c;
-}
+// an Otzaria db is read by the engine (otzdb.rs): the desktop program sets otzdbOpen (33-desktop.js)
+let otzdbOpen = async function(){ throw new Error('מאגר אוצריא נפתח רק בתוכנה'); };
 const safeSeg = s => String(s || '').replace(/[\/\\]/g, '∕').replace(/\s+/g, ' ').trim() || 'ללא שם';
 async function dbRootEntries(r, raw){
   const file = r.dbFile || await r.handle.getFile();

@@ -42,6 +42,14 @@ test('book packs open as a library, with the tree and the order the packs define
   await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 2);
 });
 
+test('the library\'s own order: a book may come before a folder, and a folder may be bold', async ({ page }) => {
+  await openPacks(page, [lib.orderedPack]);
+  await page.evaluate(() => { S.treeMode = 'cat'; drawTree(); });
+  await page.locator('#tree > .tn.dir.cat', { hasText: 'מקרא' }).click();
+  const rows = await page.locator('#tree > .kids > .tn').evaluateAll(n => n.map(x => (x.classList.contains('dir') ? 'D:' : 'B:') + x.textContent.replace(/\s*\d+$/, '').trim() + (x.classList.contains('bold') ? '*' : '')));
+  expect(rows).toEqual(['B:הקדמה למקרא', 'D:תורה*']);
+});
+
 test('the same book in two packs is shown from the pack with the higher priority', async ({ page }) => {
   await openPacks(page, [lib.openPack, lib.privatePack]);
   const books = await page.evaluate(() => LIB.files.filter(f => f.supported).map(f => ({ title: f.title, pack: f.pack.name, alts: f.pack.alts.length })));

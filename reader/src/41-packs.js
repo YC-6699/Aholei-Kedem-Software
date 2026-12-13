@@ -41,6 +41,8 @@ if (DESK) {
     PACKS.cat = cat;
     for (const e of cat.errors || []) toast(`לא ניתן לפתוח את החבילה ${DESK.baseName(e.path)}: ${e.error}`, 8000);
     PACKS.dirOrd = new Map(cat.cats.map(c => [[r.name, ...c.path.map(safeSeg)].join('/'), c.ord]));
+    // categories the library's order marks bold (the main parts of a section: תורה, נביאים, כתובים, the orders of the Mishna …)
+    PACKS.bold = new Set(cat.cats.filter(c => c.bold).map(c => [r.name, ...c.path.map(safeSeg)].join('/')));
     const mtimes = new Map(PACKS.list.map(h => [h.path, h.mtime || 0]));
     const used = new Set();
     for (const b of cat.books) {
@@ -68,15 +70,20 @@ if (DESK) {
   const packTree = () => {
     const root = LIB.tree && LIB.tree.dirs.get(PACKS.root); if (!root) return '';
     const cnt = n => n.files.filter(f => f.supported).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
+    // folders and books in ONE order, as the packs set it (a pack may put a folder after books)
+    const BIG = 2147483647 * 4;
     const rec = (n, top) => {
       let x = '';
-      for (const d of [...n.dirs.values()].sort(treeDirCmp)) {
-        const k = cnt(d); if (!k) continue;
+      const items = [...n.dirs.values()].map(d => ({ d, o: ordOf(PACKS.dirOrd, d.path), name: d.name }))
+        .concat(n.files.filter(f => f.supported).map(f => ({ f, o: f.ord ?? BIG, name: f.name })))
+        .sort((a, b) => a.o - b.o || (a.d ? 0 : 1) - (b.d ? 0 : 1) || a.name.localeCompare(b.name, 'he', { numeric: true }));
+      for (const it of items) {
+        if (it.f) { x += fileNode(it.f); continue; }
+        const d = it.d, k = cnt(d); if (!k) continue;
         const o = openDirs.has(d.path);
-        x += `<div class="tn dir ${top ? 'cat' : ''} ${o ? 'open' : ''}" data-dir="${esc(d.path)}">${esc(d.name)} <span class="badge">${k}</span></div>`;
+        x += `<div class="tn dir ${top ? 'cat' : ''} ${o ? 'open' : ''} ${PACKS.bold && PACKS.bold.has(d.path) ? 'bold' : ''}" data-dir="${esc(d.path)}">${esc(d.name)} <span class="badge">${k}</span></div>`;
         if (o) x += `<div class="kids">${rec(d, false)}</div>`;
       }
-      for (const f of n.files.filter(f => f.supported).sort(treeFileCmp)) x += fileNode(f);
       return x;
     };
     return rec(root, true);

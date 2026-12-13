@@ -38,6 +38,15 @@ function makePacks(base) {
   build(src('private', {
     'תנך/תורה/בראשית.txt': '<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא, בנוסח המדויק של החבילה הפרטית\n',
   }, []), privatePack, ['--id', 'private', '--name', 'חבילה פרטית', '--priority', '50', '--kind', 'private']);
+  // a pack in the library's own order (packtool order): a renamed category, a book before a folder, a bold folder
+  const orderedPack = join(base, 'מסודרת.okpack');
+  build(src('ordered', {
+    'תנך/תורה/בראשית.txt': '<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא\n',
+    'תנך/הקדמה למקרא.txt': '<h1>הקדמה למקרא</h1>\nהקדמה\n',
+  }, []), orderedPack, ['--id', 'ordered', '--name', 'חבילה מסודרת', '--priority', '10']);
+  const rules = join(base, 'order.json');
+  writeFileSync(rules, JSON.stringify({ cats: [{ from: ['תנך'], to: ['מקרא'] }], books: [], order: [{ path: ['מקרא'], seq: ['w:test:תנך/הקדמה למקרא', 'c:תורה'] }], bold: [['מקרא', 'תורה']] }));
+  execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'order', orderedPack, rules], { cwd: repo, stdio: 'inherit' });
   // a library offered for download, and a second version of it (an update), served by pack-setup.spec's own small web server
   // (not by the development server: it answers one request at a time, and the download is a request it makes itself)
   const served = f => `http://127.0.0.1:8792/file?path=${encodeURIComponent(f)}`;
@@ -58,7 +67,7 @@ function makePacks(base) {
   const okindex = join(base, 'dl-1.okindex');
   const ix = JSON.parse(execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'index', dl1, join(base, 'dl-1-index'), '--okindex', okindex], { cwd: repo }).toString().trim().split('\n').pop());
   const indexInfo = { name: 'dl.okindex', url: served(okindex), size: ix.okindex.size, sha256: ix.okindex.sha256, corpus_version: ix.corpus_version };
-  return { openPack, privatePack, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
+  return { openPack, privatePack, orderedPack, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
 }
 
 /** the update file of the library offered for download: its version, and the file of that version */

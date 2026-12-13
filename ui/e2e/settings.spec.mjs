@@ -189,7 +189,7 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   });
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
-  expect(r.secs).toEqual(['מראה', 'טקסט', 'קריאה', 'מקראות גדולות', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
+  expect(r.secs).toEqual(['מראה', 'טקסט', 'קריאה', 'מקראות גדולות', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
   // one switch for the footnotes: the marks and the commentaries' popup together
   await page.evaluate(() => openSettings('text'));
   await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
@@ -239,4 +239,70 @@ test('the context menu: its order, what is in a sub-menu, what is hidden, and ne
   await page.evaluate(() => openSettings(['ctx', 'layout']));
   await page.locator('#okSet .setreset').click();
   expect(await page.evaluate(() => [S.ctxLayout, S.ctxHidden.length])).toEqual([null, 0]);
+});
+
+test('every setting is in the settings: a settings button elsewhere only opens its place there', async ({ page }) => {
+  await ready(page);
+  const at = () => page.evaluate(() => [document.body.classList.contains('set-open'), SETW.cur, SETW.path.join('/')]);
+  const shut = () => page.evaluate(() => setClose());
+  // the gear of the library panel: the categories
+  await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
+  await page.locator('#libCats').click();
+  expect(await at()).toEqual([true, 'lib', 'cats']);
+  // the sections at the top of the library list: hidden and ordered here, and so in the list
+  const tops = () => page.evaluate(() => libKids(null).dirs.map(d => d.label));
+  const t0 = await tops();
+  expect(t0.length).toBeGreaterThan(1);
+  await page.locator('#okSet [data-cv="0"]').click();
+  expect(await tops()).toEqual(t0.slice(1));
+  await expect(page.locator('#tree .tn.cat', { hasText: t0[0] })).toHaveCount(0);
+  await page.locator('#okSet [data-cv="0"]').click();
+  await page.locator('#okSet [data-cd="0"]').click();
+  expect((await tops()).slice(0, 2)).toEqual([t0[1], t0[0]]);
+  expect(await page.evaluate(() => [...document.querySelectorAll('#tree > .tn.cat')].slice(0, 2).map(r => r.firstChild.textContent.trim()))).toEqual([t0[1], t0[0]]);
+  await page.locator('#okSet .setreset').click();
+  expect(await tops()).toEqual(t0);
+  await shut();
+  // the tools menu: the links between books, and the manual links inside them
+  await page.locator('#tbTools').click();
+  await page.locator('#toolsPop [data-t=links]').click();
+  expect(await at()).toEqual([true, 'lib', 'links']);
+  await page.locator('#okSet .setsw[aria-label="השבתת הקישורים של אוצריא"]').click();
+  expect(await page.evaluate(() => S.otzOff)).toBe(true);
+  await page.locator('#okSet .setsw[aria-label="השבתת הקישורים של אוצריא"]').click();
+  await page.locator('#okSet .setpage', { hasText: 'קישורים ידניים' }).click();
+  await expect(page.locator('#okSet #lkq')).toBeVisible();
+  await shut();
+  // the places of the library, while it is open
+  await page.evaluate(() => fxSetup());
+  expect(await at()).toEqual([true, 'lib', 'places']);
+  await expect(page.locator('#okSet #fxHost #fxAdd')).toBeVisible();
+  await expect(page.locator('#view #welcome')).toHaveCount(0);
+  await shut();
+  // ספרי יסוד: the choice down to a verse is a setting; the panel has only a button to it
+  await page.locator('#tbBase').click();
+  await expect(page.locator('#bspV')).toHaveCount(0);
+  await page.locator('#bspSet').click();
+  expect(await at()).toEqual([true, 'lib', 'base']);
+  await page.locator('#okSet .setsw[aria-label="בחירה גם לפי פסוק, משנה או סעיף"]').click();
+  expect(await page.evaluate(() => S.chzVerse)).toBe(true);
+  await page.locator('#okSet .setsw[aria-label="בחירה גם לפי פסוק, משנה או סעיף"]').click();
+  await shut();
+  // the keyboard shortcuts (the key ?)
+  await page.evaluate(() => openHelp());
+  expect(await at()).toEqual([true, 'keys', '']);
+  await shut();
+  // the files search: its gear opens the reader's settings, and a change there reaches the search page
+  await page.evaluate(() => { S.side = 'search'; S.srchMode = 'files'; save(); frameApply(); srchPaneShow(); });
+  const fr = page.frameLocator('#spFiles iframe');
+  // (the page binds its buttons once it has read its settings from the engine)
+  await expect(async () => { await fr.locator('[data-drawer="settings"]').click(); expect(await at()).toEqual([true, 'files', '']); }).toPass({ timeout: 15000 });
+  await expect(page.locator('#okSet .setbody')).toContainText(lib.lib.split('/').pop());
+  const pfx = await page.evaluate(() => FSET.st.prefixes);
+  await page.locator('#okSet .setsw[aria-label="חיפוש כולל תחיליות"]').click();
+  await expect(fr.locator('#oPfx')).toBeChecked({ checked: !pfx });
+  await page.locator('#okSet .setsw[aria-label="חיפוש כולל תחיליות"]').click();
+  await expect(fr.locator('#oPfx')).toBeChecked({ checked: !!pfx });
+  await shut();
+  await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
 });

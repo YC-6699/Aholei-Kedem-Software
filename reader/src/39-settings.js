@@ -216,7 +216,7 @@ function setKeysHtml(){
   // the shortcuts table of the help panel, taken as it is
   const op = openPanel; let h = '';
   openPanel = (t, x) => { h = x; return document.createElement('div'); };
-  try { openHelp(); } catch(e) {} finally { openPanel = op; }
+  try { (typeof openHelpTable === 'function' ? openHelpTable : openHelp)(); } catch(e) {} finally { openPanel = op; }
   return SETW.keys = h;
 }
 const setGroups = pg => (typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];

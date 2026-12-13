@@ -1,6 +1,6 @@
-// Builds the reader page (ui/public/index.html) from reader/shell.html, reader/src/*.js and reader/vendor/*.
+// Builds the reader page (ui/public/index.html) from reader/shell.html and reader/src/*.js, and copies PDF.js (reader/vendor) beside it.
 // Runs before every UI build (`npm run build` in ui/). Usage: node reader/build.mjs [--check]
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -16,9 +16,6 @@ try { new vm.Script(app, { filename: 'reader/src (joined)' }); }
 catch (e) { console.error('The reader does not compile:\n' + (e.stack || e)); process.exit(1); }
 
 const fill = {
-  PDFJS_WORKER: read('vendor/pdf.worker.js'),
-  PDFJS_MAIN: read('vendor/pdf.js'),
-  OTZDB_WORKER: read('vendor/otzdb-worker.min.js'),
   APP: app,
   DESIGN_CSS: read('design.css'),
   FRAME_CSS: read('frame.css'),
@@ -38,5 +35,10 @@ html = html.split('@@APP_VERSION@@').join(version);
 html = html.split('@@APP_PACKS_INDEX@@').join(JSON.parse(read('../app.json')).packsIndex || '');
 // the list of the private libraries, shown to whoever entered a library key (app.json → privateIndex; read with the key)
 html = html.split('@@APP_PRIVATE_INDEX@@').join(JSON.parse(read('../app.json')).privateIndex || '');
-if (!process.argv.includes('--check')) writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
+if (!process.argv.includes('--check')) {
+  writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
+  // PDF.js is not part of the page: it is loaded only when a PDF is shown (ensurePdfJs in 05-word-pdf.js)
+  const vend = join(here, '..', 'ui', 'public', 'vendor'); mkdirSync(vend, { recursive: true });
+  for (const f of ['pdf.js', 'pdf.worker.js']) copyFileSync(join(here, 'vendor', f), join(vend, f));
+}
 console.log(`reader: ${parts.length} parts, ${(html.length / 1048576).toFixed(1)} MB` + (process.argv.includes('--check') ? ' (checked only)' : ' -> ui/public/index.html'));

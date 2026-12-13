@@ -364,3 +364,29 @@ test('the search panel: books or files, and the old search page opens the panel'
   await expect(page.locator('#view iframe.fpvframe')).toBeVisible();
   await page.evaluate(() => { S.srchMode = 'books'; save(); });
 });
+
+test('the page is light: PDF.js is loaded only when a PDF is shown, and then works', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof ensurePdfJs === 'function');
+  const size = await page.evaluate(() => document.documentElement.outerHTML.length);
+  expect(size).toBeLessThan(1.6 * 1048576);
+  expect(await page.evaluate(() => !!window.pdfjsLib)).toBe(false);
+  // a one-page PDF, written here
+  const text = await page.evaluate(async () => {
+    const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+      '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>', null,
+      '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+    const stream = 'BT /F1 12 Tf 20 50 Td (Hello pages) Tj ET';
+    objs[3] = `<</Length ${stream.length}>>\nstream\n${stream}\nendstream`;
+    let pdf = '%PDF-1.4\n'; const offs = [];
+    objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const x = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+    pdf += `trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+    const lib = await ensurePdfJs();
+    const doc = await lib.getDocument({ data: new TextEncoder().encode(pdf), worker: pdfWorker('view') }).promise;
+    const pg = await doc.getPage(1); const tc = await pg.getTextContent();
+    return doc.numPages + ':' + tc.items.map(i => i.str).join('');
+  });
+  expect(text).toBe('1:Hello pages');
+});

@@ -58,6 +58,13 @@ jobs:
       - name: Test the engine
         run: cargo test -p okcore --release
 
+      - name: Check the feedback key (כתבו לנו)
+        env:
+          FEEDBACK_TOKEN: ${{ secrets.FEEDBACK_TOKEN }}
+        run: |
+          if (-not $env:FEEDBACK_TOKEN) { Write-Output "::warning::The repository secret FEEDBACK_TOKEN is missing: this build cannot send feedback."; exit 0 }
+          cargo run --release -p okcore --example feedback_check
+
       - name: Test the program in a browser
         working-directory: ui
         run: |
@@ -69,6 +76,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          FEEDBACK_TOKEN: ${{ secrets.FEEDBACK_TOKEN }}
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "The repository secret TAURI_SIGNING_PRIVATE_KEY is missing (Settings → Secrets and variables → Actions)." }
           npm install -g @tauri-apps/cli@2.13.0

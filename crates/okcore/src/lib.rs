@@ -8,6 +8,7 @@ pub mod booktext;
 pub mod corpus;
 pub mod dups;
 pub mod engine;
+pub mod feedback;
 pub mod extract;
 pub mod fonts;
 pub mod fsx;

@@ -210,6 +210,11 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
         // the duplicates tool, in the background
         "dup_start" => crate::dups::start(&e.data_dir, a)?,
+        "feedback_ready" => crate::feedback::ready(),
+        "feedback_send" => crate::feedback::send(&e.data_dir, a)?,
+        "feedback_flush" => crate::feedback::flush(&e.data_dir)?,
+        "feedback_pending" => crate::feedback::pending(&e.data_dir),
+        "screen_capture" => crate::feedback::capture()?,
         "dup_status" => crate::dups::status(),
         "dup_stop" => crate::dups::stop(),
         "qk_index" => crate::library::qk_index(a)?,

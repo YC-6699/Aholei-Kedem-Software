@@ -6,5 +6,6 @@
     "Ohalei Kedem Search"
   ],
   "packsIndex": "",
-  "privateIndex": "https://api.github.com/repos/YC-6699/Aholei-Kedem-Books/contents/index.json"
+  "privateIndex": "https://api.github.com/repos/YC-6699/Aholei-Kedem-Books/contents/index.json",
+  "feedbackRepo": "YC-6699/Aholei-Kedem-Feedback"
 }

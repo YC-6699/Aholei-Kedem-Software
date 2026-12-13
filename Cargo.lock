@@ -2961,6 +2961,7 @@ dependencies = [
  "notify-debouncer-full",
  "parking_lot",
  "pdf-extract",
+ "png",
  "quick-xml",
  "rayon",
  "regex",

@@ -25,7 +25,7 @@ use std::time::Duration;
 /// Certificates are checked by the system (Windows' own store), not only by a built-in list: many
 /// users sit behind an internet filter that inspects secure connections with its own root
 /// certificate, installed in Windows. The in-app updater does the same.
-fn agent() -> ureq::Agent {
+pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
         .timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()

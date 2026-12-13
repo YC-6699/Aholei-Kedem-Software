@@ -81,8 +81,11 @@ async function bkApply(o, parts){
 function bkReload(st, msg){
   save = () => {};   // nothing may write the old settings back before the page is loaded again
   localStorage.setItem('ohalei-kedem', JSON.stringify(st));
+  localStorage.setItem('ohalei-kedem-t', String(Date.now()));
   sessionStorage.setItem('ok-bkMsg', msg);
-  location.reload();
+  // the engine keeps the user's data too (98-user-store.js): it has the new settings before the page loads again
+  const kept = typeof USTORE !== 'undefined' && USTORE ? USTORE.flush() : Promise.resolve();
+  kept.finally(() => location.reload());
 }
 // the message after loading again
 setTimeout(() => { const m = sessionStorage.getItem('ok-bkMsg'); if (m) { sessionStorage.removeItem('ok-bkMsg'); toast(m); } }, 800);

@@ -22,6 +22,21 @@ const DEF = {
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('ohalei-kedem') || '{}')); } catch(e){}
 function save(){ try { localStorage.setItem('ohalei-kedem', JSON.stringify(S)); } catch(e){} }
+// how the divine name is shown (הגדרות ← טקסט ← שמות ה׳): '' as written, 'h' ה׳, 'ykvk' יקוק, 'ydvd' ידוד, 'yy' יי;
+// S.elokim: אלקים for אלהים. (S.hashem, of older versions, meant ה׳ and אלקים together.)
+if (S.hashem === true && S.hashemV == null) { S.hashemV = 'h'; S.elokim = true; }
+// older switches (the commentaries' popup) still turn S.hashem on and off: it stands for both together, and is not saved
+delete S.hashem;
+Object.defineProperty(S, 'hashem', { enumerable: false, configurable: true, get: () => !!(S.hashemV || S.elokim), set: v => { S.hashemV = v ? (S.hashemV || 'h') : ''; S.elokim = !!v; } });
+const HASHEM_RE = /י([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)ו([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)(?![א-ת])/g;
+function hashemShow(v){
+  const m = S.hashemV;
+  if (m === 'h') v = v.replace(HASHEM_RE, 'ה׳');
+  else if (m === 'yy') v = v.replace(HASHEM_RE, 'יי');
+  else if (m === 'ykvk' || m === 'ydvd') { const x = m === 'ykvk' ? 'ק' : 'ד'; v = v.replace(HASHEM_RE, `י$1${x}$2ו$3${x}$4`); }
+  if (S.elokim) v = v.replace(/(^|[^א-ת])(ו?[\u0591-\u05C7]*(?:[לבכמה][\u0591-\u05C7]*)?)א([\u0591-\u05C7]*)ל([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)(?=י[\u0591-\u05C7]*[םנהכ])/g, '$1$2א$3ל$4ק$5');
+  return v;
+}
 function applySettings(){
   const r = document.documentElement.style, b = document.body.classList;
   r.setProperty('--fs', S.fs + 'px'); r.setProperty('--cfs', S.cfs + 'px'); r.setProperty('--lh', S.lh);
@@ -312,7 +327,7 @@ function render(html, opt = {}){
         let v = n.nodeValue;
         if (!S.teamim) v = v.replace(TEAMIM_RE, '');
         if (!S.nikud) v = v.replace(NIKUD_RE, '');
-        if (S.hashem) v = v.replace(/י([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)ו([\u0591-\u05C7]*)ה[\u0591-\u05C7]*(?![א-ת])/g, 'ה׳').replace(/(^|[^א-ת])(ו?[\u0591-\u05C7]*(?:[לבכמה][\u0591-\u05C7]*)?)א([\u0591-\u05C7]*)ל([\u0591-\u05C7]*)ה([\u0591-\u05C7]*)(?=י[\u0591-\u05C7]*[םנהכ])/g, '$1$2א$3ל$4ק$5');
+        if (S.hashemV || S.elokim) v = hashemShow(v);
         if (opt.hl) v = v; // highlighting is done after
         n.nodeValue = v;
         if (opt.links !== false) linkifyText(n);

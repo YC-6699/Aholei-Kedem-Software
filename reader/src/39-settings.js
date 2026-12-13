@@ -2,6 +2,9 @@
    חלון ההגדרות: חלון גדול עם סרגל צד (מראה, טקסט, קריאה, מקראות גדולות,
    ספרייה, חיפוש, קיצורי מקשים, גיבוי ואיפוס, אודות), חיפוש בהגדרות,
    ומתגים / בוררים במקום תיבות סימון.  כל הגדרה נשמרת מיד.
+   דפי משנה כמו בהגדרות של Windows ו־Android: שורה מסוג 'page' נכנסת לדף
+   משלה (שורת נתיב למעלה וכפתור חזרה), והחיפוש בהגדרות מוצא גם את שורותיהם.
+   שורה יכולה לקרוא ולכתוב ערך מקונן בעצמה (get / set) במקום S[k].
    ===================================================================== */
 Object.assign(ICONS, {
   palette: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20 2 2 0 0 0 2-2v-.5a2 2 0 0 1 2-2h1.5A4.5 4.5 0 0 0 22 13 10 10 0 0 0 12 2z"/>',
@@ -57,6 +60,13 @@ const seg = (k, t, d, opts) => ({ kind: 'seg', k, t, d, opts });
 const rng = (k, t, d, min, max, step = 1) => ({ kind: 'range', k, t, d, min, max, step });
 const act = (t, d, btn, run, opt = {}) => Object.assign({ kind: 'action', t, d, btn, run }, opt);
 const htm = (t, d, html, wire) => ({ kind: 'html', t, d, html, wire });
+// a sub-page: { id, t, d, groups: [...] or () => [...], val: () => a short summary shown beside the arrow, reset: () => {...} }
+const page = (id, t, d, groups, opt = {}) => Object.assign({ kind: 'page', id, t, d, groups }, opt);
+const sel = (k, t, d, opts, opt = {}) => Object.assign({ kind: 'select', k, t, d, opts }, opt);   // a drop-down list
+const num = (k, t, d, min, max, opt = {}) => Object.assign({ kind: 'num', k, t, d, min, max }, opt); // a small number box
+const txt = (k, t, d, opt = {}) => Object.assign({ kind: 'text', k, t, d }, opt);                    // a short text box
+const setVal = r => r.get ? r.get() : S[r.k];
+const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
 
 function setSections(){
   const desk = typeof DESK !== 'undefined' && DESK;
@@ -87,7 +97,14 @@ function setSections(){
         sw('emnm', 'עין משפט', 'סימני עין משפט נר מצוה'),
       ] },
       { name: 'נוסח', rows: [
-        sw('hashem', 'כינוי לשמות ה׳', 'ה׳, אלקים'),
+        page('hashem', 'שמות ה׳', 'איך שם הוי״ה ושם אלהים מוצגים בספרים', [
+          { name: 'שם הוי״ה', rows: [
+            seg('hashemV', 'הצגת שם הוי״ה', 'בכל הספרים: בתנ״ך, במפרשים ובשאר הספרים. הטקסט עצמו בספר לא משתנה', [['', 'כמו שכתוב'], ['h', 'ה׳'], ['ykvk', 'יקוק'], ['ydvd', 'ידוד'], ['yy', 'יי']], { redraw: true }),
+          ] },
+          { name: 'שם אלהים', rows: [
+            Object.assign(sw('elokim', 'אלקים במקום אלהים', 'גם בנטיות: אלקיך, אלקינו, לאלקים'), { redraw: true }),
+          ] },
+        ], { val: () => ({ '': 'כמו שכתוב', h: 'ה׳', ykvk: 'יקוק', ydvd: 'ידוד', yy: 'יי' })[S.hashemV || ''] + (S.elokim ? ', אלקים' : ''), kw: 'הויה יקוק ידוד אלקים כינוי', reset: () => { S.hashemV = ''; S.elokim = false; } }),
         sw('abb', 'פתיחת ראשי תיבות', ''),
         sw('censor', 'נוסח הצנזורה', 'במקום הנוסח המקורי'),
       ] },
@@ -157,16 +174,7 @@ function setSections(){
     { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: [
       { name: '', rows: [{ kind: 'keys', t: 'קיצורי מקשים', d: '' }] },
     ] },
-    { id: 'backup', name: 'גיבוי ואיפוס', icon: 'backup', groups: [
-      { name: 'גיבוי', rows: [
-        act('שמירת ההגדרות לקובץ', 'כולל סימניות והערות אישיות', 'שמירה', () => { const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'הגדרות @@APP_NAME@@.json'; a.click(); }),
-        htm('טעינת הגדרות מקובץ', 'מחליף את ההגדרות הנוכחיות', () => `<label class="setbtn">טעינה<input type="file" id="setImport" accept=".json" hidden></label>`,
-          box => { $('#setImport', box).onchange = async e => { try { const o = JSON.parse(await e.target.files[0].text()); Object.assign(S, o); save(); applySettings(); buildLinks(); buildTree(); toast('ההגדרות נטענו'); setShow('backup'); } catch(err) { toast('קובץ לא תקין'); } }; }),
-      ] },
-      { name: 'איפוס', rows: [
-        act('מחיקת הספרייה מהתוכנה', 'האינדקס ורשימת הספרים. הקבצים במחשב לא נמחקים', 'מחיקה', () => wipeLibrary(), { danger: true }),
-      ] },
-    ] },
+    bkSection(),
     { id: 'about', name: 'אודות', icon: 'info', groups: [
       { name: '', rows: [{ kind: 'about', t: 'אודות @@APP_NAME@@', d: '' }] },
       { name: 'עדכונים', rows: [
@@ -185,15 +193,20 @@ function setSections(){
 }
 
 /* ---------- drawing ---------- */
-const SETW = { cur: 'look', q: '' };
+const SETW = { cur: 'look', q: '', path: [], anim: '' };
 function setRowHtml(r, i){
   const head = `<div class="sett"><b>${r.t}</b>${r.d ? `<small>${r.d}</small>` : ''}</div>`;
-  const on = r.on ? r.on() : !!S[r.k];
+  const on = r.on ? r.on() : !!setVal(r);
   let ctl = '';
   if (r.kind === 'toggle') ctl = `<button class="setsw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(r.t)}" data-i="${i}"><i></i></button>`;
-  else if (r.kind === 'seg') { const v = S[r.k] || r.opts[0][0]; ctl = `<div class="setseg" data-i="${i}">${r.opts.map(([x, n]) => `<button data-v="${x}" class="${v === x ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
-  else if (r.kind === 'range') ctl = `<div class="setrng"><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${S[r.k]}" data-i="${i}" aria-label="${esc(r.t)}"><output>${S[r.k]}</output></div>`;
+  else if (r.kind === 'page') { const v = r.val ? r.val() : ''; return `<button class="setrow setpage" data-i="${i}">${head}${v ? `<span class="setval">${esc(v)}</span>` : ''}<span class="setgo">${ICON('next')}</span></button>`; }
+  else if (r.kind === 'select') { const v = String(setVal(r) ?? r.opts[0][0]); ctl = `<select class="setsel" data-i="${i}" aria-label="${esc(r.t)}">${r.opts.map(([x, n]) => `<option value="${esc(String(x))}" ${v === String(x) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`; }
+  else if (r.kind === 'num') ctl = `<input type="number" class="setnum" min="${r.min}" max="${r.max}" value="${esc(String(setVal(r) ?? r.min))}" data-i="${i}" aria-label="${esc(r.t)}">`;
+  else if (r.kind === 'text') ctl = `<input type="text" class="settxt${r.wide ? ' wide' : ''}" value="${esc(String(setVal(r) ?? ''))}" data-i="${i}" dir="${r.dir || 'rtl'}" aria-label="${esc(r.t)}"${r.ph ? ` placeholder="${esc(r.ph)}"` : ''}>`;
+  else if (r.kind === 'seg') { const v = String(setVal(r) ?? r.opts[0][0]); ctl = `<div class="setseg" data-i="${i}">${r.opts.map(([x, n]) => `<button data-v="${esc(String(x))}" class="${v === String(x) ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
+  else if (r.kind === 'range') ctl = `<div class="setrng"><input type="range" min="${r.min}" max="${r.max}" step="${r.step}" value="${setVal(r)}" data-i="${i}" aria-label="${esc(r.t)}"><output>${setVal(r)}</output></div>`;
   else if (r.kind === 'action') ctl = `<button class="setbtn ${r.pri ? 'pri' : ''} ${r.danger ? 'danger' : ''}" data-i="${i}">${r.btn}</button>`;
+  else if (r.kind === 'html' && r.wideRow) return `<div class="setrow wide">${r.t ? head : ''}<div class="setctl wide" data-i="${i}">${r.html()}</div></div>`;
   else if (r.kind === 'html') ctl = `<div class="setctl" data-i="${i}">${r.html()}</div>`;
   else if (r.kind === 'font') { ctl = `<select class="setsel" data-i="${i}" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select>`; setFontsLoad(); }
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
@@ -210,35 +223,93 @@ function setKeysHtml(){
   try { openHelp(); } catch(e) {} finally { openPanel = op; }
   return SETW.keys = h;
 }
-function setShow(id){
+const setGroups = pg => (typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];
+// the section and the sub-pages of SETW.path: [{ name, node, path }] (a path that no longer exists is cut where it stops)
+function setTrail(secs){
+  const s = secs.find(x => x.id === SETW.cur) || secs[0]; SETW.cur = s.id;
+  const trail = [{ name: s.name, node: s, path: [] }];
+  for (let k = 0; k < SETW.path.length; k++) {
+    const id = SETW.path[k], cur = trail[trail.length - 1].node;
+    let pg = null;
+    for (const g of setGroups(cur)) { pg = g.rows.find(r => r.kind === 'page' && r.id === id); if (pg) break; }
+    if (!pg) { SETW.path = SETW.path.slice(0, k); break; }
+    trail.push({ name: pg.t, node: pg, path: SETW.path.slice(0, k + 1) });
+  }
+  return trail;
+}
+// every row of a section and of its sub-pages, for the search: [{ where, row, path }]
+function setAllRows(sec){
+  const out = [];
+  const walk = (node, where, path) => { for (const g of setGroups(node)) for (const r of g.rows) {
+    out.push({ where: where + (g.name ? ' · ' + g.name : ''), row: r, path });
+    if (r.kind === 'page') walk(r, where + ' › ' + r.t, path.concat([r.id]));
+  } };
+  walk(sec, sec.name, []);
+  return out;
+}
+/** Shows a section (`id`), or keeps the one shown; `path` = the sub-pages inside it (left as it is when not given). */
+function setShow(id, path){
   if (!$('#okSet')) return;
+  if (id && id !== SETW.cur) SETW.path = [];
   SETW.cur = id || SETW.cur;
+  if (path) SETW.path = path.slice();
   const secs = setSections(), rows = [];
   const q = SETW.q.trim();
   let html = '';
-  const groupHtml = (g) => `${g.name ? `<h4>${g.name}</h4>` : ''}<div class="setcard">${g.rows.map(r => { rows.push(r); return setRowHtml(r, rows.length - 1); }).join('')}</div>`;
+  const groupHtml = (g) => `${g.name ? `<h4>${g.name}</h4>` : ''}${g.note ? `<div class="setnote">${g.note}</div>` : ''}<div class="setcard">${g.rows.map(r => { rows.push(r); return setRowHtml(r, rows.length - 1); }).join('')}</div>`;
+  const goes = [];   // where a search result's row is: [section, path]
+  let trail = null;
   if (q) {
-    const m = r => (r.t + ' ' + (r.d || '')).includes(q);
-    for (const s of secs) for (const g of s.groups) { const rs = g.rows.filter(r => r.kind !== 'keys' && r.kind !== 'about' && m(r)); if (rs.length) html += groupHtml({ name: s.name + (g.name ? ' · ' + g.name : ''), rows: rs }); }
+    const m = r => r.kind !== 'keys' && r.kind !== 'about' && (r.t + ' ' + (r.d || '') + ' ' + (r.kw || '')).includes(q);
+    for (const s of secs) {
+      const found = setAllRows(s).filter(x => m(x.row));
+      const by = new Map(); for (const x of found) { const k = x.where; if (!by.has(k)) by.set(k, { x, rs: [] }); by.get(k).rs.push(x.row); }
+      for (const [where, { x, rs }] of by) {
+        goes.push([s.id, x.path]);
+        html += `<h4><button class="setwhere" data-go="${goes.length - 1}">${esc(where)}</button></h4><div class="setcard">${rs.map(r => { rows.push(Object.assign({}, r, { _go: goes.length - 1 })); return setRowHtml(rows[rows.length - 1], rows.length - 1); }).join('')}</div>`;
+      }
+    }
     html = `<h2>חיפוש: ${esc(q)}</h2>` + (html || '<div class="setmuted" style="padding:20px 0">לא נמצאה הגדרה מתאימה</div>');
   } else {
-    const s = secs.find(x => x.id === SETW.cur) || secs[0]; SETW.cur = s.id;
-    html = `<h2>${s.name}</h2>` + s.groups.map(groupHtml).join('');
+    trail = setTrail(secs);
+    const node = trail[trail.length - 1].node;
+    const head = trail.length > 1
+      ? `<div class="setcrumb"><button class="setback" title="חזרה" aria-label="חזרה">${ICON('prev')}</button>${trail.map((t, k) => k < trail.length - 1 ? `<button data-crumb="${k}">${esc(t.name)}</button><span class="sep">${ICON('next')}</span>` : '').join('')}</div><h2>${esc(node.t)}${node.reset ? `<button class="setbtn setreset">שחזור ברירת המחדל</button>` : ''}</h2>${node.d && node.dd !== false ? `<div class="setlead">${node.d}</div>` : ''}`
+      : `<h2>${node.name}</h2>`;
+    html = head + setGroups(node).map(groupHtml).join('');
   }
   $$('#okSet .setnav button').forEach(b => b.classList.toggle('on', !q && b.dataset.sec === SETW.cur));
   const body = $('#okSet .setbody'); body.innerHTML = html; body.scrollTop = 0;
-  const after = r => { applySettings(); save(); if (SET_REDRAW.has(r.k)) rerender(); if (r.after) r.after(); };
+  if (!q && SETW.anim) { body.classList.remove('slide-in', 'slide-back'); void body.offsetWidth; body.classList.add(SETW.anim); }
+  SETW.anim = '';
+  if (trail && trail.length > 1) {
+    $('.setback', body).onclick = () => { SETW.anim = 'slide-back'; setShow(null, SETW.path.slice(0, -1)); };
+    $$('[data-crumb]', body).forEach(b => b.onclick = () => { SETW.anim = 'slide-back'; setShow(null, trail[+b.dataset.crumb].path); });
+    const node = trail[trail.length - 1].node;
+    if (node.reset) $('.setreset', body).onclick = () => { node.reset(); save(); applySettings(); rerender(); setShow(); toast('ברירת המחדל הוחזרה'); };
+  }
+  $$('[data-go]', body).forEach(b => b.onclick = () => { const [sid, path] = goes[+b.dataset.go]; SETW.q = ''; $('#okSet .setq input').value = ''; SETW.cur = sid; SETW.anim = 'slide-in'; setShow(null, path); });
+  const after = r => { applySettings(); save(); if (SET_REDRAW.has(r.k) || r.redraw) rerender(); if (r.after) r.after(); };
   $$('[data-i]', body).forEach(el => {
     const r = rows[+el.dataset.i]; if (!r) return;
-    if (r.kind === 'toggle') el.onclick = () => { const v = !(r.on ? r.on() : !!S[r.k]); S[r.k] = v; el.classList.toggle('on', v); el.setAttribute('aria-checked', v); after(r); };
-    else if (r.kind === 'seg') $$('button', el).forEach(b => b.onclick = () => { S[r.k] = b.dataset.v; $$('button', el).forEach(x => x.classList.toggle('on', x === b)); after(r); });
-    else if (r.kind === 'range') { el.oninput = () => { S[r.k] = +el.value; el.nextElementSibling.textContent = el.value; applySettings(); save(); }; el.onchange = () => after(r); }
+    if (r.kind === 'toggle') el.onclick = () => { const v = !(r.on ? r.on() : !!setVal(r)); setPut(r, v); el.classList.toggle('on', v); el.setAttribute('aria-checked', v); after(r); };
+    else if (r.kind === 'seg') $$('button', el).forEach(b => b.onclick = () => { const o = r.opts.find(([x]) => String(x) === b.dataset.v); setPut(r, o ? o[0] : b.dataset.v); $$('button', el).forEach(x => x.classList.toggle('on', x === b)); after(r); });
+    else if (r.kind === 'select') el.onchange = () => { const o = r.opts.find(([x]) => String(x) === el.value); setPut(r, o ? o[0] : el.value); after(r); };
+    else if (r.kind === 'num') el.onchange = () => { const v = Math.max(r.min, Math.min(r.max, Math.round(+el.value || 0))); el.value = v; setPut(r, v); after(r); };
+    else if (r.kind === 'text') { el.oninput = () => { setPut(r, el.value); save(); if (r.live) r.live(el); }; el.onchange = () => after(r); }
+    else if (r.kind === 'range') { el.oninput = () => { setPut(r, +el.value); el.nextElementSibling.textContent = el.value; applySettings(); save(); }; el.onchange = () => after(r); }
+    else if (r.kind === 'page') el.onclick = () => {
+      if (r._go != null) { const [sid, path] = goes[r._go]; SETW.q = ''; $('#okSet .setq input').value = ''; SETW.cur = sid; SETW.anim = 'slide-in'; setShow(null, path.concat([r.id])); return; }
+      SETW.anim = 'slide-in'; setShow(null, SETW.path.concat([r.id]));
+    };
     else if (r.kind === 'action') el.onclick = () => r.run();
     else if (r.kind === 'html' && r.wire) r.wire(el);
     else if (r.kind === 'font') el.onchange = () => { S[r.k] = el.value; after(r); };
     else if (r.kind === 'themes') $$('[data-theme]', el).forEach(b => b.onclick = () => { S.theme = b.dataset.theme; $$('[data-theme]', el).forEach(x => x.classList.toggle('on', x === b)); applySettings(); save(); });
   });
 }
+/** Draws the page shown again, keeping where it is scrolled (after a change that alters other rows). */
+function setRedraw(){ const b = $('#okSet .setbody'), y = b ? b.scrollTop : 0; setShow(); if (b) b.scrollTop = y; }
 function openSettings(sec){
   closePanel();
   let w = $('#okSet');
@@ -251,22 +322,58 @@ function openSettings(sec){
     document.body.appendChild(w);
     w.onclick = e => { if (e.target === w) setClose(); };
     $('.setx', w).onclick = setClose;
-    $$('.setnav button', w).forEach(b => b.onclick = () => { SETW.q = ''; $('.setq input', w).value = ''; setShow(b.dataset.sec); });
+    $$('.setnav button', w).forEach(b => b.onclick = () => { SETW.q = ''; $('.setq input', w).value = ''; SETW.path = []; setShow(b.dataset.sec); });
     $('.setq input', w).oninput = e => { SETW.q = e.target.value; setShow(); };
   }
   SETW.q = ''; $('.setq input', w).value = '';
   document.body.classList.add('set-open');
-  setShow(sec || SETW.cur);
+  if (Array.isArray(sec)) setShow(sec[0], sec.slice(1)); else { if (sec) SETW.path = []; setShow(sec || SETW.cur); }
 }
 function setClose(){ document.body.classList.remove('set-open'); }
 // Esc closes the settings (a window opened above them closes first)
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !document.body.classList.contains('set-open')) return;
   if ($('#panel').classList.contains('open') || (typeof K5 !== 'undefined' && K5.pops.length)) return;
-  e.stopPropagation(); setClose();
+  e.stopPropagation();
+  if (SETW.path.length && !SETW.q && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) { SETW.anim = 'slide-back'; setShow(null, SETW.path.slice(0, -1)); return; }
+  setClose();
 }, true);
 
 // every way into the settings opens this window
 openSettings5 = () => openSettings();
 openView = () => openSettings('look');
 openLibSettings = () => openSettings('lib');
+
+/* ---------- the look of the sub-pages and of the new kinds of rows ---------- */
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.setpage{width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.setpage:hover{background:var(--hov)}
+.setval{flex:none;max-width:45%;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setgo{flex:none;color:var(--muted);display:flex}
+.setgo .ic{width:16px;height:16px}
+.setcrumb{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin:6px 0 2px;font-size:13px;color:var(--muted)}
+.setcrumb button{border:0;background:transparent;color:var(--muted);font:inherit;padding:3px 6px;border-radius:6px;cursor:pointer}
+.setcrumb button:hover{background:var(--hov);color:var(--ink)}
+.setcrumb .setback{display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin-inline-end:6px;border:1px solid var(--line);border-radius:50%}
+.setcrumb .setback .ic,.setcrumb .sep .ic{width:14px;height:14px}
+.setcrumb .sep{display:flex;opacity:.6}
+.setbody h2{display:flex;align-items:center;gap:12px}
+.setbody h2 .setreset{margin-inline-start:auto;font-weight:400}
+.setlead{color:var(--muted);font-size:13.5px;margin:-10px 2px 14px;line-height:1.6}
+.setnote{color:var(--muted);font-size:12.5px;margin:-2px 4px 8px;line-height:1.6}
+.setwhere{border:0;background:transparent;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:start}
+.setwhere:hover{text-decoration:underline}
+.setctl.wide{max-width:none}
+.setnum{flex:none;width:70px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font-size:13px;text-align:center}
+.settxt{flex:none;width:120px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font-size:13px}
+.settxt.wide{width:min(360px,50vw)}
+.setbody.slide-in{animation:setIn .18s ease-out}
+.setbody.slide-back{animation:setBack .18s ease-out}
+@keyframes setIn{from{opacity:.3;transform:translateX(-24px)}to{opacity:1;transform:none}}
+@keyframes setBack{from{opacity:.3;transform:translateX(24px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.setbody.slide-in,.setbody.slide-back{animation:none}}
+`;
+  document.head.appendChild(st);
+}

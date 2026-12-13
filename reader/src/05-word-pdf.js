@@ -1,72 +1,8 @@
 /* =====================================================================
-   קובצי Word ו־PDF
+   PDF: התצוגה של עמודי המקור (PDF.js), וקריאת הטקסט כשהמנוע לא הצליח
    ===================================================================== */
-const CONV = new Map();
-const CONV_VER = 1; // raise when a converter changes, to refresh the stored texts
-async function getBookText(meta){
-  const file = await meta.getFile();
-  let quick = null;
-  if (meta.ext === 'txt') { quick = await file.text(); if (/<h[1-6][\s>]/i.test(quick.slice(0, 20000))) return quick; }
-  const ck = meta.path + '|' + file.size + '|' + file.lastModified;
-  if (CONV.has(ck)) return CONV.get(ck);
-  // converted Word/PDF/ODT/JSON texts are kept on disk (IndexedDB), so each file is converted only once
-  const pck = CONV_VER + '|' + file.size + '|' + file.lastModified;
-  if (quick == null) { const rec = await IDB.getFrom('conv', meta.path); if (rec && rec.ck === pck && typeof rec.t === 'string') { CONV.set(ck, rec.t); if (CONV.size > 30) CONV.delete(CONV.keys().next().value); return rec.t; } }
-  let t, ok = true;
-  try { t = quick != null ? plainTxtToText(quick, meta) : await anyToText(file, meta); }
-  catch(e) { ok = false; console.warn(e); t = `<h1>${esc(meta.name)}</h1>\nלא ניתן היה לקרוא את הקובץ: ${esc(e.message || e)}`; }
-  CONV.set(ck, t); if (CONV.size > 30) CONV.delete(CONV.keys().next().value);
-  if (ok && quick == null) IDB.put('conv', meta.path, { ck: pck, t });
-  return t;
-}
-async function unzipEntry(buf, name){
-  const dv = new DataView(buf); const dec = new TextDecoder();
-  let e = buf.byteLength - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('קובץ Word פגום');
-  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
-  for (let i = 0; i < n; i++) {
-    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lho = dv.getUint32(p + 42, true);
-    const fn = dec.decode(new Uint8Array(buf, p + 46, nl));
-    if (fn === name) {
-      const lnl = dv.getUint16(lho + 26, true), lel = dv.getUint16(lho + 28, true);
-      const data = new Uint8Array(buf, lho + 30 + lnl + lel, csize);
-      if (method === 0) return dec.decode(data);
-      const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
-      return dec.decode(out);
-    }
-    p += 46 + nl + el + cl;
-  }
-  return null;
-}
-async function docxToText(file, meta){
-  const buf = await file.arrayBuffer();
-  const xml = await unzipEntry(buf, 'word/document.xml'); if (!xml) throw new Error('לא נמצא תוכן במסמך');
-  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-  const styleName = new Map();
-  try { const sx = await unzipEntry(buf, 'word/styles.xml'); if (sx) { const sd = new DOMParser().parseFromString(sx, 'application/xml'); for (const s of sd.getElementsByTagNameNS(W, 'style')) { const id = s.getAttributeNS(W, 'styleId') || s.getAttribute('w:styleId'); const nm = s.getElementsByTagNameNS(W, 'name')[0]; if (id && nm) styleName.set(id, (nm.getAttributeNS(W, 'val') || nm.getAttribute('w:val') || '').toLowerCase()); } } } catch(e) {}
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  const at = (el, a) => el ? (el.getAttributeNS(W, a) || el.getAttribute('w:' + a)) : null;
-  const out = [`<h1>${esc(meta.name)}</h1>`];
-  for (const p of doc.getElementsByTagNameNS(W, 'p')) {
-    const ps = p.getElementsByTagNameNS(W, 'pStyle')[0]; const sid = at(ps, 'val') || '';
-    const sname = styleName.get(sid) || sid.toLowerCase();
-    const ol = p.getElementsByTagNameNS(W, 'outlineLvl')[0];
-    let lvl = null; const hm = sname.match(/heading\s*(\d)|כותרת\s*(\d)/); if (hm) lvl = +(hm[1] || hm[2]); else if (sname === 'title') lvl = 0; else if (ol) lvl = +at(ol, 'val') + 1;
-    let html = '';
-    for (const r of p.getElementsByTagNameNS(W, 'r')) {
-      let t = '';
-      for (const ch of r.childNodes) { if (ch.localName === 't') t += esc(ch.textContent); else if (ch.localName === 'tab') t += ' '; else if (ch.localName === 'br') t += '<br>'; }
-      if (!t) continue;
-      const rp = r.getElementsByTagNameNS(W, 'rPr')[0];
-      const bold = rp && rp.getElementsByTagNameNS(W, 'b')[0] && at(rp.getElementsByTagNameNS(W, 'b')[0], 'val') !== '0';
-      html += bold ? `<b>${t}</b>` : t;
-    }
-    if (!html.trim()) continue;
-    if (lvl != null && lvl <= 5) out.push(`<h${Math.min(6, lvl + 2)}>${stripTags(html)}</h${Math.min(6, lvl + 2)}>`);
-    else out.push(html);
-  }
-  return out.join('\n');
-}
+/** a book's text in the reader's format: the engine converts every kind of file (booktext.rs; 44-book-engine.js) */
+async function getBookText(meta){ throw new Error('הספר נפתח רק בתוכנה'); }
 async function ensurePdfJs(){
   if (window.pdfjsLib) return window.pdfjsLib;
   const s = document.createElement('script'); s.textContent = $('#pdfjs-main').textContent; document.head.appendChild(s);

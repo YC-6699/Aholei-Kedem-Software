@@ -4,7 +4,6 @@
    קישורי השורות של אוצריא (crates/okcore/src/bookmap.rs). החלון רק מצייר.
    ===================================================================== */
 if (DESK) {
-  BOOKENG.mapJS = mapOnto;
   const mapArgs = (bk) => { const s = BOOKENG.src(bk.meta); return s ? Object.assign({ title: bk.meta.title || '' }, s) : null; };
   // what the answer depends on: the base book, the commentary's role, and the Otzaria links in use
   const mapKey = (c, b) => b.id + '|' + (c.meta.role || '') + '|' + (OTZ.ready && !S.otzOff && c.meta.role !== 'version' ? (OTZ.stat && OTZ.stat.t) || 1 : 0);
@@ -26,11 +25,10 @@ if (DESK) {
   mapOntoReady = async function(c, b){ try { await BOOKENG.mapFetch(c, b); } catch(e) { console.warn('map', e); } return mapOnto(c, b); };
   mapOnto = function(c, b){
     const m = c.engMap && c.engMap.get(mapKey(c, b));
-    return m || BOOKENG.mapJS(c, b);
+    return m || new Map(); // not asked yet (callers that draw use mapOntoReady)
   };
   /* Otzaria's links of every line of an opened book ("מצוטט ב…" and the links of a line): the engine reads
      them from its own copy of the links and finds the lines; the window no longer receives the links */
-  BOOKENG.otzLinesJS = otzLinksFor;
   const otzKey = () => OTZ.ready && !S.otzOff ? String((OTZ.stat && OTZ.stat.t) || 1) : '';
   BOOKENG.otzLines = async function(b){
     const k = otzKey(); if (!k || !b || !b.meta) { if (b) b.otzLines = null; return; }
@@ -41,7 +39,7 @@ if (DESK) {
   };
   otzLinksFor = function(f, b, e){
     if (!OTZ.ready || !e || e.raw == null) return [];
-    const L = b.otzLines; if (!L || L.key !== otzKey()) return BOOKENG.otzLinesJS(f, b, e);
+    const L = b.otzLines; if (!L || L.key !== otzKey()) return [];
     const out = [];
     for (const x of L.by[b.E.indexOf(e)] || []) {
       if (x[0] === 't') { const src = otzFilesNamed(norm(x[1]))[0]; if (src) out.push({ id: src.id, raw: x[2], type: OTZ_TYPES[x[3]] }); }

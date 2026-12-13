@@ -4,7 +4,7 @@
    ומוצא את מבנה הספר (כותרות, כתובות, פרקים ודפים). החלון רק מצייר.
    crates/okcore/src/booktext.rs, bookparse.rs
    ===================================================================== */
-const BOOKENG = { jsText: getBookText, jsData: bookData, mem: new Map() };
+const BOOKENG = { mem: new Map() };
 if (DESK) {
   /** where the engine finds the book: a file on the disk, a book of a pack, or of an Otzaria database */
   BOOKENG.src = f => {
@@ -15,14 +15,14 @@ if (DESK) {
   };
   const failed = e => /^הקובץ לא נמצא/.test(String(e && e.message || e));
   getBookText = async function(meta){
-    const src = BOOKENG.src(meta); if (!src) return BOOKENG.jsText(meta);
+    const src = BOOKENG.src(meta); if (!src) throw new Error('הקובץ לא נמצא: ' + (meta.path || meta.name));
     const ck = meta.path + '|' + (meta.size ?? '') + '|' + (meta.mtime ?? '');
     if (BOOKENG.mem.has(ck)) return BOOKENG.mem.get(ck);
     let r;
     try { r = await DESK.call('book_text', src); }
     catch(e) {
       if (failed(e)) throw e;
-      if (meta.ext === 'pdf') return BOOKENG.jsText(meta); // a PDF the engine cannot read: PDF.js tries
+      if (meta.ext === 'pdf') { try { return await pdfToText(await meta.getFile(), meta); } catch(e2) {} } // a PDF the engine cannot read: PDF.js tries
       return `<h1>${esc(meta.name)}</h1>\nלא ניתן היה לקרוא את הקובץ: ${esc(e.message || e)}`;
     }
     if (r.bib) BIBMETA[meta.path] = r.bib;
@@ -30,10 +30,13 @@ if (DESK) {
     return r.text;
   };
   bookData = async function(meta){
-    const src = BOOKENG.src(meta); if (!src) return BOOKENG.jsData(meta);
+    const src = BOOKENG.src(meta); if (!src) throw new Error('הקובץ לא נמצא: ' + (meta.path || meta.name));
     let r;
     try { r = await DESK.call('book_open', Object.assign({ title: meta.title || '' }, src)); }
-    catch(e) { if (failed(e)) throw e; return BOOKENG.jsData(meta); }
+    catch(e) { // the engine could not open it (a PDF it cannot read…): the text as the window got it, its structure from the engine
+      if (failed(e)) throw e;
+      r = await DESK.call('book_parse', { text: await getBookText(meta), title: meta.title || '' });
+    }
     if (r.bib) BIBMETA[meta.path] = r.bib;
     return bookFromEngine(r, meta);
   };

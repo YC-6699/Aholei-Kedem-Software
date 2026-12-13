@@ -23,7 +23,8 @@ button .ic,a .ic{pointer-events:none}
 #top .sep{display:none}
 #logo{margin:0 0 0 6px;font-size:0;gap:0}
 #logo > span:not(#logoImg){display:none}
-#logo svg,#logo img{width:26px!important;height:26px!important}
+#logo svg{width:26px!important;height:26px!important}
+#logo img{height:28px!important;width:auto!important;border-radius:0!important}
 #top .tb{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:32px;height:30px;padding:0 7px;border:0;border-radius:6px;background:transparent;color:var(--topink);font-size:13px}
 #top .tb:hover{background:var(--hov)}
 #top .tb.on{background:var(--on);color:var(--topink)}
@@ -193,3 +194,9 @@ body.set-open #okSet{display:flex}
 #welcome.lb .pkbar{height:6px;margin-top:6px;border:0;border-radius:3px;font-size:0}
 #welcome.lb .pkfill{opacity:1;background:var(--accent2)}
 @media (max-width:640px){#welcome.lb .lbtiles{grid-template-columns:1fr}}
+.setabout .logo img{height:64px!important;width:auto!important;border-radius:0!important}
+.aboutmaker{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:14px;line-height:1.5}
+.aboutmaker img{height:52px;width:auto}
+.aboutcredit{font-size:13px;color:var(--muted,#777)}
+.credits{line-height:1.6;font-size:14px}
+.credits h3,.credits h4,.credits h5,.credits h6{margin:14px 0 6px}

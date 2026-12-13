@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Aholei Kedem",
+  "productName": "Eshkolot",
   "mainBinaryName": "ohalei-kedem-search",
   "version": "2.0.0",
   "identifier": "org.aholeikedem.search",
@@ -12,15 +12,16 @@
     "windows": [
       {
         "label": "main",
-        "title": "אהלי קדם",
+        "title": "אשכולות",
         "width": 1440,
         "height": 900,
         "minWidth": 900,
         "minHeight": 560,
         "center": true,
         "dragDropEnabled": false,
-        "maximized": true,
-        "decorations": false
+        "decorations": false,
+        "visible": false,
+        "backgroundColor": "#ffffff"
       }
     ],
     "security": {
@@ -36,9 +37,9 @@
     "targets": [
       "nsis"
     ],
-    "publisher": "Aholei Kedem",
-    "copyright": "Aholei Kedem",
-    "shortDescription": "Aholei Kedem - Torah library reader and Hebrew full-text search",
+    "publisher": "Aholei Kedem Institute",
+    "copyright": "Aholei Kedem Institute",
+    "shortDescription": "Eshkolot - Torah library reader and Hebrew full-text search",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -61,7 +62,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZDOEUyNEYxNTU4QUFGRjEKUldUeHI0cFY4U1NPYklnZjRLZDVIR295S29JQW52MUFLM0RoRlpQMmM0eFRILzRnbkp3by95THAK",
       "endpoints": [
-        "https://github.com/YC-6699/Aholei-Kedem-Software/releases/latest/download/latest.json"
+        "https://github.com/YC-6699/Eshkolot/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

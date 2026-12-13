@@ -1,4 +1,4 @@
-//! אהלי קדם – חיפוש בקבצים: the engine behind the desktop app.
+//! אשכולות (מבית מכון אהלי קדם): the engine behind the desktop app.
 pub mod api;
 pub mod backup;
 pub mod bookmeta;

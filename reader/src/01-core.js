@@ -585,6 +585,8 @@ async function route(){
   ST.bookId = f.id; ST.unit = +p.u || 0; ST.sel = p.k || null; ST.line = p.l != null ? +p.l : null;
   ST.mode = p.m || (f.ext === 'pdf' ? (S.pdfMode || 'pdf') : null) || S.mode[corpusOf(f)] || 'mg';
   if (ST.mode === 'pdf' && f.ext !== 'pdf') ST.mode = S.mode[corpusOf(f)] || 'mg';
+  // "source and translation" belongs to a book that has a paired book; it is never the default of other books
+  if (!p.m && (ST.mode === 'par' || ST.mode === 'syn') && !(ST.mode === 'par' && pairOf(f))) ST.mode = 'mg';
   ST.pg = p.pg != null ? +p.pg : null;
   await showBook();
 }
@@ -679,7 +681,7 @@ function renderBar(f, b, hasMG){
     <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
     ${synInfoFor(f, b, b.units[ST.unit]) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
-    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא ⇤</button>
+    <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא</button>
     <button class="bt" id="bNav" title="ניווט מהיר: ספר ← פרק ← פסוק (G)">${ICON('compass')}</button>
     <button class="bt" id="bNewWin" title="פתח בלשונית חדשה">${ICON('plus')}</button>
     <button class="bt" id="bToc" title="תוכן עניינים">תוכן</button>
@@ -691,7 +693,7 @@ function renderBar(f, b, hasMG){
   $('#selUnit').onchange = e => go(place({ u: +e.target.value, k: null }));
   $('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
   if ($('#selParsha')) $('#selParsha').onchange = e => { const p = b.parsha[+e.target.value]; if (p) go(place({ u: p.u, k: p.k })); };
-  $$('[data-mode]', bar).forEach(x => x.onclick = () => { ST.mode = x.dataset.mode; S.mode[corpusOf(f)] = ST.mode; save(); go(place()); });
+  $$('[data-mode]', bar).forEach(x => x.onclick = () => { ST.mode = x.dataset.mode; if (!['par', 'syn'].includes(ST.mode)) S.mode[corpusOf(f)] = ST.mode; save(); go(place({ m: ST.mode })); });
   if ($('#bComms')) $('#bComms').onclick = () => openCommPicker(f);
   if ($('#bAll')) $('#bAll').onclick = () => { S.sel[corpusOf(f)] = allLabels(f); save(); if (ST.mode === 'plain' || ST.mode === 'cmp') ST.mode = 'mgv'; go(place()); toast('מוצגים כל המפרשים'); };
   if ($('#bParent')) $('#bParent').onclick = () => openParentAt(f, b);

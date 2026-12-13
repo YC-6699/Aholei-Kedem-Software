@@ -1,7 +1,8 @@
 /* =====================================================================
    תפריט ההקשר: קטן ומסודר, נפתח בלחיצה ימנית וגם מעצמו כשמסמנים כמה מילים.
    שלוש העתקות: טקסט בלבד, עם מקור (בתבנית שבהגדרות ← העתקה), ועם מידע ביבליוגרפי מלא;
-   סימניה למקום; הזרחה בצבעים (נשמרת במחשב, לא בספר) ומחק.
+   סימניה למקום; הזרחה בצבעים (נשמרת במחשב, לא בספר) ומחק; תפריטי משנה (חיפוש, מילון, עוד).
+   צורת ההעתקה עצמה בקובץ 58-copy-format.js.
    ===================================================================== */
 Object.assign(ICONS, {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -65,56 +66,110 @@ function ctxBookmark(si){
   toast('נוספה סימניה'); if (typeof sideDraw === 'function') sideDraw();
 }
 
-/* ---------- the menu ---------- */
+/* ---------- the menu ----------
+   Every item is in CTX_ITEMS; what the menu shows, in what order, and which items sit in a sub-menu,
+   is a layout: S.ctxLayout (null = CTX_LAYOUT_DEF), an array of item ids, '-' (a line), 'hl' (the highlight
+   colours) or a group { g, t, ic, items: [ids] } shown as one row with a small arrow that opens its sub-menu.
+   Items in S.ctxHidden are not shown. An item that the layout does not name (a new one) goes into 'more'.
+   (The settings of the menu are in the settings, by the settings thread.) */
+const hasNikud = t => /[ְ-ׇֻּׁׂ]/.test(t || '');
+function ctxRun(fn){ return si => { const f = ST.bookId != null ? LIB.files[ST.bookId] : null; return fn(si, f); }; }
+const CTX_ITEMS = {
+  copy: { t: 'העתקה', ic: 'copy', key: 'Ctrl+C', run: si => ctxCopy(si) },
+  copysrc: { t: 'העתקה עם מקור', ic: 'copySrc', key: 'Ctrl+Alt+C', run: si => ctxCopySrc(si) },
+  copybib: { t: 'העתקה עם מידע ביבליוגרפי', ic: 'quote', run: si => ctxCopyBib(si) },
+  // the other way from the copy settings: shown only when the text has niqqud
+  copyalt: { t: () => S.copyOpt.nik ? 'העתקה בלי ניקוד' : 'העתקה עם ניקוד', ic: 'copy', when: si => hasNikud(si.text) || hasNikud(window.getSelection().toString()),
+    run: si => { const was = S.copyOpt.nik; S.copyOpt.nik = !was; try { return ctxCopy(si); } finally { S.copyOpt.nik = was; } } },
+  bm: { t: 'הוספת סימניה', ic: 'bookmark', run: si => ctxBookmark(si) },
+  note: { t: 'הערה אישית', ic: 'note', when: si => !!hlKey(si), run: ctxRun((si, f) => f && editNote(f.path, hlKey(si), si.text)) },
+  clip: { t: 'הוספה למחברת', ic: 'notebook', run: ctxRun((si, f) => addClip(selCopyText(si), { cite: selCite(si), p: f && f.path, u: ST.unit, k: si.k })) },
+  searchbook: { t: 'בספר', ic: 'find', run: si => { openSearch('family'); $('#sq').value = si.text; runSearch(); } },
+  search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; if (typeof srchRun === 'function') srchRun(); else go({ search: 1 }); } },
+  parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; if (typeof srchRun === 'function') srchRun(); else go({ search: 1 }); } },
+  conc: { t: 'קונקורדנציה', ic: 'list', when: () => { const f = ST.bookId != null ? LIB.files[ST.bookId] : null; return !!f && corpOfFile(f) === 'tanakh'; }, run: si => { openSearch('tanakh'); $('#sq').value = si.text; runSearch(); } },
+  dict: { t: 'חיפוש במילון', ic: 'dict', run: si => openDict(si.text) },
+  ja: { t: 'באותיות ערביות', ic: 'text', run: si => { showTip(document.body, `<div class="tt">באותיות ערביות</div><div dir="rtl" style="font-size:20px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif">${esc(ja2ar(si.text))}</div>`); $('#tip').style.left = '30%'; $('#tip').style.top = '120px'; } },
+  gloss: { t: 'הוספה למילון האישי', ic: 'plus', run: si => addGloss(si.text.trim().split(/\s+/)[0]) },
+  cited: { t: 'מצוטט ב…', ic: 'quote', when: si => { const p = selPlace(si); return !!(p && typeof refsFor === 'function' && refsFor(p.f, p.b, p.b.E[p.i1]).length); },
+    run: si => { const p = selPlace(si); if (p) openSources(p.f, p.b, p.b.E[p.i1]); } },
+};
+const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', '-',
+  { g: 'search', t: 'חיפוש', ic: 'search', items: ['searchbook', 'search', 'parsrch', 'conc'] },
+  { g: 'dict', t: 'מילון', ic: 'dict', items: ['dict', 'ja', 'gloss'] },
+  { g: 'more', t: 'עוד', ic: 'more', items: ['cited'] },
+  '-', 'hl'];
+// the layout in force: the saved one, cleaned, and every item it does not name (and that is not hidden) in 'more'
+function ctxLayout(){
+  const src = Array.isArray(S.ctxLayout) && S.ctxLayout.length ? S.ctxLayout : CTX_LAYOUT_DEF;
+  const hidden = new Set(Array.isArray(S.ctxHidden) ? S.ctxHidden : []);
+  const seen = new Set(), L = [];
+  for (const x of src) {
+    if (x === '-' || x === 'hl') { if (x === 'hl') { if (seen.has('hl')) continue; seen.add('hl'); } L.push(x); continue; }
+    if (typeof x === 'string') { if (CTX_ITEMS[x] && !seen.has(x)) { seen.add(x); L.push(x); } continue; }
+    if (x && x.g) { const items = (x.items || []).filter(id => CTX_ITEMS[id] && !seen.has(id) && seen.add(id)); L.push({ g: x.g, t: x.t || x.g, ic: x.ic || 'more', items }); }
+  }
+  const missing = Object.keys(CTX_ITEMS).filter(id => !seen.has(id) && !hidden.has(id));
+  if (missing.length) {
+    let more = L.find(x => x && x.g === 'more');
+    if (!more) { more = { g: 'more', t: 'עוד', ic: 'more', items: [] }; const at = L.lastIndexOf('-'); L.splice(at > 0 ? at : L.length, 0, more); }
+    more.items.push(...missing);
+  }
+  return L.map(x => typeof x === 'object' ? Object.assign({}, x, { items: x.items.filter(id => !hidden.has(id)) }) : x).filter(x => !(typeof x === 'string' && x !== '-' && x !== 'hl' && hidden.has(x)) && !(x === 'hl' && hidden.has('hl')));
+}
+function ctxClose(){ const m = $('#ctx'); if (m) m.style.display = 'none'; ctxSubClose(); }
+function ctxSubClose(){ const s = $('#ctxSub'); if (s) s.remove(); $$('#ctx [data-g].open').forEach(x => x.classList.remove('open')); }
 showCtx = function(x, y, si){
-  const m = $('#ctx'); m.className = 'ctx2'; K5.lastSi = si;
-  const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
-  const tanakh = f && corpOfFile(f) === 'tanakh';
-  const it = (a, ic, t, key) => `<button data-a="${a}">${ICON(ic)}<span>${t}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+  const m = $('#ctx'); m.className = 'ctx2'; K5.lastSi = si; ctxSubClose();
+  const ok = id => { const it = CTX_ITEMS[id]; try { return it && (!it.when || it.when(si)); } catch(e) { return false; } };
+  const lbl = it => typeof it.t === 'function' ? it.t() : it.t;
+  const row = id => { const it = CTX_ITEMS[id]; return `<button data-a="${id}">${ICON(it.ic)}<span>${esc(lbl(it))}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</button>`; };
   const cols = HL_COLORS.filter((c, i) => !S.hlHide.includes(i));
-  m.innerHTML = it('copy', 'copy', 'העתקה', 'Ctrl+C') + it('copysrc', 'copySrc', 'העתקה עם מקור', 'Ctrl+Alt+C') + it('copybib', 'quote', 'העתקה עם מידע ביבליוגרפי')
-    + '<hr>' + it('bm', 'bookmark', 'הוספת סימניה') + (hlKey(si) ? it('note', 'note', 'הערה אישית') : '') + it('clip', 'notebook', 'הוספה למחברת')
-    + '<hr>' + it('search', 'search', 'חיפוש בספרייה') + it('searchbook', 'find', 'חיפוש בספר') + it('dict', 'dict', 'מילון') + (tanakh ? it('conc', 'list', 'קונקורדנציה') : '')
-    + `<div class="ctxmore" hidden>${it('copyword', 'file', 'העתקה לוורד, עם העיצוב')}${it('parsrch', 'link', 'חיפוש מקבילות וציטוטים')}${it('gloss', 'dict', 'הוספה למילון האישי')}${it('speak', 'reading', 'הקראה')}${it('ja', 'text', 'באותיות ערביות')}</div>`
-    + it('more', 'more', 'עוד')
-    + (cols.length ? `<hr><div class="ctxhl"><span>${ICON('marker')}הזרחה</span>${cols.map(([c, n]) => `<i data-col="${c}" style="background:${c}" title="${n}"></i>`).join('')}<b data-a="erase" title="מחיקת ההזרחה">${ICON('eraser')}</b></div>` : '');
+  const parts = [];
+  for (const e of ctxLayout()) {
+    if (e === '-') { parts.push('-'); continue; }
+    if (e === 'hl') { if (cols.length) parts.push(`<div class="ctxhl"><span>${ICON('marker')}הזרחה</span>${cols.map(([c, n]) => `<i data-col="${c}" style="background:${c}" title="${n}"></i>`).join('')}<b data-a="erase" title="מחיקת ההזרחה">${ICON('eraser')}</b></div>`); continue; }
+    if (typeof e === 'object') { const items = e.items.filter(ok); if (items.length) parts.push(`<button data-g="${esc(e.g)}" aria-haspopup="true">${ICON(e.ic)}<span>${esc(e.t)}</span><i class="ctxar">${ICON('sep')}</i></button>`); continue; }
+    if (ok(e)) parts.push(row(e));
+  }
+  // lines only between items: never two together, never first or last
+  const clean = []; for (const p of parts) { if (p === '-' && (!clean.length || clean[clean.length - 1] === '-')) continue; clean.push(p); }
+  while (clean.length && clean[clean.length - 1] === '-') clean.pop();
+  m.innerHTML = clean.map(p => p === '-' ? '<hr>' : p).join('');
   m.style.display = 'flex';
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(6, Math.min(x, innerWidth - w - 6)) + 'px';
   m.style.top = Math.max(6, Math.min(y, innerHeight - h - 8)) + 'px';
+  const groups = new Map(ctxLayout().filter(e => typeof e === 'object').map(e => [e.g, e]));
+  // a sub-menu opens beside its row, on the hover (or a click), to the left where there is room
+  const openSub = btn => {
+    if (btn.classList.contains('open') && $('#ctxSub')) return;
+    ctxSubClose();
+    const g = groups.get(btn.dataset.g); if (!g) return;
+    const s = document.createElement('div'); s.id = 'ctxSub'; s.className = 'ctx2 ctxsub';
+    s.innerHTML = g.items.filter(ok).map(row).join('');
+    m.appendChild(s); btn.classList.add('open');
+    const r = btn.getBoundingClientRect(), mr = m.getBoundingClientRect(), sw = s.offsetWidth, sh = s.offsetHeight;
+    let left = mr.left - sw + 2; if (left < 6) left = Math.min(mr.right - 2, innerWidth - sw - 6);
+    s.style.left = left + 'px';
+    s.style.top = Math.max(6, Math.min(r.top - 4, innerHeight - sh - 8)) + 'px';
+  };
+  $$('[data-g]', m).forEach(b => {
+    b.addEventListener('mouseenter', () => { clearTimeout(showCtx.t); showCtx.t = setTimeout(() => openSub(b), 120); });
+    b.addEventListener('mouseleave', () => clearTimeout(showCtx.t));
+  });
+  $$(':scope > button[data-a], :scope > .ctxhl', m).forEach(b => b.addEventListener('mouseenter', () => { clearTimeout(showCtx.t); showCtx.t = setTimeout(ctxSubClose, 180); }));
   m.onclick = ev => {
-    const col = ev.target.closest('[data-col]'), btn = ev.target.closest('[data-a]');
+    const col = ev.target.closest('[data-col]'), btn = ev.target.closest('[data-a]'), grp = ev.target.closest('[data-g]');
+    if (grp) { openSub(grp); return; }
     if (!col && !btn) return;
-    const a = btn && btn.dataset.a;
-    if (a === 'more') { $('.ctxmore', m).hidden = !$('.ctxmore', m).hidden; btn.hidden = true; return; }
-    m.style.display = 'none';
+    ctxClose();
     if (col) return ctxMark(si, col.dataset.col);
-    const ff = ST.bookId != null ? LIB.files[ST.bookId] : null;
-    if (a === 'copy') ctxCopy(si);
-    else if (a === 'copysrc') ctxCopySrc(si);
-    else if (a === 'copybib') ctxCopyBib(si);
-    else if (a === 'bm') ctxBookmark(si);
-    else if (a === 'erase') ctxErase(si);
-    else if (a === 'note' && ff) editNote(ff.path, hlKey(si), si.text);
-    else if (a === 'clip') addClip(selCopyText(si), { cite: selCite(si), p: ff && ff.path, u: ST.unit, k: si.k });
-    else if (a === 'search') { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; if (typeof srchRun === 'function') srchRun(); else go({ search: 1 }); }
-    else if (a === 'searchbook' || a === 'conc') { openSearch(a === 'conc' ? 'tanakh' : 'family'); $('#sq').value = si.text; runSearch(); }
-    else if (a === 'dict') openDict(si.text);
-    else if (a === 'parsrch') { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; if (typeof srchRun === 'function') srchRun(); else go({ search: 1 }); }
-    else if (a === 'gloss') addGloss(si.text.trim().split(/\s+/)[0]);
-    else if (a === 'speak') speak(si.text);
-    else if (a === 'ja') { showTip(document.body, `<div class="tt">באותיות ערביות</div><div dir="rtl" style="font-size:20px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif">${esc(ja2ar(si.text))}</div>`); $('#tip').style.left = '30%'; $('#tip').style.top = '120px'; }
-    else if (a === 'copyword') ctxCopyWord(si);
+    const a = btn.dataset.a;
+    if (a === 'erase') return ctxErase(si);
+    const it = CTX_ITEMS[a]; if (it) it.run(si);
   };
 };
-async function ctxCopyWord(si){
-  const sel = window.getSelection(); const div = document.createElement('div'); if (sel.rangeCount) div.appendChild(sel.getRangeAt(0).cloneContents());
-  div.querySelectorAll('i.footnote,sup.footnote-marker,.vtools,.noteic').forEach(x => x.remove());
-  const cite = selCite(si);
-  const html = `<div dir="rtl" style="font-family:David,'Times New Roman';font-size:14pt">${div.innerHTML} <span style="color:#555">${esc(citeWrap(cite))}</span></div>`;
-  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([citeJoin(selCopyText(si), cite)], { type: 'text/plain' }) })]); toast('הועתק, אפשר להדביק בוורד'); }
-  catch(e) { clipWrite(citeJoin(selCopyText(si), cite), 'הועתק (כטקסט)'); }
-}
 // selecting a few words opens the menu by itself
 document.addEventListener('mouseup', ev => {
   if (ev.button !== 0 || S.selMenu === false) return;

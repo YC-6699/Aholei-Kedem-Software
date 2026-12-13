@@ -1529,6 +1529,7 @@ mod tests {
     fn a_packs_ready_index_is_searched_instead_of_indexing_its_books() {
         let tmp = tempfile::tempdir().unwrap();
         let mk = |p: &Path, version: &str, second: &str| {
+            okpack::forget(p); // Windows: a file that is open cannot be replaced
             let _ = std::fs::remove_file(p);
             let mut w = okpack::Writer::create(p, okpack::PackMeta { id: "t".into(), name: "t".into(), version: version.into(), ..Default::default() }).unwrap();
             w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default() }).unwrap();

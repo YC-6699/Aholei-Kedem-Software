@@ -16,7 +16,8 @@ const PKS = {
   jobs: new Map(),   // pack id -> { job, done, total, state }
   checking: false,
 };
-const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || '@@APP_PACKS_INDEX@@';
+// the open libraries' list (app.json → packsIndex); on the test server only what a test sets, never the real list on the internet
+const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || (DESK && DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
 // the private libraries' list: read with the user's library key (one key gives every private library it opens)
 const PKS_PRIVATE_URL = () => (DESK && DESK.store.get('privateIndex')) || '@@APP_PRIVATE_INDEX@@';
 const fmtSize = n => !n ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';

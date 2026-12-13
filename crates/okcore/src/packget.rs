@@ -31,12 +31,20 @@ pub(crate) fn agent() -> ureq::Agent {
         .timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
 }
 
+/// A public GitHub address (a repository's raw files, a release's public download, GitHub's storage): never
+/// sent a key. The public libraries live there; a user's library key (or an old pack's own key) sent along
+/// could only be refused, if it ever expires.
+fn public_github(url: &str) -> bool {
+    let host = url.split("://").nth(1).unwrap_or("").split(['/', '?', '#']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(host.as_str(), "raw.githubusercontent.com" | "github.com" | "objects.githubusercontent.com" | "release-assets.githubusercontent.com")
+}
+
 fn request(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::Response<ureq::Body>> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         bail!("כתובת לא תקינה: {url}");
     }
     let mut r = agent().get(url).header("Accept", accept).header("User-Agent", concat!("ohalei-kedem/", env!("CARGO_PKG_VERSION")));
-    if let Some(t) = token.filter(|t| !t.trim().is_empty()) {
+    if let Some(t) = token.filter(|t| !t.trim().is_empty() && !public_github(url)) {
         r = r.header("Authorization", &format!("Bearer {}", t.trim()));
     }
     let res = r.call().map_err(|e| anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})"))?;
@@ -417,6 +425,15 @@ mod tests {
         let s = wait(&j);
         assert_eq!(s["state"], "ok", "{s}");
         assert_eq!(std::fs::read(&out).unwrap(), body);
+    }
+
+    #[test]
+    fn public_github_addresses_get_no_key() {
+        assert!(public_github("https://raw.githubusercontent.com/YC-6699/Aholei-Kedem-Library/main/index.json"));
+        assert!(public_github("https://github.com/YC-6699/Aholei-Kedem-Library/releases/download/otzaria-1/otzaria.okpack"));
+        assert!(public_github("https://objects.githubusercontent.com/x?y"));
+        assert!(!public_github("https://api.github.com/repos/YC-6699/Aholei-Kedem-Books/contents/index.json"));
+        assert!(!public_github("http://127.0.0.1:8792/file"));
     }
 
     #[test]

@@ -197,6 +197,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)
+        "lib_dates" => crate::bookmeta::dates(a)?,
+        "meta_find" => crate::bookmeta::find(a)?,
         "lib_links" => {
             // with the Otzaria links folder: which of its commentaries go on which books
             let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok());

@@ -152,6 +152,33 @@ test('loading settings: only the chosen parts replace those here; reset keeps th
   await page.evaluate(() => { S.bookmarks = []; save(); });
 });
 
+test("the user's data is kept by the engine: changes reach it, a load reaches it before the reload, a lost window storage comes back", async ({ page, browser }) => {
+  await ready(page);
+  // a change is sent to the engine (only the keys that changed)
+  await page.evaluate(async () => { S.fs = 27; S.bookmarks = [{ t: 'שמורה במנוע' }]; save(); await USTORE.flush(); });
+  let eng = await page.evaluate(() => DESK.call('user_all', {}));
+  expect(JSON.parse(eng.data.fs)).toBe(27);
+  expect(JSON.parse(eng.data.bookmarks)[0].t).toBe('שמורה במנוע');
+  expect(JSON.parse(eng.data['@extra']).length).toBeGreaterThan(0);   // the library's places too
+  expect(eng.t).toBe(await page.evaluate(() => +localStorage.getItem('ohalei-kedem-t')));
+  // loading settings: the engine has them before the page loads again
+  const file = await page.evaluate(() => { const o = bkMake(new Set(['settings'])); o.reader.fs = 19; return o; });
+  await page.evaluate(o => bkOffer(o, 'בדיקה'), file);
+  await Promise.all([page.waitForEvent('load'), page.locator('#panel #bkGo').click()]);
+  await page.waitForFunction(() => typeof LIB !== 'undefined' && LIB.ready);
+  eng = await page.evaluate(() => DESK.call('user_all', {}));
+  expect(JSON.parse(eng.data.fs)).toBe(19);
+  // a window whose storage was lost: everything comes back from the engine
+  const ctx = await browser.newContext();
+  const p2 = await ctx.newPage();
+  await p2.goto(READER + '&userRestore=1');
+  await p2.waitForFunction(() => typeof LIB !== 'undefined' && LIB.ready && LIB.files.length > 0, null, { timeout: 30000 });
+  expect(await p2.evaluate(() => [S.fs, S.bookmarks[0] && S.bookmarks[0].t, !!localStorage.getItem('ok-desk-extra')])).toEqual([19, 'שמורה במנוע', true]);
+  await expect(p2.locator('#welcome h1')).toBeHidden();
+  await ctx.close();
+  await page.evaluate(async () => { S.bookmarks = []; S.fs = 22; save(); await USTORE.flush(); });
+});
+
 test('the settings are in order: no duplicates, footnotes in one switch, base texts as a sub-page of the library', async ({ page }) => {
   await ready(page);
   const r = await page.evaluate(() => {

@@ -13,7 +13,7 @@ async function updFetch(u){
   try {
     const v = await DESK.T.invoke('update_fetch');
     UPD.pending = v || null;
-    if (v && updOnClose()) toast(`גרסה ${v} של @@APP_NAME@@ ירדה, ותותקן כשתסגור את התוכנה`);
+    if (v && updOnClose()) updReadyCard(v);
     return v;
   } catch(e) { console.warn('update fetch', e); return null; }
   finally { UPD.fetching = false; }
@@ -28,4 +28,22 @@ updBanner = function(u){
 // turned off: the downloaded version is forgotten (nothing is installed on close)
 function updCloseChanged(){
   if (!updOnClose() && UPD.pending && DESK && DESK.T) { DESK.T.invoke('update_drop').catch(() => {}); UPD.pending = null; }
+}
+
+/* the version is ready: a small card (like the notice of a new version) with a button that opens the program
+   again on the new version now; "אחר כך" leaves it to be installed when the program is closed.
+   Shown once for each version, also when the check every few hours (65-checks-periodic.js) finds it again. */
+function updReadyCard(v){
+  if (UPD.readyShown === v || $('#updReady')) return;
+  UPD.readyShown = v;
+  const d = document.createElement('div'); d.id = 'updReady'; d.className = 'updcard'; d.setAttribute('role', 'status');
+  d.innerHTML = `<div class="updcard-ic">${ICON('download')}</div>
+    <div class="updcard-t"><b>גרסה ${esc(v)} ירדה</b><small>הפעילו מחדש את התוכנה כדי לעבור אליה. אחרת היא תותקן כשתסגרו את התוכנה.</small></div>
+    <button class="updcard-go" id="updRestart">הפעלה מחדש</button>
+    <button class="updcard-what" id="updReadyLater">אחר כך</button>`;
+  document.body.appendChild(d);
+  const gone = () => { d.classList.add('out'); setTimeout(() => d.remove(), 180); };
+  // the update window installs the downloaded version at once and opens the program again (its progress shows there)
+  $('#updRestart').onclick = () => { d.remove(); try { save(); } catch(e) {} openUpdatePanel(true); };
+  $('#updReadyLater').onclick = gone;
 }

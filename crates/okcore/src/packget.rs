@@ -104,6 +104,34 @@ pub fn start(a: &Value) -> Result<Value> {
     Ok(json!({ "job": id }))
 }
 
+/// Downloads a pack's ready search index and puts it to use: `{url | parts, sha256, size?, token?, id}`
+/// (the manifest's `index`). The file is checked by its sha256, unpacked into the data folder and checked
+/// again (corpus::install_pack_index); the job's state says when it is in use.
+pub fn start_index(data_dir: &Path, a: &Value) -> Result<Value> {
+    let s = |k: &str| a.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let parts: Vec<(String, u64)> = match a.get("parts").and_then(|v| v.as_array()).filter(|p| !p.is_empty()) {
+        Some(ps) => ps
+            .iter()
+            .map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0))))
+            .collect::<Result<_>>()?,
+        None => vec![(s("url").ok_or_else(|| anyhow!("חסרה כתובת"))?, a.get("size").and_then(|v| v.as_u64()).unwrap_or(0))],
+    };
+    let sha = s("sha256").ok_or_else(|| anyhow!("חסרה חתימת הקובץ (sha256)"))?.to_lowercase();
+    let id: String = s("id").unwrap_or_default().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let dir = data_dir.join("corpus-packs");
+    std::fs::create_dir_all(&dir)?;
+    let out = dir.join(format!("{}.okindex", if id.is_empty() { "pack" } else { &id }));
+    let token = s("token");
+    let total: u64 = if parts.len() > 1 { parts.iter().map(|p| p.1).sum() } else { a.get("size").and_then(|v| v.as_u64()).unwrap_or(0) };
+    let data = data_dir.to_path_buf();
+    let id = spawn(out.clone(), total, move |job| {
+        download(job, &parts, token.as_deref(), &sha, &out, true)?;
+        crate::corpus::install_pack_index(&data, &out)?;
+        Ok(())
+    })?;
+    Ok(json!({ "job": id }))
+}
+
 /// Runs a job in a background thread below normal priority; its number is returned at once.
 fn spawn(out: PathBuf, total: u64, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
     let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out, deferred: false.into() });

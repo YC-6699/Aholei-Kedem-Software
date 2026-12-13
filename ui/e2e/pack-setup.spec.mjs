@@ -205,6 +205,29 @@ test('an automatic update that fails says why: a quiet notice, and the reason be
   await page.evaluate(() => localStorage.clear());
 });
 
+test('a library comes with its ready search index: this computer does not index its books', async ({ page }) => {
+  writeManifest(lib.manifest, '1', lib.dl1);
+  const m = JSON.parse(readFileSync(lib.manifest, 'utf8'));
+  writeFileSync(lib.manifest, JSON.stringify({ ...m, index: lib.indexInfo }));
+  await fresh(page, lib.indexUrl);
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+  // the index came (in the background), and it holds the pack's books
+  await page.evaluate(() => fastSync());
+  await expect.poll(async () => page.evaluate(async () => { const st = await DESK.call('corpus_status', {}); const p = (st.packs || [])[0]; return p && p.id === 'dl' && p.total > 0 && p.covered === p.total; }), { timeout: 30_000 }).toBe(true);
+  expect(asked.map(p => basename(p))).toContain('dl-1.okindex');
+  // and the library search finds its words there
+  const r = await page.evaluate(() => DESK.call('corpus_find', { q: { mode: 'basic', terms: [{ text: 'אגסית' }], dist: 5 } }));
+  expect(r.results.map(x => x.k).join()).toContain('פאה');
+  // the next start does not download it again
+  asked.length = 0;
+  await page.evaluate(() => PKS.autoUpdate());
+  await page.waitForTimeout(1000);
+  expect(asked.map(p => basename(p))).not.toContain('dl-1.okindex');
+  await page.evaluate(() => localStorage.clear());
+});
 test('a work desk in another window does not repeat the background work (updates, the index, the update check)', async ({ page }) => {
   writeManifest(lib.manifest, '1', lib.dl1);
   await fresh(page, lib.indexUrl);

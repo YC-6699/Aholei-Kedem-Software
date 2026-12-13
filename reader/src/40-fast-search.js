@@ -16,7 +16,7 @@ function fastBooks(){
   return out;
 }
 async function fastSync(){
-  if (!DESK || !LIB.files) return;
+  if (!DESK || !LIB.files || !LIB.ready) return; // a list of books not read yet would drop every book from the index
   const books = fastBooks(); const gen = ++FAST.gen;
   // only the main window tells the engine the library's books; another window only asks how far the index is
   try { FAST.st = await DESK.call(isMainWin() ? 'corpus_sync' : 'corpus_status', isMainWin() ? { books } : {}); } catch(e) { console.warn('corpus_sync', e); return; }

@@ -182,7 +182,9 @@ function setSections(){
       ] },
       { name: 'עדכוני התוכנה', rows: app ? [
         act('בדיקת עדכונים', 'גרסה מותקנת: @@APP_VERSION@@', 'בדיקה', () => openUpdatePanel(), { pri: true }),
-        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'הודעה כשיוצאת גרסה חדשה'), { on: () => S.updAuto !== false }),
+        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'בדיקה אם יצאה גרסה חדשה'), { on: () => S.updAuto !== false, redraw: true, after: () => typeof updCloseChanged === 'function' && updCloseChanged() }),
+        ...(S.updAuto !== false ? [Object.assign(sw('updClose', 'התקנה בסגירת התוכנה', 'גרסה חדשה יורדת ברקע ומותקנת כשסוגרים את התוכנה, בלי לחיצה. כשזה כבוי מופיעה הודעה, ומעדכנים בלחיצה'),
+          { on: () => S.updClose !== false, after: () => typeof updCloseChanged === 'function' && updCloseChanged() })] : []),
       ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')] },
     ] },
   ];

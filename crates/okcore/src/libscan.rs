@@ -1,0 +1,366 @@
+//! The library's list of books, made by the engine (the reader's scanLibrary used to collect it in the window):
+//! the files of the user's folders (with the titles of text books, remembered between starts in
+//! `<data>/titles.json`) and the books of the installed packs (the catalog is kept while the packs are unchanged,
+//! so another window, or the next scan, gets it at once). The engine keeps each scan's books, and the next steps
+//! — the links between the books (`lib_links`) and their dates (`lib_dates`) — name them by number instead of
+//! sending the whole library back and forth.
+
+use crate::fsx;
+use anyhow::Result;
+use parking_lot::Mutex;
+use regex::Regex;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+
+/// one book (or file) of a scan, as the next steps need it
+pub struct Entry {
+    /// the place in the library: "root/folder/name.ext"
+    pub path: String,
+    /// the title the scan gives it (the first heading of a text file; a pack's title; else empty)
+    pub title: String,
+}
+
+struct Scans {
+    next: u64,
+    /// the last few scans (one per window, at most a few at a time)
+    list: Vec<(u64, Arc<Vec<Entry>>, u64)>,
+}
+
+fn scans() -> &'static Mutex<Scans> {
+    static S: OnceLock<Mutex<Scans>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(Scans { next: 1, list: vec![] }))
+}
+
+/// the books of a scan, by its number
+pub fn get(scan: u64) -> Option<Arc<Vec<Entry>>> {
+    scans().lock().list.iter().find(|(n, _, _)| *n == scan).map(|(_, v, _)| v.clone())
+}
+/// what a scan holds, as one number: two scans of an unchanged library have the same
+fn content(scan: u64) -> Option<u64> {
+    scans().lock().list.iter().find(|(n, _, _)| *n == scan).map(|(_, _, h)| *h)
+}
+
+fn keep(entries: Vec<Entry>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for e in &entries {
+        e.path.hash(&mut h);
+        e.title.hash(&mut h);
+    }
+    let hash = h.finish();
+    let mut s = scans().lock();
+    let n = s.next;
+    s.next += 1;
+    s.list.push((n, Arc::new(entries), hash));
+    if s.list.len() > 6 {
+        s.list.remove(0);
+    }
+    n
+}
+
+/// a category or title as a part of a library path (the reader's safeSeg)
+pub fn safe_seg(s: &str) -> String {
+    let t: String = s.chars().map(|c| if c == '/' || c == '\\' { '∕' } else { c }).collect();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.is_empty() {
+        "ללא שם".into()
+    } else {
+        t
+    }
+}
+
+fn h1() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>").unwrap())
+}
+fn tags() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r"<[^>]*>").unwrap())
+}
+/// the title of a text book: its first <h1>, as the reader's readTitle
+fn title_of_head(head: &str) -> String {
+    h1().captures(head).map(|c| tags().replace_all(&c[1], "").trim().to_string()).unwrap_or_default()
+}
+
+/// titles of text files, by "disk path|size|mtime", kept between starts
+struct Titles {
+    map: HashMap<String, String>,
+    changed: bool,
+}
+fn titles(data_dir: &Path) -> &'static Mutex<Titles> {
+    static T: OnceLock<Mutex<Titles>> = OnceLock::new();
+    T.get_or_init(|| {
+        let map = std::fs::read(data_dir.join("titles.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Mutex::new(Titles { map, changed: false })
+    })
+}
+fn save_titles(data_dir: &Path) {
+    let text = {
+        let mut t = titles(data_dir).lock();
+        if !t.changed {
+            return;
+        }
+        t.changed = false;
+        serde_json::to_vec(&t.map).unwrap_or_default()
+    };
+    // written after the lock is released
+    let p = data_dir.join("titles.json");
+    let tmp = p.with_extension("json.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, &p);
+    }
+}
+
+/// the installed packs as they are now (a changed pack changes this)
+fn pack_key(paths: &[String]) -> String {
+    paths
+        .iter()
+        .map(|p| {
+            let m = std::fs::metadata(p).ok();
+            format!("{p}|{}|{:?}", m.as_ref().map(|m| m.len()).unwrap_or(0), m.and_then(|m| m.modified().ok()))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `lib_scan {roots:[{name, kind:'dir', path} | {name, kind:'packs', packs:[{path}]}]}`: every root's files,
+/// in the order the reader collected them. Answers `{scan, roots:[{g0, rows, …}]}` (rows are short arrays,
+/// see scan_dir and pack_root; a pack root also has the catalog's `packs`, `cats` and `errors`). The n-th row
+/// of a root is book number g0 + n of this scan, for `lib_links` and `lib_dates`.
+pub fn scan(data_dir: &Path, a: &Value) -> Result<Value> {
+    let mut entries: Vec<Entry> = vec![];
+    let mut out_roots = vec![];
+    for r in a["roots"].as_array().cloned().unwrap_or_default() {
+        let name = r["name"].as_str().unwrap_or("").to_string();
+        let res = match r["kind"].as_str().unwrap_or("") {
+            "dir" => scan_dir(data_dir, &name, r["path"].as_str().unwrap_or(""), &mut entries),
+            "packs" => scan_packs(&name, r["packs"].as_array().cloned().unwrap_or_default(), &mut entries),
+            _ => Ok(json!({ "g0": entries.len(), "rows": [] })),
+        };
+        out_roots.push(res.unwrap_or_else(|e| json!({ "error": e.to_string(), "g0": 0, "rows": [] })));
+    }
+    save_titles(data_dir);
+    let n = keep(entries);
+    Ok(json!({ "scan": n, "roots": out_roots }))
+}
+
+fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) -> Result<Value> {
+    let list = fsx::walk(dir)?;
+    let list = list.as_array().cloned().unwrap_or_default();
+    let sep = if dir.contains('\\') { "\\" } else { "/" };
+    let base = dir.trim_end_matches(['\\', '/']);
+    let g0 = entries.len();
+    // [path under the folder, size, mtime, in the cloud only (1), title of a .txt file]
+    let mut rows = Vec::with_capacity(list.len());
+    let mut need: Vec<(usize, String, String)> = vec![]; // (row, disk path, key of the remembered title)
+    {
+        let t = titles(data_dir).lock();
+        for e in &list {
+            let rel = e["p"].as_str().unwrap_or("");
+            let (size, mtime, cloud) = (e["size"].as_u64().unwrap_or(0), e["mtime"].as_i64().unwrap_or(0), e["cloud"].as_bool().unwrap_or(false));
+            let mut title = Value::Null;
+            if rel.to_lowercase().ends_with(".txt") {
+                let disk = format!("{base}{sep}{}", rel.split('/').collect::<Vec<_>>().join(sep));
+                let key = format!("{disk}|{size}|{mtime}");
+                if let Some(x) = t.map.get(&key) {
+                    title = json!(x);
+                } else if cloud {
+                    title = json!(""); // not downloaded: not read now (and not remembered)
+                } else {
+                    need.push((rows.len(), disk, key));
+                }
+            }
+            entries.push(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string() });
+            rows.push(json!([rel, size, mtime, cloud as u8, title]));
+        }
+    }
+    if !need.is_empty() {
+        let heads = fsx::heads(need.iter().map(|x| x.1.clone()).collect(), 1500);
+        let mut t = titles(data_dir).lock();
+        for (k, (i, _, key)) in need.into_iter().enumerate() {
+            let title = heads.get(k).and_then(|h| h.as_str()).map(title_of_head).unwrap_or_default();
+            entries[g0 + i].title = title.clone();
+            rows[i][4] = json!(title);
+            if heads.get(k).is_some_and(|h| h.is_string()) {
+                t.map.insert(key, title);
+                t.changed = true;
+            }
+        }
+    }
+    Ok(json!({ "g0": g0, "rows": rows }))
+}
+
+/// a pack root's books, kept while the packs are unchanged: compact rows for the window, and the entries
+struct PackRoot {
+    rows: Value,
+    entries: Vec<(String, String)>,
+    packs: Value,
+    cats: Value,
+    errors: Value,
+}
+
+fn pack_root(root: &str, paths: &[String]) -> Result<Arc<PackRoot>> {
+    static C: OnceLock<Mutex<Option<(String, Arc<PackRoot>)>>> = OnceLock::new();
+    let c = C.get_or_init(|| Mutex::new(None));
+    let key = format!("{root}\n{}", pack_key(paths));
+    if let Some((k, v)) = c.lock().as_ref() {
+        if *k == key {
+            return Ok(v.clone());
+        }
+    }
+    let cat = crate::okpack::catalog(paths)?;
+    let mut used: HashSet<String> = HashSet::new();
+    let books = cat["books"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
+    let mut rows = Vec::with_capacity(books.len());
+    let mut entries = Vec::with_capacity(books.len());
+    for b in books {
+        let title = b["title"].as_str().unwrap_or("");
+        let mut p = String::from(root);
+        for seg in b["path"].as_array().into_iter().flatten() {
+            p.push('/');
+            p.push_str(&safe_seg(seg.as_str().unwrap_or("")));
+        }
+        p.push('/');
+        p.push_str(&safe_seg(title));
+        if used.contains(&p) {
+            p = format!("{p} ({})", b["id"]);
+        }
+        used.insert(p.clone());
+        let authors: Vec<&str> = b["authors"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
+        let path = format!("{p}.txt");
+        let alts = b.get("alts").filter(|a| a.as_array().is_some_and(|a| !a.is_empty())).cloned().unwrap_or(Value::Null);
+        // [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license]
+        rows.push(json!([path, title, b["lines"].as_i64().unwrap_or(0), authors.join(", "), b["pack"], b["id"], b["work"], b["hash"], b["ord"], b["path"].get(0).cloned().unwrap_or(Value::Null), alts, b["source"], b["license"]]));
+        entries.push((path, title.to_string()));
+    }
+    let v = Arc::new(PackRoot { rows: Value::Array(rows), entries, packs: cat["packs"].clone(), cats: cat["cats"].clone(), errors: cat["errors"].clone() });
+    *c.lock() = Some((key, v.clone()));
+    Ok(v)
+}
+
+fn scan_packs(root: &str, packs: Vec<Value>, entries: &mut Vec<Entry>) -> Result<Value> {
+    let paths: Vec<String> = packs.iter().filter_map(|p| p["path"].as_str().map(String::from)).collect();
+    let pr = pack_root(root, &paths)?;
+    let g0 = entries.len();
+    entries.extend(pr.entries.iter().map(|(path, title)| Entry { path: path.clone(), title: title.clone() }));
+    Ok(json!({ "g0": g0, "rows": pr.rows, "packs": pr.packs, "cats": pr.cats, "errors": pr.errors }))
+}
+
+/// the input of `lib_links` from a scan: `{scan, gs:[g…], ids:[id…]}` → files `[{id, path, title}]`
+pub fn links_files(a: &Value) -> Option<Value> {
+    let sc = get(a["scan"].as_u64()?)?;
+    let gs = a["gs"].as_array()?;
+    let ids = a["ids"].as_array()?;
+    let files: Vec<Value> = gs
+        .iter()
+        .zip(ids)
+        .filter_map(|(g, id)| {
+            let e = sc.get(g.as_u64()? as usize)?;
+            Some(json!({ "id": id, "path": e.path, "title": e.title }))
+        })
+        .collect();
+    Some(json!(files))
+}
+
+/// the input of `lib_dates` from a scan: `{scan, rows:[[g, label, title, commRoot, target title|null]…]}`
+/// → files `[{label, name, title, dirs, commRoot, target}]`
+pub fn dates_files(a: &Value) -> Option<Value> {
+    let sc = get(a["scan"].as_u64()?)?;
+    let rows = a["rows"].as_array()?;
+    let files: Vec<Value> = rows
+        .iter()
+        .filter_map(|r| {
+            let e = sc.get(r[0].as_u64()? as usize)?;
+            let mut parts: Vec<&str> = e.path.split('/').collect();
+            let file = parts.pop().unwrap_or("");
+            let name = match file.rfind('.') {
+                Some(i) if i + 1 < file.len() => &file[..i],
+                _ => file,
+            };
+            Some(json!({ "label": r[1], "name": name, "title": r[2], "dirs": parts, "commRoot": r[3], "target": r[4] }))
+        })
+        .collect();
+    Some(json!(files))
+}
+
+/// the answer of `lib_links` / `lib_dates` for the same books is kept (a rescan of an unchanged library,
+/// another window): the last few answers, by a hash of what was asked. A request by book numbers is hashed
+/// by its scan's content and its own short list, without building the whole input first.
+pub fn memo(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -> Value, f: impl FnOnce(&Value) -> Result<Value>) -> Result<Value> {
+    use std::hash::{Hash, Hasher};
+    static M: OnceLock<Mutex<Vec<(u64, Arc<Value>)>>> = OnceLock::new();
+    let m = M.get_or_init(|| Mutex::new(vec![]));
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    kind.hash(&mut h);
+    extra.map(|x| x.to_string()).hash(&mut h);
+    let mut input = Some(input);
+    let by_num = a["scan"].as_u64().and_then(content);
+    let built = match by_num {
+        Some(c) => {
+            c.hash(&mut h);
+            for k in ["gs", "ids", "rows"] {
+                a.get(k).map(|v| v.to_string()).hash(&mut h);
+            }
+            None
+        }
+        None => {
+            let v = (input.take().expect("input"))();
+            v.to_string().hash(&mut h);
+            Some(v)
+        }
+    };
+    let key = h.finish();
+    if let Some((_, v)) = m.lock().iter().find(|(k, _)| *k == key) {
+        return Ok((**v).clone());
+    }
+    let input = match built {
+        Some(v) => v,
+        None => (input.take().expect("input"))(),
+    };
+    let v = f(&input)?;
+    let mut l = m.lock();
+    l.push((key, Arc::new(v.clone())));
+    if l.len() > 8 {
+        l.remove(0);
+    }
+    Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_and_paths_like_the_reader() {
+        assert_eq!(safe_seg("  a/b \\ c  "), "a∕b ∕ c");
+        assert_eq!(safe_seg("   "), "ללא שם");
+        assert_eq!(title_of_head("x<H1 class=\"t\">ספר <b>טוב</b> </h1>y"), "ספר טוב");
+        assert_eq!(title_of_head("בלי כותרת"), "");
+        let base = std::env::temp_dir().join(format!("ok-libscan-{}", std::process::id()));
+        let lib = base.join("lib");
+        std::fs::create_dir_all(lib.join("תנך")).unwrap();
+        std::fs::create_dir_all(lib.join(".git")).unwrap();
+        std::fs::write(lib.join("תנך").join("בראשית.txt"), "<h1>ספר בראשית</h1>\nא").unwrap();
+        std::fs::write(lib.join("הערות.docx"), "x").unwrap();
+        std::fs::write(lib.join(".git").join("x.txt"), "x").unwrap();
+        let data = base.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let r = scan(&data, &json!({ "roots": [{ "name": "שלי", "kind": "dir", "path": lib.to_string_lossy() }] })).unwrap();
+        let rows = r["roots"][0]["rows"].as_array().unwrap();
+        let mut got: Vec<(String, Value)> = rows.iter().map(|e| (e[0].as_str().unwrap().to_string(), e[4].clone())).collect();
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(got, vec![("הערות.docx".to_string(), Value::Null), ("תנך/בראשית.txt".to_string(), json!("ספר בראשית"))]);
+        // the title is remembered between starts
+        assert!(std::fs::read_to_string(data.join("titles.json")).unwrap().contains("ספר בראשית"));
+        // the next steps get the books by number
+        let n = r["scan"].as_u64().unwrap();
+        let g = r["roots"][0]["g0"].as_u64().unwrap() + rows.iter().position(|e| e[0] == "תנך/בראשית.txt").unwrap() as u64;
+        let f = links_files(&json!({ "scan": n, "gs": [g], "ids": [7] })).unwrap();
+        assert_eq!(f, json!([{ "id": 7, "path": "שלי/תנך/בראשית.txt", "title": "ספר בראשית" }]));
+        let d = dates_files(&json!({ "scan": n, "rows": [[g, "רשי", "ספר בראשית", -1, null]] })).unwrap();
+        assert_eq!(d, json!([{ "label": "רשי", "name": "בראשית", "title": "ספר בראשית", "dirs": ["שלי", "תנך"], "commRoot": -1, "target": null }]));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

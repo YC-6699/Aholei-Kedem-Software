@@ -43,6 +43,7 @@ if (DESK) {
 }
 /** the engine's answer as the reader's book */
 function bookFromEngine(r, meta){
+  refsAdd(r.refs);
   const b = { id: meta.id, meta, E: r.E, units: r.units, depth: r.depth, ud: r.ud, addrLevels: r.addrLevels, dom: r.dom, kind0: r.kind0, size: r.size, rawToIdx: null, mapCache: new Map(), parsha: null };
   b.unitOfVal = new Map(); b.units.forEach((u, i) => { if (u.val != null && !b.unitOfVal.has(String(u.val))) b.unitOfVal.set(String(u.val), i); });
   return b;

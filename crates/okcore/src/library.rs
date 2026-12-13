@@ -354,8 +354,8 @@ struct Known {
     short_map: HashMap<String, Vec<(usize, bool)>>,
     paths: Vec<String>,
 }
-fn known() -> &'static parking_lot::RwLock<Option<Known>> {
-    static K: OnceLock<parking_lot::RwLock<Option<Known>>> = OnceLock::new();
+fn known() -> &'static parking_lot::RwLock<Option<std::sync::Arc<Known>>> {
+    static K: OnceLock<parking_lot::RwLock<Option<std::sync::Arc<Known>>>> = OnceLock::new();
     K.get_or_init(|| parking_lot::RwLock::new(None))
 }
 static KNOWN_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -366,8 +366,34 @@ fn remember(fs: &[F], key_map: &HashMap<String, usize>, short_map: &HashMap<Stri
         short_map: short_map.iter().map(|(k, v)| (k.clone(), v.iter().map(|s| (s.id, s.coll.is_empty())).collect())).collect(),
         paths: fs.iter().map(|f| f.path.clone()).collect(),
     };
-    *known().write() = Some(k);
+    *known().write() = Some(std::sync::Arc::new(k));
     KNOWN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+// lib_links keeps its answers for a library it has seen (libscan::memo): the names that went with each answer
+// are kept beside it, so that an answer given again from there brings back its own names, not the last library's
+fn kept() -> &'static parking_lot::Mutex<Vec<(u64, std::sync::Arc<Known>)>> {
+    static K: OnceLock<parking_lot::Mutex<Vec<(u64, std::sync::Arc<Known>)>>> = OnceLock::new();
+    K.get_or_init(|| parking_lot::Mutex::new(vec![]))
+}
+/// The names lib_links just found go with its answer `key`.
+pub fn keep_known(key: u64) {
+    let Some(k) = known().read().clone() else { return };
+    let mut l = kept().lock();
+    l.retain(|(x, _)| *x != key);
+    l.push((key, k));
+    if l.len() > 8 {
+        l.remove(0);
+    }
+}
+/// lib_links answered `key` from what it kept: its names are the library's names again.
+pub fn recall_known(key: u64) {
+    let Some(k) = kept().lock().iter().find(|(x, _)| *x == key).map(|(_, k)| k.clone()) else { return };
+    let mut g = known().write();
+    if !g.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &k)) {
+        *g = Some(k);
+        KNOWN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// Changes every time the library's names change (a new lib_links).

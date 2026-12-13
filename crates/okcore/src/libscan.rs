@@ -289,6 +289,11 @@ pub fn dates_files(a: &Value) -> Option<Value> {
 /// another window): the last few answers, by a hash of what was asked. A request by book numbers is hashed
 /// by its scan's content and its own short list, without building the whole input first.
 pub fn memo(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -> Value, f: impl FnOnce(&Value) -> Result<Value>) -> Result<Value> {
+    memo_k(kind, a, extra, input, f).map(|(v, _, _)| v)
+}
+
+/// The same, with the answer's key and whether it was kept from before.
+pub fn memo_k(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -> Value, f: impl FnOnce(&Value) -> Result<Value>) -> Result<(Value, u64, bool)> {
     use std::hash::{Hash, Hasher};
     static M: OnceLock<Mutex<Vec<(u64, Arc<Value>)>>> = OnceLock::new();
     let m = M.get_or_init(|| Mutex::new(vec![]));
@@ -313,7 +318,7 @@ pub fn memo(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -
     };
     let key = h.finish();
     if let Some((_, v)) = m.lock().iter().find(|(k, _)| *k == key) {
-        return Ok((**v).clone());
+        return Ok(((**v).clone(), key, true));
     }
     let input = match built {
         Some(v) => v,
@@ -325,7 +330,7 @@ pub fn memo(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -
     if l.len() > 8 {
         l.remove(0);
     }
-    Ok(v)
+    Ok((v, key, false))
 }
 
 #[cfg(test)]

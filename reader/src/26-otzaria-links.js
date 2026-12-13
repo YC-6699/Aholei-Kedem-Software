@@ -5,7 +5,6 @@ const OTZ = { ready: false, pairs: [], bySrc: new Map(), byTgt: new Map(), stat:
 const OTZ_TYPES = ['commentary', 'targum', 'source', 'footnotes', 'reference', 'other'];
 const OTZ_TYPE_HE = { commentary: 'פירוש', targum: 'תרגום', source: 'מקור', footnotes: 'הערות', reference: 'הפניה', other: 'קישור' };
 const otzBase = s => String(s || '').split(/[\\/]/).pop().replace(/\.(txt|docx?|pdf|json)$/i, '').replace(/_links$/, '').trim();
-function otzTypeCode(t){ const i = OTZ_TYPES.indexOf(String(t || '').toLowerCase()); return i < 0 ? 5 : i; }
 function otzIndexPairs(){
   OTZ.bySrc = new Map(); OTZ.byTgt = new Map();
   for (const p of OTZ.pairs) {
@@ -15,54 +14,16 @@ function otzIndexPairs(){
   }
   OTZ.ready = OTZ.pairs.length > 0; OTZ.valid.clear();
 }
-async function otzLoadSaved(){
-  try { const d = await IDB.get('otzLinks'); if (d && d.pairs) { OTZ.pairs = d.pairs; OTZ.stat = d.stat; otzIndexPairs(); } } catch(e) { console.warn('otz', e); }
-}
-async function otzBuildFromFiles(list){ // list: [{name, text()}]
-  const files = list.filter(x => /_links\.json$/i.test(x.name));
-  if (!files.length) { toast('לא נמצאו קובצי ‎_links.json בתיקייה שנבחרה'); return false; }
-  const pairs = new Map(); let n = 0, links = 0;
-  for (const fl of files) {
-    let arr; try { arr = JSON.parse(await fl.text()); } catch(e) { continue; }
-    const src = otzBase(fl.name);
-    if (Array.isArray(arr)) for (const L of arr) {
-      const tgt = otzBase(L.path_2); if (!tgt || !(L.line_index_1 > 0) || !(L.line_index_2 > 0)) continue;
-      const k = src + '\u0001' + tgt; let p = pairs.get(k);
-      if (!p) { p = { src, tgt, l1: [], l2: [], ty: [], he: [] }; pairs.set(k, p); }
-      p.l1.push(L.line_index_1); p.l2.push(L.line_index_2); p.ty.push(otzTypeCode(L['Conection Type'] || L['Connection Type'] || L.type)); p.he.push(String(L.heRef_2 || '')); links++;
-    }
-    if (++n % 10 === 0) { setProg(100 * n / files.length); $('#otzStat') && ($('#otzStat').textContent = `נקראו ${n}/${files.length} קבצים · ${links.toLocaleString()} קישורים`); await sleep(0); }
-  }
-  setProg(0);
-  OTZ.pairs = [...pairs.values()].map(p => ({ src: p.src, tgt: p.tgt, l1: Int32Array.from(p.l1), l2: Int32Array.from(p.l2), ty: Uint8Array.from(p.ty), he: p.he }));
-  OTZ.stat = { files: files.length, links, t: Date.now() };
-  otzIndexPairs();
-  try { await IDB.set('otzLinks', { pairs: OTZ.pairs, stat: OTZ.stat }); } catch(e) { console.warn('otz save', e); }
-  otzApply();
-  return true;
-}
+let otzLoadSaved; // set in 33-desktop.js
+let otzBuildFromFiles; // set in 33-desktop.js
 async function otzFilesFromHandle(dir){
   // accept the links folder itself, or the Otzaria folder above it
   for (const name of ['links', 'otzaria_latest']) { try { const sub = await dir.getDirectoryHandle(name); if (name === 'links') return otzFilesFromHandle0(sub); dir = sub; const l = await dir.getDirectoryHandle('links'); return otzFilesFromHandle0(l); } catch(e) {} }
   return otzFilesFromHandle0(dir);
 }
-async function otzFilesFromHandle0(dir){ const out = []; for await (const [name, h] of dir.entries()) if (h.kind === 'file' && /_links\.json$/i.test(name)) out.push({ name, text: async () => (await h.getFile()).text() }); return out; }
-async function otzPick(){
-  if (window.showDirectoryPicker) {
-    let dir; try { dir = await window.showDirectoryPicker({ id: 'otzlinks', mode: 'read' }); } catch(e) { return; }
-    await IDB.set('otzDir', dir);
-    await otzBuildFromFiles(await otzFilesFromHandle(dir)); openOtzPanel();
-  } else {
-    const inp = document.createElement('input'); inp.type = 'file'; inp.webkitdirectory = true; inp.multiple = true;
-    inp.onchange = async () => { await otzBuildFromFiles([...inp.files].map(f => ({ name: f.name, text: () => f.text() }))); openOtzPanel(); };
-    inp.click();
-  }
-}
-async function otzRefresh(){
-  const dir = await IDB.get('otzDir'); if (!dir) return otzPick();
-  try { if ((await dir.queryPermission({ mode: 'read' })) !== 'granted' && (await dir.requestPermission({ mode: 'read' })) !== 'granted') { toast('לא ניתנה הרשאה'); return; } } catch(e) { return otzPick(); }
-  await otzBuildFromFiles(await otzFilesFromHandle(dir)); openOtzPanel();
-}
+let otzFilesFromHandle0; // set in 33-desktop.js
+let otzPick; // set in 33-desktop.js
+let otzRefresh; // set in 33-desktop.js
 
 /* --- matching Otzaria book names to library files --- */
 function otzFilesNamed(nm){

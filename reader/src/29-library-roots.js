@@ -12,31 +12,12 @@ const FIXED = [
 const INBOX_DIR = 'קבצים חדשים';
 const FX = { handles: {}, dirs: [], inbox: null, inboxSig: null, timer: null };
 const JUNK = /^(~\$|~WRL|\.)|\.tmp$|^install-log\.txt$|^desktop\.ini$/i;
-// ---- where the choices are kept (in a browser: IndexedDB handles; the desktop program replaces these with plain paths)
-async function fxLoad(){
-  const saved = (await IDB.get('fixed')) || {};
-  FX.dirs = ((await IDB.get('roots')) || []).filter(h => h && h.kind === 'directory');
-  FX.handles = {};
-  for (const k in saved) {
-    if (FIXED.some(s => s.key === k)) FX.handles[k] = saved[k];
-    else if (saved[k] && saved[k].kind === 'directory' && !FX.dirs.some(h => h.name === saved[k].name)) FX.dirs.push(saved[k]); // folders an older version kept under fixed names
-  }
-  return FX.handles;
-}
-async function fxSave(){ await IDB.set('fixed', FX.handles); await IDB.set('roots', FX.dirs); }
-async function fxPerm(h, ask){
-  try { if ((await h.queryPermission({ mode: 'read' })) === 'granted') return true; if (!ask) return false; return (await h.requestPermission({ mode: 'read' })) === 'granted'; } catch(e) { return false; }
-}
-async function fxPickDir(){
-  try { return await window.showDirectoryPicker({ id: 'ohalei-kedem', mode: 'read', startIn: 'documents' }); }
-  catch(e) { if (e.name !== 'AbortError') toast('הדפדפן לא איפשר את הבחירה: ' + e.message, 6000); return null; }
-}
-async function fxPickFixed(s){
-  try {
-    if (s.kind === 'file') { const [h] = await window.showOpenFilePicker({ id: 'ok-' + s.key, startIn: 'desktop', types: [{ description: 'מאגר ספרים של אוצריא', accept: { 'application/octet-stream': ['.db'] } }] }); return h; }
-    return await window.showDirectoryPicker({ id: 'ok-' + s.key, mode: 'read' });
-  } catch(e) { if (e.name !== 'AbortError') toast('הדפדפן לא איפשר את הבחירה: ' + e.message, 6000); return null; }
-}
+// ---- where the choices are kept: plain paths, kept by the desktop program (33-desktop.js)
+let fxLoad; // set in 33-desktop.js
+let fxSave; // set in 33-desktop.js
+let fxPerm; // set in 33-desktop.js
+let fxPickDir; // set in 33-desktop.js
+let fxPickFixed; // set in 33-desktop.js
 const fxWhere = h => (h && h.path) || (h && h.name) || '';
 // ---- the user's folders
 async function fxAddDir(){
@@ -66,7 +47,7 @@ async function fxRoots(){
   return roots;
 }
 function fxPlaces(){ return FX.dirs.concat(FIXED.map(s => FX.handles[s.key]).filter(Boolean)); }
-function fxOpened(){} // the desktop program adds its own steps here
+let fxOpened; // set in 33-desktop.js
 async function fxStart(){
   await fxLoad();
   const places = fxPlaces();
@@ -107,7 +88,7 @@ function fxSetup(){
   $('#fxGo').onclick = async () => { CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
   fxSetupExtras();
 }
-function fxSetupExtras(){} // the desktop program adds its own buttons here
+let fxSetupExtras; // set in 33-desktop.js
 async function fxPick(s){
   const h = await fxPickFixed(s); if (!h) return;
   if (s.kind === 'file') { try { toast('בודק את המאגר…'); await otzdbOpen(dbRootName(h.name), await h.getFile()); } catch(e) { toast('לא ניתן לפתוח את המאגר: ' + (e.message || e), 7000); return; } }

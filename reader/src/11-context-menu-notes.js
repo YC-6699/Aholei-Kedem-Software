@@ -14,40 +14,7 @@ document.addEventListener('contextmenu', ev => {
   const si = selInfo(); if (!si || !ev.target.closest('#view')) return;
   ev.preventDefault(); showCtx(ev.clientX, ev.clientY, si);
 });
-function showCtx(x, y, si){
-  const m = $('#ctx'); const short = si.text.length > 25 ? si.text.slice(0, 25) + '…' : si.text;
-  m.innerHTML = `<div class="ctxh">"${esc(short)}"</div>
-   <a data-a="copy">העתק</a><a data-a="copyref">העתק עם מקור</a><a data-a="copyword">העתק לוורד (עם עיצוב)</a><a data-a="copybib">העתק עם ציטוט ביבליוגרפי</a><a data-a="bibonly">העתק ציטוט בלבד</a><a data-a="bibedit">פרטי המהדורה…</a><hr>
-   <a data-a="hlall">הדגש את כל המופעים</a><a data-a="search">חיפוש בכל הספרייה</a><a data-a="searchbook">חיפוש בספר הזה ובמפרשיו</a><a data-a="conc">קונקורדנציה (בתנ״ך)</a><a data-a="dict">מילון</a><hr>
-   <a data-a="clip">הוספה למחברת המחקר</a><a data-a="parsrch">חיפוש מקבילות וציטוטים</a><a data-a="ja">ع הצגה באותיות ערביות</a><a data-a="gloss">הוספה למילון האישי</a><a data-a="speak">הקראה</a><hr>
-   ${si.k ? `<div class="ctxcolors">צבע הדגשה: ${['#fff176','#a5d6a7','#90caf9','#f48fb1','#ffcc80'].map(c => `<span data-col="${c}" style="background:${c}"></span>`).join('')}</div><a data-a="note">הערה אישית לפסוק</a>` : ''}`;
-  m.style.display = 'block';
-  m.style.left = Math.min(x, window.innerWidth - 240) + 'px'; m.style.top = Math.min(y, window.innerHeight - m.offsetHeight - 10) + 'px';
-  m.onclick = async ev => {
-    const a = ev.target.dataset.a, col = ev.target.dataset.col; if (!a && !col) return;
-    m.style.display = 'none';
-    const f = ST.bookId != null ? LIB.files[ST.bookId] : null; const b = f && CACHE.get(f.id);
-    const refTxt = () => { if (!f || !b) return ''; let idx = si.i != null ? si.i : (si.k ? b.E.findIndex(x => !x.h && lineKey(b, x) === si.k) : b.units[ST.unit].start); if (idx < 0) idx = b.units[ST.unit].start; const box = si.cid != null ? LIB.files[si.cid] : null; return `(${box ? box.label + ' על ' : ''}${citeOf(f, b, idx)})`; };
-    const bibTxt = () => { if (!f || !b) return ''; let idx = si.i != null ? si.i : (si.k ? b.E.findIndex(x => !x.h && lineKey(b, x) === si.k) : b.units[ST.unit].start); if (idx < 0) idx = b.units[ST.unit].start; const box = si.cid != null ? LIB.files[si.cid] : null; if (box) { const c = CACHE.get(box.id); let ci = 0; if (c && si.k) { const mm = (mapOnto(c, b).get(b.units[ST.unit].val) || []).find(x => x.key === si.k); if (mm) ci = mm.idx[0]; } return c ? bibString(box, locusOf(box, c, ci)) : bibString(box, ''); } return bibString(f, locusOf(f, b, idx)); };
-    if (a === 'copybib') { navigator.clipboard.writeText(`"${si.text}" (${bibTxt()})`).then(() => toast('הועתק עם ציטוט ביבליוגרפי')); return; }
-    if (a === 'bibonly') { navigator.clipboard.writeText(bibTxt()).then(() => toast('הציטוט הועתק')); return; }
-    if (a === 'bibedit') { const box = si.cid != null ? LIB.files[si.cid] : f; if (box) openBiblio(box); return; }
-    if (a === 'gloss') { addGloss(si.text.trim().split(/\s+/)[0]); return; }
-    if (a === 'speak') { speak(si.text); return; }
-    if (a === 'copy') navigator.clipboard.writeText(si.text).then(() => toast('הועתק'));
-    else if (a === 'copyref') navigator.clipboard.writeText(si.text + ' ' + refTxt()).then(() => toast('הועתק עם מקור'));
-    else if (a === 'copyword') { const sel = window.getSelection(); const div = document.createElement('div'); if (sel.rangeCount) div.appendChild(sel.getRangeAt(0).cloneContents()); div.querySelectorAll('i.footnote,sup.footnote-marker,.vtools').forEach(x => x.remove()); const html = `<div dir="rtl" style="font-family:David,'Times New Roman';font-size:14pt">${div.innerHTML} <span style="color:#555">${esc(refTxt())}</span></div>`; try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([si.text + ' ' + refTxt()], { type: 'text/plain' }) })]); toast('הועתק – אפשר להדביק בוורד'); } catch(e) { navigator.clipboard.writeText(si.text + ' ' + refTxt()); toast('הועתק (כטקסט)'); } }
-    else if (a === 'hlall') { ST.hl = { text: si.text, opts: { ignoreMarks: true }, path: f && f.path }; rerender(); }
-    else if (a === 'search') { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; go({ search: 1 }); }
-    else if (a === 'searchbook' || a === 'conc') { openSearch(a === 'conc' ? 'tanakh' : 'family'); $('#sq').value = si.text; runSearch(); }
-    else if (a === 'dict') openDict(si.text);
-    else if (a === 'clip') { const r = refTxt().replace(/^\(|\)$/g, ''); addClip(si.text, { cite: r, p: f && f.path, u: ST.unit, k: si.k }); }
-    else if (a === 'parsrch') { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; go({ search: 1 }); }
-    else if (a === 'ja') { showTip(document.body, `<div class="tt">באותיות ערביות</div><div dir="rtl" style="font-size:20px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif">${esc(ja2ar(si.text))}</div>`); $('#tip').style.left = '30%'; $('#tip').style.top = '120px'; }
-    else if (col && f && si.k) { addUserMark(f.path, si.k, { text: si.text, color: col }); rerender(); }
-    else if (a === 'note' && f && si.k) editNote(f.path, si.k, si.text);
-  };
-}
+let showCtx; // set in 56-context.js
 document.addEventListener('mousedown', ev => { if (!ev.target.closest('#ctx')) $('#ctx').style.display = 'none'; });
 function userMarks(path, k){ return ((S.notes || {})[path] || {})[k] || []; }
 function addUserMark(path, k, m){ S.notes = S.notes || {}; S.notes[path] = S.notes[path] || {}; (S.notes[path][k] = S.notes[path][k] || []).push(Object.assign({ t: Date.now() }, m)); save(); }

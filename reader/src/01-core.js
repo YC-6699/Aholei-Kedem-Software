@@ -60,7 +60,6 @@ function heb(n){
   for (const [v, c] of T) while (x >= v) { if (x === 15) { s += 'טו'; x = 0; break; } if (x === 16) { s += 'טז'; x = 0; break; } s += c; x -= v; }
   return s.length === 1 ? s + '׳' : s.slice(0, -1) + '״' + s.slice(-1);
 }
-function dafLabel(v){ return heb(Math.floor(v / 2)) + (v % 2 ? ':' : '.'); }
 const stripTags = s => String(s).replace(/<[^>]*>/g, '');
 const NIKUD_RE = /[ְ-ׇּֿׁׂׅׄ]/g;
 const TEAMIM_RE = /[\u0591-\u05AF\u05BD\u05C0\u05C6]/g;
@@ -100,7 +99,6 @@ function parseHeading(text){
   m = t2.match(/^(\d{1,4})(?:\s*[-–]\s*(\d+))?$/); if (m) return {kind:'num', val: +m[1], end: m[2] && +m[2] > +m[1] ? +m[2] : +m[1]};
   return {kind:'other', val: null};
 }
-function unitLabel(kind, v){ return v == null ? '' : kind === 'daf' ? dafLabel(v) : kind === 'name' ? String(v) : heb(v); }
 const ORD1 = {'ראשון':1,'ראשונה':1,'שני':2,'שנייה':2,'שניה':2,'שלישי':3,'שלישית':3,'שלשי':3,'רביעי':4,'רביעית':4,'חמישי':5,'חמשי':5,'חמישית':5,'שישי':6,'ששי':6,'שישית':6,'שביעי':7,'שביעית':7,'שמיני':8,'שמינית':8,'תשיעי':9,'תשיעית':9,'עשירי':10,'עשירית':10};
 const UNITW = {'אחד':1,'אחת':1,'שנים':2,'שתים':2,'שני':2,'שתי':2,'שלשה':3,'שלושה':3,'שלש':3,'שלוש':3,'ארבעה':4,'ארבע':4,'חמשה':5,'חמישה':5,'חמש':5,'ששה':6,'שישה':6,'שש':6,'שבעה':7,'שבע':7,'שמונה':8,'תשעה':9,'תשע':9};
 const TENW = {'עשרים':20,'שלשים':30,'שלושים':30,'ארבעים':40,'חמשים':50,'חמישים':50};
@@ -261,7 +259,7 @@ function rawToEntry(b, raw){ let best = 0; for (let i = 0; i < b.E.length; i++) 
 /* map commentary c onto base b: Map(unitVal -> [{key,label,idx:[]}]) */
 /** which lines of a commentary, translation or edition belong to which place of its base text: the engine
     works it out (bookmap.rs; 48-map-engine.js). mapOnto gives the answer the engine already gave, mapOntoReady asks for it */
-async function mapOntoReady(c, b){ return mapOnto(c, b); }
+let mapOntoReady; // set in 48-map-engine.js
 function mapOnto(c, b){ return new Map(); }
 
 /* ---------------- HTML rendering of a line ---------------- */
@@ -375,34 +373,7 @@ function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign
 
 /* ---------------- views ---------------- */
 function setProg(p){ $('#prog').style.width = p ? p + '%' : '0'; }
-function renderHome(msg){
-  markTree(); setTimeout(syncTab, 0);
-  const recent = (S.history || []).slice(0, 12);
-  $('#view').innerHTML = `<div id="welcome">
-    <div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('84px')}<div><h1>@@APP_NAME@@</h1>
-    <div style="color:var(--muted)">ספריית המקורות שלך — אופליין, עם מקראות גדולות וקישורים בין הספרים</div>
-    <div style="margin-top:4px"><a href="${SITE}" target="_blank">@@APP_SITE_SHORT@@</a> · <a href="#guide=1">מדריך לתוכנה</a> · <a href="#search=1">חיפוש בכל הספרייה</a></div></div></div><br>
-    ${msg ? `<div class="notice">${esc(msg)}</div>` : ''}
-    ${LIB.ready ? `<div class="notice"><b>${LIB.files.filter(f=>f.supported).length.toLocaleString()}</b> ספרים בספרייה, מתוכם <b>${LIB.files.filter(f=>f.role==='comm'||f.role==='trans').length.toLocaleString()}</b> פירושים ותרגומים ו־<b>${LIB.files.filter(f=>f.role==='version').length.toLocaleString()}</b> נוסחים מקבילים שקושרו אוטומטית.</div>` : ''}
-    ${LIB.ready ? homeTilesHtml() : ''}
-    <h3>התחלה מהירה</h3>
-    <div class="row">${['בראשית א','שמות כ','תהלים כג','משנה ברכות א','משנה ביצה א','בבלי ביצה ב.'].map(r=>`<button class="pbtn" data-go="${r}">${r}</button>`).join('')}</div>
-    ${S.lastPlace && LIB.byPath.get(S.lastPlace.p) ? `<div class="row"><button class="big" id="hCont">▶ המשך מהמקום שבו הפסקתי: ${esc(LIB.byPath.get(S.lastPlace.p).title)}</button> <button class="big sec" id="hAdd">הוספת ספרים</button> <button class="big sec" id="hNav">ניווט מהיר</button></div>` : ''}
-    ${recent.length ? `<h3>נקראו לאחרונה</h3>${recent.map((h,i)=>`<div class="res" data-hist="${i}"><span class="rt">${esc(h.title)}</span> ${esc(h.label||'')}</div>`).join('')}` : ''}
-    <h3>טיפים</h3>
-    <ul>
-      <li>הקלידו מקום בתיבה שלמעלה (למשל <b>בראשית יב ג</b>) ולחצו Enter.</li>
-      <li>במקראות גדולות: לחיצה על פסוק מסמנת אותו בכל המפרשים; הכפתור <b>כל המפרשים</b> מציג בלחיצה אחת את כל הפירושים לפסוק.</li>
-      <li>חיצים ← → מעבירים פרק, ↑ ↓ מעבירים פסוק. <b>/</b> קופץ לתיבת המעבר.</li>
-      <li><b>השוואה</b> מציגה שני נוסחים (או שני מפרשים) זה מול זה, וההבדלים מסומנים בצבע.</li>
-      <li>אחרי בניית אינדקס (ספרייה) החיפוש מהיר, וליד כל פסוק מופיע <b>מצוטט ב…</b>.</li>
-      <li>גם קובצי Word ‏(docx) ו־PDF עם טקסט מוצגים בספרייה.</li>
-      <li>להוספת חיבורים: שימו קובצי txt בפורמט אוצריא (או Word / PDF) בתוך תיקיית הספרייה ולחצו <b>ספרייה ← סריקה מחדש</b>. ספר ששמו "X על Y" או שנמצא בתיקיית "מפרשי…" יתחבר אוטומטית לספר Y.</li>
-    </ul></div>`;
-  $$('[data-go]').forEach(b => b.onclick = () => gotoRef(b.dataset.go));
-  $$('[data-hist]').forEach(d => d.onclick = () => { const h = S.history[+d.dataset.hist]; go(h.params); });
-  if ($('#hCont')) { $('#hCont').onclick = () => go(S.lastPlace); $('#hAdd').onclick = () => openAddBooks(); $('#hNav').onclick = openNavigator; }
-}
+let renderHome; // set in 34-clean-look.js
 
 async function showBook(){
   const token = ++ST.loadingToken;
@@ -625,13 +596,7 @@ function selectKey(k, user, scrollBase){
   if (user) history.replaceState(null, '', '#' + Object.entries(place({ k })).filter(([a, v]) => v != null && v !== '').map(([a, v]) => a + '=' + encodeURIComponent(v)).join('&'));
 }
 function scrollToHit(){ const h = $('.hit') || $('mark'); if (h) h.scrollIntoView({ block: 'center' }); }
-function copyVerse(v){
-  const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); const e = b.E[+v.dataset.i];
-  const u = b.units[ST.unit];
-  const txt = stripTags(render(e.html, { links: false }).replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, '')).replace(/\s+/g, ' ').trim();
-  const ref = `(${f.title} ${u.title || ''}${e.ord ? ':' + heb(e.ord) : ''})`;
-  navigator.clipboard.writeText(txt + ' ' + ref).then(() => toast('הועתק'), () => toast('ההעתקה נכשלה'));
-}
+let copyVerse; // set in 34-clean-look.js
 /** A long chapter is shown at once: the screen draws only the paragraphs it shows (content-visibility in
     shell.html), and right after that the rest are laid out in the background, a small part every frame, so
     that scrolling fast later never meets text that is not ready and the scroll bar soon has its true length */
@@ -698,26 +663,7 @@ function openPanel(title, html, cls = ''){ $('#panel').dataset.book = ST.bookId;
 function closePanel(){ $('#panel').classList.remove('open'); }
 $('#pclose').onclick = closePanel;
 
-function openCommPicker(f){
-  const kids = childMetas(f); const corp = corpusOf(f);
-  const sel = new Set(S.sel[corp] || defaultSel(f));
-  const groups = new Map();
-  for (const k of kids.slice().sort((a, c) => chronoKey(a) - chronoKey(c))) { const g = k.role === 'version' ? 'נוסחים' : eraOf(dateInfo(k), k); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(k); }
-  const html = `<div class="row"><input id="cpf" placeholder="סינון…" style="flex:1;padding:5px"><button class="pbtn" id="cpAll">הכל</button><button class="pbtn" id="cpNone">נקה</button><button class="pbtn" id="cpDef">ברירת מחדל</button></div>
-   <div style="font-size:12px;color:var(--muted);margin-bottom:8px">הבחירה נשמרת לכל ספרי "${esc(corp)}". המפרשים מסודרים לפי סדר הדורות (אפשר לבטל ב"תצוגה").</div>
-   ${[...groups].map(([g, arr]) => `<div class="pgroup"><h4>${esc(g)} <button class="pbtn" data-g="${esc(g)}">סמן קבוצה</button></h4>${arr.map(k => `<label class="chk" data-name="${esc(norm(k.label))}"><input type="checkbox" value="${esc(norm(k.label))}" ${sel.has(norm(k.label)) ? 'checked' : ''}> ${esc(k.label)} ${dateBadge(k)} <small>${esc(k.title !== k.label ? k.title : '')}</small></label>`).join('')}</div>`).join('')}
-   <div class="row"><button class="pbtn pri" id="cpOk">הצג</button></div>`;
-  const body = openPanel('בחירת מפרשים – ' + f.title, html);
-  let order = [...(S.sel[corp] || [])];
-  const sync = () => { const on = new Set($$('input[type=checkbox]', body).filter(c => c.checked).map(c => c.value)); order = order.filter(x => on.has(x)); for (const x of on) if (!order.includes(x)) order.push(x); };
-  $$('input[type=checkbox]', body).forEach(c => c.onchange = sync);
-  $('#cpAll').onclick = () => { $$('input[type=checkbox]', body).forEach(c => c.checked = true); sync(); };
-  $('#cpNone').onclick = () => { $$('input[type=checkbox]', body).forEach(c => c.checked = false); sync(); };
-  $('#cpDef').onclick = () => { const d = new Set(defaultSel(f)); $$('input[type=checkbox]', body).forEach(c => c.checked = d.has(c.value)); order = defaultSel(f); };
-  $$('[data-g]', body).forEach(btn => btn.onclick = () => { $$('input', btn.closest('.pgroup')).forEach(c => c.checked = true); sync(); });
-  $('#cpf').oninput = e => { const q = norm(e.target.value); $$('.chk', body).forEach(l => l.style.display = !q || l.dataset.name.includes(q) || norm(l.textContent).includes(q) ? '' : 'none'); };
-  $('#cpOk').onclick = () => { sync(); S.sel[corp] = order; save(); closePanel(); if (ST.mode === 'plain' || ST.mode === 'cmp') ST.mode = 'mgv'; go(place()); };
-}
+let openCommPicker; // set in 34-clean-look.js
 
 async function openVerseComms(){
   const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); const k = ST.sel; if (!k) return;
@@ -803,17 +749,7 @@ function openView(){
 function rerender(){ if (ST.bookId != null) showBook(); }
 
 /* library roots */
-async function addRoot(){
-  if (window.showDirectoryPicker) {
-    try {
-      const h = await window.showDirectoryPicker({ id: 'ohalei-kedem', mode: 'read' });
-      if (LIB.roots.some(r => r.name === h.name)) { toast('התיקייה כבר בספרייה'); return; }
-      LIB.roots.push({ name: h.name, handle: h });
-      await IDB.set('roots', LIB.roots.filter(r => r.handle).map(r => r.handle));
-      await scanLibrary(); afterScan();
-    } catch(e) { if (e.name !== 'AbortError') { toast('הדפדפן לא איפשר גישה – נסו את הבחירה החלופית'); $('#dirpick').click(); } }
-  } else $('#dirpick').click();
-}
+let addRoot; // set in 29-library-roots.js
 $('#dirpick').onchange = async e => {
   const files = Array.from(e.target.files); if (!files.length) return;
   const name = files[0].webkitRelativePath.split('/')[0];
@@ -984,8 +920,8 @@ function drawTree(){
   markTree(ST.bookId != null ? LIB.files[ST.bookId] : null);
 }
 // the order of folders and books in the folder view (book packs give their own order)
-function treeDirCmp(a, b){ return a.name.localeCompare(b.name, 'he'); }
-function treeFileCmp(a, b){ return a.name.localeCompare(b.name, 'he'); }
+let treeDirCmp; // set in 41-packs.js
+let treeFileCmp; // set in 41-packs.js
 function fileNode(f, showPath){
   const n = (f.children || []).length + (f.versions || []).length;
   return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(f.path)}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : f.name)}${n ? `<span class="badge">(${n})</span>` : ''}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(f.dirs.slice(-2).join(' / '))}</div>` : ''}</div>`;

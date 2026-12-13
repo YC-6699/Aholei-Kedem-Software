@@ -103,11 +103,14 @@ refsFor = function(f, b, e){
 /* --- panel --- */
 function openOtzPanel(){
   const st = OTZ.stat;
-  const body = openPanel('קישורים בין ספרים', `<h4>קישורי אוצריא</h4>
-   <div class="notice">אוצריא מגיעה עם קובצי קישורים מוכנים: איזה פירוש שייך לאיזו שורה בספר, ואיזה ספר מצטט שורה מסוימת. התוכנה קוראת אותם פעם אחת ושומרת אינדקס. אחר כך:<br>• פירושים מאוצריא (למשל "קובץ שיטות קמאי על ביצה") מתחברים במקראות גדולות לשורה המדויקת;<br>• הכפתור "מצוטט ב…" ליד כל פסוק או שורה מציג גם את ההפניות של אוצריא.<br>הקישורים מדויקים לספרים במהדורת אוצריא. התוכנה בודקת לכל ספר שמספרי השורות מתאימים, ואם לא – משתמשת בקישור הרגיל.</div>
-   <div id="otzStat" class="sstat">${st ? `באינדקס: ${st.files.toLocaleString()} קבצים · ${st.links.toLocaleString()} קישורים · ${OTZ.pairs.length.toLocaleString()} זוגות ספרים · ${OTZ.added || 0} פירושים חוברו לספרייה · עודכן ${new Date(st.t).toLocaleDateString('he-IL')}` : 'עדיין לא נטענו קישורים.'}</div>
-   <div class="row"><button class="pbtn pri" id="otzPick">בחירת תיקיית הקישורים של אוצריא</button>${st ? '<button class="pbtn" id="otzRe">עדכון מהתיקייה</button>' : ''}</div>
-   <div class="notice" style="font-size:12px">התיקייה במחשב שלך: <b dir="ltr">C:\\Otzaria\\otzaria_latest\\links</b> (אפשר לבחור גם את C:\\Otzaria – התוכנה תמצא את links בעצמה).<br>כדי שהקישורים יעבדו על כל ספרי אוצריא, הוסיפו גם את תיקיית הספרים <b dir="ltr">C:\\Otzaria\\otzaria_latest\\אוצריא</b> לספרייה (ספרייה ← הוספת תיקייה).</div>
+  const packs = typeof PACKS !== 'undefined' && PACKS.list && PACKS.list.length;
+  const body = openPanel('קישורים בין ספרים', `<h4>קישורים בין ספרים</h4>
+   <div class="notice">${packs ? 'בספרים של חבילות הספרים הקישורים כבר מוכנים: איזה פירוש שייך לאיזו שורה, ואיזה ספר מצטט אותה. אין צורך לעשות דבר.' : 'הקישורים מחברים פירוש לשורה המדויקת שהוא מפרש, ומראים אילו ספרים מצטטים שורה ("מצוטט ב…" בתפריט ההקשר).'}</div>
+   <details class="otzdir" ${packs ? '' : 'open'}><summary>ספריית אוצריא שמותקנת במחשב</summary>
+   <div id="otzStat" class="sstat">${st ? `באינדקס: ${st.files.toLocaleString()} קבצים · ${st.links.toLocaleString()} קישורים · ${OTZ.pairs.length.toLocaleString()} זוגות ספרים · ${OTZ.added || 0} פירושים חוברו לספרייה · עודכן ${new Date(st.t).toLocaleDateString('he-IL')}` : 'עדיין לא נטענו קישורים מתיקייה.'}</div>
+   <div class="row"><button class="pbtn pri" id="otzPick">בחירת תיקיית הקישורים</button>${st ? '<button class="pbtn" id="otzRe">עדכון מהתיקייה</button>' : ''}</div>
+   <div class="notice" style="font-size:12px">בוחרים את התיקייה links של אוצריא, או את התיקייה שמעליה, והתוכנה תמצא אותה בעצמה.</div>
+   </details>
    <label class="chk"><input type="checkbox" id="otzOff" ${S.otzOff ? 'checked' : ''}> השבתת קישורי אוצריא</label>
    <h4>קישורים ידניים</h4><div class="row"><button class="pbtn" id="otzMan">ניהול קישורים ידני…</button></div>`);
   $('#otzPick').onclick = otzPick; if ($('#otzRe')) $('#otzRe').onclick = otzRefresh;

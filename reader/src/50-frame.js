@@ -10,8 +10,9 @@
 Object.assign(ICONS, {
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
-  pin: '<path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 15v6"/>',
-  pinOff: '<path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z" stroke-dasharray="2.5 2.5"/><path d="M12 15v6"/>',
+  pin: '<path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z" fill="currentColor"/><path d="M12 15v6"/>',
+  pinOff: '<path d="M9 4h6l-1 6 4 3v2H6v-2l4-3z"/><path d="M12 15v6"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
   desks: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4"/>',
   base: '<path d="M4 19V6a2 2 0 0 1 2-2h12v15"/><path d="M4 19a2 2 0 0 0 2 2h12v-4H6a2 2 0 0 0-2 2z"/><path d="M9 8h5M9 11h5"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
@@ -93,13 +94,18 @@ const FRAME = { T: (typeof DESK !== 'undefined' && DESK && DESK.T) || null, pick
 function frameApply(){
   const side = $('#side'); if (!side) return;
   const open = S.side === 'lib' || S.side === 'search';
+  // a gentle slide in and out, like the settings (the contents stay while it slides out)
+  const was = document.body.classList.contains('side-open');
+  if (was && !open) { const fl = document.body.classList.contains('side-float'); document.body.classList.add(fl ? 'side-closing-float' : 'side-closing'); clearTimeout(frameApply.t); frameApply.t = setTimeout(() => document.body.classList.remove('side-closing', 'side-closing-float'), 200); }
+  if (open) { clearTimeout(frameApply.t); document.body.classList.remove('side-closing', 'side-closing-float'); if (!was) { document.body.classList.add('side-opening'); setTimeout(() => document.body.classList.remove('side-opening'), 240); } }
   document.body.classList.toggle('side-open', open);
   document.body.classList.toggle('side-float', open && !S.sidePin);
   document.documentElement.style.setProperty('--sideW', (S.sideW || 320) + 'px');
-  $('#lib').classList.toggle('hidden', S.side !== 'lib' || S.sideView !== 'tree');
-  $('#libTop').hidden = S.side !== 'lib';
-  $('#sideList').hidden = S.side !== 'lib' || S.sideView === 'tree';
-  $('#srchPane').hidden = S.side !== 'search';
+  const v = S.side || frameApply.last; if (S.side) frameApply.last = S.side;
+  $('#lib').classList.toggle('hidden', v !== 'lib' || S.sideView !== 'tree');
+  $('#libTop').hidden = v !== 'lib';
+  $('#sideList').hidden = v !== 'lib' || S.sideView === 'tree';
+  $('#srchPane').hidden = v !== 'search';
   $('#tbLib').classList.toggle('on', S.side === 'lib');
   $('#tbSearch').classList.toggle('on', S.side === 'search');
   $$('#libTop [data-sv]').forEach(x => { x.classList.toggle('on', x.dataset.sv === S.sideView); x.setAttribute('aria-selected', x.dataset.sv === S.sideView); });
@@ -279,3 +285,33 @@ function toolsMenu(){
 $('#tbTools').onclick = toolsMenu;
 document.addEventListener('mousedown', e => { const p = $('#toolsPop'); if (p && !e.target.closest('#toolsPop,#tbTools')) p.remove(); });
 document.addEventListener('keydown', e => { const p = $('#toolsPop'); if (e.key === 'Escape' && p) p.remove(); }, true);
+
+// the library filter: an X that clears it; beside the library's settings, a button that returns the list to its first view
+{
+  const inp = $('#libfilter');
+  if (inp && !$('#libClr')) {
+    const w = document.createElement('div'); w.className = 'libfw'; inp.before(w); w.appendChild(inp);
+    w.insertAdjacentHTML('beforeend', `<button id="libClr" class="libclr" title="ניקוי" hidden>${ICON('close')}</button>`);
+    const sync = () => { $('#libClr').hidden = !inp.value; };
+    inp.addEventListener('input', sync);
+    $('#libClr').onclick = () => { inp.value = ''; sync(); drawTree(); inp.focus(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Escape' && inp.value) { e.stopPropagation(); $('#libClr').click(); } });
+    new MutationObserver(sync).observe(inp, { attributes: true }); setInterval(() => { if (!$('#libClr').hidden !== !!inp.value) sync(); }, 700);
+  }
+  const lc = $('#libCats');
+  if (lc && !$('#libReset')) {
+    lc.insertAdjacentHTML('afterend', `<button class="pbtn" id="libReset" title="החזרת הרשימה לתצוגה הראשונה (סגירת כל התיקיות)">${ICON('reset')}</button>`);
+    $('#libReset').onclick = () => {
+      openDirs.clear(); localStorage.setItem('ok-open', '[]');
+      if (inp) { inp.value = ''; const c = $('#libClr'); if (c) c.hidden = true; }
+      drawTree(); const t = $('#tree'); if (t) t.scrollTop = 0;
+    };
+  }
+}
+
+// a click on a paragraph no longer marks it and shows no buttons beside it: the book stays whole, not cut into paragraphs
+// (the owner, Dec 13). The commentaries beside it still follow the clicked verse.
+S.vtools = false;
+
+// (a fix) "מקור ותרגום" was once saved as the default view of a whole corpus, so every book of it opened empty
+if (S.mode) for (const k of Object.keys(S.mode)) if (S.mode[k] === 'par' || S.mode[k] === 'syn') delete S.mode[k];

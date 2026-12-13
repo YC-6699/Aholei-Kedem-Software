@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "otzaria",
+  "name": "אוצריא",
+  "kind": "open",
+  "version": "2026.12.13.1805",
+  "books_hash": "e874b5dd69f92fb2",
+  "file": {
+    "name": "otzaria.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.13.1805/otzaria.okpack",
+    "size": 1954185216,
+    "sha256": "febc773d4d54d3b2fdc1c6cf83385b5641ebc871a47ae3d761c995e3c2c5255c"
+  },
+  "deltas": [],
+  "index": {
+    "name": "otzaria.okindex",
+    "size": 752669858,
+    "sha256": "8c4cf0a73b2fc1b1d90ee0192f9a383e9145ede43a8e862ec2bc0baf8019a823",
+    "corpus_version": 4,
+    "books_hash": "e874b5dd69f92fb2",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-otzaria-2026.12.13.1805/otzaria.okindex"
+  },
+  "source_version": "v43-20261212161059+order-db5446d3"
+}

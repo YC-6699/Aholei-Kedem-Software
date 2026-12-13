@@ -6,7 +6,7 @@
 // The work folder keeps the program's data and the browser's profile between runs, so the library is
 // imported only the first time (a whole library takes a few minutes). The pictures go to ui/public/guide/*.webp.
 import { spawn } from 'node:child_process';
-import { mkdirSync, existsSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, existsSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -88,10 +88,16 @@ async function welcome() {
     await until(async () => (await fetch(BASE + '/index.html')).ok);
     const { ctx, page } = await browser(join(tmp, 'profile'));
     cdp = await ctx.newCDPSession(page);
+    // the test server offers no libraries by itself: show the real list of open libraries (app.json → packsIndex)
+    const app = JSON.parse(readFileSync(join(repo, 'app.json'), 'utf8'));
+    if (app.packsIndex) await page.addInitScript(u => localStorage.setItem('ok-desk-packsIndex', JSON.stringify(u)), app.packsIndex);
     await page.goto(BASE + '/index.html?desk=1');
     await page.waitForSelector('#welcome h1');
+    if (app.packsIndex) await page.waitForSelector('#pkOffer', { timeout: 20000 }).catch(() => console.log('no libraries offered'));
     await page.evaluate(() => { S.side = null; save(); frameApply(); });
-    await snap(page, 'welcome', { clip: await box(page, '#welcome .fxbox, #welcome > div, #welcome', 24) });
+    await page.waitForFunction(() => { const r = document.querySelector('#welcome').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 40; }, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    await snap(page, 'welcome', { clip: await box(page, '#welcome', 24) });
     await ctx.close();
   } finally { srv.kill(); rmSync(tmp, { recursive: true, force: true }); }
 }
@@ -160,7 +166,7 @@ async function shots(page) {
 
   // the window, with a book open and numbered parts
   await page.evaluate(p => go({ p }), BOOK.gen); await page.waitForTimeout(3000);
-  await page.locator('#tree .tn.dir', { hasText: 'תנ' }).first().click(); await page.waitForTimeout(500);
+  await page.locator('#tree .tn.dir', { hasText: /תנ"ך|תנ״ך|מקרא/ }).first().click(); await page.waitForTimeout(500);
   await snap(page, 'window', { marks: [['#tbLib', 1, 'below'], ['#tbSearch', 2, 'below'], ['#tbBase', 3, 'below'], ['#tbDesk', 4, 'below'], ['#tbTools', 5, 'below'], ['#tbSet', 6, 'below'], ['#side', 7, 'center'], ['#tabs .tab.cur', 8, 'below'], ['#crumbs2 .crbook', 9, 'below'], ['#nvTools', 10, 'below'], ['#baseText', 11, 'right']] });
   await snap(page, 'book');
 
@@ -204,9 +210,6 @@ async function shots(page) {
   await $('#libfilter').fill('קריאת שמע'); await page.waitForTimeout(1200);
   await snap(page, 'lib-filter', { clip: top(await box(page, '#side'), 520) });
   await $('#libfilter').fill(''); await page.waitForTimeout(500);
-  await page.getByRole('button', { name: 'לפי תיקיות' }).click(); await page.waitForTimeout(600);
-  await snap(page, 'lib-folders', { clip: top(await box(page, '#side'), 520) });
-  await page.getByRole('button', { name: 'לפי מאגרים' }).click(); await page.waitForTimeout(400);
 
   // the large library (a double click on ספרייה)
   await $('#tbLib').dblclick(); await page.waitForTimeout(2000);

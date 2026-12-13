@@ -83,7 +83,7 @@ if (DESK) {
   // here. A new one is downloaded only when it no longer holds most of the pack's books, or for a new version of the
   // program's index (corpus_version).
   async function pksIndexEnsure(h, man, token, onTick){
-    const x = man && man.index; if (!x || !fileOk(x) || (typeof isMainWin === 'function' && !isMainWin())) return false;
+    const x = man && man.index; if (!x || !fileOk(x) || !isMainWin()) return false;
     const v = PKS.info.get(h.path) || await pksInfo(h); if (!v || !v.id) return false;
     const st = await DESK.call('corpus_status', {});
     if (String(x.corpus_version) !== String(st.corpus_version)) return false; // made for another version of the program: the books are indexed here
@@ -221,7 +221,7 @@ if (DESK) {
 
   // ---- every start: check the packs, update them in the background, tell the user when done
   async function pksAutoUpdate(){
-    if (PKS.checking || !PACKS.list.length) return;
+    if (PKS.checking || !PACKS.list.length || !isMainWin()) return;
     PKS.checking = true; const done = [], pending = [], failed = [];
     try {
       const moved = await pksAdopt();

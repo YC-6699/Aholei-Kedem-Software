@@ -228,3 +228,35 @@ test('a library comes with its ready search index: this computer does not index 
   expect(asked.map(p => basename(p))).not.toContain('dl-1.okindex');
   await page.evaluate(() => localStorage.clear());
 });
+test('a work desk in another window does not repeat the background work (updates, the index, the update check)', async ({ page }) => {
+  writeManifest(lib.manifest, '1', lib.dl1);
+  await fresh(page, lib.indexUrl);
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+  // the same program, as the copy that a desk opened in another window runs
+  await page.goto(READER + '&ws=d1');
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+  const calls = await page.evaluate(async () => {
+    const calls = []; const c0 = DESK.call;
+    DESK.call = function(cmd, a){ calls.push(cmd); return c0.call(this, cmd, a); };
+    await PKS.autoUpdate(); await fastSync();
+    DESK.call = c0; return calls;
+  });
+  expect(calls).not.toContain('net_json');
+  expect(calls).not.toContain('corpus_sync');
+  expect(calls).toContain('corpus_status');
+  // the main window does them
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+  const main = await page.evaluate(async () => {
+    const calls = []; const c0 = DESK.call;
+    DESK.call = function(cmd, a){ calls.push(cmd); return c0.call(this, cmd, a); };
+    await PKS.autoUpdate(); await fastSync();
+    DESK.call = c0; return calls;
+  });
+  expect(main).toContain('net_json');
+  expect(main).toContain('corpus_sync');
+  await page.evaluate(() => localStorage.clear());
+});

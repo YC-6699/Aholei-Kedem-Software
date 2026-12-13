@@ -165,7 +165,8 @@ async function fxInboxTick(force){
 }
 function fxStartInbox(){
   clearInterval(FX.timer); FX.inbox = null; FX.inboxSig = null;
+  if (typeof isMainWin === 'function' && !isMainWin()) return; // the main window takes in the inbox's files
   fxInboxTick(); FX.timer = setInterval(fxInboxTick, 15000);
-  window.addEventListener('focus', () => fxInboxTick());
+  if (!fxStartInbox.focus) { fxStartInbox.focus = true; window.addEventListener('focus', () => fxInboxTick()); }
 }
 

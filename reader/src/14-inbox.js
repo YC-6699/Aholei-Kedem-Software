@@ -28,6 +28,7 @@ async function watchTick(){
 function startWatch(){
   clearInterval(WATCH.timer); WATCH.sig.clear();
   if (!(S.watch || []).length) return;
+  if (typeof isMainWin === 'function' && !isMainWin()) return;
   watchTick(); WATCH.timer = setInterval(watchTick, Math.max(10, S.watchSec || 20) * 1000);
 }
 

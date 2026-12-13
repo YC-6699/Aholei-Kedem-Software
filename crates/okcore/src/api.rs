@@ -156,6 +156,12 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_download_stop" => crate::packget::stop(a)?,
         "pack_dir" => json!(crate::packget::dir(&e.data_dir).to_string_lossy()),
         "fonts_list" => crate::fonts::list(a),
+        // backups of the reader's settings (<data>/backups), and reading a settings file the user chose
+        "settings_backup" => crate::backup::save(&e.data_dir, s(a, "text")?, a.get("auto").and_then(|v| v.as_bool()).unwrap_or(false), a.get("note").and_then(|v| v.as_str()).unwrap_or(""))?,
+        "settings_backups" => crate::backup::list(&e.data_dir)?,
+        "settings_backup_read" => crate::backup::read(&e.data_dir, s(a, "name")?)?,
+        "settings_backup_remove" => crate::backup::remove(&e.data_dir, s(a, "name")?)?,
+        "read_text_file" => crate::backup::read_file(s(a, "path")?)?,
         "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
         "pack_index_download" => crate::packget::start_index(&e.data_dir, a)?,
         "pack_remove" => crate::packget::remove(&e.data_dir, a)?,

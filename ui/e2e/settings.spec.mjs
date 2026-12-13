@@ -1,0 +1,215 @@
+// The settings: sub-pages (like Windows and Android settings), the source forms of every base text
+// (Bar-Ilan's "מבנה כותרות"), how the divine name is shown, and saving, loading and resetting the settings.
+import { test, expect } from '@playwright/test';
+
+const lib = JSON.parse(process.env.OK_E2E);
+const READER = '/index.html?desk=1';
+
+async function ready(page) {
+  const answers = [lib.lib, lib.second];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto(READER);
+  // on its own the file starts from a new installation; after reader.spec the library is already there
+  await page.waitForFunction(() => (document.querySelector('#welcome h1') && document.querySelector('#welcome').offsetParent) || (typeof LIB !== 'undefined' && LIB.ready && LIB.files.length > 0), null, { timeout: 30000 });
+  if (await page.locator('#welcome h1').isVisible()) {
+    for (let i = 0; i < 2; i++) await page.locator('#fxAdd').click();
+    await page.locator('#fxGo').click();
+  }
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+}
+async function selectWords(page, words) {
+  return page.evaluate(w => {
+    const ln = [...document.querySelectorAll('#content [data-i]')].find(e => e.textContent.includes(w.split(' ')[0]));
+    const tw = document.createTreeWalker(ln, NodeFilter.SHOW_TEXT); let t; while ((t = tw.nextNode()) && !t.textContent.includes(w.split(' ')[0]));
+    const i = t.textContent.indexOf(w.split(' ')[0]); const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, Math.min(t.textContent.length, i + w.length));
+    getSelection().removeAllRanges(); getSelection().addRange(rg);
+    const si = selInfo(); return si ? citeJoin(selCopyText(si), selCite(si)) : null;
+  }, words);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test('sub-pages: a row goes into its own page, with a path back; the search finds rows inside sub-pages', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => openSettings('copy'));
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('העתקה');
+  await page.locator('#okSet .setpage', { hasText: 'מבנה המקור לכל ספר יסוד' }).click();
+  await expect(page.locator('#okSet .setcrumb')).toContainText('העתקה');
+  await page.locator('#okSet .setpage', { hasText: 'תלמוד בבלי' }).click();
+  await expect(page.locator('#okSet .setbody h2')).toContainText('תלמוד בבלי');
+  await expect(page.locator('#okSet .setcrumb button[data-crumb]')).toHaveCount(2);
+  // back one step, and Esc goes back one more before it closes
+  await page.locator('#okSet .setback').click();
+  await expect(page.locator('#okSet .setbody h2')).toContainText('מבנה המקור');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('העתקה');
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  // the search reaches the rows of the sub-pages, and its heading leads there
+  await page.locator('#okSet .setq input').fill('בין דף לעמוד');
+  await expect(page.locator('#okSet .setrow')).toContainText(['בין דף לעמוד']);
+  await page.locator('#okSet .setwhere').first().click();
+  await expect(page.locator('#okSet .setbody h2')).toContainText('תלמוד בבלי');
+});
+
+test('the source of a copy follows the form chosen for its corpus, a ready form, or a free form with codes', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => go({ p: LIB.files.find(f => f.title === 'בראשית').path, u: 0 }));
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית א, ב)');
+  // the Tanakh's page: the word "פרק", numbers with gershayim, "פסוק" between them
+  await page.evaluate(() => openSettings(['copy', 'cite', 'tanakh']));
+  await expect(page.locator('#okSet .setbody h2')).toContainText('תנ״ך');
+  await page.locator('#okSet select[aria-label=\'המילה "פרק"\']').selectOption('word');
+  await page.locator('#okSet select[aria-label="מספר הפרק"]').selectOption('gersh');
+  await page.locator('#okSet select[aria-label="בין פרק לפסוק"]').selectOption('word');
+  await page.locator('#okSet select[aria-label="מספר הפסוק"]').selectOption('gersh');
+  await expect(page.locator('#okSet .citeprev').first()).toContainText('שמואל א פרק י״ז פסוק ט׳');
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית פרק א׳ פסוק ב׳)');
+  // a ready form
+  await page.locator('#okSet .citepre button').nth(1).click();
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בר׳ א, ב)');
+  // the free form, with Bar-Ilan's codes
+  await page.locator('#okSet input[aria-label="התבנית"]').fill('%א %ה, %ט');
+  await page.locator('#okSet input[aria-label="התבנית"]').press('Tab');
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית פ״א, פ״ב)');
+  // the place of the source, the lines before it, and its marks
+  await page.evaluate(() => { S.cite.pos = 'before'; S.cite.lines = 1; S.cite.open = '['; S.cite.close = ']'; });
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toMatch(/^\[בראשית פ״א, פ״ב\]\nתֹהוּ וָבֹהוּ/);
+  // the page's reset brings the default back
+  await page.locator('#okSet .setreset').click();
+  await page.evaluate(() => { S.cite.pos = 'after'; S.cite.lines = 0; S.cite.open = '('; S.cite.close = ')'; save(); });
+  expect(await selectWords(page, 'תֹהוּ וָבֹהוּ')).toContain('(בראשית א, ב)');
+});
+
+test("an older version's copy settings become the forms of every corpus", async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => { const st = JSON.parse(localStorage.getItem('ohalei-kedem')); st.cite = { pos: 'below', br: '[]', name: 'short', word: false, gersh: true, sep: ':', daf: 'amud' }; delete st.citeF; localStorage.setItem('ohalei-kedem', JSON.stringify(st)); });
+  await page.reload();
+  await page.waitForFunction(() => LIB.ready);
+  const r = await page.evaluate(() => ({ cite: S.cite, t: citeExamples('tanakh')[0], b: citeExamples('בבלי')[0], sa: citeExamples('sa')[0] }));
+  expect(r.cite).toMatchObject({ pos: 'after', lines: 1, open: '[', close: ']' });
+  expect(r.t).toBe('ש״א י״ז:ט׳');
+  expect(r.b).toBe('ר״ה כ״ג ע״א');
+  expect(r.sa).toBe('שו״ע או״ח ג׳:י״ב');
+  await page.evaluate(() => { localStorage.setItem('ohalei-kedem', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('ohalei-kedem')), { cite: { pos: 'after', lines: 0, open: '(', close: ')', q: 'heb', v2: true }, citeF: {} }))); });
+});
+
+test('the divine name: as written, ה׳, יקוק, ידוד or יי, and אלקים; the old switch still works', async ({ page }) => {
+  await ready(page);
+  const show = m => page.evaluate(([m, el]) => { S.hashemV = m; S.elokim = el; return hashemShow('וַיֹּאמֶר יְהוָה אֱלֹהִים'); }, m);
+  expect(await show(['', false])).toBe('וַיֹּאמֶר יְהוָה אֱלֹהִים');
+  expect(await show(['h', false])).toBe('וַיֹּאמֶר ה׳ אֱלֹהִים');
+  expect(await show(['ykvk', true])).toBe('וַיֹּאמֶר יְקוָק אֱלֹקִים');
+  expect(await show(['ydvd', false])).toBe('וַיֹּאמֶר יְדוָד אֱלֹהִים');
+  expect(await show(['yy', false])).toBe('וַיֹּאמֶר יי אֱלֹהִים');
+  expect(await page.evaluate(() => { S.hashemV = ''; S.elokim = false; S.hashem = true; return [S.hashemV, S.elokim, S.hashem]; })).toEqual(['h', true, true]);
+  expect(await page.evaluate(() => { S.hashem = false; return [S.hashemV, S.elokim, 'hashem' in JSON.parse(JSON.stringify(S))]; })).toEqual(['', false, false]);
+  // in the settings: a sub-page of the text section
+  await page.evaluate(() => openSettings(['text', 'hashem']));
+  await expect(page.locator('#okSet .setbody h2')).toContainText('שמות ה׳');
+  await page.locator('#okSet .setseg button', { hasText: 'יקוק' }).click();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ohalei-kedem')).hashemV)).toBe('ykvk');
+  await page.locator('#okSet .setreset').click();
+  expect(await page.evaluate(() => S.hashemV)).toBe('');
+});
+
+test('backups: kept by the engine, listed newest first, read back; a chosen file is read by the engine', async ({ page }) => {
+  await ready(page);
+  const r = await page.evaluate(async () => {
+    const a = await bkKeep('בדיקה', false);
+    const list = await DESK.call('settings_backups', {});
+    const t = await DESK.call('settings_backup_read', { name: a.name });
+    const o = bkCheck(JSON.parse(t.text));
+    await DESK.call('settings_backup_remove', { name: a.name });
+    return { first: list[0].name === a.name, note: list[0].note, parts: bkHas(o).map(h => h.part.id), theme: o.reader.theme, key: 'libKey' in o.desk };
+  });
+  expect(r.first).toBe(true);
+  expect(r.note).toBe('בדיקה');
+  expect(r.parts).toContain('settings');
+  expect(r.theme).toBeTruthy();
+  expect(r.key).toBe(false);
+});
+
+test('loading settings: only the chosen parts replace those here; reset keeps the notes and the desks', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => { S.bookmarks = [{ t: 'סימניה לבדיקה' }]; S.fs = 30; save(); });
+  // a file with other settings and no bookmarks: only "settings" is loaded
+  const file = await page.evaluate(() => { const o = bkMake(new Set(['settings', 'notes'])); o.reader.fs = 18; o.reader.bookmarks = []; return o; });
+  await page.evaluate(o => bkOffer(o, 'בדיקה'), file);
+  await expect(page.locator('#panel .bkpart')).toHaveCount(2);
+  await page.locator('#panel .bkpart input[data-p="notes"]').uncheck();
+  await Promise.all([page.waitForEvent('load'), page.locator('#panel #bkGo').click()]);
+  await page.waitForFunction(() => typeof LIB !== 'undefined' && LIB.ready);
+  expect(await page.evaluate(() => [S.fs, S.bookmarks.length])).toEqual([18, 1]);
+  // reset: the settings go back, the bookmark stays (a backup was kept before)
+  await page.evaluate(() => { S.fs = 33; save(); });
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => { bkResetAll(); })]);
+  await page.waitForFunction(() => typeof LIB !== 'undefined' && LIB.ready);
+  expect(await page.evaluate(() => [S.fs, S.bookmarks.length])).toEqual([22, 1]);
+  const notes = await page.evaluate(async () => (await DESK.call('settings_backups', {})).map(b => b.note));
+  expect(notes).toContain('לפני איפוס ההגדרות');
+  expect(notes).toContain('לפני טעינת הגדרות');
+  await page.evaluate(() => { S.bookmarks = []; save(); });
+});
+
+test('the settings are in order: no duplicates, footnotes in one switch, base texts as a sub-page of the library', async ({ page }) => {
+  await ready(page);
+  const r = await page.evaluate(() => {
+    const titles = [];
+    for (const s of setSections()) for (const x of setAllRows(s)) if (x.row.t) titles.push(x.where + '|' + x.row.t);
+    const dup = titles.filter((t, i) => titles.indexOf(t) !== i);
+    return { dup, secs: setSections().map(s => s.name), guide: titles.filter(t => t.endsWith('|מדריך לתוכנה')).length };
+  });
+  expect(r.dup).toEqual([]);
+  expect(r.guide).toBe(1);
+  expect(r.secs).toEqual(['מראה', 'טקסט', 'קריאה', 'מקראות גדולות', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
+  // one switch for the footnotes: the marks and the commentaries' popup together
+  await page.evaluate(() => openSettings('text'));
+  await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
+  expect(await page.evaluate(() => [S.fn, S.fnHide])).toEqual([false, true]);
+  await expect(page.locator('#okSet .setseg', { hasText: 'בתוך הטקסט' })).toHaveCount(0);
+  await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
+  await page.locator('#okSet .setseg button', { hasText: 'בתוך הטקסט' }).click();
+  expect(await page.evaluate(() => [S.fn, S.fnHide, S.fninline])).toEqual([true, false, true]);
+  await page.locator('#okSet .setseg button', { hasText: 'בתחתית הפסקה' }).click();
+  expect(await page.evaluate(() => [S.fninline, S.fnMode])).toEqual([false, 'pane']);
+  // ספרי יסוד: a sub-page of the library
+  await page.evaluate(() => openSettings(['lib', 'base']));
+  await expect(page.locator('#okSet .setbody h2')).toContainText('ספרי יסוד');
+  await expect(page.locator('#okSet .borow')).toHaveCount(8);
+});
+
+test('the context menu: its order, what is in a sub-menu, what is hidden, and new groups are set in the settings', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => { S.ctxLayout = null; S.ctxHidden = []; save(); openSettings(['ctx', 'layout']); });
+  await expect(page.locator('#okSet .setbody h2')).toContainText('סידור התפריט');
+  const row = name => page.locator('#okSet .ctxe', { hasText: name }).first();
+  // hide "הוספה למחברת"
+  await row('הוספה למחברת').locator('[data-vis]').click();
+  expect(await page.evaluate(() => S.ctxHidden)).toContain('clip');
+  expect(await page.evaluate(() => JSON.stringify(ctxLayout()))).not.toContain('"clip"');
+  // "מקבילות" out of the search group into the main menu
+  await row('מקבילות').locator('[data-where]').selectOption('');
+  expect(await page.evaluate(() => ctxLayout().filter(x => typeof x === 'string'))).toContain('parsrch');
+  // "העתקה עם מקור" up, above "העתקה"
+  await row('העתקה עם מקור').locator('[data-up]').click();
+  expect(await page.evaluate(() => ctxLayout().slice(0, 2))).toEqual(['copysrc', 'copy']);
+  // a new group, and "חיפוש במילון" into it
+  await page.evaluate(() => { window.prompt = () => 'שלי'; });
+  await page.locator('#okSet [data-addgrp]').click();
+  await row('חיפוש במילון').locator('[data-where]').selectOption({ label: 'בתוך "שלי"' });
+  const g = await page.evaluate(() => ctxLayout().find(x => x && x.t === 'שלי'));
+  expect(g.items).toEqual(['dict']);
+  // the menu itself follows
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await page.evaluate(() => go({ p: LIB.files.find(f => f.title === 'בראשית').path, u: 0 }));
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  await page.evaluate(() => { const ln = document.querySelector('#content [data-i]'); const r = document.createRange(); r.selectNodeContents(ln); getSelection().removeAllRanges(); getSelection().addRange(r); showCtx(200, 200, selInfo()); });
+  await expect(page.locator('#ctx [data-a="clip"]')).toHaveCount(0);
+  await expect(page.locator('#ctx [data-a="parsrch"]')).toBeVisible();
+  await expect(page.locator('#ctx', { hasText: 'שלי' })).toBeVisible();
+  // the page's reset brings the default menu back
+  await page.evaluate(() => openSettings(['ctx', 'layout']));
+  await page.locator('#okSet .setreset').click();
+  expect(await page.evaluate(() => [S.ctxLayout, S.ctxHidden.length])).toEqual([null, 0]);
+});

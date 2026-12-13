@@ -1,6 +1,6 @@
 /* =====================================================================
    ההגדרות של המסגרת: פתיחת ספרים בלשונית חדשה, רוחב הספר, נעיצת החלונית;
-   המדריך עובר ל"עזרה ואודות".
+   (המדריך נמצא ב"עזרה ואודות", ב־39-settings.js.)
    ===================================================================== */
 {
   const ss0 = setSections;
@@ -13,14 +13,6 @@
       ...(S.pageW === 'cm' ? [rng('pageCm', 'רוחב בס״מ', '', 10, 60)] : []),
       Object.assign(sw('sidePin', 'חלונית הספרייה נעוצה', 'נשארת פתוחה כשבוחרים ספר. כשאינה נעוצה, היא נסגרת והספר נפרס על כל הרוחב'), { on: () => !!S.sidePin }),
     ] });
-    const about = secs.find(s => s.id === 'about');
-    if (about) {
-      about.name = 'עזרה ואודות';
-      // the guide first, in place of the old row that opened it in the same tab (and only once)
-      const old = about.groups.findIndex(g => g.name === 'עזרה');
-      const rest = old >= 0 ? about.groups.splice(old, 1)[0].rows.slice(1) : [];
-      about.groups.splice(1, 0, { name: 'עזרה', rows: [act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה, עם תמונות', 'פתיחה', () => { setClose(); openInNewTab({ guide: 1 }); }), ...rest] });
-    }
     return secs;
   };
 }

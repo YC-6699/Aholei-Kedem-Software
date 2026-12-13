@@ -9,7 +9,9 @@ if (DESK) {
     const F = LIB.files.filter(f => f.supported);
     try {
       const otz = OTZ.ready ? await DESK.otzDir() : null;
-      const r = await DESK.call('lib_links', { files: F.map(f => ({ id: f.id, path: f.path, name: f.name, title: f.title || '' })), otz });
+      // books the engine listed (lib_scan) go by their number; the others in full
+      const byNum = LIB.scanN != null && F.every(f => f.g != null);
+      const r = await DESK.call('lib_links', byNum ? { scan: LIB.scanN, gs: F.map(f => f.g), ids: F.map(f => f.id), otz } : { files: F.map(f => ({ id: f.id, path: f.path, name: f.name, title: f.title || '' })), otz });
       r.of = LIB.files; r.otzOn = !!otz; LIB.linkCore = r;
     } catch(e) { console.warn('lib_links', e); }
   };

@@ -187,6 +187,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             b["bib"] = bt.bib.unwrap_or(Value::Null);
             b
         }
+        // the reader's "חיפוש בטקסט": the lines of the given books that match, a slice at a time
+        "text_grep" => crate::grep::grep(&e.data_dir, a)?,
         // which lines of a commentary go with which place of its base text (the reader's mapOnto)
         "book_map" => crate::bookmap::map(&e.data_dir, a)?,
         // the Otzaria links of every line of a book (the reader's otzLinksFor)

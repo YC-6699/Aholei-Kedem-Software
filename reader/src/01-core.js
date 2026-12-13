@@ -927,30 +927,21 @@ async function runSearch(){
   else list = LIB.files.filter(x => x.supported);
   SEARCH.running = true; SEARCH.stop = false; $('#sgo').textContent = 'עצור';
   const res = $('#sres'); res.innerHTML = ''; let count = 0, filesDone = 0; const MAX = 3000;
-  const t0 = performance.now();
-  for (const bk of list) {
-    if (SEARCH.stop || count >= MAX) break;
-    filesDone++;
-    if (filesDone % 10 === 0 && $('#sstat')) $('#sstat').textContent = `נסרקו ${filesDone}/${list.length} ספרים · ${count} תוצאות`;
-    await maybeYield();
-    let text; try { text = await getBookText(bk); } catch(e) { continue; }
-    const lines = text.split(/\r?\n/); let head = '', head3 = '';
-    const frag = [];
-    for (let i = 0; i < lines.length && count < MAX; i++) {
-      if ((i & 63) === 0) await maybeYield();
-      const L = lines[i]; const hm = L.match(/^\s*<h([2-6])[^>]*>([\s\S]*?)<\/h\1>/i);
-      if (hm) { if (hm[1] === '2') { head = stripTags(hm[2]); head3 = ''; } else head3 = stripTags(hm[2]); continue; }
-      const plain = stripTags(L.replace(/<i class="footnote">[\s\S]*?<\/i>/g, ''));
-      const hay = opts.ignoreMarks ? stripAllMarksKeepLen(plain) : plain;
-      re.lastIndex = 0; const m = re.exec(hay); if (!m) continue;
-      count++;
-      const s = Math.max(0, m.index - 60), e = Math.min(plain.length, m.index + m[0].length + 60);
-      const snip = esc(plain.slice(s, m.index)) + '<mark>' + esc(plain.slice(m.index, m.index + m[0].length)) + '</mark>' + esc(plain.slice(m.index + m[0].length, e));
-      frag.push(`<div class="res" data-p="${esc(bk.path)}" data-l="${i}"><div class="rt">${esc(bk.title)} ${esc(head)} ${esc(head3)}</div>${s > 0 ? '…' : ''}${snip}${e < plain.length ? '…' : ''}</div>`);
-    }
+  const t0 = performance.now(); let err = '';
+  // the engine reads the books and checks their lines (crates/okcore/src/grep.rs); the window shows what it found
+  const books = list.map(bk => ({ bk, src: BOOKENG.src(bk) })).filter(x => x.src);
+  while (filesDone < books.length && count < MAX && !SEARCH.stop) {
+    const part = books.slice(filesDone, filesDone + 200);
+    let r;
+    try { r = await DESK.call('text_grep', { books: part.map(x => x.src), q, ignoreMarks: opts.ignoreMarks, whole: opts.whole, regex: opts.regex, max: MAX - count, ms: 250 }); }
+    catch(e) { err = String(e && e.message || e); break; }
+    const frag = r.hits.map(([k, l, head, head3, snip]) => { const bk = part[k].bk; return `<div class="res" data-p="${esc(bk.path)}" data-l="${l}"><div class="rt">${esc(bk.title)} ${esc(head)} ${esc(head3)}</div>${snip}</div>`; });
+    count += r.hits.length; filesDone += Math.max(1, r.done);
     if (frag.length) res.insertAdjacentHTML('beforeend', frag.join(''));
+    if ($('#sstat')) $('#sstat').textContent = `נסרקו ${filesDone}/${books.length} ספרים · ${count} תוצאות`;
   }
   SEARCH.running = false; $('#sgo').textContent = 'חפש';
+  if (err) { $('#sstat').textContent = err; return; }
   $('#sstat').textContent = `${count}${count >= MAX ? '+' : ''} תוצאות ב־${filesDone} ספרים (${((performance.now() - t0) / 1000).toFixed(1)} שנ׳)${SEARCH.stop ? ' – נעצר' : ''}`;
   SEARCH.last = { text: q, opts };
   $$('.res', res).forEach(d => d.onclick = () => { ST.hl = Object.assign({ path: d.dataset.p }, SEARCH.last); go({ p: d.dataset.p, l: d.dataset.l }); });

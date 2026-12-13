@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import { readFileSync as readExp } from 'node:fs';
 // what the window's own search code found, recorded before it was removed (the engine must find the same)
 const EXP = JSON.parse(readExp(new URL('./expected/search.json', import.meta.url), 'utf8'));
+// what the window's own "חיפוש בטקסט" found, recorded before it moved to the engine (grep.rs)
+const EXP_TEXT = JSON.parse(readExp(new URL('./expected/text-search.json', import.meta.url), 'utf8'));
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -140,6 +142,30 @@ test("the engine finds exactly the lines the page's own search found, in every k
     found += fast.hits.length;
   }
   expect(found).toBeGreaterThan(10);
+});
+
+test('"חיפוש בטקסט" (in this book, its commentaries, a folder, the Tanakh, the library): the engine finds what the window found', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'בראשית'); go({ p: f.path }); });
+  await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'בראשית');
+  const calls = [];
+  page.on('request', r => { if (r.url().includes('/api/')) calls.push(r.url().split('/api/')[1]); });
+  for (const key of Object.keys(EXP_TEXT)) {
+    const [scope, q, im, wh, rx] = key.split('|');
+    await page.evaluate(s => openSearch(s), scope);
+    await page.evaluate(([q, im, wh, rx]) => { $('#sq').value = q; $('#sim').checked = im === '1'; $('#swh').checked = wh === '1'; $('#srx').checked = rx === '1'; }, [q, im, wh, rx]);
+    await page.evaluate(() => runSearch());
+    await page.waitForFunction(() => !SEARCH.running && /תוצאות ב/.test($('#sstat').textContent));
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#sres .res')].map(d => [d.dataset.p, d.dataset.l, d.innerHTML]));
+    expect(JSON.parse(JSON.stringify(rows).split(JSON.stringify(lib.base).slice(1, -1)).join('<dir>')), key).toEqual(EXP_TEXT[key]);
+  }
+  // the books were searched by the engine, not read into the window
+  expect(calls).toContain('text_grep');
+  expect(calls).not.toContain('book_text');
+  // a regular expression the engine cannot take is reported, not silently empty
+  await page.evaluate(() => openSearch('all'));
+  await page.evaluate(() => { $('#sq').value = '(?<!x)ארץ'; $('#srx').checked = true; runSearch(); });
+  await expect(page.locator('#sstat')).toHaveText('ביטוי לא תקין');
 });
 
 test('a new version is announced, and one click installs it', async ({ page }) => {

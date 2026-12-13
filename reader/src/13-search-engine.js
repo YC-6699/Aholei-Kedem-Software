@@ -32,10 +32,22 @@ function renderSearchPage(run){
   if (run) { readSearchForm(); runCorpusSearch(); }
 }
 function readSearchFormSafe(){ try { readSearchForm(); } catch(e) { SRCH.q = SRCH.q || { mode: 'basic', terms: [], dist: 5 }; } }
-function openCatPicker(){
-  const cats = catOrder().filter(c => !c.hidden).map(c => c.name);
-  const sel = new Set(SRCH.q && SRCH.q.cats ? SRCH.q.cats : cats);
+// the library's real sections, in the library's own order: the book packs' top categories first (as the
+// packs order them), then the sections of the user's own folders; only sections that hold books
+function searchCats(){
   const counts = {}; for (const f of LIB.files) if (f.supported) { const c = categoryOf(f); counts[c] = (counts[c] || 0) + 1; }
+  const out = [];
+  if (typeof PACKS !== 'undefined' && PACKS.dirOrd) {
+    const top = [...PACKS.dirOrd].filter(([k]) => k.split('/').length === 2).sort((a, b) => a[1] - b[1]).map(([k]) => k.split('/')[1]);
+    for (const c of top) if (counts[c] && !out.includes(c)) out.push(c);
+  }
+  for (const c of catOrder()) if (!c.hidden && counts[c.name] && !out.includes(c.name)) out.push(c.name);
+  for (const c of Object.keys(counts)) if (!out.includes(c)) out.push(c);
+  return { cats: out, counts };
+}
+function openCatPicker(){
+  const { cats, counts } = searchCats();
+  const sel = new Set(SRCH.q && SRCH.q.cats ? SRCH.q.cats.filter(c => cats.includes(c)) : cats);
   const body = openPanel('בחר מאגרים לחיפוש', `<label class="chk"><input type="checkbox" id="cpAllC" ${sel.size === cats.length ? 'checked' : ''}> <b>הכל</b></label>${cats.map(c => `<label class="chk"><input type="checkbox" data-c="${esc(c)}" ${sel.has(c) ? 'checked' : ''}> ${esc(c)} <small>(${counts[c] || 0})</small></label>`).join('')}<div class="row"><button class="pbtn pri" id="cpOkC">אישור</button><button class="pbtn" id="cpMng">ניהול מאגרים…</button></div>`);
   $('#cpAllC').onchange = e => $$('[data-c]', body).forEach(c => c.checked = e.target.checked);
   $('#cpOkC').onclick = () => { readSearchFormSafe(); const ch = $$('[data-c]', body).filter(c => c.checked).map(c => c.dataset.c); SRCH.q.cats = ch.length === cats.length ? null : ch; S.lastSearch = SRCH.q; save(); closePanel(); renderSearchPage(); };
@@ -45,7 +57,10 @@ async function runCorpusSearch(){
   const q = SRCH.q; if (!q) return;
   if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; return; } }
   else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; return; }
-  const catSet = q.cats ? new Set(q.cats) : null;
+  // a choice of sections saved before the library's sections changed (renamed, or the old fixed list) keeps only
+  // the sections that exist now; when none of them is left, the whole library is searched
+  const have = q.cats ? q.cats.filter(c => searchCats().cats.includes(c)) : [];
+  const catSet = have.length ? new Set(have) : null;
   const list = LIB.files.filter(f => f.supported && (!catSet || catSet.has(categoryOf(f))));
   SRCH.running = true; SRCH.stop = false; $('#sGo').textContent = 'עצור';
   SRCH.results = []; SRCH.groups = new Map(); $('#sMain').innerHTML = ''; $('#sSide').innerHTML = '';
@@ -64,7 +79,7 @@ function drawSearchResults(partial){
   const side = $('#sSide'), main = $('#sMain'); if (!side || !main) return;
   if ($('#sKwicT') && !$('#sKwicT').onclick) $('#sKwicT').onclick = () => { S.kwic = !S.kwic; save(); drawSearchResults(); };
   if (S.kwic && !partial) { drawKwic(); return; }
-  const order = catOrder().map(c => c.name);
+  const order = searchCats().cats;
   const groups = [...(SRCH.groups || new Map())].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
   side.innerHTML = `<div class="sjump">קפוץ לחיבור מסוים</div>` + groups.map(([c, g]) => { const n = [...g.values()].reduce((a, x) => a + x.length, 0); return `<details><summary>${esc(c)} <small>(${n.toLocaleString()})</small></summary>${[...g].sort((a, b) => b[1].length - a[1].length).slice(0, 300).map(([id, arr]) => `<a data-jump="${id}">${esc(LIB.files[id].title)} <small>(${arr.length})</small></a>`).join('')}</details>`; }).join('');
   if (partial && main.childElementCount > 0) return;

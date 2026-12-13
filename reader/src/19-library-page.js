@@ -11,7 +11,7 @@ function authorOf(f){
   return (f._author = a);
 }
 function renderLibPage(){
-  const cats = catOrder().filter(c => !c.hidden);
+  const cats = searchCats().cats.map(name => ({ name }));
   const by = new Map(); for (const f of LIB.files) if (f.supported) { const c = categoryOf(f); if (!by.has(c)) by.set(c, []); by.get(c).push(f); }
   $('#view').innerHTML = `<div class="libpage"><div class="lphead"><h2>הספרייה השלמה</h2><input id="lpq" placeholder="סינון לפי שם ספר או מחבר…" class="sbig" style="min-width:320px"><label class="chk"><input type="checkbox" id="lpBase" ${S.lpBase ? 'checked' : ''}> ספרי יסוד בלבד (בלי פירושים)</label></div>
    <nav class="gtoc">${cats.filter(c => by.has(c.name)).map(c => `<a href="#" data-c="${esc(c.name)}">${esc(c.name)} <small>${by.get(c.name).length}</small></a>`).join('')}</nav><div id="lpb"></div></div>`;
@@ -33,7 +33,7 @@ function renderFind(){
   const q = S.findQ || { t: '', a: '' };
   $('#view').innerHTML = `<div class="libpage"><div class="lphead"><h2>איתור ספר</h2></div>
    <div class="findbox"><label>שם הספר<input id="fT" class="sbig" value="${esc(q.t)}" placeholder="למשל: אגרת רב שרירא"></label><label>מחבר<input id="fA" class="sbig" value="${esc(q.a)}" placeholder="למשל: רב סעדיה גאון"></label>
-   <label>מאגר<select id="fC"><option value="">הכל</option>${catOrder().filter(c => !c.hidden).map(c => `<option ${q.c === c.name ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+   <label>מאגר<select id="fC"><option value="">הכל</option>${searchCats().cats.map(c => `<option ${q.c === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
    <label>מתקופה (לספירה)<input id="fY1" type="number" style="width:80px" value="${q.y1 || ''}"></label><label>עד<input id="fY2" type="number" style="width:80px" value="${q.y2 || ''}"></label></div>
    <div id="fStat" class="sstat"></div><div id="fRes"></div>
    ${META.ready ? `<div class="notice">האיתור משתמש גם בנתוני הספרים של אוצריא (מחבר, זמן ומקום חיבור) – ${META.count.toLocaleString()} ספרים. ספר שקיים באוצריא ולא בספרייה שלך יופיע באפור.</div>` : ''}</div>`;

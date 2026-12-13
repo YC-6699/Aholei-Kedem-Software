@@ -44,6 +44,7 @@ function categoryOf(f){
 }
 function resetCats(){ for (const f of LIB.files) delete f._cat; }
 function assignCategory(path){
+  if (typeof PACKS !== 'undefined' && (path === PACKS.root || path.startsWith(PACKS.root + '/'))) { toast('מקומם של ספרי החבילות נקבע בסידור המאגר'); return; }
   const cats = catOrder().map(c => c.name);
   const cur = (S.catMap || {})[path];
   const body = openPanel('שיוך למאגר', `<div class="notice">${esc(path)}</div><div class="row"><select id="catSel" style="flex:1">${cats.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div><div class="row"><input id="catNew" placeholder="או מאגר חדש…" style="flex:1"></div><div class="row"><button class="pbtn pri" id="catOk">שמירה</button>${cur ? '<button class="pbtn" id="catAuto">חזרה לשיוך האוטומטי</button>' : ''}</div>`);
@@ -51,14 +52,21 @@ function assignCategory(path){
   if ($('#catAuto')) $('#catAuto').onclick = () => { delete S.catMap[path]; save(); resetCats(); drawTree(); closePanel(); };
 }
 function openCatManager(){
-  const cats = catOrder(); const counts = {}; for (const f of LIB.files) if (f.supported) { const c = categoryOf(f); counts[c] = (counts[c] || 0) + 1; }
-  const body = openPanel('ניהול מאגרים', `<div class="notice">כל ספר משויך אוטומטית למאגר לפי שם התיקייה שלו. אפשר לשנות שיוך בלחיצה ימנית על תיקייה או ספר ברשימה (בתצוגת תיקיות), לשנות כאן את סדר המאגרים, להסתיר מאגרים מהרשימה, ולהוסיף מאגרים חדשים. הקבצים במחשב לא זזים.</div>
-   <table class="links">${cats.map((c, i) => `<tr><td>${esc(c.name)} <small>(${counts[c.name] || 0})</small></td><td style="white-space:nowrap"><button class="pbtn" data-up="${i}">▲</button><button class="pbtn" data-dn="${i}">▼</button><label class="chk" style="display:inline-flex"><input type="checkbox" data-hid="${i}" ${c.hidden ? '' : 'checked'}> מוצג</label></td></tr>`).join('')}</table>
+  const cats = catOrder(); const counts = {}; for (const f of LIB.files) if (f.supported && !f.pack) { const c = categoryOf(f); counts[c] = (counts[c] || 0) + 1; }
+  // only the sections of the user's own folders are arranged here, and only those that hold books (or that the user
+  // added): the book packs' sections, their names and their order come from the library's own order (סידור המאגר)
+  const packs = LIB.files.some(f => f.pack);
+  const show = cats.map(c => !!counts[c.name] || !CAT_DEFAULT.includes(c.name));
+  const step = (i, d) => { for (let j = i + d; j >= 0 && j < cats.length; j += d) if (show[j]) return j; return -1; };
+  const body = openPanel('ניהול מאגרים', `<div class="notice">${packs ? 'המאגרים של חבילות הספרים (מקרא, משנה, הלכה…), שמותיהם וסדרם, נקבעים בסידור המאגר ואינם משתנים כאן. כאן מסודרים רק המאגרים של התיקיות שלך. ' : ''}כל ספר בתיקיות שלך משויך אוטומטית למאגר לפי שם התיקייה שלו. אפשר לשנות שיוך בלחיצה ימנית על תיקייה או ספר ברשימה (בתצוגת תיקיות), לשנות כאן את סדר המאגרים, להסתיר מאגרים מהרשימה, ולהוסיף מאגרים חדשים. הקבצים במחשב לא זזים.</div>
+   ${show.some(Boolean) ? '' : '<div class="empty" style="padding:8px">אין ספרים בתיקיות שלך</div>'}
+   <table class="links">${cats.map((c, i) => !show[i] ? '' : `<tr><td>${esc(c.name)} <small>(${counts[c.name] || 0})</small></td><td style="white-space:nowrap"><button class="pbtn" data-up="${i}">▲</button><button class="pbtn" data-dn="${i}">▼</button><label class="chk" style="display:inline-flex"><input type="checkbox" data-hid="${i}" ${c.hidden ? '' : 'checked'}> מוצג</label></td></tr>`).join('')}</table>
    <div class="row"><input id="cmNew" placeholder="מאגר חדש" style="flex:1"><button class="pbtn" id="cmAdd">הוספה</button></div>
    <div class="row"><button class="pbtn" id="cmReset">איפוס לברירת המחדל</button></div>`);
   const commit = (list) => { S.cats = list; save(); resetCats(); drawTree(); openCatManager(); };
-  $$('[data-up]', body).forEach(b => b.onclick = () => { const l = catOrder(); const i = +b.dataset.up; if (i > 0) [l[i - 1], l[i]] = [l[i], l[i - 1]]; commit(l); });
-  $$('[data-dn]', body).forEach(b => b.onclick = () => { const l = catOrder(); const i = +b.dataset.dn; if (i < l.length - 1) [l[i + 1], l[i]] = [l[i], l[i + 1]]; commit(l); });
+  // up / down: past the rows that are not shown
+  $$('[data-up]', body).forEach(b => b.onclick = () => { const l = catOrder(); const i = +b.dataset.up, j = step(i, -1); if (j >= 0) [l[j], l[i]] = [l[i], l[j]]; commit(l); });
+  $$('[data-dn]', body).forEach(b => b.onclick = () => { const l = catOrder(); const i = +b.dataset.dn, j = step(i, 1); if (j >= 0) [l[j], l[i]] = [l[i], l[j]]; commit(l); });
   $$('[data-hid]', body).forEach(c => c.onchange = () => { const l = catOrder(); l[+c.dataset.hid].hidden = !c.checked; commit(l); });
   $('#cmAdd').onclick = () => { const n = $('#cmNew').value.trim(); if (!n) return; const l = catOrder(); if (!l.some(x => x.name === n)) l.push({ name: n }); commit(l); };
   $('#cmReset').onclick = () => { if (confirm('לאפס את סדר המאגרים ואת כל השיוכים הידניים?')) { S.cats = null; S.catMap = {}; save(); resetCats(); drawTree(); openCatManager(); } };

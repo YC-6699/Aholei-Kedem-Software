@@ -166,12 +166,11 @@ async function deskCrashNotice(){
 }
 // a notice that stays until it is closed (a toast can be missed)
 function deskNotice(msg){
+  // a quiet notice at the top, in the program's look (.oknote in frame.css)
   const d = document.createElement('div');
-  d.setAttribute('role', 'alert');
-  d.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;max-width:720px;background:#fff8e1;color:#4a3b00;border:1px solid #e0b84a;border-radius:8px;padding:10px 40px 10px 14px;box-shadow:0 4px 18px rgba(0,0,0,.18);font-size:15px;line-height:1.5;direction:rtl';
+  d.className = 'oknote'; d.setAttribute('role', 'alert'); d.dir = 'rtl';
   d.textContent = '' + msg;
-  const x = document.createElement('button'); x.textContent = '✕'; x.title = 'סגירה';
-  x.style.cssText = 'position:absolute;top:6px;right:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit';
+  const x = document.createElement('button'); x.innerHTML = ICON('close'); x.title = 'סגירה'; x.setAttribute('aria-label', 'סגירה');
   x.onclick = () => d.remove(); d.appendChild(x); document.body.appendChild(d);
 }
 /** the real path of a library file on the disk (desktop only) */

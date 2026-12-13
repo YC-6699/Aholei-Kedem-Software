@@ -136,9 +136,11 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .bspres small{color:var(--muted);font-size:12px}
 .bspres span{color:var(--muted)}
 .bspgrp,.bspbooks{justify-content:center}
-.bsptabs button[data-corp]{position:relative;border:0;background:transparent;color:var(--topink);font:500 13.5px var(--ui);padding:8px 14px 9px;border-radius:9px 9px 0 0;cursor:pointer;white-space:nowrap}
+.bsptabs button[data-corp]{position:relative;border:1px solid transparent;border-bottom:0;margin-bottom:-1px;background:transparent;color:var(--topink);font:500 13.5px var(--ui);padding:8px 14px 9px;border-radius:9px 9px 0 0;cursor:pointer;white-space:nowrap}
 .bsptabs button[data-corp]:hover{background:var(--hov)}
-.bsptabs button[data-corp].on{background:var(--paper);color:var(--ink);font-weight:600;margin-bottom:-1px;border:1px solid var(--line);border-bottom-color:var(--paper)}
+.bsptabs button[data-corp].on{background:var(--paper);color:var(--ink);font-weight:600;border-color:var(--line);border-bottom:1px solid var(--paper)}
+/* a tab keeps its width when it becomes bold (the bold text is measured, hidden), so the row never jumps */
+.bsptabs button[data-corp]::after{content:attr(data-t);display:block;height:0;overflow:hidden;visibility:hidden;font-weight:600}
 .bsptabs .grow{flex:1}
 .bspx{align-self:center;width:30px;height:30px;margin-bottom:4px;border:0;border-radius:7px;background:transparent;color:var(--topink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .bspx:hover{background:var(--hov)}
@@ -397,3 +399,113 @@ body #view .v.sel{background:transparent!important}
 #nvTools .modes5 button.on svg{stroke:#fff}
 .otzdir{margin:10px 0}
 .otzdir summary{cursor:pointer;font-weight:600;margin-bottom:6px}
+
+/* ---------- dialogs: the central window (#panel) and okConfirm/okPrompt, in the look of the settings ---------- */
+body #okBackdrop{background:rgba(15,15,20,.26);animation:dlgFade .16s ease-out}
+body #panel{background:var(--bg);color:var(--ink);font-family:var(--ui);width:min(760px,94vw);max-height:84vh;border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.22),0 2px 8px rgba(0,0,0,.06);font-size:14px}
+body #panel.open{animation:dlgIn .18s cubic-bezier(.2,.8,.2,1)}
+body #panel #panelhead{background:transparent;border:0;padding:18px 22px 6px;font-size:19px;font-weight:700;color:var(--ink);gap:12px}
+body #panel #ptitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body #panel #panelhead .x{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--muted);padding:0}
+body #panel #panelhead .x:hover{background:var(--box);color:var(--ink)}
+body #panel #panelhead .x svg{width:18px;height:18px}
+body #panel #panelbody{padding:8px 22px 22px;line-height:1.55}
+#panelbody h2,#panelbody h3,#panelbody h4{color:var(--ink);font-family:var(--ui);font-size:14px;font-weight:700;margin:18px 2px 8px}
+#panelbody > h2:first-child,#panelbody > h3:first-child,#panelbody > h4:first-child{margin-top:6px}
+#panelbody .notice{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px 16px;color:var(--muted);font-size:13px}
+#panelbody .empty{font-style:normal;color:var(--muted)}
+#panelbody .pbtn,.okdlg button{font-family:var(--ui);font-size:13px;line-height:1.4;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer;white-space:nowrap}
+#panelbody .pbtn:hover,.okdlg button:hover{border-color:var(--muted)}
+#panelbody .pbtn.pri,.okdlg .okdlg-ok{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+#panelbody .pbtn.pri:hover,.okdlg .okdlg-ok:hover{opacity:.88}
+#panelbody .pbtn[disabled]{opacity:.45;cursor:default}
+#panelbody .pbtn .ic{width:15px;height:15px}
+#panelbody input[type=text],#panelbody input[type=search],#panelbody input[type=number],#panelbody input:not([type]),#panelbody select,#panelbody textarea,.okdlg-in{font-family:var(--ui);font-size:13.5px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);min-height:32px;box-sizing:border-box}
+#panelbody input:focus,#panelbody select:focus,#panelbody textarea:focus,.okdlg-in:focus{outline:2px solid color-mix(in srgb,var(--accent) 35%,transparent);outline-offset:0;border-color:var(--accent)}
+#panelbody .row{gap:8px;margin:8px 0}
+#panelbody .chk{font-size:13.5px}
+#panelbody a{color:var(--accent)}
+@keyframes dlgIn{from{opacity:0;transform:translate(-50%,-48%) scale(.98)}}
+@keyframes dlgFade{from{opacity:0}}
+/* okConfirm / okPrompt */
+.okdlg-bg{position:fixed;inset:0;z-index:100000;background:rgba(15,15,20,.26);display:flex;align-items:center;justify-content:center;animation:dlgFade .14s ease-out;font-family:var(--ui)}
+.okdlg{width:min(440px,92vw);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.24);padding:20px 22px 16px;animation:dlgPop .18s cubic-bezier(.2,.8,.2,1)}
+.okdlg h3{margin:0 0 6px;font-size:17px}
+.okdlg p{margin:0 0 14px;font-size:14px;line-height:1.6;white-space:pre-line}
+.okdlg-in{width:100%;margin:0 0 14px}
+.okdlg-btns{display:flex;gap:8px;justify-content:flex-start}
+.okdlg .okdlg-ok.danger{background:#c62828;border-color:#c62828;color:#fff}
+@keyframes dlgPop{from{opacity:0;transform:scale(.97)}}
+/* the quiet notice at the top (deskNotice) */
+.oknote{position:fixed;top:48px;left:50%;transform:translateX(-50%);z-index:99999;max-width:min(680px,92vw);background:var(--paper);color:var(--ink);border:1px solid var(--line);border-inline-start:3px solid var(--accent);border-radius:10px;padding:11px 16px 11px 44px;box-shadow:0 12px 32px rgba(0,0,0,.14);font-family:var(--ui);font-size:13.5px;line-height:1.55;animation:noteIn .2s cubic-bezier(.2,.8,.2,1)}
+.oknote button{position:absolute;top:7px;left:8px;width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--muted);cursor:pointer;padding:0}
+.oknote button:hover{background:var(--box);color:var(--ink)}
+.oknote button svg{width:16px;height:16px}
+@keyframes noteIn{from{opacity:0;transform:translate(-50%,-8px)}}
+/* ---------- the library tree: a quiet chevron at the start of a folder row (in RTL it points left; open, it turns down) ---------- */
+.tn.dir{position:relative;padding-inline-start:24px}
+.tn.dir::before,.tn.dir.open::before{content:'';position:absolute;inset-inline-start:6px;top:50%;width:14px;height:14px;margin-top:-7px;background:var(--muted);opacity:.75;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 6.5 9 12l5.5 5.5'/%3E%3C/svg%3E") center/14px no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 6.5 9 12l5.5 5.5'/%3E%3C/svg%3E") center/14px no-repeat;transition:transform .16s ease,opacity .16s}
+.tn.dir.open::before{transform:rotate(-90deg);opacity:1}
+.tn.dir:hover::before{opacity:1;background:var(--ink)}
+/* ---------- the update window and the update notice (63-update-window.js) ---------- */
+.updwin-bg{position:fixed;inset:0;z-index:99990;background:rgba(15,15,20,.26);display:flex;align-items:center;justify-content:center;animation:dlgFade .16s ease-out;font-family:var(--ui)}
+.updwin-bg.out{opacity:0;transition:opacity .16s}
+.updwin{position:relative;width:min(520px,92vw);max-height:86vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.25);overflow:hidden;animation:dlgPop .2s cubic-bezier(.2,.8,.2,1)}
+.updx{position:absolute;top:12px;left:12px;z-index:2;width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:9px;background:transparent;color:var(--muted);cursor:pointer}
+.updx:hover{background:var(--box);color:var(--ink)}.updx[disabled]{opacity:.3;cursor:default}
+.updx svg{width:18px;height:18px}
+#updBody{display:flex;flex-direction:column;min-height:0;padding:26px 28px 22px}
+.updhero{display:flex;flex-direction:column;align-items:center;text-align:center;padding:14px 0 6px}
+.updhero h2{margin:14px 0 4px;font-size:19px}
+.updhero p{margin:0;color:var(--muted);font-size:14px}
+.upderr{display:block;margin-top:8px;color:var(--muted);font-size:12px;direction:ltr;unicode-bidi:plaintext}
+.updmark{width:56px;height:56px;border-radius:50%;display:grid;place-items:center}
+.updmark svg{width:28px;height:28px;stroke-width:2.2}
+.updmark.ok{background:color-mix(in srgb,#2e7d32 14%,transparent);color:#2e7d32}
+.updmark.err{background:color-mix(in srgb,#c62828 12%,transparent);color:#c62828}
+.updspin{width:44px;height:44px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:updSpin .8s linear infinite}
+@keyframes updSpin{to{transform:rotate(360deg)}}
+.updhead{padding:2px 0 14px}
+.updtag{display:inline-block;font-size:12px;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent);border-radius:20px;padding:3px 11px}
+.updhead h2{margin:10px 0 2px;font-size:34px;font-weight:700;letter-spacing:.5px;direction:ltr;text-align:right}
+.updhead p{margin:0;color:var(--muted);font-size:13.5px}
+.updnotes{flex:1;min-height:60px;max-height:44vh;overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:6px 18px 12px;font-size:13.5px;line-height:1.6}
+.updnotes h4{margin:12px 0 4px;font-size:13.5px;font-weight:700;color:var(--ink)}
+.updnotes ul{margin:0;padding:0 18px 0 0}
+.updnotes li{margin:2px 0;color:var(--ink)}
+.updnotes li::marker{color:var(--muted)}
+.updnotes p{margin:8px 0;color:var(--ink)}
+.updsafe{display:flex;align-items:center;gap:8px;margin:14px 2px 0;color:var(--muted);font-size:13px}
+.updsafe svg{width:16px;height:16px;flex:none;color:#2e7d32;stroke-width:2.2}
+.upderrline{margin:12px 2px 0;color:#c62828;font-size:13px}
+.updacts{display:flex;gap:10px;align-items:center;margin-top:18px}
+.updbtn{position:relative;overflow:hidden;border:1px solid var(--line);background:var(--paper);color:var(--ink);font:500 14px var(--ui);padding:9px 18px;border-radius:10px;cursor:pointer;white-space:nowrap}
+.updbtn:hover:not([disabled]){border-color:var(--muted)}
+.updbtn[disabled]{cursor:default}
+.updbtn.pri{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.updbtn.pri:hover:not([disabled]){opacity:.9}
+.updgo{flex:1;min-height:42px}
+.updgo .updfill{position:absolute;inset:0 0 0 auto;width:0;background:var(--accent);transition:width .25s ease}
+.updgo .updlbl{position:relative}
+.updgo.busy{background:color-mix(in srgb,var(--ink) 55%,var(--paper));border-color:transparent}
+#updLaterW[disabled],#updSkip[disabled]{opacity:.4}
+.updfoot{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+.updlink{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--muted);font:13px var(--ui);cursor:pointer;padding:4px 6px;border-radius:7px}
+.updlink:hover:not([disabled]){color:var(--ink);background:var(--box)}
+.updlink svg{width:15px;height:15px}
+.upd-ok .updacts,.upd-err .updacts{justify-content:center}
+/* the notice: a small card at the bottom corner */
+.updcard{position:fixed;bottom:18px;left:18px;z-index:99980;display:flex;align-items:center;gap:12px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:12px 12px 12px 14px;box-shadow:0 18px 48px rgba(0,0,0,.18);font-family:var(--ui);animation:updCardIn .28s cubic-bezier(.2,.8,.2,1)}
+.updcard.out{opacity:0;transform:translateY(10px);transition:opacity .18s,transform .18s}
+@keyframes updCardIn{from{opacity:0;transform:translateY(16px)}}
+.updcard-ic{width:38px;height:38px;flex:none;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.updcard-ic svg{width:20px;height:20px}
+.updcard-t{display:flex;flex-direction:column;line-height:1.35;margin-inline-end:4px}
+.updcard-t b{font-size:14px}.updcard-t small{font-size:12px;color:var(--muted)}
+.updcard button{font:500 13px var(--ui);cursor:pointer;border-radius:9px;white-space:nowrap}
+.updcard-go{background:var(--ink);color:var(--paper);border:1px solid var(--ink);padding:7px 16px}
+.updcard-what{background:transparent;color:var(--ink);border:1px solid var(--line);padding:7px 12px}
+.updcard-what:hover{border-color:var(--muted)}
+.updcard-x{width:28px;height:28px;display:grid;place-items:center;border:0;background:none;color:var(--muted);padding:0}
+.updcard-x:hover{background:var(--box);color:var(--ink)}
+.updcard-x svg{width:15px;height:15px}

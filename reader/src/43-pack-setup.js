@@ -345,7 +345,7 @@ if (DESK) {
       const h = PACKS.list[+b.dataset.pkrm2]; if (!h) return;
       const mine = await DESK.call('pack_is_ours', { path: h.path }).catch(() => false);
       const nm = (PKS.info.get(h.path) || {}).name || h.name;
-      if (mine && !confirm(`להסיר את הספרייה "${nm}"? העותק שלה יימחק מהתוכנה, ואפשר יהיה להוריד או לייבא אותה שוב.`)) return;
+      if (mine && !(await okConfirm(`להסיר את הספרייה "${nm}"?\nהעותק שלה יימחק מהתוכנה, ואפשר יהיה להוריד או לייבא אותה שוב.`, { ok: 'הסרה', danger: true }))) return;
       PACKS.list = PACKS.list.filter(x => x !== h); PKS.info.delete(h.path); await fxSave();
       if (mine) { try { await DESK.call('pack_remove', { path: h.path }); } catch(e) { toast('לא ניתן היה למחוק את הקובץ: ' + (e.message || e), 7000); } }
       if (LIB.ready) await pksReload();

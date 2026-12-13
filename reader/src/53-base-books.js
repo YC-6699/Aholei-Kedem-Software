@@ -64,7 +64,7 @@ function basePanel(){
   BSP.corp = avail.some(a => a[0] === curC) ? curC : avail.some(a => a[0] === last.corp) ? last.corp : avail[0][0];
   BSP.book = null; BSP.unit = null; BSP.par = false;
   const p = document.createElement('div'); p.id = 'bsp'; p.className = 'bsp'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'ספרי יסוד');
-  p.innerHTML = `<div class="bsptabs"><div class="bspfind">${ICON('search')}<input id="bspQ" placeholder="איתור בספרי יסוד" autocomplete="off" title="למשל: שבת לא, ברכות ב א, הלכות תשובה ג, אורח חיים שכח"></div><div class="bsptl" role="tablist">${avail.map(([c, n]) => `<button role="tab" data-corp="${c}">${n}</button>`).join('')}</div><div class="bspend"><button class="bspx" title="סגירה (Esc)">${ICON('close')}</button></div></div><div class="bspbody" id="bspBody"></div>`;
+  p.innerHTML = `<div class="bsptabs"><div class="bspfind">${ICON('search')}<input id="bspQ" placeholder="איתור בספרי יסוד" autocomplete="off" title="למשל: שבת לא, ברכות ב א, הלכות תשובה ג, אורח חיים שכח"></div><div class="bsptl" role="tablist">${avail.map(([c, n]) => `<button role="tab" data-corp="${c}" data-t="${n}">${n}</button>`).join('')}</div><div class="bspend"><button class="bspx" title="סגירה (Esc)">${ICON('close')}</button></div></div><div class="bspbody" id="bspBody"></div>`;
   document.body.appendChild(p);
   $('#tbBase').classList.add('on');
   $('.bspx', p).onclick = basePanelClose;
@@ -72,6 +72,7 @@ function basePanel(){
   $('#bspQ').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const r = $('#bspBody .bspres button'); if (r) r.click(); } };
   $$('[data-corp]', p).forEach(x => x.onclick = () => { $('#bspQ').value = ''; BSP.corp = x.dataset.corp; BSP.book = null; BSP.grp = null; BSP.unit = null; BSP.par = false; baseDraw(); });
   baseDraw();
+  $('#bspQ').focus(); // ready for typing at once
 }
 openNavigator = basePanel;
 document.addEventListener('mousedown', e => { if ($('#bsp') && !e.target.closest('#bsp') && !e.target.closest('#tbBase')) basePanelClose(); });

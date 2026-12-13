@@ -40,7 +40,7 @@ function openAddBooks(preFiles){
     if (paths[0]) go({ p: paths[0] });
   };
   addedFiles().then(list => { const el = $('#abMine'); if (!el) return; el.className = ''; el.innerHTML = list.length ? list.map(x => `<div class="res" data-open="${esc(x.key)}">${esc(x.key.slice(ADDED_ROOT.length + 1))} <a href="#" data-del="${esc(x.key)}" style="float:left">מחק</a></div>`).join('') : '<div class="empty">עדיין לא הוספתם ספרים</div>';
-    $$('[data-del]', el).forEach(a => a.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); if (!confirm('למחוק את "' + a.dataset.del + '" מהתוכנה? (הקובץ המקורי במחשב לא יימחק)')) return; await IDB.del('files', a.dataset.del); await scanLibrary(); afterScanQuiet(); openAddBooks(); });
+    $$('[data-del]', el).forEach(a => a.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); if (!(await okConfirm('למחוק את "' + a.dataset.del + '" מהתוכנה?\nהקובץ המקורי במחשב לא יימחק.', { ok: 'מחיקה', danger: true }))) return; await IDB.del('files', a.dataset.del); await scanLibrary(); afterScanQuiet(); openAddBooks(); });
     $$('[data-open]', el).forEach(d => d.onclick = () => go({ p: d.dataset.open })); });
 }
 function afterScanQuiet(){ buildRefRe(); buildSynIndex(); loadIndex(); }

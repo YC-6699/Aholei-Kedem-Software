@@ -89,6 +89,7 @@ test('a pack file the user received is imported: the program keeps its own copy 
   // removing it deletes the program's copy only
   await page.evaluate(() => fxSetup());
   await page.locator('[data-pkrm2="0"]').click();
+  await page.locator('.okdlg .okdlg-ok').click();
   await expect(page.locator('#pkHave')).toHaveCount(0);
   expect(existsSync(path)).toBe(false);
   expect(sha(lib.dl1)).toBe(before);
@@ -176,6 +177,7 @@ test('a library added while the library is open joins it at once (no restart), a
   // and removing it takes it out at once
   await page.evaluate(() => fxSetup());
   await page.locator('#pkHave [data-pkrm2="1"]').click();
+  await page.locator('.okdlg .okdlg-ok').click();
   await page.waitForFunction(() => !LIB.files.some(f => f.title === 'ברכות'), null, { timeout: 30_000 });
   // the next tests start from a new installation
   await page.evaluate(() => localStorage.clear());

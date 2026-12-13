@@ -119,6 +119,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // ---- direct file access for the reader
         "fs_list" => fsx::list(s(a, "path")?)?,
         "fs_stat" => fsx::stat(s(a, "path")?),
+        "fs_sig" => fsx::sig(s(a, "path")?)?,
         // Otzaria links: a short summary for the whole library, full links only per book
         "otz_summary" => crate::otzlinks::summary(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"))?,
         "otz_pairs" => {

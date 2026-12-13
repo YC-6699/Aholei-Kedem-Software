@@ -32,26 +32,7 @@ function wireCrumbs(f){
   $$('.crumbs [data-dir]').forEach(a => a.onclick = () => { S.libOpen = true; save(); applySettings(); const p = a.dataset.dir; const segs = p.split('/'); for (let i = 1; i <= segs.length; i++) openDirs.add(segs.slice(0, i).join('/')); localStorage.setItem('ok-open', JSON.stringify([...openDirs])); $('#libfilter').value = ''; drawTree(); const el = $(`.tn[data-dir="${CSS.escape(p)}"]`); if (el) el.scrollIntoView({ block: 'center' }); });
   $$('.crumbs [data-book]').forEach(a => a.onclick = () => go({ p: f.path }));
 }
-async function openNavigator(){
-  const groups = [];
-  const tan = TANAKH.map(n => LIB.keyMap.get(norm(n))).filter(id => id != null).map(id => LIB.files[id]);
-  if (tan.length) { groups.push(['תורה', tan.slice(0, 5)], ['נביאים', tan.filter(f => TANAKH.slice(5, 26).map(norm).includes(norm(f.name)))], ['כתובים', tan.filter(f => TANAKH.slice(26).map(norm).includes(norm(f.name)))]); }
-  for (const c of ['משנה', 'תוספתא', 'בבלי', 'ירושלמי']) { const fs = LIB.files.filter(x => x.supported && x.coll === c && x.role == null && MAS_N.includes(norm(x.name))).sort((a, b) => MAS_N.indexOf(norm(a.name)) - MAS_N.indexOf(norm(b.name))); const seen = new Set(); const uniq = fs.filter(x => !seen.has(norm(x.name)) && seen.add(norm(x.name))); if (uniq.length) groups.push([c, uniq]); }
-  const body = openPanel('ניווט מהיר', `<div id="navs">${groups.map(([g, fs]) => `<h4>${esc(g)}</h4><div class="grid">${fs.map(f => `<a data-id="${f.id}">${esc(f.name)}</a>`).join('')}</div>`).join('') || '<div class="empty">לא נמצאו ספרי תנ״ך / משנה / תלמוד</div>'}</div><div id="nav2"></div>`);
-  $$('#navs a', body).forEach(a => a.onclick = async () => {
-    const f = LIB.files[+a.dataset.id]; const b = await loadBook(f.id);
-    $('#navs').style.display = 'none';
-    $('#nav2').innerHTML = `<div class="row"><button class="pbtn" id="navBack">‹ חזרה</button><b>${esc(f.title)}</b></div><div class="grid">${b.units.map((u, i) => `<a data-u="${i}">${esc((u.title || heb(i + 1)).replace(/^פרק\s+/, ''))}</a>`).join('')}</div><div id="nav3"></div>`;
-    $('#navBack').onclick = () => { $('#nav2').innerHTML = ''; $('#navs').style.display = ''; };
-    $$('#nav2 [data-u]').forEach(x => x.onclick = () => {
-      const ui = +x.dataset.u; const lines = unitLineIdx(b, b.units[ui]);
-      if (lines.length < 2) { go({ p: f.path, u: ui }); return; }
-      $('#nav3').innerHTML = `<h4>${esc(b.units[ui].title || '')} – בחרו ${b.kind0 === 'daf' ? 'קטע' : 'פסוק'}</h4><div class="grid">${lines.map(i => `<a data-k="${esc(lineKey(b, b.E[i]))}">${heb(b.E[i].ord).replace(/[׳״]/g, '')}</a>`).join('')}</div>`;
-      $$('#nav3 [data-k]').forEach(y => y.onclick = () => { go({ p: f.path, u: ui, k: y.dataset.k }); });
-      $('#nav3').scrollIntoView({ block: 'nearest' });
-    });
-  });
-}
+let openNavigator; // set in 34-clean-look.js
 function openHelp(){
   openPanel('קיצורי מקלדת ועזרה', `<table class="links">
    <tr><td><b>← / →</b></td><td>פרק (דף) הבא / קודם</td></tr>

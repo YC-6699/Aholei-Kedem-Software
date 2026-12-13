@@ -813,7 +813,6 @@ dependencies = [
 name = "devserver"
 version = "0.1.0"
 dependencies = [
- "httparse",
  "okcore",
  "serde_json",
 ]

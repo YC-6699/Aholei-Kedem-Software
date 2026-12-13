@@ -1,6 +1,11 @@
 //! Development server: the same engine and commands as the desktop app, over HTTP,
 //! so the user interface can be tested in an ordinary browser.
 //!   devserver <data-dir> <ui-dir> [port]
+//!
+//! Every connection has its own thread, as every request of the program has its own (Tauri's IPC and
+//! its asset protocol), so a slow call never holds up another request or the page's own files.
+//! (tiny_http, used before, sometimes left a new connection waiting in its queue until another
+//! connection closed: the page's fonts then never came, and a test timed out on its first page.)
 
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
@@ -9,7 +14,7 @@ use std::sync::Arc;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let data = args.get(1).cloned().unwrap_or_else(|| "devdata".into());
-    let ui = args.get(2).cloned().unwrap_or_else(|| "ui/dist".into());
+    let ui = Arc::new(args.get(2).cloned().unwrap_or_else(|| "ui/dist".into()));
     let port = args.get(3).cloned().unwrap_or_else(|| "8790".into());
     let eng = okcore::Engine::open(std::path::Path::new(&data)).expect("engine");
     eng.restart_watcher();
@@ -18,96 +23,97 @@ fn main() {
     }
     let srv = TcpListener::bind(format!("127.0.0.1:{port}")).expect("server");
     eprintln!("devserver on http://127.0.0.1:{port}");
-    // one thread for each connection of the browser: every request is answered at once, as in the
-    // program (a slow call never holds up the page's own files). (tiny_http's pool of connection
-    // threads sometimes left a connection waiting for seconds, so a page never finished loading.)
-    let ui = Arc::new(ui);
-    for conn in srv.incoming().flatten() {
+    for s in srv.incoming().flatten() {
         let (eng, ui) = (eng.clone(), ui.clone());
-        std::thread::spawn(move || {
-            let _ = conn.set_nodelay(true);
-            let _ = serve(conn, &eng, &ui);
-        });
+        std::thread::spawn(move || connection(s, &eng, &ui));
     }
 }
 
 struct Req {
     method: String,
-    url: String,
-    headers: Vec<(String, String)>,
+    path: String,
+    query: String,
+    range: Option<String>,
     body: Vec<u8>,
+    close: bool,
 }
 
 struct Resp {
     code: u16,
-    headers: Vec<(&'static str, String)>,
+    ctype: &'static str,
+    headers: Vec<String>,
     body: Vec<u8>,
 }
 
-impl Resp {
-    fn new(code: u16, ct: &str, body: Vec<u8>) -> Resp {
-        Resp { code, headers: vec![("Content-Type", ct.to_string())], body }
+fn resp(code: u16, ctype: &'static str, body: Vec<u8>) -> Resp {
+    Resp { code, ctype, headers: vec![], body }
+}
+
+/// one connection: its requests one after another (HTTP/1.1 keep-alive), until the browser closes it
+fn connection(s: TcpStream, eng: &Arc<okcore::Engine>, ui: &str) {
+    let _ = s.set_nodelay(true);
+    let Ok(rs) = s.try_clone() else { return };
+    let mut r = BufReader::new(rs);
+    let mut w = s;
+    while let Some(req) = read_request(&mut r) {
+        let out = handle(&req, eng, ui);
+        let reason = match out.code {
+            200 => "OK",
+            206 => "Partial Content",
+            404 => "Not Found",
+            _ => "Error",
+        };
+        let mut head = format!("HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n", out.code, out.ctype, out.body.len());
+        for h in &out.headers {
+            head.push_str(h);
+            head.push_str("\r\n");
+        }
+        if req.close {
+            head.push_str("Connection: close\r\n");
+        }
+        head.push_str("\r\n");
+        if w.write_all(head.as_bytes()).and_then(|_| w.write_all(&out.body)).and_then(|_| w.flush()).is_err() || req.close {
+            return;
+        }
     }
 }
 
-/// Reads one request of a kept-alive connection (None when the browser closed it).
-fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
-    let mut head = Vec::new();
+fn read_request(r: &mut BufReader<TcpStream>) -> Option<Req> {
+    let mut line = String::new();
+    if r.read_line(&mut line).ok()? == 0 {
+        return None;
+    }
+    let mut it = line.split_whitespace();
+    let method = it.next()?.to_string();
+    let url = it.next()?.to_string();
+    let http10 = it.next() == Some("HTTP/1.0");
+    let (mut len, mut range, mut close) = (0usize, None, http10);
     loop {
-        let mut line = Vec::new();
-        if r.read_until(b'\n', &mut line).ok()? == 0 {
+        let mut h = String::new();
+        if r.read_line(&mut h).ok()? == 0 {
             return None;
         }
-        let blank = line == b"\r\n" || line == b"\n";
-        head.extend_from_slice(&line);
-        if blank && head.len() > 2 {
+        let h = h.trim_end();
+        if h.is_empty() {
             break;
         }
-        if blank {
-            head.clear(); // an empty line between requests
-        }
-        if head.len() > 1 << 20 {
-            return None;
+        let Some((k, v)) = h.split_once(':') else { continue };
+        let v = v.trim();
+        match k.trim().to_ascii_lowercase().as_str() {
+            "content-length" => len = v.parse().unwrap_or(0),
+            "range" => range = Some(v.to_string()),
+            "connection" => close = v.eq_ignore_ascii_case("close"),
+            _ => {}
         }
     }
-    let mut hs = [httparse::EMPTY_HEADER; 64];
-    let mut pr = httparse::Request::new(&mut hs);
-    pr.parse(&head).ok()?;
-    let method = pr.method?.to_string();
-    let url = pr.path?.to_string();
-    let headers: Vec<(String, String)> = pr.headers.iter().map(|h| (h.name.to_ascii_lowercase(), String::from_utf8_lossy(h.value).into_owned())).collect();
-    let len: usize = headers.iter().find(|h| h.0 == "content-length").and_then(|h| h.1.trim().parse().ok()).unwrap_or(0);
     let mut body = vec![0u8; len];
     r.read_exact(&mut body).ok()?;
-    Some(Req { method, url, headers, body })
+    let (path, query) = url.split_once('?').map(|(p, q)| (p.to_string(), q.to_string())).unwrap_or((url, String::new()));
+    Some(Req { method, path, query, range, body, close })
 }
 
-fn serve(conn: TcpStream, eng: &Arc<okcore::Engine>, ui: &str) -> std::io::Result<()> {
-    let mut w = conn.try_clone()?;
-    let mut r = BufReader::new(conn);
-    while let Some(req) = read_req(&mut r) {
-        let close = req.headers.iter().any(|h| h.0 == "connection" && h.1.eq_ignore_ascii_case("close"));
-        let resp = answer(&req, eng, ui);
-        let reason = match resp.code { 200 => "OK", 206 => "Partial Content", 404 => "Not Found", _ => "Error" };
-        let mut out = format!("HTTP/1.1 {} {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n", resp.code, reason, resp.body.len());
-        for (k, v) in &resp.headers {
-            out.push_str(&format!("{k}: {v}\r\n"));
-        }
-        out.push_str(if close { "Connection: close\r\n\r\n" } else { "\r\n" });
-        w.write_all(out.as_bytes())?;
-        if req.method != "HEAD" {
-            w.write_all(&resp.body)?;
-        }
-        w.flush()?;
-        if close {
-            break;
-        }
-    }
-    Ok(())
-}
-
-fn answer(req: &Req, eng: &Arc<okcore::Engine>, ui: &str) -> Resp {
-    let (path, query) = req.url.split_once('?').unwrap_or((&req.url, ""));
+fn handle(req: &Req, eng: &Arc<okcore::Engine>, ui: &str) -> Resp {
+    let path = req.path.as_str();
     if req.method == "POST" && path.starts_with("/api/") {
         let cmd = &path[5..];
         let args: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or(serde_json::Value::Null);
@@ -115,16 +121,18 @@ fn answer(req: &Req, eng: &Arc<okcore::Engine>, ui: &str) -> Resp {
             Ok(v) => (200, v.to_string()),
             Err(e) => (500, serde_json::json!({ "error": format!("{e:#}") }).to_string()),
         };
-        return Resp::new(code, "application/json; charset=utf-8", out.into_bytes());
+        return resp(code, "application/json; charset=utf-8", out.into_bytes());
     }
     if path == "/file" {
-        let p = query.split('&').find_map(|kv| kv.strip_prefix("path=")).map(pct_decode).unwrap_or_default();
-        let range = req.headers.iter().find(|h| h.0 == "range").map(|h| h.1.clone());
-        return file_response(&p, range);
+        let p = req.query.split('&').find_map(|kv| kv.strip_prefix("path=")).map(pct_decode).unwrap_or_default();
+        return file_response(&p, req.range.clone());
     }
     // static files of the user interface
-    let rel = if path == "/" { "index.html" } else { path.trim_start_matches('/') };
-    let fp = std::path::Path::new(ui).join(pct_decode(rel));
+    let rel = if path == "/" { "index.html".to_string() } else { pct_decode(path.trim_start_matches('/')) };
+    if rel.split(['/', '\\']).any(|c| c == "..") {
+        return resp(404, "text/plain", b"not found".to_vec());
+    }
+    let fp = std::path::Path::new(ui).join(rel);
     match std::fs::read(&fp) {
         Ok(b) => {
             let ct = match fp.extension().and_then(|e| e.to_str()).unwrap_or("") {
@@ -133,39 +141,34 @@ fn answer(req: &Req, eng: &Arc<okcore::Engine>, ui: &str) -> Resp {
                 "css" => "text/css",
                 "svg" => "image/svg+xml",
                 "png" => "image/png",
-                "webp" => "image/webp",
-                "woff2" => "font/woff2",
                 "ico" => "image/x-icon",
                 "wasm" => "application/wasm",
                 "json" => "application/json",
+                "woff2" => "font/woff2",
                 _ => "application/octet-stream",
             };
-            Resp::new(200, ct, b)
+            resp(200, ct, b)
         }
-        Err(_) => Resp::new(404, "text/plain", b"not found".to_vec()),
+        Err(_) => resp(404, "text/plain", b"not found".to_vec()),
     }
 }
 
 fn file_response(p: &str, range: Option<String>) -> Resp {
-    let Ok(mut f) = std::fs::File::open(p) else { return Resp::new(404, "application/octet-stream", vec![]) };
+    let Ok(mut f) = std::fs::File::open(p) else { return resp(404, "application/octet-stream", vec![]) };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let accept = "Accept-Ranges: bytes".to_string();
     if let Some(r) = range.and_then(|r| r.strip_prefix("bytes=").map(|s| s.to_string())) {
         let (a, b) = r.split_once('-').unwrap_or((&r, ""));
-        let start: u64 = a.parse().unwrap_or(0).min(len);
+        let start: u64 = a.parse().unwrap_or(0);
         let end: u64 = b.parse().unwrap_or(len.saturating_sub(1)).min(len.saturating_sub(1));
         let mut buf = vec![0u8; (end + 1).saturating_sub(start) as usize];
         let _ = f.seek(SeekFrom::Start(start));
         let _ = f.read_exact(&mut buf);
-        let mut resp = Resp::new(206, "application/octet-stream", buf);
-        resp.headers.push(("Accept-Ranges", "bytes".into()));
-        resp.headers.push(("Content-Range", format!("bytes {start}-{end}/{len}")));
-        return resp;
+        return Resp { code: 206, ctype: "application/octet-stream", headers: vec![accept, format!("Content-Range: bytes {start}-{end}/{len}")], body: buf };
     }
     let mut buf = Vec::new();
     let _ = f.read_to_end(&mut buf);
-    let mut resp = Resp::new(200, "application/octet-stream", buf);
-    resp.headers.push(("Accept-Ranges", "bytes".into()));
-    resp
+    Resp { code: 200, ctype: "application/octet-stream", headers: vec![accept], body: buf }
 }
 
 fn pct_decode(s: &str) -> String {

@@ -40,13 +40,6 @@ function homeCounts(){
   const n = {}; for (const f of LIB.files) if (f.supported) { const s = homeSectionOf(f); n[s] = (n[s] || 0) + 1; }
   return n;
 }
-function homeTilesHtml(){
-  const n = homeCounts();
-  const tile = s => `<a class="htile" href="#sec=${s.id}"><span class="hti">${s.icon}</span><span class="htn">${esc(s.name)}</span><span class="htc">${(n[s.id] || 0).toLocaleString()} ספרים</span>${s.desc ? `<span class="htd">${esc(s.desc)}</span>` : ''}</a>`;
-  const chrono = HOME_SECTIONS.filter(s => !s.topic && n[s.id]), topic = HOME_SECTIONS.filter(s => s.topic && n[s.id]);
-  return `<h3>עיון לפי סדר הדורות</h3><div class="htiles chrono">${chrono.map((s, i) => tile(s) + (i < chrono.length - 1 ? '<span class="harrow" aria-hidden="true">←</span>' : '')).join('')}</div>
-    ${topic.length ? `<h3>לפי נושא</h3><div class="htiles">${topic.map(tile).join('')}</div>` : ''}`;
-}
 function renderSection(id){
   const s = HOME_SECTIONS.find(x => x.id === id); if (!s) { renderHome(); return; }
   const list = LIB.files.filter(f => f.supported && homeSectionOf(f) === id);

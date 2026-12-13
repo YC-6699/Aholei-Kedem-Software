@@ -6,5 +6,4 @@ publish = false
 
 [dependencies]
 okcore = { path = "../okcore" }
-httparse = "1"
 serde_json = "1"

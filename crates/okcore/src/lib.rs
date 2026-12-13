@@ -11,6 +11,7 @@ pub mod engine;
 pub mod extract;
 pub mod fonts;
 pub mod fsx;
+pub mod grep;
 pub mod guard;
 pub mod hebnum;
 pub mod hebrew;

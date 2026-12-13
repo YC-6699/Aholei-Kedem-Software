@@ -14,7 +14,7 @@ fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
-    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop"];
+    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop", "user_all", "user_put"];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
     }
@@ -158,6 +158,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "fonts_list" => crate::fonts::list(a),
         // backups of the reader's settings (<data>/backups), and reading a settings file the user chose
         "settings_backup" => crate::backup::save(&e.data_dir, s(a, "text")?, a.get("auto").and_then(|v| v.as_bool()).unwrap_or(false), a.get("note").and_then(|v| v.as_str()).unwrap_or(""))?,
+        "user_all" => crate::store::all(&e.data_dir)?,
+        "user_put" => crate::store::put(&e.data_dir, a)?,
         "settings_backups" => crate::backup::list(&e.data_dir)?,
         "settings_backup_read" => crate::backup::read(&e.data_dir, s(a, "name")?)?,
         "settings_backup_remove" => crate::backup::remove(&e.data_dir, s(a, "name")?)?,

@@ -57,7 +57,10 @@ async function runCorpusSearch(){
   const q = SRCH.q; if (!q) return;
   if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; return; } }
   else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; return; }
-  const catSet = q.cats ? new Set(q.cats) : null;
+  // a choice of sections saved before the library's sections changed (renamed, or the old fixed list) keeps only
+  // the sections that exist now; when none of them is left, the whole library is searched
+  const have = q.cats ? q.cats.filter(c => searchCats().cats.includes(c)) : [];
+  const catSet = have.length ? new Set(have) : null;
   const list = LIB.files.filter(f => f.supported && (!catSet || catSet.has(categoryOf(f))));
   SRCH.running = true; SRCH.stop = false; $('#sGo').textContent = 'עצור';
   SRCH.results = []; SRCH.groups = new Map(); $('#sMain').innerHTML = ''; $('#sSide').innerHTML = '';

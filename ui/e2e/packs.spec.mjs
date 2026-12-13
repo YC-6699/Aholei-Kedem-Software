@@ -50,6 +50,11 @@ test('the library\'s own order: a book may come before a folder, and a folder ma
   expect(rows).toEqual(['B:הקדמה למקרא', 'D:תורה*']);
   // the search's sections are the library's own (the pack's top categories), not a fixed list
   expect(await page.evaluate(() => searchCats().cats)).toEqual(['מקרא']);
+  // the old fixed list of sections shows nowhere beside it: not in the sections manager (only the user's own folders'
+  // sections are arranged there), not in the search form's count, and a choice saved with old names searches everything
+  await page.evaluate(() => openCatManager());
+  expect(await page.locator('#panel table.links tr').count()).toBe(0);
+  expect(await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'א' }], cats: ['קבלה וחסידות'] }; return searchViewHtml(); })).toContain('מאגרים: כולם');
 });
 
 test('the same book in two packs is shown from the pack with the higher priority', async ({ page }) => {

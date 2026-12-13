@@ -8,7 +8,7 @@
     "Ohalei Kedem Search",
     "Aholei Kedem"
   ],
-  "packsIndex": "",
+  "packsIndex": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/index.json",
   "privateIndex": "https://api.github.com/repos/YC-6699/Eshkolot-Books/contents/index.json",
   "feedbackRepo": "YC-6699/Eshkolot-Feedback",
   "repoMoves": {

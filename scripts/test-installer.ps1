@@ -11,7 +11,7 @@ $data = Join-Path $env:APPDATA 'org.aholeikedem.search'
 
 Write-Host "1. installing 2.0.0 ($oldName)"
 $old = Join-Path $env:RUNNER_TEMP 'old-setup.exe'
-Invoke-WebRequest 'https://github.com/YC-6699/Aholei-Kedem-Software/releases/download/v2.0.0/ohalei-kedem_2.0.0_x64-setup.exe' -OutFile $old
+Invoke-WebRequest 'https://github.com/YC-6699/Eshkolot/releases/download/v2.0.0/ohalei-kedem_2.0.0_x64-setup.exe' -OutFile $old
 Start-Process -Wait -FilePath $old -ArgumentList '/S'
 $oldDir = (Get-ItemProperty "$uninst\$oldName").InstallLocation.Trim('"')
 if (-not (Test-Path (Join-Path $oldDir 'ohalei-kedem-search.exe'))) { throw "2.0.0 was not installed in $oldDir" }
@@ -31,6 +31,8 @@ else {
   $newDir = (Get-ItemProperty "$uninst\$($app.nameEn)").InstallLocation.Trim('"')
   if (-not (Test-Path (Join-Path $newDir 'ohalei-kedem-search.exe'))) { $bad += "the new program is not in $newDir" }
 }
+$lnk = Join-Path $env:APPDATA ("Microsoft\Windows\Start Menu\Programs\" + $app.name + ' - ' + $app.nameEn + '.lnk')
+if (-not (Test-Path -LiteralPath $lnk)) { $bad += "the Start menu shortcut '$lnk' is missing (Windows search in Hebrew and English)" }
 if (-not (Test-Path (Join-Path $data 'keep-me.txt'))) { $bad += 'the settings folder was deleted' }
 if ($bad.Count) { $bad | ForEach-Object { Write-Host "FAILED: $_" -ForegroundColor Red }; exit 1 }
 Write-Host 'OK: the copy under the former name was replaced, the settings were kept' -ForegroundColor Green

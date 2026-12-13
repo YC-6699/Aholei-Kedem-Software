@@ -31,7 +31,28 @@ pub(crate) fn agent() -> ureq::Agent {
         .timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
 }
 
+/// The program's repositories that were renamed (`app.json` → `repoMoves`, "old=new;old=new"). GitHub
+/// sends a request for the old name on to the new one, but leaves out the key on the way, so a private
+/// repository answers "not found": then the same address is asked again under the new name.
+pub(crate) fn moved(url: &str) -> Option<String> {
+    let low = url.to_ascii_lowercase();
+    env!("OK_REPO_MOVES").split(';').filter_map(|m| m.split_once('=')).find_map(|(old, new)| {
+        let key = format!("/{}/", old.to_ascii_lowercase());
+        low.find(&key).map(|i| format!("{}/{}/{}", &url[..i], new, &url[i + key.len()..]))
+    })
+}
+
 fn request(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::Response<ureq::Body>> {
+    match request1(url, token, accept) {
+        Err(e) if e.to_string().contains("לא נמצא") => match moved(url) {
+            Some(u) => request1(&u, token, accept),
+            None => Err(e),
+        },
+        r => r,
+    }
+}
+
+fn request1(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::Response<ureq::Body>> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         bail!("כתובת לא תקינה: {url}");
     }
@@ -332,6 +353,13 @@ pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_repositories() {
+        assert_eq!(moved("https://api.github.com/repos/YC-6699/Aholei-Kedem-Books/releases/assets/5").as_deref(), Some("https://api.github.com/repos/YC-6699/Eshkolot-Books/releases/assets/5"));
+        assert_eq!(moved("https://github.com/yc-6699/aholei-kedem-software/releases/latest/download/x").as_deref(), Some("https://github.com/YC-6699/Eshkolot/releases/latest/download/x"));
+        assert_eq!(moved("https://example.com/YC-6699/Other/x"), None);
+    }
 
     /// a tiny web server that serves one file, for the tests
     fn serve(body: Vec<u8>, need_token: Option<&'static str>) -> String {

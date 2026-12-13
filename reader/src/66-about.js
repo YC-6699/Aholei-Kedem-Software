@@ -1,0 +1,42 @@
+/* the About page (settings ← עזרה ואודות): "תוכנת אשכולות מבית מכון אהלי קדם" with the institute's
+   logo, and the credit of a library whose makers asked for one (the Otzaria library: shown only when
+   such a pack is installed; its full credits, the pack meta `credits`, open in the central window). */
+function aboutMaker() {
+  setTimeout(aboutCredits, 0);
+  return `<div class="aboutmaker"><img src="brand/aholei-kedem.webp" alt="@@APP_MAKER@@"><div>תוכנת <b>@@APP_NAME@@</b><br>מבית <b>@@APP_MAKER@@</b></div></div><div id="aboutCredits"></div>`;
+}
+
+async function aboutCredits() {
+  const host = document.getElementById('aboutCredits');
+  if (!host || typeof DESK === 'undefined' || !DESK || typeof PACKS === 'undefined') return;
+  for (const h of PACKS.list || []) {
+    let v = (typeof PKS !== 'undefined' && PKS.info.get(h.path)) || null;
+    if (!v) { try { v = await DESK.call('pack_version', { path: h.path }); } catch(e) { continue; } }
+    if (!v || !/^otzaria/i.test(String(v.id || ''))) continue;
+    host.innerHTML = `<p class="aboutcredit">ספריית אוצריא – באדיבות פרויקט אוצריא (otzaria.org), שהתיר את הפצתה בתוכנה. הטקסטים שבה נשמרים ברישיונות של מקורותיהם.${v.has_credits ? ' <a href="#" class="aboutcreditsmore">פרטי הקרדיטים המלאים</a>' : ''}</p>`;
+    const a = host.querySelector('.aboutcreditsmore');
+    if (a) a.onclick = async ev => {
+      ev.preventDefault();
+      try { const c = await DESK.call('pack_credits', { path: h.path }); openPanel('קרדיטים – ' + (c.name || 'אוצריא'), `<div class="credits">${mdLite(c.credits || '')}</div>`); }
+      catch(e) { toast('לא ניתן לקרוא את הקרדיטים'); }
+    };
+    return;
+  }
+}
+
+/* a little Markdown (headings, lists, bold, links, paragraphs), enough for a credits file */
+function mdLite(md) {
+  const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (m, t, u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
+  const out = []; let list = null, para = [];
+  const flush = () => { if (para.length) { out.push(`<p>${inl(para.join(' '))}</p>`); para = []; } if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; } };
+  for (const line of String(md).split(/\r?\n/)) {
+    const t = line.trim(), hm = t.match(/^(#{1,4})\s+(.*)$/), lm = t.match(/^[-*]\s+(.*)$/);
+    if (!t) flush();
+    else if (hm) { flush(); const n = Math.min(4, hm[1].length + 2); out.push(`<h${n}>${inl(hm[2])}</h${n}>`); }
+    else if (lm) { if (para.length) flush(); (list = list || []).push(`<li>${inl(lm[1])}</li>`); }
+    else { if (list) flush(); para.push(t); }
+  }
+  flush();
+  return out.join('');
+}

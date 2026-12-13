@@ -1,4 +1,4 @@
-// אהלי קדם: the Windows desktop app (one window: the reader, with the file search in its side panel; and the updates).
+// The Windows desktop app (one window: the reader, with the file search in its side panel; and the updates).
 // All the work is done by `okcore`; this file only connects it to the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -139,6 +139,18 @@ fn main() {
             allow_roots(app.handle(), &eng);
             app.manage(AppState(eng));
             app.manage(PendingUpdate::default());
+            // the window starts hidden (and opens maximized) and the page shows it once the opening screen is drawn (no white
+            // flash); if the page could not, it is shown anyway after a few seconds
+            if let Some(w) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(6));
+                    if !w.is_visible().unwrap_or(true) {
+                        let _ = w.maximize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![call, read_bytes, update_check, update_install, update_fetch, update_drop])

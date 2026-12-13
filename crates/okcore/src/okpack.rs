@@ -1105,7 +1105,14 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 pub fn version_info(path: &Path) -> Result<Value> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from") }))
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "has_credits": m.get("credits").map_or(false, |c| !c.trim().is_empty()) }))
+}
+
+/// The pack's credits (meta `credits`, Markdown), for the About page; empty when it has none.
+pub fn credits(path: &Path) -> Result<Value> {
+    let conn = plain_conn(path)?;
+    let m = meta_map(&conn, "main")?;
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "credits": m.get("credits").cloned().unwrap_or_default() }))
 }
 
 /// Closes the cached connection of a pack (before the program deletes its own copy of it).

@@ -210,7 +210,7 @@ function setRowHtml(r, i){
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
     `<button data-theme="${id}" class="${(S.theme || 'clear') === id ? 'on' : ''}"><span class="prev" style="background:${fr}"><span style="background:${pg};color:${ink}"><b style="background:${ac}"></b><i style="background:${ink}"></i><i style="background:${ink}"></i></span></span>${n}</button>`).join('')}</div></div>`;
   else if (r.kind === 'keys') return `<div class="setrow wide setkeys">${setKeysHtml()}</div>`;
-  else if (r.kind === 'about') return `<div class="setrow wide setabout"><span class="logo">${typeof LOGO_SRC !== 'undefined' && LOGO_SRC ? LOGO_IMG('56px') : ''}</span><div><h3>@@APP_NAME@@</h3><div class="setmuted">גרסה @@APP_VERSION@@</div><p>ספרייה תורנית לקריאה, לעיון ולחיפוש, מתוך התיקיות שבמחשב שלך.</p><p class="setmuted">התוכנה רק קוראת את הקבצים. היא לא משנה, לא מזיזה ולא מוחקת שום קובץ.</p></div></div>`;
+  else if (r.kind === 'about') return `<div class="setrow wide setabout"><span class="logo">${typeof LOGO_SRC !== 'undefined' && LOGO_SRC ? LOGO_IMG('56px') : ''}</span><div><h3>@@APP_NAME@@</h3><div class="setmuted">גרסה @@APP_VERSION@@</div><p>ספרייה תורנית לקריאה, לעיון ולחיפוש, מתוך התיקיות שבמחשב שלך.</p><p class="setmuted">התוכנה רק קוראת את הקבצים. היא לא משנה, לא מזיזה ולא מוחקת שום קובץ.</p>${typeof aboutMaker === 'function' ? aboutMaker() : ''}</div></div>`;
   return `<div class="setrow">${head}${ctl}</div>`;
 }
 function setKeysHtml(){

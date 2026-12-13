@@ -60,9 +60,11 @@ openUpdatePanel = async function(startNow){
   const box = $('#updBody', updWindow());
   box.className = 'upd-check';
   box.innerHTML = `<div class="updhero"><div class="updspin"></div><h2>בודק אם יש גרסה חדשה</h2><p>רגע אחד…</p></div>`;
-  let u;
-  try { u = await updCheck(); }
-  catch(e) {
+  let u, err = null;
+  try { u = await updCheck(); } catch(e) { err = e; }
+  // no internet now, but the new version was already downloaded: it can be installed all the same
+  if (err && UPD.pending) { u = { version: UPD.pending, current: '@@APP_VERSION@@' }; err = null; }
+  if (err) { const e = err;
     box.className = 'upd-err';
     box.innerHTML = `<div class="updhero"><div class="updmark err">${ICON('close')}</div><h2>לא ניתן היה לבדוק</h2><p>אולי אין חיבור לאינטרנט.</p><small class="upderr">${esc(String(e.message || e)).slice(0, 300)}</small></div>
       <div class="updacts"><button class="updbtn pri" id="updRetry">ניסיון נוסף</button></div>`;
@@ -111,6 +113,8 @@ updInstall = async function(){
   go.classList.add('busy'); go.disabled = true;
   $$('#updLaterW,#updSkip,.updwin .updx').forEach(b => b.disabled = true);
   $('#updTxt').textContent = 'מתחיל להוריד…';
+  // the program closes at once when the installer starts: the user's latest changes are kept first (at most 3 s)
+  try { save(); if (typeof USTORE !== 'undefined' && USTORE) await Promise.race([USTORE.flush(), new Promise(r => setTimeout(r, 3000))]); } catch(e) {}
   try { await DESK.T.invoke('update_install'); }
   catch(e) {
     UPD.busy = false; go.classList.remove('busy'); go.disabled = false;

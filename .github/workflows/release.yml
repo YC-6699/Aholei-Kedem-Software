@@ -107,3 +107,6 @@ jobs:
             release/*.exe
             release/latest.json
           fail_on_unmatched_files: true
+          # the books thread publishes the libraries in this repository too (releases library-*, never latest):
+          # the program's own release is always the latest one, which the installed copies read their updates from
+          make_latest: true

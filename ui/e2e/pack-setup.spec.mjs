@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { writeManifest } from './fixtures.mjs';
 import { createServer } from 'node:http';
-import { readFileSync, copyFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, copyFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, basename } from 'node:path';
 
@@ -205,6 +205,34 @@ test('an automatic update that fails says why: a quiet notice, and the reason be
   await page.evaluate(() => PKS.autoUpdate());
   await page.evaluate(() => fxSetup());
   await expect(page.locator('#pkHave .pknote')).toHaveCount(0);
+  await page.evaluate(() => localStorage.clear());
+});
+
+test('an update waiting for the next start (Windows held the old file) is not downloaded again by a later check', async ({ page }) => {
+  writeManifest(lib.manifest, '1', lib.dl1);
+  await fresh(page, lib.indexUrl);
+  await page.locator('[data-pkget="dl"]').click();
+  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
+  const m = JSON.parse(readFileSync(lib.manifest, 'utf8'));
+  writeFileSync(lib.manifest, JSON.stringify({ ...m, version: '4' }));
+  // as after a deferred swap: the finished file beside the pack, and the note that version 4 waits
+  const path = await page.evaluate(() => PACKS.list[0].path);
+  const next = path.replace(/\.okpack$/, '') + '.okpack.next';
+  copyFileSync(path, next);
+  await page.evaluate(p => localStorage.setItem('ok-desk-packNote', JSON.stringify({ [p]: { t: Date.now(), pending: '4' } })), path);
+  asked.length = 0;
+  await page.evaluate(() => PKS.autoUpdate());
+  expect(asked.filter(p => p === lib.dl1)).toEqual([]);           // the pack itself was not asked for
+  expect(asked.some(p => p === lib.manifest)).toBe(true);          // only its small manifest
+  expect(await page.evaluate(p => JSON.parse(localStorage.getItem('ok-desk-packNote'))[p].pending, path)).toBe('4');
+  await expect(page.locator('#toast')).not.toContainText('יושלם בהפעלה הבאה');
+  // without the waiting file (it was put in place, or lost), the update comes as usual
+  unlinkSync(next);
+  await page.evaluate(() => PKS.autoUpdate());
+  expect(asked.filter(p => p === lib.dl1).length).toBe(1);
+  writeManifest(lib.manifest, '1', lib.dl1);
   await page.evaluate(() => localStorage.clear());
 });
 

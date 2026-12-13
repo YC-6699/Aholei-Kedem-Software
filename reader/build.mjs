@@ -27,6 +27,12 @@ for (const [k, v] of Object.entries(fill)) {
   if (html.split(mark).length !== 2) { console.error('shell.html must contain ' + mark + ' exactly once'); process.exit(1); }
   html = html.split(mark).join(v);
 }
+// the user guide: its text (reader/guide/guide.html) as a string in 17-guide.js, and its style
+const guideHtml = read('guide/guide.html').replace(/<!--[\s\S]*?-->/g, '').trim();
+const guideMark = '"@@GUIDE_HTML@@"';
+if (html.split(guideMark).length !== 2) { console.error('the reader must contain ' + guideMark + ' exactly once'); process.exit(1); }
+html = html.split(guideMark).join(JSON.stringify(guideHtml).replace(/<\//g, '<\\/'));
+html = html.split('/*@@GUIDE_CSS@@*/').join(read('guide/guide.css'));
 html = fillName(html); // the program's name comes from app.json
 // the program's version (set by scripts/set-version.mjs before a release build)
 const version = JSON.parse(read('../src-tauri/tauri.conf.json')).version;

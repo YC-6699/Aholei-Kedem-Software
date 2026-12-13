@@ -410,3 +410,25 @@ test('the inbox folder: a new book put in it joins the library by itself (the en
   await page.evaluate(() => { clearInterval(FX.timer); });
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
 });
+
+test('the guide opens from the settings, with every chapter and every picture', async ({ page }) => {
+  await openLibrary(page, [lib.lib]);
+  await page.locator('#tbSet').click();
+  await page.locator('#okSet button', { hasText: 'עזרה ואודות' }).first().click();
+  // the guide is offered once
+  await expect(page.locator('#okSet').getByText('מדריך לתוכנה', { exact: true })).toHaveCount(1);
+  await page.locator('#okSet .setrow', { hasText: 'מדריך לתוכנה' }).getByRole('button').click();
+  await expect(page.locator('.guide h1')).toContainText('מדריך לתוכנת');
+  const toc = await page.locator('.guide .gtoc a').count();
+  expect(toc).toBeGreaterThan(10);
+  expect(await page.locator('.guide section').count()).toBe(toc);
+  // every picture of the guide is in the program
+  const figs = await page.locator('.guide figure img').count();
+  expect(figs).toBeGreaterThan(15);
+  await page.evaluate(() => Promise.all([...document.querySelectorAll('.guide figure img')].map(i => { i.loading = 'eager'; return i.decode().catch(() => {}); })));
+  const broken = await page.evaluate(() => [...document.querySelectorAll('.guide figure img')].filter(i => !i.naturalWidth).map(i => i.getAttribute('src')));
+  expect(broken).toEqual([]);
+  // a chapter from the table of contents
+  await page.locator('.guide .gtoc a', { hasText: 'ספרי יסוד' }).click();
+  await expect(page.locator('#g-base')).toBeInViewport();
+});

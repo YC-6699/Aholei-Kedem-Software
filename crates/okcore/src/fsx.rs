@@ -141,3 +141,63 @@ pub fn heads(paths: Vec<String>, n: usize) -> Value {
     }
     Value::Array(out)
 }
+
+/// A short signature of the books in a folder and all its subfolders (names, sizes and times), so the
+/// window can tell in one call whether something came, went or changed (the inbox and watched folders).
+pub fn sig(path: &str) -> Result<Value> {
+    let root = std::path::Path::new(path);
+    if !root.is_dir() {
+        anyhow::bail!("התיקייה לא נמצאה");
+    }
+    let hidden = |n: &str| n.starts_with('.') || n.starts_with("~$");
+    let ext_ok = |n: &str| {
+        let l = n.to_lowercase();
+        ["txt", "docx", "doc", "odt", "pdf", "json", "xlsx"].iter().any(|x| l.ends_with(&format!(".{x}")))
+    };
+    let mut rows = vec![];
+    for e in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !hidden(&e.file_name().to_string_lossy()))
+        .filter_map(|e| e.ok())
+    {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !e.file_type().is_file() || !ext_ok(&name) {
+            continue;
+        }
+        let Ok(rel) = e.path().strip_prefix(root) else { continue };
+        let m = e.metadata().ok();
+        rows.push(format!("{}|{}|{}", rel.to_string_lossy(), m.as_ref().map(|m| m.len()).unwrap_or(0), m.as_ref().map(ms).unwrap_or(0)));
+    }
+    rows.sort();
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for r in &rows {
+        h.update(r.as_bytes());
+        h.update(b"\n");
+    }
+    let d = h.finalize();
+    Ok(json!({ "sig": d.iter().take(12).map(|b| format!("{b:02x}")).collect::<String>(), "n": rows.len() }))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_folders_signature_changes_when_a_book_comes_or_changes() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().to_string_lossy().to_string();
+        std::fs::create_dir_all(t.path().join("sub")).unwrap();
+        std::fs::write(t.path().join("sub").join("a.txt"), "x").unwrap();
+        std::fs::write(t.path().join("~$a.docx"), "lock").unwrap();
+        std::fs::write(t.path().join("pic.png"), "img").unwrap();
+        let a = super::sig(&p).unwrap();
+        assert_eq!(a["n"], 1);
+        assert_eq!(super::sig(&p).unwrap()["sig"], a["sig"]);
+        std::fs::write(t.path().join("b.docx"), "y").unwrap();
+        let b = super::sig(&p).unwrap();
+        assert_eq!(b["n"], 2);
+        assert_ne!(b["sig"], a["sig"]);
+        std::fs::write(t.path().join("b.docx"), "yy").unwrap();
+        assert_ne!(super::sig(&p).unwrap()["sig"], b["sig"]);
+    }
+}

@@ -390,3 +390,23 @@ test('the page is light: PDF.js is loaded only when a PDF is shown, and then wor
   });
   expect(text).toBe('1:Hello pages');
 });
+
+test('the inbox folder: a new book put in it joins the library by itself (the engine signs the folder in one call)', async ({ page }) => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const d = mkdtempSync(join(tmpdir(), 'ok-inbox-')); mkdirSync(join(d, 'קליטה'));
+  writeFileSync(join(d, 'ספר ראשון.txt'), '<h1>ספר ראשון</h1>\n<h2>פרק א</h2>\nשורה');
+  await openLibrary(page, [d]);
+  const calls = await page.evaluate(async () => {
+    const calls = []; const c0 = DESK.call; DESK.call = function(cmd, a){ calls.push(cmd); return c0.call(this, cmd, a); };
+    LIB.roots[0].inbox = 'קליטה'; fxStartInbox(); await sleep(300); while (FX.busy) await sleep(50);
+    DESK.call = c0; return calls;
+  });
+  expect(calls).toContain('fs_sig');
+  expect(calls).not.toContain('fs_list'); // no walking of the folder from the window
+  writeFileSync(join(d, 'קליטה', 'ספר חדש.txt'), '<h1>ספר חדש</h1>\n<h2>פרק א</h2>\nשורה');
+  await page.evaluate(() => fxInboxTick());
+  await page.waitForFunction(() => LIB.files.some(f => f.title === 'ספר חדש'), null, { timeout: 20_000 });
+  await page.evaluate(() => { clearInterval(FX.timer); });
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+});

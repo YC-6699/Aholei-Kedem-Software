@@ -54,7 +54,11 @@ function makePacks(base) {
   const tool = (...a) => execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', ...a], { cwd: repo, stdio: 'inherit' });
   tool('diff', dl1, dl2, delta);
   tool('manifest', dl2, 'http://127.0.0.1:8792', manifest2, '--delta', delta);
-  return { openPack, privatePack, dl1, dl2, manifest, manifest2, index, indexUrl: served(index) };
+  // the ready search index of version 1, as the books repository publishes it beside the pack
+  const okindex = join(base, 'dl-1.okindex');
+  const ix = JSON.parse(execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'index', dl1, join(base, 'dl-1-index'), '--okindex', okindex], { cwd: repo }).toString().trim().split('\n').pop());
+  const indexInfo = { name: 'dl.okindex', url: served(okindex), size: ix.okindex.size, sha256: ix.okindex.sha256, corpus_version: ix.corpus_version };
+  return { openPack, privatePack, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
 }
 
 /** the update file of the library offered for download: its version, and the file of that version */

@@ -468,6 +468,15 @@ fn load_pack_indexes(data_dir: &Path) -> Vec<Arc<PackIx>> {
     by_id.into_values().collect()
 }
 
+/// Packs `build_pack_index`'s folder into the file the program downloads (`<id>.okindex`: tar + zstd).
+pub fn pack_index_archive(dir: &Path, file: &Path) -> Result<()> {
+    let enc = zstd::stream::write::Encoder::new(std::fs::File::create(file)?, 9)?;
+    let mut tb = tar::Builder::new(enc);
+    tb.append_dir_all(".", dir)?;
+    tb.into_inner()?.finish()?.sync_all()?;
+    Ok(())
+}
+
 /// Unpacks a downloaded pack index (`<id>.okindex`: tar + zstd of `build_pack_index`'s folder) into the
 /// data folder and checks it; it is used from then on. Gives the pack index's description.
 pub fn install_pack_index(data_dir: &Path, archive: &Path) -> Result<Value> {
@@ -1533,12 +1542,7 @@ mod tests {
         let built = tmp.path().join("built");
         build_pack_index(&pack, &built).unwrap();
         let archive = tmp.path().join("t.okindex");
-        {
-            let enc = zstd::stream::write::Encoder::new(std::fs::File::create(&archive).unwrap(), 3).unwrap().auto_finish();
-            let mut tb = tar::Builder::new(enc);
-            tb.append_dir_all(".", &built).unwrap();
-            tb.finish().unwrap();
-        }
+        pack_index_archive(&built, &archive).unwrap();
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
         let c = get(&data).unwrap();

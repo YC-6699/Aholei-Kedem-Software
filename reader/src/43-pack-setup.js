@@ -93,7 +93,7 @@ if (DESK) {
     const key = 'index:' + v.id; if (PKS.jobs.has(key)) return false;
     const { job } = await DESK.call('pack_index_download', { ...fileArgs(x), token, id: v.id });
     await pksWatch(key, job, x.size || 0, onTick, 'הורדת אינדקס החיפוש');
-    if (typeof fastSync === 'function') await fastSync();
+    if (LIB.ready && typeof fastSync === 'function') await fastSync(); // (before the library is open, its opening does it)
     return true;
   }
   // in the background: the library can be used meanwhile (its books are searched as before until the index is in)

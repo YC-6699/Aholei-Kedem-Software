@@ -16,7 +16,7 @@ function fastBooks(){
   return out;
 }
 async function fastSync(){
-  if (!DESK || !LIB.files) return;
+  if (!DESK || !LIB.files || !LIB.ready) return; // a list of books not read yet would drop every book from the index
   const books = fastBooks(); const gen = ++FAST.gen;
   try { FAST.st = await DESK.call('corpus_sync', { books }); } catch(e) { console.warn('corpus_sync', e); return; }
   if (gen !== FAST.gen) return;

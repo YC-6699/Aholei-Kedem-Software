@@ -159,6 +159,13 @@ fn main() -> Result<()> {
             let out = args.get(2).ok_or_else(|| anyhow!("missing the output folder"))?;
             let mut r = okcore::corpus::build_pack_index(std::path::Path::new(p), std::path::Path::new(out))?;
             r["corpus_version"] = serde_json::json!(okcore::corpus::VERSION);
+            // --okindex <file>: also the file the program downloads (tar + zstd of the folder)
+            if let Some(i) = args.iter().position(|a| a == "--okindex") {
+                let f = args.get(i + 1).ok_or_else(|| anyhow!("missing the .okindex file"))?;
+                okcore::corpus::pack_index_archive(std::path::Path::new(out), std::path::Path::new(f))?;
+                let size = std::fs::metadata(f)?.len();
+                r["okindex"] = serde_json::json!({ "size": size, "sha256": okcore::okpack::sha256_file(std::path::Path::new(f))? });
+            }
             println!("{}", serde_json::to_string(&r)?);
         }
         Some("text") => {

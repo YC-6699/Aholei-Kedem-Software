@@ -56,6 +56,10 @@ const DESK = (() => {
   return { T, dev, call, readRange, BAD, badErr, DDirHandle, DFileHandle, pick, saveAs, store, join, baseName };
 })();
 
+/** Whether this copy of the program is the main window. A work desk opened in another window runs its own copy
+    of the page; the work in the background (pack updates, the library's index, the inbox, the update check) is
+    done once, by the main window only, so two windows never do it twice or at the same time. */
+function isMainWin(){ try { return !WIN.other; } catch(e) { return true; } }
 if (DESK) {
   document.documentElement.classList.add('desk');
   // the library places are plain paths kept in the program's settings; nothing is asked twice
@@ -98,8 +102,7 @@ if (DESK) {
   fxRemoveDir = async function(i){ const p = FX.dirs[i] && FX.dirs[i].path; await rmDir0(i); if (p) deskSearchRoot(p, false); };
   fxOpened = function(){
     if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (הגדרות ← תיקיות הספרייה)`, 7000);
-    deskSyncSearchRoots();
-    deskCrashNotice();
+    if (isMainWin()) { deskSyncSearchRoots(); deskCrashNotice(); }
   };
   fxSetupExtras = function(){
     const w = $('#welcome'); if (!w) return;

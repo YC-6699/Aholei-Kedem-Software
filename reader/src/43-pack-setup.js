@@ -194,7 +194,7 @@ if (DESK) {
 
   // ---- every start: check the packs, update them in the background, tell the user when done
   async function pksAutoUpdate(){
-    if (PKS.checking || !PACKS.list.length) return;
+    if (PKS.checking || !PACKS.list.length || !isMainWin()) return;
     PKS.checking = true; const done = [], pending = [], failed = [];
     try {
       const moved = await pksAdopt();

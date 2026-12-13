@@ -57,6 +57,6 @@ async function updInstall(){
 }
 // a quiet check a little after the program starts (never in the way, never when there is no internet)
 if (DESK && DESK.T) setTimeout(async () => {
-  if (S.updAuto === false) return;
+  if (S.updAuto === false || !isMainWin()) return;
   try { const u = await updCheck(); if (u && u.version) updBanner(u); } catch(e) { console.warn('update check', e); }
 }, 8000);

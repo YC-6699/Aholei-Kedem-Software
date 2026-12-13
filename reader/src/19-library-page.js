@@ -61,10 +61,6 @@ function renderFind(){
   ['fT', 'fA', 'fY1', 'fY2'].forEach(id => $('#' + id).oninput = () => { clearTimeout(run._t); run._t = setTimeout(run, 180); });
   $('#fC').onchange = run; $('#fT').focus(); run();
 }
-function drawRail(){
-  const items = [['home','','בית',() => go({})],['lib','','ספרייה',() => go({ libpage: 1 })],['find','','איתור',() => go({ find: 1 })],['read','','עיון',() => { const t = S.lastPlace; t ? go(t) : go({ libpage: 1 }); }],['search','','חיפוש',() => go({ search: 1 })],['links','','קישורים',() => openOtzPanel()],['nb','','מחברת',() => openNotebook()],['ed','','מהדורה',() => go({ editor: 1 })],['study','','לימוד',() => openStudy()],['tools','','כלים',() => openTools()],['guide','','מדריך',() => go({ guide: 1 })],['set','','הגדרות',() => openView()]];
-  $('#rail').innerHTML = items.map(([k, ic, t]) => `<a data-r="${k}" title="${t}"><span>${ic}</span>${t}</a>`).join('');
-  $$('#rail a').forEach((a, i) => a.onclick = items[i][3]);
-}
+let drawRail; // set in 34-clean-look.js
 function markRail(){ const p = parseHash(); const k = p.libpage ? 'lib' : p.find ? 'find' : p.search ? 'search' : p.editor ? 'ed' : p.guide ? 'guide' : p.p ? 'read' : 'home'; $$('#rail a').forEach(a => a.classList.toggle('on', a.dataset.r === k)); }
 

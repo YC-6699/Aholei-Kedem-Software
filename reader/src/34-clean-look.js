@@ -651,22 +651,7 @@ window.addEventListener('click', e => {
 /* (selecting text opens the menu: 56-context.js) */
 
 /* ---------- settings menu, search window explanation, wiping the program's library ---------- */
-function openSettings5(){
-  const body = openPanel('הגדרות', `<div class="setm">
-    <button data-s="view"><b>Aא תצוגה</b><small>גופן, גודל, ערכת צבעים, ניקוד וטעמים, הערות שוליים</small></button>
-    <button data-s="lib"><b>תיקיות הספרייה</b><small>הוספה והסרה של תיקיות, אוצריא, סריקה מחדש, אינדקס</small></button>
-    <button data-s="add"><b>הוספת ספרים</b><small>Word, PDF או טקסט – גם בגרירה לחלון</small></button>
-    <button data-s="links"><b>קישורים בין ספרים</b><small>ניהול פירושים ותרגומים שמקושרים לספרים</small></button>
-    <button data-s="bm"><b>סימניות והיסטוריה</b><small>מקומות שמורים והערות אישיות</small></button>
-    ${DESK ? `<button data-s="files"><b>חיפוש בקובצי Word ו־PDF</b><small>חלון החיפוש המלא בכל הקבצים שבתיקיות</small></button>` : ''}
-    ${DESK && DESK.T ? `<button data-s="update"><b>עדכון התוכנה</b><small>בדיקה אם יצאה גרסה חדשה, והתקנה בלחיצה</small></button>` : ''}
-    <button data-s="site"><b>אתר @@APP_NAME@@</b><small>@@APP_SITE_SHORT@@</small></button>
-    <button data-s="help"><b>⌨ קיצורי מקלדת</b><small>כל הקיצורים במקום אחד</small></button>
-    <button data-s="wipe" class="danger"><b>מחיקת האינדקס והספרים מהתוכנה</b><small>הקבצים במחשב לא נמחקים ולא משתנים</small></button>
-  </div>`);
-  const acts = { view: openView, lib: openLibSettings, add: () => openAddBooks(), links: () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks()), bm: openBookmarks, files: () => deskSearchWindow(), site: () => { closePanel(); okOpenUrl(SITE); }, help: openHelp, wipe: wipeLibrary, update: () => openUpdatePanel() };
-  $$('[data-s]', body).forEach(b => b.onclick = () => acts[b.dataset.s]());
-}
+let openSettings5; // set in 39-settings.js
 async function wipeLibrary(){
   const body = openPanel('מחיקת האינדקס והספרים מהתוכנה', `<div class="notice">הפעולה מוחקת מתוך התוכנה בלבד:
     <ul><li>את האינדקס (של החיפוש בספרייה ושל החיפוש בקבצים)</li><li>את רשימת הספרים והתיקיות שבתוכנה, וטקסטים מומרים שנשמרו</li><li>ספרים שהוספתם לתוכנה בכפתור "הוספת ספרים" (עותקים פנימיים)</li></ul>

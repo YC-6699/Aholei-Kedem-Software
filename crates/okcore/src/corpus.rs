@@ -235,7 +235,7 @@ fn index_text(w: &IndexWriter, f: &F, ord: u64, text: &str, base: u64) -> Vec<Re
 /// A book pack's ready search index, built once where the pack is built (packtool), so that the program
 /// does not index the pack's books itself: `out/index` (the lines, one segment; the book number is the
 /// pack's own book id) and `out/pack.sqlite` (`meta`: corpus_version, id, version, books_hash;
-/// `books(id, hash, state)`; `refs`: the references written in each book, by book id).
+/// `books(id, work, hash, state)`: a book of a later version of the pack is still covered when its (work, hash) is here; `refs`: the references written in each book, by book id).
 pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
     let t0 = Instant::now();
     let path = pack.to_string_lossy().to_string();
@@ -251,13 +251,14 @@ pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
     let db = Connection::open(out.join("pack.sqlite"))?;
     db.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        CREATE TABLE books(id INTEGER PRIMARY KEY, hash TEXT NOT NULL, state TEXT NOT NULL);
+        CREATE TABLE books(id INTEGER PRIMARY KEY, work TEXT NOT NULL, hash TEXT NOT NULL, state TEXT NOT NULL);
         CREATE TABLE refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);")?;
     let tx = db.unchecked_transaction()?;
     let (mut books, mut skipped) = (0u64, 0u64);
     for b in cat["books"].as_array().into_iter().flatten() {
         let id = b["id"].as_i64().unwrap_or(0);
         let hash = b["hash"].as_str().unwrap_or("");
+        let work = b["work"].as_str().unwrap_or("");
         let text = crate::booktext::text_of_pack_book(&path, id).ok().filter(|t| is_structured(t));
         let state = match &text {
             Some(t) => {
@@ -274,7 +275,7 @@ pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
                 "skip"
             }
         };
-        tx.execute("INSERT INTO books(id, hash, state) VALUES (?1, ?2, ?3)", params![id, hash, state])?;
+        tx.execute("INSERT INTO books(id, work, hash, state) VALUES (?1, ?2, ?3, ?4)", params![id, work, hash, state])?;
     }
     let m = &cat["meta"];
     for (k, v) in [("corpus_version", VERSION.to_string()), ("id", m["id"].as_str().unwrap_or("").to_string()), ("version", m["version"].as_str().unwrap_or("").to_string()), ("books_hash", m["books_hash"].as_str().unwrap_or("").to_string())] {

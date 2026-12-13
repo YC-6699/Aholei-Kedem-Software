@@ -232,7 +232,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             // with the Otzaria links folder: which of its commentaries go on which books
             let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok());
             let pairs = otz.as_ref().and_then(|s| s.get("pairs"));
-            crate::libscan::memo(
+            let (v, key, hit) = crate::libscan::memo_k(
                 "links",
                 a,
                 pairs,
@@ -241,7 +241,14 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
                     None => json!({ "files": a.get("files").cloned().unwrap_or_default() }),
                 },
                 |input| crate::library::links(input, pairs),
-            )?
+            )?;
+            // the library's names (for resolving references) are this answer's, also when it was kept from before
+            if hit {
+                crate::library::recall_known(key);
+            } else {
+                crate::library::keep_known(key);
+            }
+            v
         }
         // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
         "xlsx_read" => crate::synopsis::read_xlsx(s(a, "path")?)?,

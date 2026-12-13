@@ -378,3 +378,25 @@ test("commentaries are put on their base text, and Otzaria's links on every line
     expect(x.eng.length, x.name).toBeGreaterThan(10);
   }
 });
+
+test('who wrote a book and when: the dates of the commentators and Otzaria\'s records come from the engine', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
+  const r = await page.evaluate(async () => {
+    const d = await DESK.call('lib_dates', { files: [
+      { label: 'רש״י', name: 'רש״י על בראשית', title: 'רש״י על בראשית', dirs: ['ספרייה', 'מפרשים'], commRoot: -1, target: 'בראשית' },
+      { label: '', name: 'דברי חמודות על ברכות', title: 'דברי חמודות על ברכות', dirs: [], commRoot: -1, target: null },
+      { label: '', name: 'רמב״ן - פירוש', title: 'פירוש', dirs: [], commRoot: -1, target: null },
+      { label: '', name: 'בראשית', title: 'בראשית', dirs: [], commRoot: -1, target: null },
+    ] });
+    const f = await DESK.call('meta_find', { tt: ['חמודות'], at: ['הלר'], limit: 5 });
+    return { d, f };
+  });
+  expect(r.d[0][0]).toMatchObject({ y1: 1040, y2: 1105, place: 'צרפת' });
+  expect(r.d[1][1]).toMatchObject({ author: 'יום-טוב ליפמן הלר', year: 1602 });
+  expect(r.d[1][0]).toMatchObject({ y1: 1602, author: 'יום-טוב ליפמן הלר' });
+  expect(r.d[2][0]).toMatchObject({ y1: 1194 });
+  expect(r.d[3]).toEqual([null, null]);
+  expect(r.f.count).toBeGreaterThan(8000);
+  expect(r.f.list.map(m => m.title)).toContain('דברי חמודות על ברכות');
+});

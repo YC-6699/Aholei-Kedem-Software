@@ -164,10 +164,10 @@ async function readTitle(file){
   const m = head.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   return m ? stripTags(m[1]).trim() : '';
 }
-async function scanLibrary(opts = {}){
-  setProg(2); $('#libstat').textContent = 'סורק את התיקיות…';
+/** every file of the library's places, unsorted (the desktop program asks the engine for most of them: 49-library-scan.js) */
+async function scanRaw(opts = {}, roots = LIB.roots){
   const raw = [];
-  for (const r of LIB.roots) {
+  for (const r of roots) {
     if (opts.keepRaw && r.raw) { raw.push(...r.raw); continue; } // unchanged folders are not walked again
     const part = [];
     try {
@@ -179,7 +179,12 @@ async function scanLibrary(opts = {}){
     for (const x of part) x.mine = r.mine !== false;
     r.raw = part; raw.push(...part);
   }
-  const cache = (await IDB.get('titles')) || {};
+  return raw;
+}
+async function scanLibrary(opts = {}){
+  setProg(2); $('#libstat').textContent = 'סורק את התיקיות…';
+  const raw = await scanRaw(opts);
+  const cache = (await IDB.get('titles')) || {}; let cacheNew = false;
   const files = [];
   let i = 0;
   for (const f of raw) {
@@ -189,19 +194,21 @@ async function scanLibrary(opts = {}){
     const ext = (f.name.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
     const parts = f.path.split('/');
     const rec = { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), ext, dirs: parts.slice(0, -1), getFile: f.getFile, supported: SUPPORTED.test(f.name), title: '', mine: f.mine !== false, cloud: !!f.cloud };
+    if (f.g != null) rec.g = f.g;
     if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; rec.dbPath = f.dbPath; rec.dbId = f.dbId; rec.dbLines = f.dbLines; if (f.author) rec._author = f.author; if (f.pack) { rec.pack = f.pack; rec.packCat = f.packCat; rec.ord = f.ord; } }
+    else if (rec.supported && f.g != null) { rec.size = f.size; rec.mtime = f.mtime; rec.title = ext === 'txt' ? f.title || '' : rec.name; } // read by the engine (lib_scan)
     else if (rec.supported) {
       try {
         const file = await f.getFile();
         rec.size = file.size; rec.mtime = file.lastModified;
         const ck = f.path + '|' + file.size + '|' + file.lastModified;
         if (cache[ck] !== undefined) rec.title = cache[ck];
-        else { rec.title = ext === 'txt' ? await readTitle(file) : rec.name; cache[ck] = rec.title; }
+        else { rec.title = ext === 'txt' ? await readTitle(file) : rec.name; cache[ck] = rec.title; cacheNew = true; }
       } catch(e) { rec.supported = false; }
     }
     files.push(rec);
   }
-  IDB.set('titles', cache);
+  if (cacheNew) IDB.set('titles', cache);
   files.sort((a, b) => a.path.localeCompare(b.path, 'he'));
   // books hidden by the duplicates tool stay on disk, they are only left out of the program
   const hid = S.dupHidden || {}; LIB.allFiles = files;

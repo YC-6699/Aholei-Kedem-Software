@@ -14,7 +14,8 @@ async function datesFetch(){
   if (!F.length || !DESK) return;
   const tgt = f => f.target != null && LIB.files[f.target] ? LIB.files[f.target].title || '' : null;
   let r;
-  try { r = await DESK.call('lib_dates', { files: F.map(f => ({ label: f.label || '', name: f.name, title: f.title || '', dirs: f.dirs || [], commRoot: f.commRoot ?? -1, target: tgt(f) })) }); }
+  const byNum = LIB.scanN != null && F.every(f => f.g != null); // books the engine listed go by their number (lib_scan)
+  try { r = await DESK.call('lib_dates', byNum ? { scan: LIB.scanN, rows: F.map(f => [f.g, f.label || '', f.title || '', f.commRoot ?? -1, tgt(f)]) } : { files: F.map(f => ({ label: f.label || '', name: f.name, title: f.title || '', dirs: f.dirs || [], commRoot: f.commRoot ?? -1, target: tgt(f) })) }); }
   catch(e) { console.warn('lib_dates', e); return; }
   F.forEach((f, i) => { f._date = r[i][0] || null; f._meta = r[i][1] || null; });
 }

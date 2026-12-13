@@ -79,9 +79,10 @@ openUpdatePanel = async function(startNow){
     box.className = 'upd-new';
     box.innerHTML = `<div class="updhead"><span class="updtag">גרסה חדשה</span><h2>${esc(u.version)}</h2><p>אצלך מותקנת ${esc(u.current)}</p></div>
       ${u.notes ? `<div class="updnotes">${updNotesHtml(u.notes)}</div>` : ''}
+      ${UPD.pending === u.version ? `<p class="updsafe">${ICON('download')}<span>הגרסה כבר ירדה, ותותקן כשתסגרו את התוכנה. אפשר גם להתקין עכשיו.</span></p>` : ''}
       <p class="updsafe">${ICON('check')}<span>הספרים, הסימניות, ההערות וההגדרות נשארים כמו שהם.</span></p>
       <div class="updacts">
-        <button class="updbtn pri updgo" id="updGo"><span class="updfill" id="updFill"></span><span class="updlbl" id="updTxt">עדכון והפעלה מחדש</span></button>
+        <button class="updbtn pri updgo" id="updGo"><span class="updfill" id="updFill"></span><span class="updlbl" id="updTxt">${UPD.pending === u.version ? 'התקנה והפעלה מחדש עכשיו' : 'עדכון והפעלה מחדש'}</span></button>
         <button class="updbtn" id="updLaterW">לא עכשיו</button>
       </div>
       <div class="updfoot"><button class="updlink" id="updSkip">לדלג על הגרסה הזאת</button>${setLink}</div>

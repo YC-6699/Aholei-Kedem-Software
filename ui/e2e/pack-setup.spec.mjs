@@ -173,7 +173,8 @@ test('a library added while the library is open joins it at once (no restart), a
   await page.evaluate(() => fxSetup());
   await page.locator('#pkAddFile').click();
   await page.waitForFunction(() => LIB.files.some(f => f.title === 'ברכות'), null, { timeout: 30_000 });
-  expect(await page.evaluate(() => corpBooks('משנה').map(x => x.nm))).toEqual(['ברכות']);
+  // (the sections are drawn right after the scan, a moment after the book is in the list)
+  await expect.poll(() => page.evaluate(() => corpBooks('משנה').map(x => x.nm)), { timeout: 10_000 }).toEqual(['ברכות']);
   // and removing it takes it out at once
   await page.evaluate(() => fxSetup());
   await page.locator('#pkHave [data-pkrm2="1"]').click();

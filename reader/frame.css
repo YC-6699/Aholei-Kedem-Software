@@ -509,3 +509,14 @@ body #panel #panelbody{padding:8px 22px 22px;line-height:1.55}
 .updcard-x{width:28px;height:28px;display:grid;place-items:center;border:0;background:none;color:var(--muted);padding:0}
 .updcard-x:hover{background:var(--box);color:var(--ink)}
 .updcard-x svg{width:15px;height:15px}
+
+/* the folder view was removed: the list is always by sections, so the two view buttons are gone */
+#libmode [data-tm]{display:none!important}
+/* one quiet line under the filter: the count on one side, the gear and the reset button on the other */
+#libhead{flex-direction:row!important;flex-wrap:wrap;align-items:center}
+#libhead .libfw{flex:1 0 100%}
+#libhead #libstat{order:2;flex:1;min-width:0}
+#libhead #libmode{order:3;gap:4px}
+#libmode .pbtn{width:28px;height:28px;padding:0;display:grid;place-items:center;border-color:transparent;background:transparent;color:var(--muted)}
+#libmode .pbtn:hover{background:var(--box);color:var(--ink)}
+#libmode .pbtn .ic{width:16px;height:16px}

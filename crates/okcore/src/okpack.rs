@@ -1363,7 +1363,41 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
     if !rules.is_empty() {
         set_key(out, "alias_rules", &Value::Array(rules).to_string())?;
     }
+    set_key(out, "credits", &otz_credits(&conn))?;
     Ok((n, skipped))
+}
+
+/// The credits of a pack made from Otzaria's library, shown in the program's About: Otzaria, and every source
+/// of the texts with the number of its books and the licenses its editions carry, as Otzaria's database lists them.
+fn otz_credits(conn: &Connection) -> String {
+    let mut s = String::from(
+        "# ספריית אוצריא\n\n\
+         הספרייה באדיבות **פרויקט אוצריא** ([otzaria.org](https://www.otzaria.org)), שהתיר את הפצתה בתוכנה.\n\
+         העיבוד, הסידור, הקישורים והנתונים של הספרייה הם עבודתו של פרויקט אוצריא.\n\
+         הטקסטים עצמם נשמרים ברישיונות של מקורותיהם, המפורטים כאן.\n\n## המקורות\n\n",
+    );
+    for (name, n) in otz_rows(conn, "SELECT s.name, count(b.id) FROM source s JOIN book b ON b.sourceId = s.id GROUP BY s.id ORDER BY count(b.id) DESC, s.name", |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    }) {
+        s.push_str(&format!("- {name} – {n} ספרים\n"));
+    }
+    let lic = otz_rows(
+        conn,
+        "SELECT v.versionSource, v.license, count(*) FROM book_version v WHERE coalesce(v.license, '') <> '' GROUP BY v.versionSource, v.license ORDER BY count(*) DESC",
+        |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
+    );
+    if !lic.is_empty() {
+        s.push_str("\n## רישיונות של מהדורות\n\n");
+        for (src, l, n) in lic {
+            let src = src.trim();
+            if src.is_empty() {
+                s.push_str(&format!("- {l} – {n} מהדורות\n"));
+            } else {
+                s.push_str(&format!("- {l} – {n} מהדורות ({src})\n"));
+            }
+        }
+    }
+    s
 }
 
 /// Runs a query on Otzaria's database; a table or column this version of the database lacks gives no rows.
@@ -1832,6 +1866,7 @@ mod tests {
         assert_eq!(vs[0]["title"], "טקסט בלבד");
         assert_eq!(book_extra(&o, bid, "version:0").unwrap(), json!(["בראשית", "", "בראשית ברא"]));
         assert_eq!(open(&o).unwrap()["meta"]["alias_rules"], json!(r#"[["section","בבא קמא","בק"]]"#));
+        assert!(open(&o).unwrap()["meta"]["credits"].as_str().unwrap().contains("פרויקט אוצריא"));
         assert_eq!(verify(&o).unwrap().1.len(), 0);
     }
 

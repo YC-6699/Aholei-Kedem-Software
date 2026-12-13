@@ -4,7 +4,7 @@
    ופתיחה בחלון חדש: עוד עותק מלא של התוכנה על אותו שולחן.
    ===================================================================== */
 Object.assign(ICONS, {
-  newWin: '<rect x="3" y="5" width="14" height="14" rx="2"/><path d="M14 3h7v7"/><path d="m21 3-8 8"/>',
+  newWin: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/>',
   deskAdd: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4"/><path d="M12 7v6M9 10h6"/>',
 });
 // the window this copy of the program runs in, and the desk it shows
@@ -99,7 +99,7 @@ function deskMenu(){
   const draw = (editId) => {
     const mine = deskMine();
     p.innerHTML = S.desks.map(d => `<div class="dkrow ${d.id === mine ? 'on' : ''}" data-id="${d.id}">
-        ${editId === d.id ? `<input class="dkin" value="${esc(d.name)}" maxlength="40">` : `<button class="dkname" data-go="${d.id}">${ICON('desks')}<span>${esc(d.name)}</span>${d.tabs && d.tabs.length ? `<small>${d.tabs.length} לשוניות</small>` : ''}</button>`}
+        ${editId === d.id ? `<input class="dkin" value="${esc(d.name)}" maxlength="40">` : `<button class="dkname" data-go="${d.id}">${ICON('desks')}<span>${esc(d.name)}</span>${d.tabs && d.tabs.length ? `<small>${d.tabs.length === 1 ? "לשונית אחת" : d.tabs.length + " לשוניות"}</small>` : ''}</button>`}
         <button class="dkb" data-ed="${d.id}" title="שינוי השם">${ICON('pen')}</button>
         <button class="dkb" data-win="${d.id}" title="פתיחה בחלון חדש">${ICON('newWin')}</button>
         <button class="dkb" data-x="${d.id}" title="סגירת השולחן" ${S.desks.length < 2 ? 'disabled' : ''}>${ICON('close')}</button>

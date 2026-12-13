@@ -22,7 +22,7 @@ function openPairPicker(f){
 }
 async function renderPar(f, b, token){
   const c = $('#content'); const pf = pairOf(f);
-  if (!pf) { c.innerHTML = '<div class="notice">עדיין לא נבחר ספר מקביל. <button class="pbtn pri" id="pp">בחירת המקור / התרגום</button></div>'; $('#pp').onclick = () => openPairPicker(f); return; }
+  if (!pf) { c.innerHTML = '<div class="notice">עדיין לא נבחר ספר מקביל. <button class="pbtn pri" id="pp">בחירת המקור / התרגום</button> <button class="pbtn" id="pBack">חזרה לתצוגה הרגילה</button></div>'; $('#pp').onclick = () => openPairPicker(f); $('#pBack').onclick = () => { ST.mode = 'mg'; go(place({ m: null })); }; return; }
   const u = b.units[ST.unit];
   c.innerHTML = `<div class="unit-h">${esc(f.title)} ⇆ ${esc(pf.title)} · ${esc(u.title || '')}</div><div class="row" style="justify-content:center"><button class="pbtn" id="pSw">החלפת צדדים</button><label class="chk"><input type="checkbox" id="pAl" ${S.parAlign !== false ? 'checked' : ''}> יישור פסקה מול פסקה</label><label class="chk"><input type="checkbox" id="pJa" ${S.jaArabic ? 'checked' : ''}> ערבית־יהודית באותיות ערביות</label><button class="pbtn" id="pCh">ספר מקביל אחר</button><button class="pbtn" id="pOpen">פתח את ${esc(pf.title)}</button></div><div id="parb" class="loading">טוען…</div>`;
   $('#pCh').onclick = () => openPairPicker(f); $('#pOpen').onclick = () => go({ p: pf.path, u: null });

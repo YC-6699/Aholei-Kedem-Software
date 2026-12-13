@@ -16,7 +16,10 @@
     const about = secs.find(s => s.id === 'about');
     if (about) {
       about.name = 'עזרה ואודות';
-      about.groups.splice(1, 0, { name: 'עזרה', rows: [act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה', 'פתיחה', () => { setClose(); openInNewTab({ guide: 1 }); })] });
+      // the guide first, in place of the old row that opened it in the same tab (and only once)
+      const old = about.groups.findIndex(g => g.name === 'עזרה');
+      const rest = old >= 0 ? about.groups.splice(old, 1)[0].rows.slice(1) : [];
+      about.groups.splice(1, 0, { name: 'עזרה', rows: [act('מדריך לתוכנה', 'הסבר על כל חלקי התוכנה, עם תמונות', 'פתיחה', () => { setClose(); openInNewTab({ guide: 1 }); }), ...rest] });
     }
     return secs;
   };

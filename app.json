@@ -5,7 +5,7 @@
   "formerNamesEn": [
     "Ohalei Kedem Search"
   ],
-  "packsIndex": "https://raw.githubusercontent.com/YC-6699/Aholei-Kedem-Library/main/index.json",
+  "packsIndex": "https://raw.githubusercontent.com/YC-6699/Aholei-Kedem-Software/library/index.json",
   "privateIndex": "https://api.github.com/repos/YC-6699/Aholei-Kedem-Books/contents/index.json",
   "feedbackRepo": "YC-6699/Aholei-Kedem-Feedback"
 }

@@ -2,7 +2,8 @@
    תיקיית קליטה – קבצים שנכנסים לתיקייה נקלטים ומאונדקסים לבד
    ===================================================================== */
 const WATCH = { timer: null, sig: new Map(), busy: false };
-async function folderSig(handle, prefix, out){ for await (const [name, h] of handle.entries()) { if (name.startsWith('.') || name.startsWith('~$')) continue; if (h.kind === 'directory') await folderSig(h, prefix + '/' + name, out); else if (SUPPORTED.test(name) || /\.xlsx$/i.test(name)) { try { const f = await h.getFile(); out.push(prefix + '/' + name + '|' + f.size + '|' + f.lastModified); } catch(e) {} } } return out; }
+/** a short signature of a folder's books (names, sizes, times), worked out by the engine in one call (fs_sig) */
+async function folderSig(handle){ return handle && handle.path ? (await DESK.call('fs_sig', { path: handle.path })).sig : ''; }
 async function watchTick(){
   if (WATCH.busy || !LIB.ready || INDEX.building) return;
   WATCH.busy = true;
@@ -10,7 +11,7 @@ async function watchTick(){
     let changed = false;
     for (const r of LIB.roots) {
       if (!r.handle || !(S.watch || []).includes(r.name)) continue;
-      const sig = (await folderSig(r.handle, r.name, [])).sort().join('\n');
+      const sig = await folderSig(r.handle);
       if (WATCH.sig.has(r.name) && WATCH.sig.get(r.name) !== sig) changed = true;
       WATCH.sig.set(r.name, sig);
     }

@@ -3,7 +3,7 @@
    ובודק כל שורה בעצמו, ומחזיר תוצאות מוכנות. ספר שעוד לא נכנס לאינדקס
    (או שהשתנה מאז) המנוע קורא ובודק שורה שורה (corpus_scan).
    ===================================================================== */
-const FAST = { sent: new Set(), skip: new Set(), st: null, timer: 0, gen: 0, off: false };
+const FAST = { sent: new Set(), skip: new Set(), st: null, timer: 0, gen: 0 };
 /** the books the engine indexes: every book on the disk (Word, PDF and the rest are converted by the engine), and the books of packs and of an Otzaria database */
 function fastBooks(){
   const out = [];
@@ -39,10 +39,9 @@ function fastNote(){
   return s.pending ? `האינדקס המהיר נבנה ברקע: ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : '';
 }
 /** The whole search runs in the engine (crates/okcore/src/rsearch.rs): it answers the matching lines with their
- *  snippets. Returns null when the index cannot answer (the caller then reads every book), else { total, rest }:
- *  `rest` = the books the index does not hold, which the page still reads itself. */
-async function fastSearch(q, list, catSet, testLine, MAX, progress){
-  if (!DESK || FAST.off) return null;
+ *  snippets. Returns null when the engine cannot answer, else { total, rest }: `rest` = books nobody could read. */
+async function fastSearch(q, list, catSet, MAX, progress){
+  if (!DESK) return null;
   const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
   const qq = { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: q.par || '' };

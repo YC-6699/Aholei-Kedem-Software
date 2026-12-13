@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync as readExp } from 'node:fs';
+// what the window's own search code found, recorded before it was removed (the engine must find the same)
+const EXP = JSON.parse(readExp(new URL('./expected/search.json', import.meta.url), 'utf8'));
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -82,10 +85,7 @@ test('search in the library finds pack books through the fast index, the same as
   for (const words of ['תפוזית', 'בנוסח המדויק']) {
     const fast = await run(words);
     expect(fast.stat).toContain('אינדקס מהיר');
-    await page.evaluate(() => { FAST.off = true; });
-    const slow = await run(words);
-    await page.evaluate(() => { FAST.off = false; });
     expect(fast.hits.length).toBeGreaterThan(0);
-    expect(fast.hits).toEqual(slow.hits);
+    expect(fast.hits).toEqual(EXP['packs:' + words]);
   }
 });

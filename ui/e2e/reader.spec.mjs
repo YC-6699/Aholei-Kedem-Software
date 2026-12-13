@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync as readExp } from 'node:fs';
+// what the window's own search code found, recorded before it was removed (the engine must find the same)
+const EXP = JSON.parse(readExp(new URL('./expected/search.json', import.meta.url), 'utf8'));
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -100,7 +103,7 @@ test('search in the library finds a word', async ({ page }) => {
   await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
 
-test('the engine finds exactly the lines the page finds, in every kind of search', async ({ page }) => {
+test("the engine finds exactly the lines the page's own search found, in every kind of search", async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 3, null, { timeout: 60_000 });
   await page.goto(READER + '#search=1');
@@ -126,10 +129,7 @@ test('the engine finds exactly the lines the page finds, in every kind of search
   for (const q of cases) {
     const fast = await run(q);
     expect(fast.stat, JSON.stringify(q)).toContain('אינדקס מהיר');
-    await page.evaluate(() => { FAST.off = true; });
-    const slow = await run(q);
-    await page.evaluate(() => { FAST.off = false; });
-    expect(slow.stat).not.toContain('אינדקס מהיר');
+    const slow = { hits: EXP['reader:' + JSON.stringify(q)] };
     expect(fast.hits, JSON.stringify(q)).toEqual(slow.hits);
     // before the index is ready, the engine reads the books itself (corpus_scan): the same lines
     const st = await page.evaluate(() => { const s = FAST.st; FAST.st = Object.assign({}, s, { ready: false }); return s; });
@@ -459,4 +459,24 @@ test('ספרי יסוד: finding a book and a chapter by typing', async ({ page 
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'בראשית' && ST.unit === 1);
   await expect(page.locator('.bsp')).toBeHidden();
+});
+
+test('the inbox folder: a new book put in it joins the library by itself (the engine signs the folder in one call)', async ({ page }) => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const d = mkdtempSync(join(tmpdir(), 'ok-inbox-')); mkdirSync(join(d, 'קליטה'));
+  writeFileSync(join(d, 'ספר ראשון.txt'), '<h1>ספר ראשון</h1>\n<h2>פרק א</h2>\nשורה');
+  await openLibrary(page, [d]);
+  const calls = await page.evaluate(async () => {
+    const calls = []; const c0 = DESK.call; DESK.call = function(cmd, a){ calls.push(cmd); return c0.call(this, cmd, a); };
+    LIB.roots[0].inbox = 'קליטה'; fxStartInbox(); await sleep(300); while (FX.busy) await sleep(50);
+    DESK.call = c0; return calls;
+  });
+  expect(calls).toContain('fs_sig');
+  expect(calls).not.toContain('fs_list'); // no walking of the folder from the window
+  writeFileSync(join(d, 'קליטה', 'ספר חדש.txt'), '<h1>ספר חדש</h1>\n<h2>פרק א</h2>\nשורה');
+  await page.evaluate(() => fxInboxTick());
+  await page.waitForFunction(() => LIB.files.some(f => f.title === 'ספר חדש'), null, { timeout: 20_000 });
+  await page.evaluate(() => { clearInterval(FX.timer); });
+  await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
 });

@@ -119,6 +119,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // ---- direct file access for the reader
         "fs_list" => fsx::list(s(a, "path")?)?,
         "fs_stat" => fsx::stat(s(a, "path")?),
+        "fs_sig" => fsx::sig(s(a, "path")?)?,
         // Otzaria links: a short summary for the whole library, full links only per book
         "otz_summary" => crate::otzlinks::summary(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"))?,
         "otz_pairs" => {
@@ -197,6 +198,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)
+        "lib_dates" => crate::bookmeta::dates(a)?,
+        "meta_find" => crate::bookmeta::find(a)?,
         "lib_links" => {
             // with the Otzaria links folder: which of its commentaries go on which books
             let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok());

@@ -17,6 +17,15 @@ fn main() {
     }
     let srv = Server::http(format!("127.0.0.1:{port}")).expect("server");
     eprintln!("devserver on http://127.0.0.1:{port}");
+    // several requests at once, as in the program (a slow call never holds up the page's own files)
+    std::thread::scope(|sc| {
+        for _ in 0..8 {
+            sc.spawn(|| serve(&srv, &eng, &ui));
+        }
+    });
+}
+
+fn serve(srv: &Server, eng: &std::sync::Arc<okcore::Engine>, ui: &str) {
     for mut req in srv.incoming_requests() {
         let url = req.url().to_string();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
@@ -25,7 +34,7 @@ fn main() {
             let mut body = String::new();
             let _ = req.as_reader().read_to_string(&mut body);
             let args: serde_json::Value = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
-            let (code, out) = match okcore::api::call(&eng, cmd, &args) {
+            let (code, out) = match okcore::api::call(eng, cmd, &args) {
                 Ok(v) => (200, v.to_string()),
                 Err(e) => (500, serde_json::json!({ "error": format!("{e:#}") }).to_string()),
             };
@@ -40,7 +49,7 @@ fn main() {
         }
         // static files of the user interface
         let rel = if path == "/" { "index.html" } else { path.trim_start_matches('/') };
-        let fp = std::path::Path::new(&ui).join(pct_decode(rel));
+        let fp = std::path::Path::new(ui).join(pct_decode(rel));
         match std::fs::read(&fp) {
             Ok(b) => {
                 let ct = match fp.extension().and_then(|e| e.to_str()).unwrap_or("") {

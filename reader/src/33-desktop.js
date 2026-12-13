@@ -10,11 +10,15 @@ const DESK = (() => {
     : async (cmd, args) => { const r = await fetch('/api/' + cmd, { method: 'POST', body: JSON.stringify(args || {}) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'שגיאה'); return j; };
   // requests to the program: what the user just asked for goes first. Reading books in the background
   // (for the index) waits its turn and never takes all the window's connections, so a click is answered at once.
-  const Q = { n: 0, q: [], last: 0 };
+  const Q = { n: 0, q: [], last: 0, t: 0 };
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { Q.last = performance.now(); }, { capture: true, passive: true });
   const fg = () => performance.now() - Q.last < 2500;
-  const pump = () => { const max = fg() ? 1 : 3; while (Q.n < max && Q.q.length) { const [fn, res, rej] = Q.q.shift(); Q.n++; Promise.resolve().then(fn).then(res, rej).finally(() => { Q.n--; pump(); }); } };
-  setInterval(() => { if (Q.q.length) pump(); }, 400);
+  // while the user is active only one background request runs; the rest wait, and a timer wakes them only while some wait
+  const pump = () => {
+    const max = fg() ? 1 : 3;
+    while (Q.n < max && Q.q.length) { const [fn, res, rej] = Q.q.shift(); Q.n++; Promise.resolve().then(fn).then(res, rej).finally(() => { Q.n--; pump(); }); }
+    if (Q.q.length && !Q.t) Q.t = setTimeout(() => { Q.t = 0; pump(); }, 400);
+  };
   const sched = fn => fg() ? fn() : new Promise((res, rej) => { Q.q.push([fn, res, rej]); pump(); });
   const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text']);
   const call = (cmd, args) => HEAVY.has(cmd) ? sched(() => call0(cmd, args)) : call0(cmd, args);
@@ -352,25 +356,6 @@ if (DESK) {
     otzApply();
     toast(`נטענו ${r.links.toLocaleString()} קישורים של אוצריא`, 4000);
     return true;
-  };
-  // pairs known only by their summary: counts instead of the full lists
-  otzAugment = function(){
-    if (!OTZ.ready || S.otzOff) return;
-    let added = 0;
-    for (const p of OTZ.pairs) {
-      const cnt = p.part ? p.n : p.ty.length; if (cnt < 3) continue;
-      let comm = 0, targ = 0;
-      if (p.part) { comm = p.comm; targ = p.targ; } else for (let j = 0; j < cnt; j++) { const t = p.ty[j]; if (t === 0 || t === 2 || t === 3) comm++; else if (t === 1) targ++; }
-      if ((comm + targ) / cnt < 0.6) continue;
-      const srcs = otzFilesNamed(p.ns); const src = srcs[0]; if (!src || src.role === 'version' || (S.overrides || {})[src.path] !== undefined) continue;
-      const tgt = otzPickTarget(p); if (!tgt || tgt === src || tgt.target === src.id || src.target === tgt.id) continue;
-      if (src.target != null) { const old = LIB.files[src.target]; old.children = old.children.filter(x => x !== src.id); }
-      src.target = tgt.id; src.role = targ > comm ? 'trans' : 'comm'; src.otz = true;
-      let lab = src.title.replace(new RegExp('\\s+על\\s+' + tgt.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '').replace(new RegExp('\\s+על\\s+' + tgt.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'), '');
-      src.label = lab || src.title; src.group = src.group && src.group !== 'פירושים' ? src.group : 'קישורי אוצריא';
-      tgt.children.push(src.id); added++;
-    }
-    OTZ.added = added;
   };
   // finding a book by name, once per pass over the library (not 51,000 files for every pair)
   const named0 = otzFilesNamed; let namedIdx = null, namedN = -1;

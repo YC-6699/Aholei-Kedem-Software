@@ -1,11 +1,18 @@
-// Opening a book in the desktop program: the engine (crates/okcore/src/booktext.rs, bookparse.rs) converts
-// the file and finds its structure. These tests hold it to the reader's own converters and parseBook, which
-// it replaces: for every kind of file and every kind of book, the result must be exactly the same.
+// Opening a book in the desktop program: the engine (crates/okcore/src/booktext.rs, bookparse.rs …) converts
+// the file and finds its structure, links the library, aligns, maps commentaries. The window once did all this
+// in JavaScript; these tests hold the engine to what that code gave, kept in expected/book-engine.json
+// (recorded from it before it was removed). A change in what the engine gives must be a change made on purpose:
+// then update that file.
 import { test, expect } from '@playwright/test';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const EXP = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'expected', 'book-engine.json'), 'utf8'));
+// the test folders' random names and Windows' separators are not part of the answer
+const same = v => Array.isArray(v) ? v.map(same) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [same(k), same(x)])) : typeof v === 'string' ? v.replace(/\\/g, '/').replace(/ok-[a-z-]+?-[A-Za-z0-9]{6}(?=\/)/g, '<dir>') : v;
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -74,23 +81,23 @@ const books = {
 
 test.describe.configure({ mode: 'serial' });
 
-test('the engine converts every kind of file exactly as the reader did', async ({ page }) => {
+test("the engine converts every kind of file exactly as the reader's own code did", async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
   for (const [name, disk] of Object.entries(files)) {
     const r = await page.evaluate(async ({ name, disk }) => {
       const stem = name.replace(/\.[^.]+$/, ''), ext = name.split('.').pop();
       const meta = { path: 'בדיקה/' + name, name: stem, ext, title: stem, getFile: () => new DESK.DFileHandle(disk, name).getFile() };
-      const js = await BOOKENG.jsText(meta);
       const eng = await DESK.call('book_text', { path: disk, name: stem });
-      return { js, eng: eng.text, bib: eng.bib, jsBib: BIBMETA['בדיקה/' + name] || null };
+      return { eng: eng.text, bib: eng.bib };
     }, { name, disk });
-    expect(r.eng, name).toBe(r.js);
-    expect(r.bib, name).toEqual(r.jsBib);
+    const x = EXP['text:' + name];
+    expect(r.eng, name).toBe(x.text);
+    expect(r.bib ?? null, name).toEqual(x.bib);
   }
 });
 
-test('the engine finds the structure of every kind of book exactly as the reader did', async ({ page }) => {
+test("the engine finds the structure of every kind of book exactly as the reader's own code did", async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
   const all = { ...books };
@@ -101,11 +108,10 @@ test('the engine finds the structure of every kind of book exactly as the reader
       const canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).filter(k => k !== 'lines').sort().map(k => [k, canon(x[k])])) : x;
       const pick = b => canon({ E: b.E, units: b.units, depth: b.depth, ud: b.ud, addrLevels: b.addrLevels, dom: b.dom, kind0: b.kind0, unitOfVal: [...b.unitOfVal] });
       const meta = { id: 0, title };
-      const js = parseBook(text, meta);
       const eng = bookFromEngine(await DESK.call('book_parse', { text, title }), meta);
-      return { js: JSON.stringify(pick(js)), eng: JSON.stringify(pick(eng)) };
+      return { eng: JSON.stringify(pick(eng)) };
     }, { title, text });
-    expect(r.eng, title).toBe(r.js);
+    expect(JSON.parse(r.eng), title).toEqual(EXP['parse:' + title]);
   }
 });
 
@@ -146,10 +152,7 @@ test('Word, ODT, JSON and texts without headings are searched through the fast i
   for (const q of [basic('מאימתי'), basic('קורין', 'שמע'), basic('מודגש'), basic('ראשונה'), basic('עמוק'), basic('מילה'), basic('הכהנים')]) {
     const fast = await run(q);
     expect(fast.stat, JSON.stringify(q)).toContain('אינדקס מהיר');
-    await page.evaluate(() => { FAST.off = true; });
-    const slow = await run(q);
-    await page.evaluate(() => { FAST.off = false; });
-    expect(fast.hits, JSON.stringify(q)).toEqual(slow.hits);
+    expect(fast.hits, JSON.stringify(q)).toEqual(EXP['search:' + JSON.stringify(q)]);
     for (const h of fast.hits) seen.add(h.split('|')[0]);
   }
   // the other tests begin with a new installation: the file search forgets this folder
@@ -158,7 +161,7 @@ test('Word, ODT, JSON and texts without headings are searched through the fast i
   expect([...seen].sort()).toEqual([...new Set(Object.keys(files).map(n => n.replace(/\.[^.]+$/, '')))].filter(n => n !== 'ספריא-עניינים').sort());
 });
 
-test('the engine links editions, commentaries and translations exactly as the reader did', async ({ page }) => {
+test("the engine links editions, commentaries and translations exactly as the reader's own code did", async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
   const paths = [
@@ -176,17 +179,16 @@ test('the engine links editions, commentaries and translations exactly as the re
     const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: id % 5 === 0 ? '' : name.replace('"', '״'), dirs: parts.slice(0, -1), supported: true }; });
     const fields = F => JSON.stringify({ f: F.map(f => [f.title, f.coll, f.commRoot, f.commish, f.k2 ?? null, f.target, f.role, f.label, f.group]), k: [...LIB.keyMap].sort(), s: [...LIB.shortMap].sort(), t: [...LIB.titleMap].sort() });
     const saved = [LIB.files, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore];
-    const A = mk(); LIB.files = A; LIB.keyMap = new Map(); LIB.shortMap = new Map(); LIB.titleMap = new Map(); linkCoreJS(A); const js = fields(A);
     const B = mk(); LIB.files = B; await prepareLinks(); LIB.keyMap = new Map(); const used = linkCoreEngine(B); const eng = fields(B);
     [LIB.files, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore] = saved;
-    return { js, eng, used, linked: A.filter(f => f.target != null).length };
+    return { eng, used, linked: B.filter(f => f.target != null).length };
   }, paths);
   expect(r.used).toBe(true);
   expect(r.linked).toBeGreaterThan(8);
-  expect(r.eng).toBe(r.js);
+  expect(JSON.parse(r.eng)).toEqual(EXP.links);
 });
 
-test('Otzaria\'s commentaries are put on their books in the engine exactly as the reader did', async ({ page }) => {
+test("Otzaria's commentaries are put on their books in the engine exactly as the reader's own code did", async ({ page }) => {
   const od = mkdtempSync(join(tmpdir(), 'ok-otz-'));
   mkdirSync(join(od, 'links'));
   const links = (tgt, n, type, he) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ path_2: tgt + '.txt', line_index_1: i + 1, line_index_2: i + 2, 'Conection Type': typeof type === 'function' ? type(i) : type, heRef_2: he ? he(i) : '' })));
@@ -206,7 +208,7 @@ test('Otzaria\'s commentaries are put on their books in the engine exactly as th
     'ספרייה/הלכה/משנה תורה/הלכות שבת.txt', 'ספרייה/הלכה/כסף משנה על הלכות שבת.txt',
   ];
   await page.goto(READER);
-  await page.waitForFunction(() => typeof BOOKENG !== 'undefined' && BOOKENG.otzJS);
+  await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
   const r = await page.evaluate(async ({ paths, od }) => {
     const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: name, dirs: parts.slice(0, -1), supported: true }; });
     const fields = F => JSON.stringify(F.map(f => [f.target, f.role, f.label, f.group, !!f.otz, f.children, f.versions]));
@@ -214,19 +216,18 @@ test('Otzaria\'s commentaries are put on their books in the engine exactly as th
     await IDB.set('otzDir', { path: od }); await otzLoadSaved();
     const pairs = OTZ.pairs.length;
     S.overrides = { 'ספרייה/הלכה/כסף משנה על הלכות שבת.txt': '' };
-    const A = mk(); LIB.files = A; LIB.byPath = new Map(A.map(f => [f.path, f])); LIB.linkCore = null; buildLinks(); const js = fields(A);
     const B = mk(); LIB.files = B; LIB.byPath = new Map(B.map(f => [f.path, f])); await prepareLinks(); buildLinks(); const eng = fields(B);
     const used = !!(LIB.linkCore && LIB.linkCore.otzOn && LIB.linkCore.otz.length);
     [LIB.files, LIB.byPath, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore, LIB.ready, S.overrides] = saved;
     OTZ.pairs = []; otzIndexPairs(); await IDB.del('kv', 'otzDir');
-    return { js, eng, used, pairs, otz: A.filter(f => f.otz).map(f => [f.name, A[f.target].path, f.role, f.label]) };
+    return { eng, used, pairs, otz: B.filter(f => f.otz).map(f => [f.name, B[f.target].path, f.role, f.label]) };
   }, { paths, od });
   expect(r.pairs).toBe(8);
   expect(r.used).toBe(true);
   expect(r.otz).toContainEqual(['רש״י על בראשית', 'ספרייה/אוצריא/תנך/בראשית.txt', 'comm', 'רש״י']); // Otzaria's own copy first
   expect(r.otz).toContainEqual(['חידושי הרשבא', 'ספרייה/תלמוד בבלי/סדר זרעים/ברכות.txt', 'comm', 'חידושי הרשבא']); // a daf: the Talmud
   expect(r.otz).toContainEqual(['פירוש חדש על הספר', 'ספרייה/שונות/ספר בלי קשר.txt', 'comm', 'פירוש חדש על הספר']);
-  expect(r.eng).toBe(r.js);
+  expect(JSON.parse(r.eng)).toEqual(EXP.otz);
   rmSync(od, { recursive: true, force: true });
 });
 
@@ -249,25 +250,18 @@ test('the duplicates tool finds in the engine exactly the groups the reader foun
   await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 6);
   const r = await page.evaluate(async () => {
     const show = gs => JSON.stringify(gs.map(g => ({ items: g.items.map(f => f.path), kind: g.kind, sim: Math.round(g.sim * 1000), hide: [...g.hide].sort() })));
-    const js = show(await BOOKENG.dupJS(() => {}));
-    const eng = show(await dupFind(() => {}));
-    return { js, eng };
+    return { eng: show(await dupFind(() => {})) };
   });
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
   expect(JSON.parse(r.eng).length).toBeGreaterThan(0);
-  expect(r.eng).toBe(r.js);
+  expect(same(JSON.parse(r.eng))).toEqual(EXP.dups);
 });
 
-test('the engine reads Excel files and aligns witnesses and paragraphs exactly as the reader did', async ({ page }) => {
+test("the engine reads Excel files and aligns witnesses and paragraphs exactly as the reader's own code did", async ({ page }) => {
   await page.goto(READER);
-  await page.waitForFunction(() => typeof BOOKENG !== 'undefined' && BOOKENG.rowsJS);
-  const r = await page.evaluate(async (disk) => {
-    const fm = { path: 'בדיקה/x.xlsx', name: 'x', ext: 'xlsx', getFile: () => new DESK.DFileHandle(disk, 'x.xlsx').getFile() };
-    const js = await BOOKENG.xlsxJS(fm), eng = await DESK.call('xlsx_read', { path: disk });
-    // holes of the reader's arrays are null in JSON, the same as the engine's
-    return { js: JSON.parse(JSON.stringify(js)), eng };
-  }, xlsx);
-  expect(r.eng).toEqual(r.js);
+  await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
+  const r = await page.evaluate(async (disk) => ({ eng: await DESK.call('xlsx_read', { path: disk }) }), xlsx);
+  expect(r.eng).toEqual(EXP.xlsx);
   expect(r.eng[0].rows[2][1]).toContain('ואמר & רבי');
 
   const words = ['ואמר', 'אמר', 'רבי', 'ר׳', 'יוחנן', 'יוחנן', 'משום', 'מישום', 'רבי', 'שמעון', 'בן', 'יוחי', 'הלכה', 'כדברי', 'בית', 'הלל', 'וְהַלָּכָה', 'כן', 'לא', 'מצינו', ''];
@@ -281,17 +275,16 @@ test('the engine reads Excel files and aligns witnesses and paragraphs exactly a
   const a = await page.evaluate(async ({ sets, pairs }) => {
     const ids = rows => rows.map(([A, B]) => [A.map(x => x.i), B.map(x => x.i)]);
     return {
-      rowsJS: sets.map(alignRows), rowsEng: await alignRowsMany(sets),
-      parsJS: pairs.map(([A, B]) => ids(alignParagraphs(A, B))), parsEng: (await alignParsMany(pairs)).map(ids),
+      rowsEng: await alignRowsMany(sets), parsEng: (await alignParsMany(pairs)).map(ids),
     };
   }, { sets, pairs });
-  expect(a.rowsEng).toEqual(a.rowsJS);
-  expect(a.parsEng).toEqual(a.parsJS);
+  expect(a.rowsEng).toEqual(EXP.rows);
+  expect(a.parsEng).toEqual(EXP.pars);
   // two editions compared word by word, with every setting
   const dpairs = sets.filter(x => x.length >= 2).map(x => [x[0], x[1]]).concat([['<b>a & "b"</b>', 'a & b'], ['', 'אחת'], [text(800), text(800)]]);
   for (const [ig, pl] of [[false, false], [true, false], [true, true]]) {
-    const d = await page.evaluate(async ({ dpairs, ig, pl }) => { S.cmpIgnore = ig; S.cmpPlene = pl; return { js: await BOOKENG.diffJS(dpairs), eng: await diffWordsMany(dpairs) }; }, { dpairs, ig, pl });
-    expect(d.eng).toEqual(d.js);
+    const d = await page.evaluate(async ({ dpairs, ig, pl }) => { S.cmpIgnore = ig; S.cmpPlene = pl; return { eng: await diffWordsMany(dpairs) }; }, { dpairs, ig, pl });
+    expect(d.eng).toEqual(EXP['diff:' + ig + pl]);
   }
 });
 
@@ -315,26 +308,22 @@ test('"cited in" comes from the engine\'s index, the same places the reader\'s o
   await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 5, null, { timeout: 60_000 });
   const r = await page.evaluate(async () => {
     const F = LIB.files.filter(f => f.supported);
-    // the reader's own index: every reference of every book, resolved, by the place it points to
-    REFC.clear(); const js = {};
-    for (const f of F) { const rec = await indexBook(f); for (const x of rec.refs) { const t = resolveRefCached(x); if (t) (js[t] = js[t] || []).push([f.path, x[4]]); } }
-    for (const k in js) js[k].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
     const eng = {};
     for (const f of F) { const m = await DESK.call('refs_to', { path: f.path }); for (const [place, list] of Object.entries(m)) eng[f.path + '|' + place] = list; }
     const sorted = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
     // and the reader shows it next to the verse
     const g = F.find(f => f.name === 'בראשית'); const b = await loadBook(g.id);
     const e = b.E.find(e => !e.h && e.addr && e.addr[0] === 1 && e.ord === 3);
-    return { js: sorted(js), eng: sorted(eng), n: Object.keys(js).length, shown: refsFor(g, b, e).map(([id, raw]) => LIB.files[id].name + ':' + raw).sort() };
+    return { eng: sorted(eng), n: Object.keys(eng).length, shown: refsFor(g, b, e).map(([id, raw]) => LIB.files[id].name + ':' + raw).sort() };
   });
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
   rmSync(d3, { recursive: true, force: true });
   expect(r.n).toBeGreaterThan(6);
-  expect(r.eng).toBe(r.js);
+  expect(same(JSON.parse(r.eng))).toEqual(EXP.cited);
   expect(r.shown).toEqual(['דרשות:2', 'פירוש:2']);
 });
 
-test('commentaries are put on their base text, and Otzaria\'s links on every line, in the engine exactly as the reader did', async ({ page }) => {
+test("commentaries are put on their base text, and Otzaria's links on every line, in the engine exactly as the reader's own code did", async ({ page }) => {
   const d4 = mkdtempSync(join(tmpdir(), 'ok-map-'));
   const o4 = mkdtempSync(join(tmpdir(), 'ok-map-otz-'));
   mkdirSync(join(d4, 'כתר')); mkdirSync(join(o4, 'links'));
@@ -359,39 +348,55 @@ test('commentaries are put on their base text, and Otzaria\'s links on every lin
   await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 7);
   let r = await page.evaluate(async (o4) => {
     await IDB.set('otzDir', { path: o4 }); await otzLoadSaved(); await otzApply();
-    // the reader's own way, for reference: all the line links in the window
-    const full = await DESK.call('otz_pairs', { path: o4, keys: OTZ.pairs.map(p => [p.src, p.tgt]) });
-    full.forEach((x, j) => { const p = OTZ.pairs[j]; p.l1 = Int32Array.from(x.l1); p.l2 = Int32Array.from(x.l2); p.ty = Uint8Array.from(x.ty); p.he = x.he; p.part = false; });
-    OTZ.valid.clear();
     const lines = [];
     for (const f of LIB.files.filter(f => f.supported)) {
       const b = await loadBook(f.id); b._he = null;
-      const js = JSON.stringify(b.E.map(e => BOOKENG.otzLinesJS(f, b, e)));
       const eng = JSON.stringify(b.E.map(e => otzLinksFor(f, b, e)));
-      lines.push({ name: f.name, js, eng, got: !!b.otzLines, n: b.E.reduce((a, e) => a + otzLinksFor(f, b, e).length, 0) });
+      lines.push({ name: f.name, eng, got: !!b.otzLines, n: b.E.reduce((a, e) => a + otzLinksFor(f, b, e).length, 0) });
     }
     const show = m => JSON.stringify([...m].map(([uv, bl]) => [uv, bl.map(x => [x.key, x.label, x.idx, x.v1 ?? null])]));
     const out = [];
     for (const f of LIB.files.filter(f => f.supported && f.target != null)) {
       const b = await loadBook(f.target); const c = await loadBook(f.id);
-      c.mapCache.clear(); const js = show(BOOKENG.mapJS(c, b));
       c.engMap = null; const eng = show(await BOOKENG.mapFetch(c, b));
-      out.push({ name: f.name, role: f.role, otz: !!f.otz, js, eng, used: show(mapOnto(c, b)) === eng });
+      out.push({ name: f.name, role: f.role, otz: !!f.otz, eng, used: show(mapOnto(c, b)) === eng });
     }
     OTZ.pairs = []; otzIndexPairs(); await IDB.del('kv', 'otzDir');
     return { out, lines };
   }, o4);
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
   rmSync(d4, { recursive: true, force: true }); rmSync(o4, { recursive: true, force: true });
-  for (const x of r.lines) { expect(x.got, x.name).toBe(true); expect(x.eng, x.name).toBe(x.js); }
+  for (const x of r.lines) { expect(x.got, x.name).toBe(true); expect(same(JSON.parse(x.eng)), x.name).toEqual(EXP['otzlines:' + x.name]); }
   expect(r.lines.find(x => x.name === 'בראשית').n).toBe(3);
   expect(r.lines.find(x => x.name === 'ביצה').n).toBe(4);
   expect(r.lines.find(x => x.name === 'תוספות אוצריא על ביצה').n).toBe(4);
   r = r.out;
   expect(r.map(x => x.name).sort()).toEqual(['פירוש אוצריא על בראשית', 'רש״י על בראשית', 'תוספות אוצריא על ביצה', 'תרגום אונקלוס על בראשית']);
   for (const x of r) {
-    expect(x.eng, x.name).toBe(x.js);
+    expect(same(JSON.parse(x.eng)), x.name).toEqual(EXP['map:' + x.name]);
     expect(x.used, x.name).toBe(true);
     expect(x.eng.length, x.name).toBeGreaterThan(10);
   }
+});
+
+test('who wrote a book and when: the dates of the commentators and Otzaria\'s records come from the engine', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
+  const r = await page.evaluate(async () => {
+    const d = await DESK.call('lib_dates', { files: [
+      { label: 'רש״י', name: 'רש״י על בראשית', title: 'רש״י על בראשית', dirs: ['ספרייה', 'מפרשים'], commRoot: -1, target: 'בראשית' },
+      { label: '', name: 'דברי חמודות על ברכות', title: 'דברי חמודות על ברכות', dirs: [], commRoot: -1, target: null },
+      { label: '', name: 'רמב״ן - פירוש', title: 'פירוש', dirs: [], commRoot: -1, target: null },
+      { label: '', name: 'בראשית', title: 'בראשית', dirs: [], commRoot: -1, target: null },
+    ] });
+    const f = await DESK.call('meta_find', { tt: ['חמודות'], at: ['הלר'], limit: 5 });
+    return { d, f };
+  });
+  expect(r.d[0][0]).toMatchObject({ y1: 1040, y2: 1105, place: 'צרפת' });
+  expect(r.d[1][1]).toMatchObject({ author: 'יום-טוב ליפמן הלר', year: 1602 });
+  expect(r.d[1][0]).toMatchObject({ y1: 1602, author: 'יום-טוב ליפמן הלר' });
+  expect(r.d[2][0]).toMatchObject({ y1: 1194 });
+  expect(r.d[3]).toEqual([null, null]);
+  expect(r.f.count).toBeGreaterThan(8000);
+  expect(r.f.list.map(m => m.title)).toContain('דברי חמודות על ברכות');
 });

@@ -2,30 +2,8 @@
    השוואת נוסחים – הבדלים מסומנים בצבע
    ===================================================================== */
 function plainOfHtml(html){ return stripTags(String(html).replace(/^\s*\[[א-ת]{1,3}\]\s*/, '').replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, '').replace(/<openabb>[\s\S]*?<\/openabb>/g, '').replace(/<censored>[\s\S]*?<\/censored>/g, '').replace(/<br\s*\/?>/gi, ' ')).replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
-function cmpNorm(w){
-  let s = stripAllMarks(w).replace(/[^א-ת0-9]/g, '').replace(/[ךםןףץ]/g, c => FINAL[c]);
-  if (S.cmpPlene && s.length > 2) s = s[0] + s.slice(1).replace(/[וי]/g, '');
-  return s;
-}
-function diffWords(a, b){
-  const A = a.split(/\s+/).filter(Boolean), B = b.split(/\s+/).filter(Boolean);
-  const na = A.map(w => S.cmpIgnore ? cmpNorm(w) : w), nb = B.map(w => S.cmpIgnore ? cmpNorm(w) : w);
-  const n = A.length, m = B.length;
-  if (n * m > 400000) return { a: A.map(esc).join(' '), b: B.map(esc).join(' '), same: false };
-  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = na[i] === nb[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-  const oa = [], ob = []; let i = 0, j = 0, diff = 0;
-  while (i < n && j < m) {
-    if (na[i] === nb[j]) { oa.push(esc(A[i])); ob.push(esc(B[j])); i++; j++; }
-    else if (dp[i + 1][j] >= dp[i][j + 1]) { oa.push(`<del>${esc(A[i])}</del>`); i++; diff++; }
-    else { ob.push(`<ins>${esc(B[j])}</ins>`); j++; diff++; }
-  }
-  while (i < n) { oa.push(`<del>${esc(A[i++])}</del>`); diff++; }
-  while (j < m) { ob.push(`<ins>${esc(B[j++])}</ins>`); diff++; }
-  return { a: oa.join(' '), b: ob.join(' '), same: diff === 0 };
-}
-/** diffWords for many pairs at once (on the desktop in the engine: 46-synopsis-engine.js) */
-async function diffWordsMany(pairs){ return pairs.map(([a, b]) => diffWords(a, b)); }
+/** two editions compared word by word: the engine (synopsis.rs diff_words; 46-synopsis-engine.js) */
+async function diffWordsMany(pairs){ throw new Error('ההשוואה פועלת רק בתוכנה'); }
 async function renderCmp(f, b, token){
   const content = $('#content');
   const u = b.units[ST.unit];

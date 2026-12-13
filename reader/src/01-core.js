@@ -137,19 +137,6 @@ const IDB = {
 /* ---------------- Library ---------------- */
 const LIB = { roots: [], files: [], byPath: new Map(), books: [], keyMap: new Map(), shortMap: new Map(), titleMap: new Map(), ready: false, tree: null };
 const SUPPORTED = /\.(txt|docx|doc|odt|pdf|json)$/i;
-const COMM_DIR = /^(מפרשי|מפרשים|פרשני|תרגומים|פירושי|פירושים|ביאורים|נושאי כלים)/;
-const TRANS_DIR = /^(תרגומים|תרגום)/;
-const CANON_DIR = /^(תנ״ך|תנ"ך|תנך|תלמוד בבלי|תלמוד ירושלמי|משנה נוסח הדפוסים|משנה|תוספתא|מקרא)$/;
-function collectionOf(dirs, title){
-  const hay = [title || ''].concat(dirs.slice().reverse());
-  for (const d of hay) {
-    if (/(^|\s)בבלי(\s|$)/.test(d) || /תלמוד בבלי/.test(d)) return 'בבלי';
-    if (/(^|\s)ירושלמי(\s|$)/.test(d) && !/תרגום/.test(d)) return 'ירושלמי';
-    if (/תוספתא/.test(d)) return 'תוספתא';
-    if (/(^|\s)משנה(\s|$)/.test(d) && !/משנה תורה/.test(d)) return 'משנה';
-  }
-  return '';
-}
 
 async function walkHandle(dir, prefix, out){
   for await (const [name, h] of dir.entries()) {
@@ -210,6 +197,7 @@ async function scanLibrary(opts = {}){
   LIB.files = shown; LIB.byPath = new Map(shown.map(f => [f.path, f]));
   await prepareLinks();
   buildLinks();
+  await datesFetch();
   buildSynIndex();
   buildTree();
   LIB.ready = true;
@@ -220,120 +208,17 @@ async function scanLibrary(opts = {}){
 
 /* ---------------- automatic linking ---------------- */
 function tokensOf(s){ return norm(s).split(' ').filter(Boolean); }
-function findKey(tokens, ctx, excludeId){
-  // longest contiguous token window that is a known book key
-  for (let len = Math.min(tokens.length, 6); len >= 1; len--) {
-    for (let i = 0; i + len <= tokens.length; i++) {
-      const k = tokens.slice(i, i + len).join(' ');
-      const id = LIB.keyMap.get(k);
-      if (id != null && id !== excludeId) return { id, i, len };
-      const shorts = LIB.shortMap.get(k);
-      if (shorts) {
-        let c = shorts.filter(x => x.id !== excludeId);
-        if (c.length > 1 && ctx) c = c.filter(x => x.coll === ctx).length ? c.filter(x => x.coll === ctx) : c;
-        if (c.length > 1) { const noColl = c.filter(x => !x.coll); if (noColl.length === 1 && !ctx) c = noColl; }
-        if (c.length === 1) return { id: c[0].id, i, len };
-      }
-    }
-  }
-  return null;
-}
-/** the engine's answer for buildLinks (desktop: 45-library-engine.js); false = work it out here */
+/** the engine's answer for buildLinks (desktop: 45-library-engine.js, library.rs); false = no answer */
 function linkCoreEngine(F){ return false; }
 async function prepareLinks(){}
-/** bases, editions and commentaries, from the names, titles and folders (the user's own links come after) */
-function linkCoreJS(F){
-  for (const f of F) {
-    f.target = null; f.role = null; f.label = ''; f.group = ''; f.children = []; f.versions = [];
-    f.title = f.title || f.name;
-    f.coll = collectionOf(f.dirs, f.title);
-    const commIdx = f.dirs.findIndex(d => COMM_DIR.test(d));
-    f.commRoot = commIdx;
-    f.commish = commIdx >= 0 || /(^|\s)על\s/.test(f.title) || /^הערות(\s|$)/.test(f.name) || /(^|\s)על\s/.test(f.name);
-    const nt = norm(f.title);
-    if (!LIB.titleMap.has(nt)) LIB.titleMap.set(nt, f.id);
-    const nn = norm(f.name);
-    if (!LIB.titleMap.has(nn)) LIB.titleMap.set(nn, f.id);
-  }
-  // bases + versions
-  const groups = new Map();
-  for (const f of F) {
-    if (f.commish) continue;
-    const k2 = norm((f.coll && !norm(f.name).startsWith(norm(f.coll)) ? f.coll + ' ' : '') + f.name);
-    f.k2 = k2;
-    if (!groups.has(k2)) groups.set(k2, []);
-    groups.get(k2).push(f);
-  }
-  for (const [k2, g] of groups) {
-    const score = f => (norm(f.title) === k2 ? 4 : 0) + (f.dirs.some(d => CANON_DIR.test(d)) ? 3 : 0) + (/נוסח הדפוסים/.test(f.path) ? 2 : 0) - f.dirs.length * 0.1;
-    g.sort((a, b) => score(b) - score(a));
-    const p = g[0];
-    setKey(k2, p.id); setKey(norm(p.title), p.id);
-    const versionOK = f => f.coll ? f.coll === p.coll : (TANAKH_N.has(k2) && f.dirs.some(d => /^(תנ״ך|תנ"ך|תנך|מקרא|כתר|נוסח|כתבי יד)/.test(d)));
-    for (const f of g.slice(1)) {
-      if (!versionOK(f)) { setKey(norm(f.dirs[f.dirs.length - 1] + ' ' + f.name), f.id); setKey(norm(f.title), f.id); continue; }
-      f.role = 'version'; f.target = p.id; p.versions.push(f.id);
-      const diff = f.dirs.find((d, i) => d !== p.dirs[i]) || f.title;
-      f.label = diff; f.group = 'נוסחים';
-    }
-    setKey(k2, p.id);
-    setKey(norm(p.title), p.id);
-    const sn = norm(p.name);
-    if (!LIB.shortMap.has(sn)) LIB.shortMap.set(sn, []);
-    LIB.shortMap.get(sn).push({ id: p.id, coll: p.coll });
-  }
-  function setKey(k, id){ if (k && !LIB.keyMap.has(k)) LIB.keyMap.set(k, id); }
-  // commentaries
-  for (const f of F) {
-    if (!f.commish) continue;
-    const chain = f.commRoot >= 0 ? f.dirs.slice(f.commRoot + 1) : [];
-    const chainTok = new Set(chain.flatMap(tokensOf));
-    let hit = null, labelBase = '';
-    const onT = f.title.split(/\s+על\s+/);
-    if (onT.length > 1) {
-      labelBase = onT[0].trim();
-      const rest = onT.slice(1).join(' על ');
-      const exact = LIB.titleMap.get(norm(rest));
-      if (!LIB.keyMap.has(norm(rest)) && exact != null && exact !== f.id) hit = { id: exact, i: 0, len: 0 };
-      if (!hit) hit = findKey(tokensOf(rest), f.coll, f.id);
-      if (!hit && exact != null && exact !== f.id) hit = { id: exact, i: 0, len: 0 };
-      if (!hit && f.coll) hit = findKey(tokensOf(f.coll + ' ' + rest), f.coll, f.id);
-    }
-    let tt = [];
-    if (!hit) {
-      tt = tokensOf(f.title).filter(t => !chainTok.has(t));
-      if (!tt.length) tt = tokensOf(f.title);
-      hit = findKey(tt, f.coll, f.id);
-    }
-    if (!hit) { const nt = tokensOf(f.name).filter(t => !chainTok.has(t)); hit = findKey(nt, f.coll, f.id) || (f.coll ? findKey(tokensOf(f.coll + ' ' + f.name), f.coll, f.id) : null); if (hit) tt = nt; }
-    if (!hit) continue;
-    let tgt = LIB.files[hit.id];
-    if (tgt.role === 'version' && tgt.target != null) tgt = LIB.files[tgt.target];
-    f.target = tgt.id;
-    f.role = (f.commRoot >= 0 && TRANS_DIR.test(f.dirs[f.commRoot])) ? 'trans' : 'comm';
-    {
-      const tgtTok = new Set(tokensOf(tgt.title).concat(tokensOf(tgt.name), tokensOf(f.dirs[f.commRoot] || ''), ['על']));
-      const keep = w => { const n = norm(w); return n && !tgtTok.has(n) && !chainTok.has(n); };
-      let lab;
-      if (chain.length) {
-        lab = chain[0] + (chain.length > 1 ? ' (' + chain.slice(1).join(', ') + ')' : '');
-        const extra = f.title.split(/\s+/).filter(keep).join(' ');
-        if (extra) lab += ' – ' + extra;
-      } else if (labelBase) {
-        lab = labelBase;
-        const restWords = f.title.split(/\s+על\s+/).slice(1).join(' על ').split(/\s+/);
-        const extra = restWords.filter(keep).join(' ');
-        if (extra && hit.len) lab += ' – ' + extra;
-      } else lab = f.title.split(/\s+/).filter(keep).join(' ');
-      f.label = lab || f.title;
-    }
-    f.group = f.commRoot >= 0 ? f.dirs[f.commRoot] : (f.dirs.find(d => /^(ראשונים|אחרונים|מחברי זמננו|מפרשים)$/.test(d)) || 'פירושים');
-  }
+/** no answer from the engine: the books stand alone (no automatic links) until it answers */
+function linkCoreNone(F){
+  for (const f of F) { f.target = null; f.role = null; f.label = ''; f.group = ''; f.children = []; f.versions = []; f.title = f.title || f.name; f.coll = null; f.commRoot = -1; f.commish = false; }
 }
 function buildLinks(){
   const F = LIB.files.filter(f => f.supported);
   LIB.keyMap = new Map(); LIB.shortMap = new Map(); LIB.titleMap = new Map();
-  if (!linkCoreEngine(F)) linkCoreJS(F);
+  if (!linkCoreEngine(F)) linkCoreNone(F);
   // user overrides
   for (const [path, tp] of Object.entries(S.overrides || {})) {
     const f = LIB.byPath.get(path); if (!f) continue;
@@ -367,121 +252,17 @@ async function loadBook(id){
   return b;
 }
 /** a book ready to show (on the desktop the engine does all of it: 44-book-engine.js) */
-async function bookData(meta){ return parseBook(await getBookText(meta), meta); }
-function parseBook(text, meta){
-  const rawLines = text.replace(/^﻿/, '').split(/\r?\n/);
-  const E = []; // entries
-  const hcount = {}, kinds = {};
-  let bracketLines = 0, textLines = 0;
-  for (let i = 0; i < rawLines.length; i++) {
-    const L = rawLines[i];
-    const m = L.match(/^\s*<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>\s*$/i);
-    if (m) {
-      const lv = +m[1]; const t = stripTags(m[2]).trim();
-      const ph = lv === 1 ? {kind:'other', val:null} : parseHeading(m[2]);
-      E.push({ h: lv, text: t, html: m[2], ph, raw: i });
-      if (lv > 1) { hcount[lv] = (hcount[lv] || 0) + 1; kinds[lv] = kinds[lv] || {num:0, daf:0, other:0, name:0}; kinds[lv][ph.kind]++; }
-    } else if (L.trim()) {
-      E.push({ html: L, raw: i }); textLines++;
-      if (/^\s*\[[א-ת]{1,3}\]/.test(L)) bracketLines++;
-    }
-  }
-  // which heading levels carry addresses
-  const levels = Object.keys(hcount).map(Number).sort();
-  const dom = {};
-  for (const lv of levels) {
-    const k = kinds[lv]; const nd = k.num + k.daf;
-    if (nd >= 1 && nd >= k.other * 0.5 && nd >= 0.3 * hcount[lv]) dom[lv] = k.daf > k.num ? 'daf' : 'num';
-    else if (k.name >= 1 && k.name >= 0.5 * hcount[lv]) dom[lv] = 'name';
-  }
-  // a "name" level (מסכת / הלכות) counts only above a numbered level
-  for (const lv of levels) if (dom[lv] === 'name' && !levels.some(l2 => l2 > lv && (dom[l2] === 'num' || dom[l2] === 'daf'))) delete dom[lv];
-  const addrLevels = levels.filter(lv => dom[lv]);
-  // contiguous from the top only (skip levels that are only labels)
-  const useBrackets = bracketLines > 0.15 * textLines && bracketLines > 3;
-  const cur = {}, curEnd = {}; let ord = 0, lastBr = 0;
-  const units = []; let unit = null;
-  const firstAL = addrLevels.find(lv => dom[lv] === 'num' || dom[lv] === 'daf') ?? addrLevels[0];
-  const ud = firstAL != null ? addrLevels.indexOf(firstAL) + 1 : 0;
-  const nameText = {};
-  function newUnit(title, val, startIdx){ unit = { title, val, start: startIdx, end: startIdx, lines: 0 }; units.push(unit); }
-  const unitVal = () => { const a = []; for (const lv of addrLevels.slice(0, ud)) { if (cur[lv] == null) return null; a.push(cur[lv]); } return a.join('.'); };
-  for (let idx = 0; idx < E.length; idx++) {
-    const e = E[idx];
-    if (e.h) {
-      if (e.h === 1) { continue; }
-      if (dom[e.h]) {
-        const p = e.ph;
-        if (p.kind === dom[e.h]) { cur[e.h] = p.val; curEnd[e.h] = p.end || p.val; for (const lv of addrLevels) if (lv > e.h) delete cur[lv]; ord = 0; lastBr = 0; e.sets = true; }
-        else if (p.kind === 'other') { cur[e.h] = null; for (const lv of addrLevels) if (lv > e.h) delete cur[lv]; ord = 0; e.sets = true; }
-        else e.label = true;
-      }
-      if (dom[e.h] === 'name' && e.sets) nameText[e.h] = e.text;
-      if (firstAL != null && e.sets && e.h < firstAL && dom[e.h]) newUnit(e.text, null, idx);
-      else if (firstAL != null ? (e.h === firstAL && e.sets) : (e.h === 2 || (!hcount[2] && e.h === Math.min(...levels)))) newUnit((firstAL != null ? addrLevels.slice(0, ud - 1).map(lv => nameText[lv]).filter(Boolean).concat([e.text]).join(' · ') : e.text), firstAL != null ? unitVal() : null, idx);
-      e.addr = addrOf();
-      continue;
-    }
-    // text line
-    if (useBrackets) { const bm = e.html.match(/^\s*\[([א-ת]{1,3})\]/); if (bm) { const g = gem(bm[1]); if (g > 0) lastBr = g; } ord = lastBr || ord + 0; if (!lastBr) ord++; }
-    else ord++;
-    e.ord = ord;
-    e.addr = addrOf();
-    if (e.addr && e.addr.length) { const lv = addrLevels[e.addr.length - 1]; if (curEnd[lv] > e.addr[e.addr.length - 1]) e.rend = curEnd[lv]; }
-    if (!unit) newUnit(firstAL != null ? 'פתיחה' : (meta.title || ''), null, idx);
-    unit.lines++;
-  }
-  function addrOf(){
-    const a = [];
-    for (const lv of addrLevels) { if (!(lv in cur)) break; if (cur[lv] == null) return null; a.push(cur[lv]); }
-    return a;
-  }
-  // drop empty units (e.g. a tractate heading directly followed by a chapter heading)
-  for (let u = units.length - 2; u >= 0; u--) if (!units[u].lines) { units[u + 1].start = units[u].start; units.splice(u, 1); }
-  // fill unit ends
-  for (let u = 0; u < units.length; u++) units[u].end = u + 1 < units.length ? units[u + 1].start : E.length;
-  // books with no headings: chunk
-  if (!units.length) newUnit(meta.title || '', null, 0), units[0].end = E.length;
-  if (units.length === 1 && E.length > 600 && firstAL == null) {
-    const big = units.pop(); for (let s = 0; s < E.length; s += 400) units.push({ title: `עמוד ${heb(s / 400 + 1)}`, val: null, start: s, end: Math.min(E.length, s + 400) });
-  }
-  const depth = addrLevels.length;
-  const b = { id: meta.id, meta, E, units, depth, ud, addrLevels, dom, kind0: dom[firstAL] || 'num', size: text.length, rawToIdx: null, mapCache: new Map(), parsha: null };
-  // line keys for base use
-  b.unitOfVal = new Map(); units.forEach((u, i) => { if (u.val != null && !b.unitOfVal.has(String(u.val))) b.unitOfVal.set(String(u.val), i); });
-  return b;
-}
+/** a book opened: its entries, units and addresses come from the engine (bookparse.rs; 44-book-engine.js) */
+async function bookData(meta){ throw new Error('הספר נפתח רק בתוכנה'); }
 function lineKey(b, e){ if (e.h || !e.addr || e.addr.length < b.depth || b.depth === 0) return null; return e.addr.slice(0, b.depth).join('.') + '#' + e.ord; }
 function unitIndexOfEntry(b, idx){ let lo = 0, hi = b.units.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (b.units[m].start <= idx) { r = m; lo = m + 1; } else hi = m - 1; } return r; }
 function rawToEntry(b, raw){ let best = 0; for (let i = 0; i < b.E.length; i++) { if (b.E[i].raw <= raw) best = i; else break; } return best; }
 
 /* map commentary c onto base b: Map(unitVal -> [{key,label,idx:[]}]) */
-/** mapOnto, after the engine had its say (48-map-engine.js); in the browser simply mapOnto */
+/** which lines of a commentary, translation or edition belong to which place of its base text: the engine
+    works it out (bookmap.rs; 48-map-engine.js). mapOnto gives the answer the engine already gave, mapOntoReady asks for it */
 async function mapOntoReady(c, b){ return mapOnto(c, b); }
-function mapOnto(c, b){
-  if (c.mapCache.has(b.id)) return c.mapCache.get(b.id);
-  const res = new Map();
-  const db = b.depth, dc = c.depth, meta = c.meta;
-  const align = (meta.role === 'version' || meta.role === 'trans') && dc === db;
-  let last = null;
-  if (db > 0) for (let i = 0; i < c.E.length; i++) {
-    const e = c.E[i];
-    if (e.h) { last = null; continue; }
-    if (!e.addr || !e.addr.length) continue;
-    let key, label;
-    if (align) { if (e.addr.length < db) continue; key = e.addr.slice(0, db).join('.') + '#' + e.ord; label = heb(e.ord); }
-    else if (dc >= db + 1 && e.addr.length >= db + 1) { key = e.addr.slice(0, db).join('.') + '#' + e.addr[db]; label = unitLabel(c.dom[c.addrLevels[db]], e.addr[db]); if (e.rend && e.addr.length === db + 1) label += '-' + heb(e.rend).replace(/[׳״]/g, ''); }
-    else { key = e.addr.slice(0, Math.min(db, e.addr.length)).join('.'); label = ''; }
-    if (e.addr.length < (b.ud || 1)) continue;
-    const uv = e.addr.slice(0, b.ud || 1).join('.');
-    if (!res.has(uv)) res.set(uv, []);
-    const arr = res.get(uv);
-    if (last && last.key === key && arr[arr.length - 1] === last) last.idx.push(i);
-    else { last = { key, label, idx: [i], v1: (!align && e.rend && e.addr.length === db + 1) ? e.rend : null }; arr.push(last); }
-  }
-  c.mapCache.set(b.id, res);
-  return res;
-}
+function mapOnto(c, b){ return new Map(); }
 
 /* ---------------- HTML rendering of a line ---------------- */
 const ALLOWED = new Set(['B','I','U','EM','STRONG','BIG','SMALL','SUP','SUB','SPAN','BR','ABB','OPENABB','EMNM','ALIYAH','DIV','CENSORED','UNCENSORED','DOTS','FONT','S','STRIKE','Q','CITE','A','MARK','P','UL','OL','LI','TABLE','TR','TD','TH','TBODY','HR','CODE','PRE','BLOCKQUOTE']);
@@ -1126,7 +907,6 @@ function openSearch(scope){
     <label class="chk"><input type="checkbox" id="sim" checked> התעלם מניקוד וטעמים</label>
     <label class="chk"><input type="checkbox" id="swh"> מילה שלמה</label>
     <label class="chk"><input type="checkbox" id="srx"> ביטוי רגולרי (מתקדם)</label>
-    <label class="chk"><input type="checkbox" id="sidx" ${S.useIndex ? 'checked' : ''} ${INDEX.ready ? '' : 'disabled'}> חיפוש מהיר באינדקס ${INDEX.ready ? '<small>(מילים שלמות, כולל אותיות השימוש)</small>' : '<small>(האינדקס עוד לא נבנה – ספרייה)</small>'}</label>
     <div id="sstat" style="color:var(--muted);font-size:12px;margin:6px 0"></div><div id="sres"></div>`);
   if (!SEARCH.folder && f) SEARCH.folder = f.dirs.join('/');
   $('#sq').focus();
@@ -1145,14 +925,6 @@ async function runSearch(){
   else if (scope === 'tanakh') list = TANAKH.map(n => LIB.keyMap.get(norm(n))).filter(id => id != null).map(id => LIB.files[id]);
   else if (scope === 'coll') list = LIB.files.filter(x => x.supported && x.coll === f.coll && x.role == null);
   else list = LIB.files.filter(x => x.supported);
-  const useIdx = INDEX.ready && $('#sidx') && $('#sidx').checked && !opts.regex;
-  if ($('#sidx')) { S.useIndex = $('#sidx').checked; save(); }
-  let skipped = 0;
-  if (useIdx) {
-    await ensureBlooms();
-    const qw = idxWords(q);
-    if (qw.length) list = list.filter(bk => { const bl = INDEX.blooms.get(bk.path); if (!bl) return true; const ok = qw.every(w => bloomHas(bl, w)); if (!ok) skipped++; return ok; });
-  }
   SEARCH.running = true; SEARCH.stop = false; $('#sgo').textContent = 'עצור';
   const res = $('#sres'); res.innerHTML = ''; let count = 0, filesDone = 0; const MAX = 3000;
   const t0 = performance.now();
@@ -1179,7 +951,7 @@ async function runSearch(){
     if (frag.length) res.insertAdjacentHTML('beforeend', frag.join(''));
   }
   SEARCH.running = false; $('#sgo').textContent = 'חפש';
-  $('#sstat').textContent = `${count}${count >= MAX ? '+' : ''} תוצאות ב־${filesDone} ספרים${useIdx ? ` (האינדקס דילג על ${skipped} ספרים)` : ''} (${((performance.now() - t0) / 1000).toFixed(1)} שנ׳)${SEARCH.stop ? ' – נעצר' : ''}`;
+  $('#sstat').textContent = `${count}${count >= MAX ? '+' : ''} תוצאות ב־${filesDone} ספרים (${((performance.now() - t0) / 1000).toFixed(1)} שנ׳)${SEARCH.stop ? ' – נעצר' : ''}`;
   SEARCH.last = { text: q, opts };
   $$('.res', res).forEach(d => d.onclick = () => { ST.hl = Object.assign({ path: d.dataset.p }, SEARCH.last); go({ p: d.dataset.p, l: d.dataset.l }); });
 }

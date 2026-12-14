@@ -5,7 +5,7 @@
 // Needs: `cd ui && npm run build` (ui/dist) and `cargo build --release -p devserver`.
 // The work folder keeps the program's data and the browser's profile between runs, so the library is
 // imported only the first time (a whole library takes a few minutes). The pictures go to ui/public/guide/*.webp.
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, existsSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
@@ -132,7 +132,7 @@ async function main() {
     await page.goto(BASE + '/index.html?desk=1');
     await ready(page);
     // a search index for the whole library takes a while the first time
-    await until(() => page.evaluate(async () => { const st = await DESK.call('corpus_status', {}); return st && !st.building && !(st.pending > 0); }), 1800000).catch(() => console.log('index not finished; going on'));
+    await until(() => page.evaluate(async () => { const st = await DESK.call('corpus_status', {}); return st && st.ready === true; }), 1800000).catch(() => console.log('index not finished; going on'));
     await shots(page);
     await ctx.close();
   } finally { srv.kill(); }
@@ -167,7 +167,7 @@ async function shots(page) {
   // the window, with a book open and numbered parts
   await page.evaluate(p => go({ p }), BOOK.gen); await page.waitForTimeout(3000);
   await page.locator('#tree .tn.dir', { hasText: /תנ"ך|תנ״ך|מקרא/ }).first().click(); await page.waitForTimeout(500);
-  await snap(page, 'window', { marks: [['#tbLib', 1, 'below'], ['#tbSearch', 2, 'below'], ['#tbBase', 3, 'below'], ['#tbDesk', 4, 'below'], ['#tbTools', 5, 'below'], ['#tbSet', 6, 'below'], ['#side', 7, 'center'], ['#tabs .tab.cur', 8, 'below'], ['#crumbs2 .crbook', 9, 'below'], ['#nvTools', 10, 'below'], ['#baseText', 11, 'right']] });
+  await snap(page, 'window', { marks: [['#tbLib', 1, 'below'], ['#tbSearch', 2, 'below'], ['#tbBase', 3, 'below'], ['#tbDesk', 4, 'below'], ['#tbFeed', 5, 'below'], ['#tbTools', 6, 'below'], ['#tbSet', 7, 'below'], ['#side', 8, 'center'], ['#tabs .tab.cur', 9, 'below'], ['#crumbs2 .crbook', 10, 'below'], ['#nvTools', 11, 'below'], ['#baseText', 12, 'right']] });
   await snap(page, 'book');
 
   // the path of the book, and its drop-down lists
@@ -181,7 +181,7 @@ async function shots(page) {
   await esc(); await page.mouse.click(640, 400);
 
   // the view modes
-  for (const [t, n] of [['חלונית כפולה', 'mode-double'], ['פרשן אחד', 'mode-one'], ['מקראות גדולות', null]]) {
+  for (const [t, n] of [['חלונית כפולה', 'mode-double'], ['פרשן אחד', null], ['מקראות גדולות', null]]) {
     await $(`#nvTools button[title="${t}"]`).click(); await page.waitForTimeout(1500);
     if (n) await snap(page, n);
   }
@@ -202,7 +202,7 @@ async function shots(page) {
   // the library panel: history, favourites, by folders, the filter
   await page.evaluate(p => { S.favs = [p]; save(); }, BOOK.gen);
   await page.evaluate(() => addBookmark());
-  for (const [sv, n] of [['hist', 'lib-history'], ['fav', 'lib-favs']]) {
+  for (const [sv, n] of [['fav', 'lib-favs']]) {
     await $(`#libTop [data-sv=${sv}]`).click(); await page.waitForTimeout(500);
     await snap(page, n, { clip: top(await box(page, '#side'), 520) });
   }
@@ -210,6 +210,10 @@ async function shots(page) {
   await $('#libfilter').fill('קריאת שמע'); await page.waitForTimeout(1200);
   await snap(page, 'lib-filter', { clip: top(await box(page, '#side'), 520) });
   await $('#libfilter').fill(''); await page.waitForTimeout(500);
+  // the pools shown (the button under the filter)
+  await $('#libPools').click(); await page.waitForTimeout(600);
+  await snap(page, 'lib-pools', { clip: union(await box(page, '#libPools', 6), await box(page, '#poolPop', 10)) });
+  await esc(); await page.mouse.click(900, 700);
 
   // the large library (a double click on ספרייה)
   await $('#tbLib').dblclick(); await page.waitForTimeout(2000);
@@ -231,7 +235,11 @@ async function shots(page) {
   await page.locator('#srchPane .spmodes [data-smode=basic]').click();
   await page.locator('#srchPane input[type=text], #srchPane input:not([type])').first().fill('מאימתי קורין את שמע');
   await page.keyboard.press('Enter'); await page.waitForTimeout(6000);
-  await snap(page, 'search-books', { marks: [['#srchPane [data-sm=books]', 1, 'left'], ['#srchPane .spmodes', 2, 'left']] });
+  await snap(page, 'search-books', { marks: [['#srchPane [data-sm=books]', 1, 'left'], ['#srchPane .spmodes', 2, 'left'], ['#sCats', 3, 'left']] });
+  await $('#sCats').click(); await page.waitForTimeout(1200);
+  await page.locator('#pkTree .pktw, #pkTree [data-tw], #pkTree button').first().click().catch(() => {}); await page.waitForTimeout(500);
+  await snap(page, 'search-pick', { clip: await box(page, '#panel', 10).catch(() => undefined) });
+  await $('#pkCancel').click().catch(() => esc());
   await page.locator('#srchPane .spmodes [data-smode=adv]').click(); await page.waitForTimeout(1000);
   await snap(page, 'search-adv', { clip: top(await box(page, '#side'), 600) });
   await page.locator('#srchPane .spmodes [data-smode=par]').click(); await page.waitForTimeout(1000);
@@ -259,10 +267,32 @@ async function shots(page) {
   await snap(page, 'notebook', { clip: await box(page, '#panel', 10).catch(() => undefined) });
   await esc();
 
+  // write to us
+  await $('#tbFeed').click(); await page.waitForTimeout(800);
+  await snap(page, 'feedback', { clip: await box(page, '.fbwin', 10).catch(() => undefined) });
+  await $('#fbCancel').click().catch(() => esc()); await page.waitForTimeout(400);
+
+  // a PDF book (from the user's folder), with the page pictures beside it, and its view menu
+  await page.evaluate(async () => { if (!LIB.files.some(f => /\.pdf$/i.test(f.path))) { CACHE.clear(); await scanLibrary(); afterScan(); } });
+  const pdf = await page.evaluate(() => { const f = LIB.files.find(f => /\.pdf$/i.test(f.path)); return f && f.path; });
+  if (pdf) {
+    await page.evaluate(() => { S.side = null; S.pdfv = Object.assign(S.pdfv || {}, { side: 'thumbs', layout: 'cont' }); S.pdfZoom = 'fit'; save(); frameApply(); });
+    await page.evaluate(p => go({ p }), pdf); await page.waitForTimeout(5000);
+    await page.locator('#pdfPg').fill('3'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500);
+    await snap(page, 'pdf');
+    await $('#pViewMenu').click(); await page.waitForTimeout(600);
+    await snap(page, 'pdf-menu', { clip: union(await box(page, '#pViewMenu', 6), await box(page, '#pdfMenu', 10)) });
+    await esc(); await page.mouse.click(640, 700);
+    await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); });
+  } else console.log('no PDF in the folder: no pdf pictures');
+
   // settings
   await $('#tbSet').click(); await page.waitForTimeout(1200);
+  // the test build carries no version (it is set when a release is built): show the last release's, as the PDF does
+  let ver = ''; try { ver = execFileSync('git', ['describe', '--tags', '--abbrev=0', '--match', 'v*'], { cwd: repo, encoding: 'utf8' }).trim().replace(/^v/, ''); } catch(e) {}
+  if (ver) await page.evaluate(([from, to]) => { const w = document.createTreeWalker(document.querySelector('#okSet') || document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) if (n.nodeValue.includes(from)) n.nodeValue = n.nodeValue.split(from).join(to); }, [JSON.parse(readFileSync(join(repo, 'src-tauri', 'tauri.conf.json'), 'utf8')).version, ver]);
   await snap(page, 'settings');
-  for (const [s, n] of [['העתקה', 'settings-copy'], ['ספרייה', 'settings-library'], ['קיצורי מקשים', 'settings-keys']]) {
+  for (const [s, n] of [['תצוגת הספרים', 'settings-text'], ['העתקה', 'settings-copy'], ['ספרייה', 'settings-library']]) {
     await page.locator('#okSet button', { hasText: s }).first().click(); await page.waitForTimeout(900);
     await snap(page, n);
   }

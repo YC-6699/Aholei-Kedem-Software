@@ -78,7 +78,7 @@ jobs:
           # the library's own order is part of the version: a change to order.json alone makes a new version too
           if [ -f books/order/order.json ]; then v="$v+order-$(sha256sum books/order/order.json | cut -c1-8)"; fi
           # and so are our own corrections of its books (fixes/<id>/*.json)
-          if [ -d books/fixes/$ID ] && [ -n "$(ls -A books/fixes/$ID)" ]; then v="$v+fixes-$(find books/fixes/$ID -type f -name '*.json' | sort | xargs cat | sha256sum | cut -c1-8)"; fi
+          if [ -d books/fixes/$ID ] && [ -n "$(ls -A books/fixes/$ID)" ]; then v="$v+fixes-$(find books/fixes/$ID -type f -name '*.json' -print0 | sort -z | xargs -0 cat | sha256sum | cut -c1-8)"; fi
           echo "source version: $v"
           old=$(jq -r '.source_version // ""' books/$ID/manifest.json 2>/dev/null || true)
           if [ "$v" = "$old" ] && [ "${{ inputs.force || 'no' }}" != "yes" ]; then echo "unchanged"; echo "go=0" >> $GITHUB_OUTPUT; else echo "go=1" >> $GITHUB_OUTPUT; fi

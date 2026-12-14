@@ -25,8 +25,8 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
   st.textContent = `.setabout.setrow{align-items:center!important;padding:30px 24px 26px}
 .abcard{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:720px;margin:0 auto}
 .abrow{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 36px}
-.abword{font-family:"EFT Pnina Splash","Frank Ruehl CLM",serif;font-size:32px;line-height:1;color:var(--brand2,#b2834b)}
-.abmain{width:200px;height:auto}
+.abword{font-family:"EFT Pnina Splash","Frank Ruehl CLM",serif;font-size:26px;line-height:1;color:var(--brand2,#b2834b)}
+.abmain{width:200px;height:auto;position:relative;top:-12px}
 .aborg{width:78px;height:auto}
 .abline{margin:22px 0 0;font-size:16px;line-height:1.6;color:var(--ink)}
 .abver{margin-top:6px;font-size:13px;color:var(--muted)}

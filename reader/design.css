@@ -49,7 +49,7 @@ button .ic,a .ic{pointer-events:none}
 .tab b:hover{opacity:1!important;background:var(--hov)}
 .tab b .ic{width:13px;height:13px;stroke-width:2}
 .tab.add{flex:none;min-width:0;width:32px;height:28px;margin:0 4px 3px;padding:0;justify-content:center;border-radius:50%;font-weight:400}
-.tab.add::after{display:none}
+.tab.add::after,.tab.add::before,.tab.add:hover::before{display:none;content:none}
 .tab.add:hover{background:var(--hov)}
 .tab.add .ic{width:17px;height:17px}
 #refbox{flex:0 1 250px!important;min-width:140px!important;max-width:none!important;height:28px;padding:0 10px!important;border:1px solid var(--line)!important;border-radius:6px!important;background:var(--paper);color:var(--ink);font-size:13px!important;transition:flex-basis .15s}

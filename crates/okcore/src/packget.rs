@@ -311,7 +311,8 @@ pub fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
     }
     let size = std::fs::metadata(&src)?.len();
     let o2 = out.clone();
-    let job = spawn(out.clone(), size, move |job| import(job, &src, &o2))?;
+    let data = data_dir.to_path_buf();
+    let job = spawn(out.clone(), size, move |job| import(job, &data, &src, &o2))?;
     Ok(json!({ "job": job, "out": out.to_string_lossy(), "id": id }))
 }
 
@@ -360,7 +361,7 @@ pub fn update_file_start(a: &Value) -> Result<Value> {
     Ok(json!({ "job": job, "out": shown, "version": version, "name": name }))
 }
 
-fn import(job: &Job, src: &Path, out: &Path) -> Result<()> {
+fn import(job: &Job, data_dir: &Path, src: &Path, out: &Path) -> Result<()> {
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
     let part = part_of(out);
     let r = (|| -> Result<()> {
@@ -374,8 +375,22 @@ fn import(job: &Job, src: &Path, out: &Path) -> Result<()> {
         f.sync_all()?;
         drop(f);
         okpack::version_info(&part).map_err(|_| anyhow!("העותק של החבילה פגום. נסו שוב."))?;
+        // a ready search index that came inside the file (an exported pack) is taken out, and put to use
+        let arch = crate::packindex::import_archive(data_dir, out);
+        let _ = std::fs::create_dir_all(arch.parent().unwrap_or(Path::new(".")));
+        let had = crate::packindex::take_out(&part, &arch).unwrap_or_else(|e| {
+            eprintln!("pack import: the ready index could not be read: {e:#}");
+            false
+        });
+        crate::packindex::cancel(out); // a build of the copy this one replaces
         if !okpack::swap_or_defer(out, &part)? {
             job.deferred.store(true, Ordering::Relaxed);
+        }
+        if had {
+            // of an older version of the program, or broken: the program builds one itself instead
+            if let Err(e) = crate::corpus::install_pack_index(data_dir, &arch) {
+                eprintln!("pack import: the ready index was not used: {e:#}");
+            }
         }
         Ok(())
     })();
@@ -401,14 +416,24 @@ pub fn export_start(data_dir: &Path, a: &Value) -> Result<Value> {
     // an update that waits for the next start (Windows held the pack open) is the newest version: that is what is exported
     let next = okpack::pending_of(&src);
     let src = if next.is_file() && okpack::version_info(&next).is_ok() { next } else { src };
-    okpack::version_info(&src).map_err(|_| anyhow!("המאגר פגום"))?;
+    let info = okpack::version_info(&src).map_err(|_| anyhow!("המאגר פגום"))?;
     let size = std::fs::metadata(&src)?.len();
+    // the pack's ready search index goes with it, so the other computer can search it at once
+    let ix = info.get("id").and_then(|v| v.as_str()).and_then(|id| crate::corpus::get(data_dir).ok()?.pack_index_dir(id));
+    let ix_size: u64 = ix.as_ref().map(|d| dir_size(d)).unwrap_or(0);
     let d2 = dest.clone();
-    let job = spawn(dest.clone(), size, move |job| export(job, &src, &d2))?;
-    Ok(json!({ "job": job, "out": dest.to_string_lossy() }))
+    let job = spawn(dest.clone(), size + ix_size / 2, move |job| export(job, &src, &d2, ix.as_deref()))?;
+    Ok(json!({ "job": job, "out": dest.to_string_lossy(), "index": ix_size > 0 }))
 }
 
-fn export(job: &Job, src: &Path, dest: &Path) -> Result<()> {
+fn dir_size(d: &Path) -> u64 {
+    std::fs::read_dir(d).map(|r| r.flatten().map(|e| match e.file_type() {
+        Ok(t) if t.is_dir() => dir_size(&e.path()),
+        _ => e.metadata().map(|m| m.len()).unwrap_or(0),
+    }).sum()).unwrap_or(0)
+}
+
+fn export(job: &Job, src: &Path, dest: &Path, ix: Option<&Path>) -> Result<()> {
     let part = PathBuf::from(format!("{}.part", dest.display()));
     let r = (|| -> Result<()> {
         let mut from = std::fs::File::open(src)?;
@@ -420,6 +445,15 @@ fn export(job: &Job, src: &Path, dest: &Path) -> Result<()> {
         }
         f.sync_all()?;
         drop(f);
+        if let Some(ix) = ix {
+            let tmp = PathBuf::from(format!("{}.index.part", dest.display()));
+            crate::packindex::embed(ix, &part, &tmp, &|n| {
+                job.done.fetch_add(n, Ordering::Relaxed);
+            })
+            .map_err(|e| anyhow!("צירוף אינדקס החיפוש לקובץ נכשל (אולי אין מספיק מקום בדיסק): {e}"))?;
+            let t = job.total.load(Ordering::Relaxed).max(job.done.load(Ordering::Relaxed));
+            job.total.store(t, Ordering::Relaxed);
+        }
         okpack::version_info(&part).map_err(|_| anyhow!("העותק פגום. נסו שוב."))?;
         let _ = std::fs::remove_file(dest);
         std::fs::rename(&part, dest)?;
@@ -438,7 +472,13 @@ pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
     if !is_ours(data_dir, &p) {
         return Ok(json!(false));
     }
+    let id = okpack::version_info(&p).ok().and_then(|v| v.get("id").and_then(|x| x.as_str()).map(str::to_string));
     okpack::forget(&p);
+    crate::packindex::cancel(&p);
+    // its ready search index goes with it (one of a library that is removed takes room for nothing)
+    if let (Some(id), Ok(c)) = (id, crate::corpus::get(data_dir)) {
+        c.remove_pack_index(&id);
+    }
     for x in [part_of(&p), p.with_extension("okpack.bak"), okpack::pending_of(&p), PathBuf::from(format!("{}.delta", p.display())), PathBuf::from(format!("{}.new", p.display()))] {
         let _ = std::fs::remove_file(x);
     }

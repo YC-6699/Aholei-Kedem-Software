@@ -167,13 +167,13 @@ test('an automatic update that fails says why: a quiet notice, and the reason be
   await expect(page.locator('#toast')).toContainText('עדכון הספרייה לא הצליח');
   await expect(page.locator('#toast')).toContainText('פגום');
   await page.evaluate(() => fxSetup());
-  await expect(page.locator('#pkHave .pknote')).toContainText('העדכון האחרון לא הצליח');
+  await expect(page.locator('#pkHave .pknote:not(.pkix)')).toContainText('העדכון האחרון לא הצליח');
   await expect(page.locator('#pkHave')).toContainText('גרסה 1');
   // once an update succeeds, the notice is gone
   writeManifest(lib.manifest, '1', lib.dl1);
   await page.evaluate(() => PKS.autoUpdate());
   await page.evaluate(() => fxSetup());
-  await expect(page.locator('#pkHave .pknote')).toHaveCount(0);
+  await expect(page.locator('#pkHave .pknote:not(.pkix)')).toHaveCount(0);
   await page.evaluate(() => localStorage.clear());
 });
 
@@ -216,7 +216,7 @@ test('a library comes with its ready search index: this computer does not index 
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
   // the index came (in the background), and it holds the pack's books
   await page.evaluate(() => fastSync());
-  await expect.poll(async () => page.evaluate(async () => { const st = await DESK.call('corpus_status', {}); const p = (st.packs || [])[0]; return p && p.id === 'dl' && p.total > 0 && p.covered === p.total; }), { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => page.evaluate(async () => { const st = await DESK.call('corpus_status', {}); const p = (st.packs || []).find(x => x.id === 'dl'); return p && p.total > 0 && p.covered === p.total; }), { timeout: 30_000 }).toBe(true);
   expect(asked.map(p => basename(p))).toContain('dl-1.okindex');
   // and the library search finds its words there
   const r = await page.evaluate(() => DESK.call('corpus_find', { q: { mode: 'basic', terms: [{ text: 'אגסית' }], dist: 5 } }));
@@ -227,6 +227,55 @@ test('a library comes with its ready search index: this computer does not index 
   await page.waitForTimeout(1000);
   expect(asked.map(p => basename(p))).not.toContain('dl-1.okindex');
   await page.evaluate(() => localStorage.clear());
+});
+test('a library that came without a search index gets one built here; its export carries it, ready to search at once', async ({ page }) => {
+  let file = lib.privatePack;
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(file) : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); });
+  await page.goto(READER);
+  await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(1, { timeout: 30_000 });
+  // built in the background; the line beside the library says how far it is, and then that it is up to date
+  await expect(page.locator('#pkHave .pkix')).toContainText('אינדקס החיפוש מעודכן', { timeout: 30_000 });
+  const p = await page.evaluate(() => PACKS.list[0].path);
+  const st = await page.evaluate(p => DESK.call('pack_index_status', { packs: [p] }), p);
+  expect(st[0].books).toBeGreaterThan(0);
+  expect(st[0].covered).toBe(st[0].books);
+  expect(st[0].manifest).toBe(false);
+  // the export carries the index
+  const dest = join(lib.base, 'exported-private.okpack');
+  const r = await page.evaluate(async d => {
+    const p = PACKS.list[0].path; const { job, index } = await DESK.call('pack_export', { path: p, dest: d });
+    for (;;) { await new Promise(r => setTimeout(r, 200)); const s = await DESK.call('pack_download_status', { job }); if (s.state !== 'running') return { state: s.state, index }; }
+  }, dest);
+  expect(r).toEqual({ state: 'ok', index: true });
+  // the library is removed (its index goes with it), and the exported file is imported, as on another computer
+  await page.locator('[data-pkrm2="0"]').click();
+  await page.locator('.okdlg .okdlg-ok').click();
+  await expect(page.locator('#pkHave')).toHaveCount(0);
+  await page.evaluate(() => { window.__ixCalls = []; const c0 = DESK.call; DESK.call = async function(cmd, a){ const r = await c0.call(this, cmd, a); if (/^pack_index/.test(cmd)) __ixCalls.push([cmd, r]); return r; }; });
+  file = dest;
+  await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator('#pkHave .pkix')).toContainText('אינדקס החיפוש מעודכן', { timeout: 10_000 });
+  // nothing was built here: the index came inside the file
+  const calls = await page.evaluate(() => __ixCalls);
+  const ens = calls.filter(c => c[0] === 'pack_index_ensure');
+  expect(ens.length).toBeGreaterThan(0);
+  expect(ens.every(c => c[1].started.length === 0)).toBe(true);
+  expect(calls.some(c => c[0] === 'pack_index_build')).toBe(false);
+  // and the library search finds its words in it
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'בראשית'));
+  await page.evaluate(() => fastSync());
+  const found = await page.evaluate(() => DESK.call('corpus_find', { q: { mode: 'basic', terms: [{ text: 'המדויק' }], dist: 5 } }));
+  expect(found.results.length).toBeGreaterThan(0);
+  const cs = await page.evaluate(() => DESK.call('corpus_status', {}));
+  const pk = (cs.packs || []).find(x => x.id === 'private');
+  expect(pk && pk.covered).toBe(pk && pk.total);
+  // the next tests start from a new installation
+  await page.evaluate(async () => { for (const h of PACKS.list) await DESK.call('pack_remove', { path: h.path }); localStorage.clear(); });
 });
 test('a work desk in another window does not repeat the background work (updates, the index, the update check)', async ({ page }) => {
   writeManifest(lib.manifest, '1', lib.dl1);

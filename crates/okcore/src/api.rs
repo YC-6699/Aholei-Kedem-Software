@@ -185,6 +185,10 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_update_file" => crate::packget::update_file_start(a)?,
         "pack_index_download" => crate::packget::start_index(&e.data_dir, a)?,
         "pack_remove" => crate::packget::remove(&e.data_dir, a)?,
+        // the ready search index of a pack that came without one (crate::packindex)
+        "pack_index_build" => crate::packindex::start(&e.data_dir, a)?,
+        "pack_index_ensure" => crate::packindex::ensure(&e.data_dir, a)?,
+        "pack_index_status" => crate::packindex::status(&e.data_dir, a)?,
         "pack_is_ours" => json!(crate::packget::is_ours(&e.data_dir, std::path::Path::new(s(a, "path")?))),
         "pack_swap" => json!({ "now": okpack::swap_or_defer(std::path::Path::new(s(a, "target")?), std::path::Path::new(s(a, "new")?))? }),
         "pack_sections" => okpack::sections(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,

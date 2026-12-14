@@ -102,8 +102,13 @@ test('an installed pack can be exported to a file, to carry it to a computer wit
   await expect(page.locator('#pkHave .lbitem')).toHaveCount(1);
   await page.locator('#pkHave [data-pkexp]').click();
   await expect.poll(() => existsSync(dest), { timeout: 20_000 }).toBe(true);
-  // the exported file is the pack itself, the same as the original the user once received
-  expect(rf(dest).equals(rf(lib.openPack))).toBe(true);
+  // the exported file is the pack itself, the same as the original the user once received (the same books),
+  // with the search index the program built for it inside (this pack came without one)
+  await expect.poll(() => existsSync(dest + '.part'), { timeout: 20_000 }).toBe(false);
+  const [vd, vo] = await page.evaluate(([a, b]) => Promise.all([DESK.call('pack_version', { path: a }), DESK.call('pack_version', { path: b })]), [dest, lib.openPack]);
+  expect(vd.books_hash).toBe(vo.books_hash);
+  expect(vd.version).toBe(vo.version);
+  expect(rf(dest).length).toBeGreaterThan(rf(lib.openPack).length);
   expect(existsSync(dest + '.part')).toBe(false);
   // the copy inside the program is removed again (the next tests start from a new installation)
   await page.locator('#pkHave [data-pkrm2]').click();

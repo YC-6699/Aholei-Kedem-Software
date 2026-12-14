@@ -189,6 +189,8 @@ body.set-open #okSet{display:flex}
 #welcome.lb .lberr{margin-top:10px;font-size:13px;color:#c62828}
 #welcome.lb .lbnote{margin-top:10px;font-size:13px;color:var(--muted)}
 #welcome.lb .lbname .pknote{margin-top:3px;font-size:12px}
+#welcome.lb .lbtxt{border:0;background:none;padding:0 2px;font:inherit;color:var(--brand,var(--accent));cursor:pointer;text-decoration:underline}
+#welcome.lb .lbtxt:disabled{opacity:.5;cursor:default}
 #welcome.lb .lbgo{display:block;width:100%;margin-top:26px;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
 #welcome.lb .lbgo:disabled{opacity:.35;cursor:default}
 #welcome.lb .pkbar{height:6px;margin-top:6px;border:0;border-radius:3px;font-size:0}

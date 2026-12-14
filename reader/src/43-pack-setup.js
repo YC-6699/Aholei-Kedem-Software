@@ -16,6 +16,8 @@ const PKS = {
   jobs: new Map(),   // pack id -> { job, done, total, state }
   checking: false,
   busy: new Map(),   // path -> { version, stage: 'download' | 'apply' }: an update under way, shown beside the pack
+  ix: new Map(),     // path -> pack_index_status entry: how far the pack's ready search index covers it, a build under way
+  ixWatch: false,
 };
 // the open libraries' list (app.json → packsIndex); on the test server only what a test sets, never the real list on the internet
 const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || (DESK && DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
@@ -92,6 +94,91 @@ if (DESK) {
       .catch(e => console.warn('pack index', e));
   }
   PKS.indexEnsure = pksIndexEnsure; // the tests wait for it
+
+  // ---- a pack that came without a ready index (a private library sent as a file) gets one built here, once, in
+  // the background (crates/okcore/src/packindex.rs); its export then carries it, so whoever imports the file can
+  // search at once. The open libraries get theirs with the download (above), and are never built here.
+  // Beside each pack, "מקומות הספרייה" says whether its index is up to date, and the percent while it is built.
+  const ixPacks = () => PACKS.list.map(h => h.path);
+  async function pksIxRefresh(){
+    try { const all = await DESK.call('pack_index_status', { packs: ixPacks() }); PKS.ix.clear(); for (const x of all) PKS.ix.set(x.path, x); }
+    catch(e) { console.warn('pack_index_status', e); }
+  }
+  const ixBusy = x => x && (x.state === 'running' || x.state === 'waiting');
+  const ixPct = x => x && x.total ? Math.floor(100 * x.done / x.total) : 0;
+  /** the line beside a pack: its search index */
+  function pksIxHtml(h){
+    const x = PKS.ix.get(h.path); if (!x || !x.books) return '';
+    const v = PKS.info.get(h.path) || {};
+    const btn = (t, what) => ` <button class="lbtxt" data-pkix="${esc(h.path)}" data-pkixdo="${what}">${t}</button>`;
+    const dl = v.id && PKS.jobs.get('index:' + v.id);
+    let t, cls = 'lbnote';
+    if (x.state === 'running') t = `בונה אינדקס חיפוש: ${ixPct(x)}% (אפשר להמשיך לעבוד כרגיל)`;
+    else if (x.state === 'waiting') t = 'אינדקס החיפוש ממתין לבנייה';
+    else if (x.state === 'error') { t = `בניית אינדקס החיפוש לא הצליחה: ${esc(x.error || '')}` + btn('ניסיון נוסף', 'build'); cls = 'lberr'; }
+    else if (dl) t = `מוריד אינדקס חיפוש: ${dl.total ? Math.floor(100 * dl.done / dl.total) + '%' : fmtSize(dl.done)}`;
+    else if (x.covered >= x.books) t = 'אינדקס החיפוש מעודכן';
+    else if (x.covered > 0) t = `אינדקס החיפוש מעודכן ל־${Math.floor(100 * x.covered / x.books)}% מהספרים (השאר נוספו לחיפוש בנפרד)` + (x.manifest ? '' : btn('בנייה מחדש', 'build'));
+    else t = x.manifest ? 'אין אינדקס חיפוש מוכן: הספרים נוספים לחיפוש אחד אחד' : 'אין עדיין אינדקס חיפוש' + btn('בנייה', 'build');
+    return `<div class="${cls} pknote pkix" data-pkixline="${esc(h.path)}">${t}</div>`;
+  }
+  function pksIxDraw(){
+    for (const el of document.querySelectorAll('[data-pkixline]')) {
+      const h = PACKS.list.find(x => x.path === el.dataset.pkixline); if (!h) continue;
+      const t = document.createElement('div'); t.innerHTML = pksIxHtml(h);
+      if (t.firstElementChild) el.replaceWith(t.firstElementChild);
+    }
+    pksIxButtons();
+  }
+  function pksIxButtons(){
+    $$('[data-pkixdo]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { await DESK.call('pack_index_build', { path: b.dataset.pkix }); } catch(e) { toast('בניית אינדקס החיפוש לא התחילה: ' + (e.message || e), 7000); }
+      await pksIxRefresh(); pksIxDraw(); pksIxWatchRun();
+    });
+  }
+  // while a build runs (and only then) its progress is asked for every 1.5 s; at its end the user is told
+  async function pksIxWatchRun(){
+    if (PKS.ixWatch) return; PKS.ixWatch = true;
+    try {
+      let was = new Set([...PKS.ix.values()].filter(ixBusy).map(x => x.path));
+      while (was.size) {
+        await new Promise(r => setTimeout(r, 1500));
+        await pksIxRefresh(); pksIxDraw();
+        const now = new Set([...PKS.ix.values()].filter(ixBusy).map(x => x.path));
+        for (const p of was) if (!now.has(p)) {
+          const x = PKS.ix.get(p) || {}, nm = (PKS.info.get(p) || {}).name || DESK.baseName(p);
+          if (x.state === 'error') toast(`בניית אינדקס החיפוש של ${nm} לא הצליחה: ${x.error || ''}`, 9000);
+          else if (x.books && x.covered >= x.books) toast(`אינדקס החיפוש של ${nm} מוכן`, 5000);
+        }
+        was = now;
+      }
+    } finally { PKS.ixWatch = false; }
+    if (LIB.ready && typeof fastSync === 'function') fastSync(); // the engine took the books from the new index
+  }
+  /** packs that came without an index and have none get it built (main window only) */
+  async function pksIxEnsure(){
+    if (!isMainWin() || !PACKS.list.length) return;
+    try { await DESK.call('pack_index_ensure', { packs: ixPacks() }); } catch(e) { console.warn('pack_index_ensure', e); }
+    await pksIxRefresh();
+    if ([...PKS.ix.values()].some(ixBusy)) { pksIxDraw(); pksIxWatchRun(); }
+  }
+  /** before an export of a pack that came without an index: its index is made whole, so the file is ready to search */
+  async function pksIxBeforeExport(h, tick){
+    await pksIxRefresh();
+    let x = PKS.ix.get(h.path);
+    if (!x || x.manifest || !x.books || (x.covered >= x.books && !ixBusy(x))) return;
+    if (!ixBusy(x)) await DESK.call('pack_index_build', { path: h.path });
+    pksIxWatchRun();
+    for (;;) {
+      await new Promise(r => setTimeout(r, 1000));
+      await pksIxRefresh(); x = PKS.ix.get(h.path) || {};
+      tick && tick({ done: x.done || 0, total: x.total || 0 });
+      if (!ixBusy(x)) break;
+    }
+    if (x.state === 'error') throw new Error('בניית אינדקס החיפוש לא הצליחה: ' + (x.error || ''));
+  }
+  PKS.ixEnsure = pksIxEnsure; PKS.ixRefresh = pksIxRefresh; // the tests use them
 
   async function pksDownloadNew(p, onTick){
     const token = tokenFor(p.id);
@@ -203,6 +290,7 @@ if (DESK) {
     PACKS.list.splice(at < 0 ? PACKS.list.length : Math.min(at, PACKS.list.length), 0, h);
     PKS.info.delete(src); PKS.info.delete(r.out); if (same) PKS.info.delete(same.path);
     await fxSave(); await pksInfo(h);
+    pksIxEnsure(); // a file that came without a ready index gets one built
     return { h, v };
   }
   // ---- an update file the user received by hand (a library that is never online: only what changed is sent).
@@ -274,7 +362,7 @@ if (DESK) {
   }
   const pksNoteOf = h => JSON.parse(localStorage.getItem('ok-desk-packNote') || '{}')[h.path] || null;
   PKS.autoUpdate = pksAutoUpdate; // the tests start it at once
-  { const op0 = fxOpened; fxOpened = function(){ const r = op0.apply(this, arguments); setTimeout(pksAutoUpdate, 15000); return r; }; }
+  { const op0 = fxOpened; fxOpened = function(){ const r = op0.apply(this, arguments); setTimeout(pksAutoUpdate, 15000); setTimeout(pksIxEnsure, 5000); return r; }; }
 
   // ---- the welcome screen, and later "מקומות הספרייה"
   const fxSetupOld = fxSetup;
@@ -295,8 +383,9 @@ if (DESK) {
       if (b) return `<div class="lbnote pknote">${b.stage === 'apply' ? 'מחיל את העדכון לגרסה' : 'מוריד עדכון לגרסה'} ${esc(b.version)}… (אפשר להמשיך לעבוד כרגיל)</div>`;
       const n = pksNoteOf(h); if (!n) return '';
       return n.err ? `<div class="lberr pknote">העדכון האחרון לא הצליח: ${esc(n.err)}</div>` : n.pending ? `<div class="lbnote pknote">גרסה ${esc(n.pending)} הורדה, ותיכנס בהפעלה הבאה של התוכנה</div>` : ''; };
+    await pksIxRefresh();
     const packItems = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
-      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h)); }).join('')
+      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h) + pksIxHtml(h)); }).join('')
       + PACKS.gone.map((p, i) => item('book', esc(DESK.baseName(p)), 'לא נמצא', iconBtn('close', 'הסרה', `data-pkgone2="${i}"`), 'gone')).join('');
     const dirItems = FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
       + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
@@ -318,6 +407,7 @@ if (DESK) {
      </div>
      ${bar('import', job('import'))}
      ${first ? `<button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button>` : ''}</div>`;
+    pksIxButtons(); if ([...PKS.ix.values()].some(ixBusy)) pksIxWatchRun();
     $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxRedraw(); });
     const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
     $$('[data-pkget]').forEach(b => b.onclick = async () => {
@@ -374,9 +464,11 @@ if (DESK) {
       const key = 'export:' + h.path, tick = tickOf(v.id || h.path);
       b.disabled = true;
       try {
+        // the file carries the pack's search index: a library that came without one has it made whole first
+        await pksIxBeforeExport(h, J => tick(J));
         const r = await DESK.call('pack_export', { path: h.path, dest });
         await pksWatch(key, r.job, 0, J => tick(J), 'הייצוא');
-        toast(`המאגר "${v.name || h.name}" יוצא לקובץ. במחשב האחר מוסיפים אותו בהגדרות ← מקומות הספרייה ← קובץ ספרייה.`, 8000);
+        toast(`המאגר "${v.name || h.name}" יוצא לקובץ${r.index ? ', עם אינדקס החיפוש שלו' : ''}. במחשב האחר מוסיפים אותו בהגדרות ← מקומות הספרייה ← קובץ ספרייה${r.index ? ', ואפשר לחפש בו מיד' : ''}.`, 8000);
       } catch(e) { toast('הייצוא נכשל: ' + (e.message || e), 8000); }
       fxRedraw();
     });

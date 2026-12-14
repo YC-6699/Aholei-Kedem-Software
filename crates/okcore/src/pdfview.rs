@@ -146,9 +146,18 @@ fn find_lib() -> Option<PathBuf> {
             return Some(p);
         }
     }
-    // from the source tree: target/<profile>[/deps]/… → the repository's src-tauri/pdfium
+    // the tests: the repository this crate is built in (wherever cargo keeps what it builds)
+    #[cfg(test)]
+    {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().and_then(Path::parent);
+        if let Some(p) = repo.map(|r| r.join("src-tauri").join("pdfium").join(name)).filter(|p| p.is_file()) {
+            return Some(p);
+        }
+    }
+    // from the source tree: target/<profile>/… → the repository's src-tauri/pdfium (cargo's folders under
+    // target differ between its versions: deps/, or build/<crate>/<hash>/out/)
     let mut up = dir.parent();
-    for _ in 0..4 {
+    for _ in 0..8 {
         let d = up?;
         let p = d.join("src-tauri").join("pdfium").join(name);
         if p.is_file() {

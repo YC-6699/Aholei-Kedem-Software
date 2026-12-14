@@ -12,6 +12,11 @@
 //! stays as it is, to be looked at: a correction is never lost, and never applied by half. Everything
 //! that counts the book's lines (links, references, other divisions, notes, other editions) follows the
 //! corrected lines (`okpack::rewrite_book`).
+//!
+//! `{work, note, source_hash, remove: true}` takes a book out of the pack altogether (an exact copy of
+//! another book, at the owner's word), with its links, relations and extras (`okpack::remove_book`). It
+//! needs `source_hash` (`packtool fix-remove` writes it): when the source changed the book since, it is
+//! not removed but reported, to be compared again.
 
 use anyhow::{anyhow, bail, Result};
 use serde::Deserialize;
@@ -34,7 +39,10 @@ pub struct Fix {
     pub note: String,
     #[serde(default)]
     pub source_hash: Option<String>,
+    #[serde(default)]
     pub edits: Vec<Edit>,
+    #[serde(default)]
+    pub remove: bool,
 }
 
 /// The corrected lines, where each old line went (None: taken out), and which new lines are not the old
@@ -163,6 +171,12 @@ pub fn make_for(pack: &str, work: &str, corrected: &str, note: &str) -> Result<V
     Ok(json!({ "work": work, "note": note, "source_hash": hash, "edits": edits }))
 }
 
+/// A removal of a book, by its work id, with the hash of the book as the pack has it now.
+pub fn remove_for(pack: &str, work: &str, note: &str) -> Result<Value> {
+    let (_, hash) = crate::okpack::book_by_work(pack, work)?.ok_or_else(|| anyhow!("no book {work} in the pack"))?;
+    Ok(json!({ "work": work, "note": note, "source_hash": hash, "remove": true }))
+}
+
 /// The corrections in a folder: every *.json file, one correction or a list of them.
 pub fn read_dir(dir: &Path) -> Result<Vec<(String, Fix)>> {
     let mut out = vec![];
@@ -184,8 +198,22 @@ pub fn read_dir(dir: &Path) -> Result<Vec<(String, Fix)>> {
 /// `{applied, moved (the source changed elsewhere in the book), failed: [{file, work, reason}], missing}`.
 pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     let fixes = read_dir(dir)?;
-    let (mut applied, mut moved, mut failed, mut missing) = (0, 0, vec![], vec![]);
+    let (mut applied, mut moved, mut failed, mut missing, mut removed) = (0, 0, vec![], vec![], 0);
     for (file, fix) in fixes {
+        if fix.remove {
+            let p = pack.to_string_lossy().to_string();
+            match crate::okpack::book_by_work(&p, &fix.work)? {
+                None => missing.push(json!({ "file": file, "work": fix.work })),
+                Some((_, h)) if fix.source_hash.as_deref() != Some(h.as_str()) => {
+                    failed.push(json!({ "file": file, "work": fix.work, "reason": "the book changed in the source since it was marked for removal: compare it again" }))
+                }
+                Some(_) => {
+                    crate::okpack::remove_book(pack, &fix.work)?;
+                    removed += 1;
+                }
+            }
+            continue;
+        }
         let mut why = None;
         let r = crate::okpack::rewrite_book(pack, &fix.work, |lines, hash| match apply(lines, &fix.edits) {
             Ok(a) => {
@@ -205,10 +233,10 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             (true, None) => applied += 1,
         }
     }
-    if applied > 0 {
+    if applied + removed > 0 {
         crate::okpack::refresh_books_hash(pack)?;
     }
-    Ok(json!({ "applied": applied, "moved": moved, "failed": failed, "missing": missing }))
+    Ok(json!({ "applied": applied, "removed": removed, "moved": moved, "failed": failed, "missing": missing }))
 }
 
 #[cfg(test)]

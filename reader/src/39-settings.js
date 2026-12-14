@@ -18,13 +18,13 @@ Object.assign(ICONS, {
 });
 
 const SET_THEMES = [ // id, name, frame, page, text, accent
-  ['clear', 'בהיר', '#eceef1', '#ffffff', '#1d2025', '#7a2e1f'],
-  ['light', 'קלף', '#ebe3d3', '#fffdf8', '#2a2119', '#7b2d1e'],
-  ['sepia', 'ספיה', '#e2d4b3', '#f8eed6', '#2a2119', '#7b2d1e'],
-  ['slate', 'אפור', '#dce2e9', '#f8fafc', '#1e293b', '#1e4f7a'],
-  ['dark', 'כהה', '#151619', '#232428', '#e4e4e6', '#e39b7d'],
-  ['brown', 'חום כהה', '#100d0a', '#221d17', '#e9dfcd', '#e0906f'],
-  ['navy', 'לילה כחול', '#0b1220', '#162033', '#dfe6f0', '#f0b37e'],
+  ['clear', 'בהיר', '#eceef1', '#ffffff', '#1d2025', '#005873'],
+  ['light', 'קלף', '#ebe3d3', '#fffdf8', '#2a2119', '#0b5a6e'],
+  ['sepia', 'ספיה', '#e2d4b3', '#f8eed6', '#2a2119', '#0b5a6e'],
+  ['slate', 'אפור', '#dce2e9', '#f8fafc', '#1e293b', '#005873'],
+  ['dark', 'כהה', '#151619', '#232428', '#e4e4e6', '#62b6cb'],
+  ['brown', 'חום כהה', '#100d0a', '#221d17', '#e9dfcd', '#d2a565'],
+  ['navy', 'לילה כחול', '#0b1220', '#162033', '#dfe6f0', '#d8ac6e'],
 ];
 const SET_FONTS = ['Taamey Frank CLM', 'SBL Hebrew', 'Frank Ruehl CLM', 'FrankRuehl', 'David', 'Narkisim', 'Miriam', 'Times New Roman', 'Arial', 'Segoe UI'];
 // the fonts that come with the program (reader/shell.html, ui/public/fonts), and the default of each choice

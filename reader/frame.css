@@ -567,3 +567,54 @@ body #panel #panelbody.pkbody{display:flex;flex-direction:column;overflow:hidden
 .poolmng .pooln{font-size:13px;color:var(--muted)}
 .poolsep{height:1px;background:var(--line);margin:4px 6px}
 #sstat.notext{color:var(--ink);background:var(--box);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px!important;line-height:1.55}
+
+/* =====================================================================
+   The brand (Dec 2026): the logo's two colours — the deep blue-green of the book
+   and the gold of the dome and the cluster — run through every theme.
+   --brand  the blue-green: primary buttons, the chosen item, links, section names, switches
+   --brand2 the gold: thin accents only (the open tab's top line, the current book's edge, the cluster)
+   --brandSoft a light wash of the blue-green for chosen rows and the pressed top buttons
+   The default theme (clear) carries them most; the others take the same roles in their own tones.
+   ===================================================================== */
+body{--brand:#005873;--brand2:#b2834b;--brandSoft:rgba(0,88,115,.09);--pri:var(--brand);--priInk:#fff}
+body.theme-clear{--accent:#005873;--accent2:#0b6f8a;--gold:#b2834b;--sel:#e0ecf0;--top:#d8e5ea;--topink:#0f3a48;--brandSoft:rgba(0,88,115,.09)}
+body:not([class*="theme-"]){--accent:#0b5a6e;--accent2:#0b6f8a;--gold:#b2834b;--brand:#0b5a6e}
+body.theme-sepia{--accent:#0b5a6e;--accent2:#0b6f8a;--gold:#a87a40;--brand:#0b5a6e;--brandSoft:rgba(11,90,110,.10)}
+body.theme-slate{--accent:#005873;--accent2:#0b6f8a;--gold:#a9814f;--brandSoft:rgba(0,88,115,.10)}
+body.theme-dark{--accent:#62b6cb;--accent2:#62b6cb;--brand:#62b6cb;--brand2:#d2a565;--gold:#a88452;--brandSoft:rgba(98,182,203,.14);--priInk:#0c1e24}
+body.theme-brown{--accent:#d2a565;--accent2:#6fb3c4;--brand:#6fb3c4;--brand2:#d2a565;--gold:#9c7b4c;--brandSoft:rgba(111,179,196,.13);--priInk:#0c1e24}
+body.theme-navy{--accent:#d8ac6e;--accent2:#6fbfd0;--brand:#6fbfd0;--brand2:#d8ac6e;--gold:#8a7350;--brandSoft:rgba(111,191,208,.13);--priInk:#0b1a22}
+/* primary buttons in the brand colour */
+.setbtn.pri,#panelbody .pbtn.pri,.okdlg .okdlg-ok:not(.danger),.updbtn.pri,.updcard-go,#welcome.lb .lbgo{background:var(--pri)!important;border-color:var(--pri)!important;color:var(--priInk)!important}
+.updgo.busy{background:color-mix(in srgb,var(--pri) 45%,var(--paper))!important}
+.updgo .updfill{background:var(--brand2)}
+.bsprow button.on{background:var(--pri);border-color:var(--pri);color:var(--priInk)}
+/* the top row: a pressed button is washed in the brand colour */
+#top .tb2.on{background:var(--brandSoft)}
+#top .tb2.on .ic{color:var(--brand)}
+/* the open tab: a thin gold line along its top */
+.tab.cur{box-shadow:inset 0 2px 0 var(--brand2)}
+/* the library list: the section names in the brand colour; the current book washed, with a gold edge */
+.tn.cat{color:var(--brand)}
+.tn.file.cur{background:var(--brandSoft);color:var(--ink);font-weight:600;box-shadow:inset -3px 0 0 var(--brand2)}
+.tn:hover{background:var(--brandSoft)}
+/* the settings: the chosen section */
+body .setnav button.on{background:var(--brandSoft);color:var(--brand);font-weight:600}
+body .setnav button.on .ic{color:var(--brand)}
+.setsw.on{background:var(--brand);border-color:var(--brand)}
+.setthemes button.on{border-color:var(--brand)}
+/* the update window and notice */
+.updtag{color:var(--brand2);background:color-mix(in srgb,var(--brand2) 14%,transparent)}
+.updcard-ic{color:var(--brand);background:var(--brandSoft)}
+.oknote{border-inline-start-color:var(--brand2)}
+/* the home page: the date, the cards' top edge and the browse button in the brand colours */
+.hmdate{color:var(--brand);font-weight:500}
+.hmcard{box-shadow:inset 0 3px 0 var(--brand)}
+.hmcard h3 .ic{color:var(--brand2)}
+.hmrow:hover{background:var(--brandSoft)}
+.hmrow .hmgo{color:var(--brand2)}
+.hmbrowse{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 35%,transparent)}
+.hmbrowse:hover{border-color:var(--brand);background:var(--brandSoft)}
+.hmbrowse .ic{color:var(--brand2)}
+/* selected text in the brand's wash */
+body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,115,.20)}

@@ -3,6 +3,7 @@
    ICON('search') מחזיר SVG; כל הסמלים 24×24, קו 1.75.
    ===================================================================== */
 const ICONS = {
+  collapse: '<path d="M12 2v6.5"/><path d="m8 5 4 4 4-4"/><path d="M12 22v-6.5"/><path d="m8 19 4-4 4 4"/><path d="M5 12h14"/>',
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/><path d="M10 21v-6h4v6"/>',
   library: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',

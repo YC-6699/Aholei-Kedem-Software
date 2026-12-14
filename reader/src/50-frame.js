@@ -324,7 +324,7 @@ document.addEventListener('keydown', e => { const p = $('#toolsPop'); if (e.key 
   }
   const lc = $('#libCats');
   if (lc && !$('#libReset')) {
-    lc.insertAdjacentHTML('afterend', `<button class="pbtn" id="libReset" title="החזרת הרשימה לתצוגה הראשונה (סגירת כל התיקיות)">${ICON('reset')}</button>`);
+    lc.insertAdjacentHTML('afterend', `<button class="pbtn" id="libReset" title="צמצום: סגירת כל התיקיות">${ICON('collapse')}</button>`);
     $('#libReset').onclick = () => {
       openDirs.clear(); localStorage.setItem('ok-open', '[]');
       if (inp) { inp.value = ''; const c = $('#libClr'); if (c) c.hidden = true; }

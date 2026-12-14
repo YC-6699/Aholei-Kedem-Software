@@ -124,6 +124,21 @@ fn main() -> Result<()> {
             let rep = okcore::okorder::apply(&PathBuf::from(p), &rules)?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
         }
+        Some("fixes") => {
+            let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: fixes <pack> <folder of corrections>") };
+            let rep = okcore::fixes::apply_dir(&PathBuf::from(p), &PathBuf::from(d))?;
+            println!("{}", serde_json::to_string_pretty(&rep)?);
+        }
+        Some("fix-make") => {
+            let (Some(p), Some(w), Some(f)) = (args.get(1), args.get(2), args.get(3)) else { bail!("usage: fix-make <pack> <work id> <corrected text file> [note]") };
+            let fix = okcore::fixes::make_for(p, w, &std::fs::read_to_string(f)?, args.get(4).map(String::as_str).unwrap_or(""))?;
+            println!("{}", serde_json::to_string_pretty(&fix)?);
+        }
+        Some("text-work") => {
+            let (Some(p), Some(w)) = (args.get(1), args.get(2)) else { bail!("usage: text-work <pack> <work id>") };
+            let (id, _) = okpack::book_by_work(p, w)?.ok_or_else(|| anyhow!("no book {w} in the pack"))?;
+            println!("{}", okpack::book_text(p, id)?);
+        }
         Some("verify") => {
             let p = args.get(1).ok_or_else(|| anyhow!("usage: verify <pack>"))?;
             let t = std::time::Instant::now();
@@ -225,7 +240,7 @@ fn main() -> Result<()> {
             let id: i64 = args.get(2).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("missing the book id"))?;
             println!("{}", okpack::book_text(p, id)?);
         }
-        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | build-folder <folder> <map.tsv|-> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | set <pack> <key> <value> | verify <pack> | info <pack> | index <pack> <out dir> | text <pack> <id>"),
+        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | build-folder <folder> <map.tsv|-> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | set <pack> <key> <value> | fixes <pack> <dir> | fix-make <pack> <work> <corrected.txt> [note] | text-work <pack> <work> | verify <pack> | info <pack> | index <pack> <out dir> | text <pack> <id>"),
     }
     Ok(())
 }

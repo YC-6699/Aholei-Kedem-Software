@@ -26,6 +26,7 @@ log = "0.4"
 zstd = "0.14"
 tar = "0.4"
 regex = "1"
+similar = "2"
 sha2 = "0.10"
 ureq = { version = "3", features = ["platform-verifier"] }
 fontdb = "0.24"

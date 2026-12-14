@@ -10,6 +10,7 @@ pub mod dups;
 pub mod engine;
 pub mod feedback;
 pub mod extract;
+pub mod fixes;
 pub mod fonts;
 pub mod fsx;
 pub mod grep;

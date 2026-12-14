@@ -884,6 +884,141 @@ fn uri(path: &Path) -> String {
     format!("file:{}?immutable=1", path.to_string_lossy().replace('%', "%25").replace('\\', "/").replace('?', "%3f").replace('#', "%23"))
 }
 
+/// Rewrites one book of a finished pack in place: `f` gets its lines and hash and answers the corrected
+/// lines with where each old line went (`fixes::Applied`), or None to leave it. The book's text, sections
+/// and hash change, and everything that counts its lines follows: link pairs from and to it, and its
+/// extras (references and other editions line by line, other divisions, notes, opening words, divine
+/// names; the last two count letters too, so they are dropped on a changed line). False: no such book.
+/// Call `refresh_books_hash` after the last one.
+pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> Result<Option<crate::fixes::Applied>>) -> Result<bool> {
+    forget(path);
+    let conn = Connection::open(path)?;
+    let Some((id, hash)): Option<(i64, String)> = conn.query_row("SELECT id, hash FROM book WHERE work = ?1", params![work], |r| Ok((r.get(0)?, r.get(1)?))).optional()? else {
+        return Ok(false);
+    };
+    let dict: Vec<u8> = conn.query_row("SELECT data FROM dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
+    let lines = decompress_all(&conn, "main", id, &dict)?;
+    let Some(a) = f(&lines, &hash)? else { return Ok(true) };
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM chunk WHERE book = ?1", params![id])?;
+    tx.execute("DELETE FROM section WHERE book = ?1", params![id])?;
+    for (i, (lv, r)) in refs(&a.lines).into_iter().enumerate() {
+        tx.execute("INSERT INTO section (book, idx, level, ref) VALUES (?1, ?2, ?3, ?4)", params![id, i as i64, lv, r])?;
+    }
+    let mut comp = if dict.is_empty() { zstd::bulk::Compressor::new(LEVEL)? } else { zstd::bulk::Compressor::with_dictionary(LEVEL, &dict)? };
+    for (n, c) in a.lines.chunks(CHUNK).enumerate() {
+        tx.execute("INSERT INTO chunk (book, n, first, data) VALUES (?1, ?2, ?3, ?4)", params![id, n as i64, (n * CHUNK) as i64, comp.compress(c.join("\n").as_bytes())?])?;
+    }
+    tx.execute("UPDATE book SET lines = ?1, hash = ?2 WHERE id = ?3", params![a.lines.len() as i64, fingerprint(&a.lines), id])?;
+    let at = |v: &Value| v.as_i64().and_then(|i| a.map.get(i as usize).copied().flatten()).map(|i| json!(i));
+    let zip = |v: &Value| -> Result<(String, Vec<u8>)> {
+        let t = v.to_string();
+        Ok((fingerprint(&[t.clone()]), zstd::bulk::compress(t.as_bytes(), LINK_LEVEL)?))
+    };
+    // link pairs: [from_line, from_end, to_line, to_end, extra]; this book's side follows its lines
+    if has_table(&tx, "main", "link_pair")? {
+        let rows: Vec<(i64, i64, i64, Vec<u8>)> = {
+            let mut st = tx.prepare("SELECT from_book, to_book, kind, data FROM link_pair WHERE from_book = ?1 OR to_book = ?1")?;
+            let v = st.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+            v
+        };
+        for (fb, tb, k, data) in rows {
+            let mut out = vec![];
+            for mut r in unzip_json(&data)?.as_array().cloned().unwrap_or_default() {
+                let mut keep = true;
+                for (side, b) in [(0usize, fb), (2, tb)] {
+                    if b == id {
+                        match at(&r[side]) {
+                            Some(n) => r[side] = n,
+                            None => keep = false,
+                        }
+                        r[side + 1] = if r[side + 1].is_null() { Value::Null } else { at(&r[side + 1]).unwrap_or(Value::Null) };
+                    }
+                }
+                if keep {
+                    out.push(r);
+                }
+            }
+            let v = Value::Array(out);
+            let (h, z) = zip(&v)?;
+            tx.execute("UPDATE link_pair SET n = ?1, hash = ?2, data = ?3 WHERE from_book = ?4 AND to_book = ?5 AND kind = ?6", params![v.as_array().unwrap().len() as i64, h, z, fb, tb, k])?;
+        }
+    }
+    if has_table(&tx, "main", "book_extra")? {
+        let rows: Vec<(String, Vec<u8>)> = {
+            let mut st = tx.prepare("SELECT key, data FROM book_extra WHERE book = ?1")?;
+            let v = st.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            v
+        };
+        for (key, data) in rows {
+            let v = unzip_json(&data)?;
+            let nv = match key.as_str() {
+                // one entry per line
+                k if k == "refs" || k.starts_with("version:") => {
+                    let mut out = vec![json!(""); a.lines.len()];
+                    for (i, x) in v.as_array().into_iter().flatten().enumerate() {
+                        if let Some(Some(n)) = a.map.get(i) {
+                            if out[*n] == json!("") {
+                                out[*n] = x.clone();
+                            }
+                        }
+                    }
+                    while out.last() == Some(&json!("")) {
+                        out.pop();
+                    }
+                    Value::Array(out)
+                }
+                "alt_toc" => {
+                    let mut v = v;
+                    for s in v.as_array_mut().into_iter().flatten() {
+                        for e in s["entries"].as_array_mut().into_iter().flatten() {
+                            if !e[2].is_null() {
+                                e[2] = at(&e[2]).unwrap_or(Value::Null);
+                            }
+                        }
+                    }
+                    v
+                }
+                // [line, …], counting letters in the line too (notes, divine names) or not (opening words)
+                "notes" | "dh" | "divine_names" => Value::Array(
+                    v.as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|x| {
+                            let n = at(&x[0])?;
+                            if key != "dh" && a.changed.contains(&(n.as_u64()? as usize)) {
+                                return None;
+                            }
+                            let mut x = x.clone();
+                            x[0] = n;
+                            Some(x)
+                        })
+                        .collect(),
+                ),
+                _ => v,
+            };
+            let (h, z) = zip(&nv)?;
+            tx.execute("UPDATE book_extra SET hash = ?1, data = ?2 WHERE book = ?3 AND key = ?4", params![h, z, id, key])?;
+        }
+    }
+    tx.commit()?;
+    Ok(true)
+}
+
+/// A book of a pack by its work id: (id, hash).
+pub fn book_by_work(path: &str, work: &str) -> Result<Option<(i64, String)>> {
+    with_pack(path, |p| Ok(p.conn.query_row("SELECT id, hash FROM book WHERE work = ?1", params![work], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))
+}
+
+/// Writes the pack's books_hash again after its books were rewritten in place.
+pub fn refresh_books_hash(path: &Path) -> Result<()> {
+    forget(path);
+    let conn = Connection::open(path)?;
+    let h = books_hash_of(&conn, "main")?;
+    conn.execute("INSERT OR REPLACE INTO pack (key, value) VALUES ('books_hash', ?1)", params![h])?;
+    Ok(())
+}
+
 fn plain_conn(path: &Path) -> Result<Connection> {
     Ok(Connection::open_with_flags(uri(path), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX)?)
 }
@@ -2087,5 +2222,34 @@ mod tests {
         assert_eq!(l["from"][0]["rows"][0][0], 1);
         assert_eq!(l["from"][0]["rows"][0][2], 2);
         assert_eq!(l["from"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_correction_rewrites_a_book_and_its_links_follow() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = dir.path().join("ספרים");
+        let f = books.join("הלכה");
+        std::fs::create_dir_all(&f).unwrap();
+        std::fs::write(f.join("ספר.txt"), "<h1>ספר</h1>\nא\nב\nג\n").unwrap();
+        std::fs::write(f.join("פירוש על ספר.txt"), "<h1>פירוש</h1>\nעל ג\n").unwrap();
+        std::fs::write(f.join("פירוש על ספר_links.json"), r#"[{"line_index_1":2,"line_index_2":4,"path_2":"ספר.txt","Conection Type":"commentary"}]"#).unwrap();
+        let out = dir.path().join("o.okpack");
+        build_from_otzaria(&OtzariaSource { books, metadata: None, work_prefix: "x".into(), source: "t".into(), license: "t".into() }, &out, PackMeta { id: "o".into(), ..Default::default() }).unwrap();
+        let before = version_info(&out).unwrap()["books_hash"].clone();
+        let fixes = dir.path().join("fixes");
+        std::fs::create_dir_all(&fixes).unwrap();
+        std::fs::write(fixes.join("a.json"), r#"{"work":"x:הלכה/ספר","edits":[{"at":3,"old":["ג"],"new":["<h2>פרק ב</h2>","ג"]}]}"#).unwrap();
+        std::fs::write(fixes.join("b.json"), r#"[{"work":"x:הלכה/ספר","edits":[{"at":9,"old":["אין כזה"],"new":["x"]}]},{"work":"x:אין/כזה","edits":[]}]"#).unwrap();
+        let r = crate::fixes::apply_dir(&out, &fixes).unwrap();
+        assert_eq!(r["applied"], 1);
+        assert_eq!(r["failed"].as_array().unwrap().len(), 1);
+        assert_eq!(r["missing"].as_array().unwrap().len(), 1);
+        let p = out.to_string_lossy().to_string();
+        let info = open(&p).unwrap();
+        let id = |t: &str| info["books"].as_array().unwrap().iter().find(|b| b["title"] == t).unwrap()["id"].as_i64().unwrap();
+        assert_eq!(book_lines(&p, id("ספר")).unwrap()[3], "<h2>פרק ב</h2>");
+        assert_eq!(book_links(&p, id("פירוש על ספר")).unwrap()["from"][0]["rows"][0][2], 4);
+        assert_eq!(verify(&p).unwrap().1.len(), 0);
+        assert_ne!(version_info(&out).unwrap()["books_hash"], before);
     }
 }

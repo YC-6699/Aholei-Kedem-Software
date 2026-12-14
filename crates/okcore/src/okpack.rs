@@ -523,14 +523,21 @@ pub fn open(path: &str) -> Result<Value> {
             cats.push(r?);
         }
         let mut books = vec![];
-        let mut st = p.conn.prepare("SELECT id, work, title, authors, category, ord, lines, source, license, hash FROM book ORDER BY id")?;
+        let mut st = p.conn.prepare("SELECT id, work, title, authors, category, ord, lines, source, license, hash, meta FROM book ORDER BY id")?;
         for r in st.query_map([], |r| {
-            Ok(json!({
+            // a book renamed by the library's order keeps its source title in meta "aliases" (okorder)
+            let meta: Option<String> = r.get(10)?;
+            let aliases = meta.filter(|m| m.contains("\"aliases\"")).and_then(|m| serde_json::from_str::<Value>(&m).ok()).and_then(|m| m.get("aliases").cloned()).unwrap_or(Value::Null);
+            let mut b = json!({
                 "id": r.get::<_, i64>(0)?, "work": r.get::<_, String>(1)?, "title": r.get::<_, String>(2)?,
                 "authors": serde_json::from_str::<Value>(&r.get::<_, String>(3)?).unwrap_or(json!([])),
                 "cat": r.get::<_, Option<i64>>(4)?, "ord": r.get::<_, i64>(5)?, "lines": r.get::<_, i64>(6)?,
                 "source": r.get::<_, Option<String>>(7)?, "license": r.get::<_, Option<String>>(8)?, "hash": r.get::<_, String>(9)?,
-            }))
+            });
+            if !aliases.is_null() {
+                b["aliases"] = aliases;
+            }
+            Ok(b)
         })? {
             books.push(r?);
         }

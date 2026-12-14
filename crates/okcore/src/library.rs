@@ -77,6 +77,10 @@ pub struct FileIn {
     pub name: Option<String>,
     #[serde(default)]
     pub title: String,
+    /// other names of the book (a pack book that the library's order renamed keeps its source title here), so
+    /// that commentaries named after the old title ("… על טור") still find it
+    #[serde(default)]
+    pub aliases: Vec<String>,
 }
 
 struct F {
@@ -112,6 +116,7 @@ struct Hit {
 /// `otz`: the Otzaria links' summary (otzlinks::summary → pairs), when the library has them.
 pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
     let list: Vec<FileIn> = serde_json::from_value(a.get("files").cloned().unwrap_or_default())?;
+    let alias_of: Vec<Vec<String>> = list.iter().map(|x| x.aliases.clone()).collect();
     let mut fs: Vec<F> = list
         .into_iter()
         .map(|x| {
@@ -209,6 +214,15 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
             short_order.push(sn.clone());
         }
         short_map.entry(sn).or_default().push(Short { id: p, coll: pcoll });
+    }
+    // a base book's other names find it too (after its own names, which win)
+    for i in 0..fs.len() {
+        if fs[i].commish || fs[i].role.is_some() {
+            continue;
+        }
+        for al in &alias_of[i] {
+            set_key(&mut key_map, norm(al), i);
+        }
     }
     // commentaries
     let find_key = |tokens: &[String], ctx: &str, exclude: usize| -> Option<Hit> {
@@ -487,6 +501,17 @@ mod tests {
         assert_eq!(r["files"][1][5], 0);
         assert_eq!(r["files"][1][6], "comm");
         assert_eq!(r["files"][2][6], "version");
+    }
+    #[test]
+    fn a_renamed_base_is_found_by_its_old_name() {
+        // the library's order renamed "טור" to "ארבעה טורים"; the pack keeps the old title as an alias
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/הלכה/טור/ארבעה טורים.txt", "title": "ארבעה טורים", "aliases": ["טור"] },
+            { "id": 1, "path": "ספרייה/הלכה/טור/מפרשים/כפי אהרן על טור אורח חיים.txt", "title": "כפי אהרן על טור אורח חיים" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!(r["files"][1][5], 0);
+        assert_eq!(r["files"][1][6], "comm");
     }
 }
 

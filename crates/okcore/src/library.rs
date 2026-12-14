@@ -26,6 +26,11 @@ pub fn tanakh_n() -> &'static HashSet<String> {
     S.get_or_init(|| TANAKH.iter().map(|t| norm(t)).collect())
 }
 
+/// A name of a book of the Tanakh, also as Otzaria spells some of them (עובדיה, תהילים).
+fn is_tanakh(n: &str) -> bool {
+    tanakh_n().contains(n) || ["עובדיה", "תהילים"].iter().any(|x| norm(x) == n)
+}
+
 re!(bavli1, r"(^|\s)בבלי(\s|$)");
 re!(yer1, r"(^|\s)ירושלמי(\s|$)");
 re!(mishna1, r"(^|\s)משנה(\s|$)");
@@ -174,7 +179,7 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         let pre = if !f.coll.is_empty() && !name_n[i].starts_with(&norm(f.coll)) { format!("{} ", f.coll) } else { String::new() };
         // a book of the Tanakh in another edition, named so: "בראשית (כתאב אלתאג')" is a version of בראשית
         let name = match f.name.trim_end().strip_suffix(')').and_then(|s| s.rfind(" (").map(|k| s[..k].trim_end().to_string())) {
-            Some(n) if tanakh_n().contains(&norm(&n)) || ["עובדיה", "תהילים"].contains(&n.as_str()) => n,
+            Some(n) if is_tanakh(&norm(&n)) => n,
             _ => f.name.clone(),
         };
         let k2 = norm(&format!("{pre}{name}"));
@@ -197,7 +202,7 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         set_key(&mut key_map, k2.clone(), p);
         set_key(&mut key_map, title_n[p].clone(), p);
         let pcoll = fs[p].coll;
-        let in_tanakh = tanakh_n().contains(&k2);
+        let in_tanakh = is_tanakh(&k2);
         for &i in &g[1..] {
             let ok = if !fs[i].coll.is_empty() { fs[i].coll == pcoll } else { in_tanakh && fs[i].dirs.iter().any(|d| tanakh_dirs().is_match(d)) };
             if !ok {
@@ -344,6 +349,23 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         };
         fs[i].label = if lab.is_empty() { title.clone() } else { lab };
         fs[i].group = if cr >= 0 { root_dir } else { fs[i].dirs.iter().find(|d| group_dirs().is_match(d)).cloned().unwrap_or_else(|| "פירושים".into()) };
+    }
+    // a commentary kept in the folder of another edition of its book (כתאב אלתאג') says so: beside the
+    // book's other commentaries of the same name it is that edition's
+    let edition: HashMap<usize, Vec<String>> = fs.iter().filter(|f| f.role == Some("version")).filter_map(|f| Some((f.target?, f.label.clone()))).fold(HashMap::new(), |mut m, (t, l)| {
+        m.entry(t).or_insert_with(Vec::new).push(l);
+        m
+    });
+    for f in fs.iter_mut() {
+        if !matches!(f.role, Some("comm" | "trans")) {
+            continue;
+        }
+        let Some(eds) = f.target.and_then(|t| edition.get(&t)) else { continue };
+        if let Some(d) = eds.iter().find(|d| !d.is_empty() && f.dirs.iter().any(|x| x == *d)) {
+            if !f.label.contains(d.as_str()) {
+                f.label = format!("{} ({d})", f.label);
+            }
+        }
     }
     remember(&fs, &key_map, &short_map);
     let otz_rows = match otz {
@@ -519,6 +541,16 @@ mod tests {
         assert_eq!(r["files"][1][6], "version");
         assert_eq!(r["files"][1][7], "כתאב אלתאג'");
         assert!(r["files"][2][6].is_null());
+        // a commentary in that edition's folder says it is that edition's
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית" },
+            { "id": 1, "path": "ספרייה/מקרא/כתאב אלתאג'/תורה/בראשית (כתאב אלתאג').txt", "title": "בראשית (כתאב אלתאג')" },
+            { "id": 2, "path": "ספרייה/מקרא/ראשונים/רשי/רש\"י על בראשית.txt", "title": "רש\"י על בראשית" },
+            { "id": 3, "path": "ספרייה/מקרא/כתאב אלתאג'/ראשונים/רש״י/רש״י על בראשית.txt", "title": "רש״י על בראשית" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!((r["files"][2][5].clone(), r["files"][2][7].clone()), (json!(0), json!("רש\"י")));
+        assert_eq!((r["files"][3][5].clone(), r["files"][3][7].clone()), (json!(0), json!("רש״י (כתאב אלתאג')")));
     }
     #[test]
     fn a_renamed_base_is_found_by_its_old_name() {

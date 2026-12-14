@@ -61,7 +61,8 @@ if (DESK) {
     }
   };
   // ---- the order comes from the packs
-  const ordOf = (m, k) => { const o = m.get(k); return o == null ? 2147483647 : o; };
+  // the user's own order of a category among its sisters (הגדרות ← ספרייה ← מאגרים, 61-settings-moved.js) comes first
+  const ordOf = (m, k) => { if (m === PACKS.dirOrd && typeof libUserOrd === 'function') { const u = libUserOrd(k); if (u != null) return u; } const o = m.get(k); return o == null ? 2147483647 : o; };
   treeDirCmp = function(a, b){ return ordOf(PACKS.dirOrd, a.path) - ordOf(PACKS.dirOrd, b.path) || a.name.localeCompare(b.name, 'he'); };
   treeFileCmp = function(a, b){ return (a.ord ?? 2147483647) - (b.ord ?? 2147483647) || a.name.localeCompare(b.name, 'he', { numeric: true }); };
   const catOf0 = categoryOf;
@@ -79,7 +80,7 @@ if (DESK) {
         .sort((a, b) => a.o - b.o || (a.d ? 0 : 1) - (b.d ? 0 : 1) || a.name.localeCompare(b.name, 'he', { numeric: true }));
       for (const it of items) {
         if (it.f) { x += fileNode(it.f); continue; }
-        const d = it.d, k = cnt(d); if (!k) continue;
+        const d = it.d, k = cnt(d); if (!k || (typeof libUserHidden === 'function' && libUserHidden(d.path))) continue;
         const o = openDirs.has(d.path);
         x += `<div class="tn dir ${top ? 'cat' : ''} ${o ? 'open' : ''} ${PACKS.bold && PACKS.bold.has(d.path) ? 'bold' : ''}" data-dir="${esc(d.path)}">${esc(d.name)} <span class="badge">${k}</span></div>`;
         if (o) x += `<div class="kids">${rec(d, false)}</div>`;

@@ -47,6 +47,13 @@ function makePacks(base) {
   const rules = join(base, 'order.json');
   writeFileSync(rules, JSON.stringify({ cats: [{ from: ['תנך'], to: ['מקרא'] }], books: [], order: [{ path: ['מקרא'], seq: ['w:test:תנך/הקדמה למקרא', 'c:תורה'] }], bold: [['מקרא', 'תורה']] }));
   execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'order', orderedPack, rules], { cwd: repo, stdio: 'inherit' });
+  // a pack with categories inside categories, for the user's own order and the user's own מאגרים (settings.spec)
+  const nestedPack = join(base, 'מקוננת.okpack');
+  const bk = t => `<h1>${t}</h1>\n<h2>פרק א</h2>\nטקסט של ${t}\n`;
+  build(src('nested', {
+    'מקרא/תורה/בראשית.txt': bk('בראשית'), 'מקרא/תורה/שמות.txt': bk('שמות'), 'מקרא/נביאים/יהושע.txt': bk('יהושע'),
+    'מקרא/כתובים/תהלים.txt': bk('תהלים'), 'משנה/זרעים/ברכות.txt': bk('ברכות'),
+  }, [{ title: 'מקרא', order: 1 }, { title: 'משנה', order: 2 }]), nestedPack, ['--id', 'nested', '--name', 'חבילה מקוננת', '--priority', '10']);
   // a library offered for download, and a second version of it (an update), served by pack-setup.spec's own small web server
   // (not by the development server: it answers one request at a time, and the download is a request it makes itself)
   const served = f => `http://127.0.0.1:8792/file?path=${encodeURIComponent(f)}`;
@@ -67,7 +74,7 @@ function makePacks(base) {
   const okindex = join(base, 'dl-1.okindex');
   const ix = JSON.parse(execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'index', dl1, join(base, 'dl-1-index'), '--okindex', okindex], { cwd: repo }).toString().trim().split('\n').pop());
   const indexInfo = { name: 'dl.okindex', url: served(okindex), size: ix.okindex.size, sha256: ix.okindex.sha256, corpus_version: ix.corpus_version };
-  return { openPack, privatePack, orderedPack, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
+  return { openPack, privatePack, orderedPack, nestedPack, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
 }
 
 /** the update file of the library offered for download: its version, and the file of that version */

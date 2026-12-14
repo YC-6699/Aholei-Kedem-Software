@@ -662,7 +662,12 @@ async function renderPdfView(f, token){
     let u = 0; b.units.forEach((x, k) => { const v = /^\d+$/.test(String(x.val)) ? +x.val : pdfPageOfUnitTitle(x); if (v && v <= PDFV.cur) u = k; });
     S.pdfMode = 'plain'; save(); go({ p: f.path, u, m: 'plain' });
   };
+<<<<<<< HEAD
   $('#pExt').onclick = () => pdfOpenExternal(f);
+=======
+  $('#bFind').onclick = () => openSearch('book');
+  $('#pExt').onclick = async () => { if (DESK && typeof deskOpen === 'function' && deskPathOf(f)) { deskOpen(f, 'open'); return; } try { const file = await f.getFile(); const blob = file instanceof Blob && file.type === 'application/pdf' ? file : new Blob([await file.arrayBuffer()], { type: 'application/pdf' }); const url = URL.createObjectURL(blob); window.open(url + '#page=' + PDFV.cur, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 600000); } catch(e) { toast('לא ניתן לפתוח את הקובץ'); } };
+>>>>>>> origin/main
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
   $('#pMark').onclick = () => { S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: f.title, label: 'עמוד ' + heb(PDFV.cur), params: place(), t: Date.now() }); save(); toast('נוספה סימניה'); };
   // Ctrl + the wheel: zoom around the mouse, smoothly

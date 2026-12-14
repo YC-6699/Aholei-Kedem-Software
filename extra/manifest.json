@@ -3,31 +3,31 @@
   "id": "extra",
   "name": "ספרים שאינם באוצריא",
   "kind": "extra",
-  "version": "2026.12.14.1605",
-  "books_hash": "d1350443e26ce228",
+  "version": "2026.12.14.2047",
+  "books_hash": "04d0963206179c3c",
   "file": {
     "name": "extra.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.1605/extra.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.2047/extra.okpack",
     "size": 1088626688,
-    "sha256": "f0f3a8373eff29fde8a577e180d475d90d1a2ced345b8e87f1f424e7e7b34898"
+    "sha256": "cca01783e254247ba08435acb4d6527573b21adf89b0d6e75d8467c0482d4c60"
   },
   "deltas": [
     {
-      "name": "extra-from-d90e0946eea7.okdelta",
-      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.1605/extra-from-d90e0946eea7.okdelta",
+      "name": "extra-from-d1350443e26c.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.2047/extra-from-d1350443e26c.okdelta",
       "size": 1802240,
-      "sha256": "67603381e466f739b14d58313b1022427ef4b1ca8221194fd42a279e5a99577e",
-      "from": "2026.12.14.0912",
-      "from_hash": "d90e0946eea76e01"
+      "sha256": "2fa0e346b6298eb8f54e2d66f24af38d65cfedabfa3a828037b03f9ad2d1185c",
+      "from": "2026.12.14.1605",
+      "from_hash": "d1350443e26ce228"
     }
   ],
   "index": {
     "name": "extra.okindex",
-    "size": 508516773,
-    "sha256": "b92517736437a73d283fffe8fda6b3e624d97d090339eeb1d84a37443f01f232",
+    "size": 508947733,
+    "sha256": "0d22c114a866e13d42a17d40296274ce0c03c82784a250f8d3e3fd4609116035",
     "corpus_version": 4,
-    "books_hash": "d1350443e26ce228",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.1605/extra.okindex"
+    "books_hash": "04d0963206179c3c",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.2047/extra.okindex"
   },
-  "source_version": "e60df1d0d876+order-8c7c5595+fixes-7d290d77"
+  "source_version": "e60df1d0d876+order-9a60af1b+fixes-7d290d77"
 }

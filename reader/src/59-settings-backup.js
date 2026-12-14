@@ -17,7 +17,7 @@ const BK_PARTS = [
   { id: 'desks', name: 'שולחנות עבודה, לשוניות והיסטוריה', d: 'הספרים הפתוחים והמקום בכל אחד', def: true,
     keys: ['desks', 'deskCur', 'tabs', 'tabIdx', 'history', 'lastPlace', 'lastSearch', 'baseLast', 'sel', 'mode', 'curPath', 'findQ'] },
   { id: 'lib', name: 'סידור הספרייה והקישורים', d: 'קטגוריות, שמות, קישורים בין ספרים, ספרים כפולים שהוסתרו', def: true,
-    keys: ['cats', 'catMap', 'catsV', 'topSec', 'libUser', 'libSets', 'overrides', 'pairs', 'dupHidden', 'otzOff', 'synHide', 'watch'] },
+    keys: ['cats', 'catMap', 'catsV', 'topSec', 'libUser', 'libSets', 'libShow', 'overrides', 'pairs', 'dupHidden', 'otzOff', 'synHide', 'watch'] },
   { id: 'places', name: 'מקומות הספרייה', d: 'התיקיות שבמחשב ומקום אוצריא. במחשב אחר ייתכן שהן לא קיימות', def: true, desk: ['extra', 'fixed'] },
   { id: 'key', name: 'מפתח הספרייה', d: 'הגישה לספריות הפרטיות. מומלץ לא לשתף קובץ שיש בו את המפתח', def: false, desk: ['libKey', 'packTokens'] },
 ];

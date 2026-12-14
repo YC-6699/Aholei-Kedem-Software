@@ -70,13 +70,15 @@ if (DESK) {
   // in the category view the packs' own tree comes first, exactly as the packs define it; the user's folders follow
   const packTree = () => {
     const root = LIB.tree && LIB.tree.dirs.get(PACKS.root); if (!root) return '';
-    const cnt = n => n.files.filter(f => f.supported).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
+    // only the books of the pools the user shows (libShown, 61-settings-moved.js)
+    const vis = f => f.supported && (typeof libShown !== 'function' || libShown(f));
+    const cnt = n => n.files.filter(vis).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
     // folders and books in ONE order, as the packs set it (a pack may put a folder after books)
     const BIG = 2147483647 * 4;
     const rec = (n, top) => {
       let x = '';
       const items = [...n.dirs.values()].map(d => ({ d, o: ordOf(PACKS.dirOrd, d.path), name: d.name }))
-        .concat(n.files.filter(f => f.supported).map(f => ({ f, o: f.ord ?? BIG, name: f.name })))
+        .concat(n.files.filter(vis).map(f => ({ f, o: f.ord ?? BIG, name: f.name })))
         .sort((a, b) => a.o - b.o || (a.d ? 0 : 1) - (b.d ? 0 : 1) || a.name.localeCompare(b.name, 'he', { numeric: true }));
       for (const it of items) {
         if (it.f) { x += fileNode(it.f); continue; }
@@ -94,7 +96,7 @@ if (DESK) {
     const all = LIB.files;
     if (!all.some(f => f.pack)) return dct0();
     const rest = all.filter(f => !f.pack);
-    if (rest.some(f => f.supported)) { LIB.files = rest; try { dct0(); } finally { LIB.files = all; } }
+    if (rest.some(f => f.supported && (typeof libShown !== 'function' || libShown(f)))) { LIB.files = rest; try { dct0(); } finally { LIB.files = all; } }
     else $('#tree').innerHTML = '';
     $('#tree').insertAdjacentHTML('afterbegin', packTree());
   };

@@ -186,7 +186,7 @@ test('the hand drags the page, the area picture is copied, the details of the do
   await page.mouse.move(sx, sy); await page.mouse.down(); await page.mouse.move(sx, sy - 150, { steps: 5 }); await page.mouse.up();
   expect(await page.evaluate(() => $('#main').scrollTop)).toBeGreaterThan(y0 + 100);
   // the area picture
-  await page.locator('#pTool-snap').click();
+  await page.locator('#pViewMenu').click(); await page.locator('#pdfMenu [data-pm="t:snap"]').click(); // (the area picture is in the menu only)
   // a point on a page, away from the bar
   const { x, y } = await page.evaluate(() => { const m = $('#main').getBoundingClientRect(); for (let y = m.top + 160; y < m.bottom; y += 20) { const el = document.elementFromPoint(m.left + m.width / 2, y); if (el && el.closest('.pdfp') && !el.closest('.pdflink')) return { x: m.left + m.width / 2 - 60, y }; } return {}; });
   await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 120, y + 80, { steps: 4 }); await page.mouse.up();
@@ -198,4 +198,22 @@ test('the hand drags the page, the area picture is copied, the details of the do
   await page.locator('#pViewMenu').click(); await page.locator('#pdfMenu [data-pm="props"]').click();
   await expect(page.locator('.pdfprops')).toContainText('מספר עמודים');
   await expect(page.locator('.pdfprops')).toContainText('14.1 × 14.1 ס״מ');
+});
+
+test('the bar: under the pages by default, above them by the setting; find opens with Ctrl+F and closes with Esc', async ({ page }) => {
+  await openDoc(page);
+  const where = () => page.evaluate(() => { const b = $('#bar').getBoundingClientRect(), m = $('#main').getBoundingClientRect(); return { bottom: Math.abs(b.bottom - m.bottom) < 2, top: Math.abs(b.top - m.top) < 2 }; });
+  expect(await where()).toEqual({ bottom: true, top: false });
+  await expect(page.locator('#bar .title')).toHaveCount(0);
+  await expect(page.locator('#pMark, #pTool-snap')).toHaveCount(0);
+  await expect(page.locator('#pFindBox')).toBeHidden();
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('#pFind')).toBeFocused();
+  await page.locator('#pFind').press('Escape');
+  await expect(page.locator('#pFindBox')).toBeHidden();
+  // the setting moves it above the pages at once
+  await page.evaluate(() => { S.pdfBar = 'top'; save(); pdfBarPlace(); });
+  expect(await where()).toEqual({ bottom: false, top: true });
+  await page.evaluate(() => { delete S.pdfBar; save(); pdfBarPlace(); });
+  expect(await where()).toEqual({ bottom: true, top: false });
 });

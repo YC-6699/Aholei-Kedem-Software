@@ -12,6 +12,9 @@
     if (kt) kt.rows.push(
       Object.assign(seg('pageW', 'רוחב הספר', 'מקצה לקצה, או ברוחב מוגבל', [['full', 'כל הרוחב'], ['a4', 'דף A4'], ['cm', 'רוחב אחר']]), {
         subOn: () => S.pageW === 'cm', sub: () => [rng('pageCm', 'רוחב בס״מ', '', 10, 60)] }));
+    if (text) text.groups.push({ name: 'מסמכי PDF', rows: [
+      Object.assign(seg('pdfBar', 'סרגל הניווט והתצוגה', 'מעבר בין עמודים, גודל התצוגה והכלים של מסמך PDF', [['bottom', 'מתחת לספר'], ['top', 'מעל הספר']]), { after: () => { if (typeof pdfBarPlace === 'function') pdfBarPlace(); } }),
+    ] });
     if (app) app.groups.push({ name: 'חלון ולשוניות', rows: [
       Object.assign(sw('bookNewTab', 'כל ספר בלשונית חדשה', 'ספר שנבחר נפתח בלשונית משלו. כשכבוי, הוא מחליף את הספר שבלשונית הנוכחית'), { on: () => S.bookNewTab !== false }),
       Object.assign(sw('sidePin', 'חלונית הספרייה נעוצה', 'נשארת פתוחה כשבוחרים ספר. כשאינה נעוצה, היא נסגרת והספר נפרס על כל הרוחב'), { on: () => !!S.sidePin }),

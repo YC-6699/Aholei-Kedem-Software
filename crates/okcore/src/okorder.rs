@@ -358,10 +358,10 @@ mod tests {
             okpack::build_from_otzaria(&OtzariaSource { books, metadata: None, work_prefix: name.into(), source: "t".into(), license: "t".into() }, &out, PackMeta { id: name.into(), priority: prio, ..Default::default() }).unwrap();
             out
         };
-        let a = make("a", &["הלכה/מחברי זמננו/שמירת שבת כהלכתה - א.txt", "הלכה/מחברי זמננו/קיצור ילקוט יוסף/א.txt", "גמרא/פני יהושע/פני יהושע על שבת.txt", "גמרא/פני יהושע/פני יהושע על ברכות.txt", "מוסר/מסילת ישרים.txt"], 10);
-        let b = make("b", &["הלכה/מחברי זמננו/אוצר הלכות רבית.txt", "הלכה/מחברי זמננו/ארחות שבת/א.txt", "גמרא/פני יהושע/פני יהושע על בבא קמא.txt", "גמרא/פני יהושע/פני יהושע על פסחים.txt"], 20);
+        let a = make("a", &["הלכה/מחברי זמננו/שמירת שבת כהלכתה - א.txt", "הלכה/מחברי זמננו/קיצור ילקוט יוסף/א.txt", "גמרא/פני יהושע/פני יהושע על שבת.txt", "גמרא/פני יהושע/פני יהושע על ברכות.txt", "מוסר/מסילת ישרים.txt", "מוסר/תומר דבורה.txt"], 10);
+        let b = make("b", &["מוסר/אורחות צדיקים.txt", "מוסר/נתיבות/א.txt", "הלכה/מחברי זמננו/אוצר הלכות רבית.txt", "הלכה/מחברי זמננו/ארחות שבת/א.txt", "גמרא/פני יהושע/פני יהושע על בבא קמא.txt", "גמרא/פני יהושע/פני יהושע על פסחים.txt"], 20);
         // the library's order is applied to the first pack only (as to the open packs, not to a private one)
-        apply(&a, &json!({ "bold": [["מוסר"]] })).unwrap();
+        apply(&a, &json!({ "bold": [["מוסר"]], "order": [{ "path": ["מוסר"], "alpha": true, "first": [], "last": [] }] })).unwrap();
         let cat = okpack::catalog(&[a.to_string_lossy().to_string(), b.to_string_lossy().to_string()]).unwrap();
         let list = |path: Value| {
             let mut kids: Vec<(i64, String)> = cat["books"].as_array().unwrap().iter().filter(|x| x["path"] == path).map(|x| (x["ord"].as_i64().unwrap(), x["title"].as_str().unwrap().to_string())).collect();
@@ -377,6 +377,8 @@ mod tests {
         };
         assert_eq!(list(json!(["הלכה", "מחברי זמננו"])), ["[ארחות שבת]", "[קיצור ילקוט יוסף]", "אוצר הלכות רבית", "שמירת שבת כהלכתה - א"]);
         assert_eq!(list(json!(["גמרא", "פני יהושע"])), ["פני יהושע על ברכות", "פני יהושע על שבת", "פני יהושע על פסחים", "פני יהושע על בבא קמא"]);
+        // a folder ordered by name (alpha): books and folders together, the private pack's too
+        assert_eq!(list(json!(["מוסר"])), ["אורחות צדיקים", "מסילת ישרים", "[נתיבות]", "תומר דבורה"]);
         assert_eq!(super::super::okpack::canon_rank_for_test("רמב״ן על שיר השירים"), super::super::okpack::canon_rank_for_test("שיר השירים"));
     }
 

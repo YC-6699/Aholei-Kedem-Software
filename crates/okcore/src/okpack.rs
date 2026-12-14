@@ -1036,6 +1036,9 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             }
         }
     }
+    // a pack the library's order was applied to (okorder) has places of its own; another pack (one built
+    // from the user's folder, …) only a list
+    let ordered: Vec<bool> = ps.iter().map(|p| p.meta.contains_key("cat_flags")).collect();
     for (path, f) in &flags {
         if f.get("alpha").is_none() {
             continue;
@@ -1043,12 +1046,15 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
         let mid = crate::okorder::ALPHA_MID;
         // (title, is a folder, index)
         let mut kids: Vec<(String, bool, usize)> = vec![];
-        let cat_keys: Vec<Vec<String>> = cat_ord.iter().filter(|(k, o)| **o == mid && k.len() == path.len() + 1 && k[..path.len()] == path[..]).map(|(k, _)| k.clone()).collect();
+        // with them, what a pack without the library's order puts here (a private pack built from a folder)
+        let unordered_cat = |k: &Vec<String>| !cat_src.get(k).map(|&p| ordered.get(p).copied().unwrap_or(false)).unwrap_or(false);
+        let unordered_book = |b: &Value| !ordered.get(b["pack"].as_u64().unwrap_or(0) as usize).copied().unwrap_or(false);
+        let cat_keys: Vec<Vec<String>> = cat_ord.iter().filter(|(k, o)| (**o == mid || unordered_cat(k)) && k.len() == path.len() + 1 && k[..path.len()] == path[..]).map(|(k, _)| k.clone()).collect();
         for (i, k) in cat_keys.iter().enumerate() {
             kids.push((k.last().cloned().unwrap_or_default(), true, i));
         }
         for (i, b) in books.iter().enumerate() {
-            if b["ord"].as_i64() == Some(mid) && b["path"].as_array().map(|a| a.len() == path.len() && a.iter().zip(path).all(|(x, y)| x.as_str() == Some(y))).unwrap_or(false) {
+            if (b["ord"].as_i64() == Some(mid) || unordered_book(b)) && b["path"].as_array().map(|a| a.len() == path.len() && a.iter().zip(path).all(|(x, y)| x.as_str() == Some(y))).unwrap_or(false) {
                 kids.push((b["title"].as_str().unwrap_or("").to_string(), false, i));
             }
         }
@@ -1062,9 +1068,6 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             }
         }
     }
-    // a pack the library's order was applied to (okorder) has places of its own; another pack (one built
-    // from the user's folder, …) only a list
-    let ordered: Vec<bool> = ps.iter().map(|p| p.meta.contains_key("cat_flags")).collect();
     mix_by_name(&ordered, &flags, &cat_packs, &cat_src, &mut cat_ord, &mut books);
     let packs: Vec<Value> = ps.iter().map(|p| json!({ "path": p.path, "meta": p.meta, "books": p.info["books"].as_array().map(|a| a.len()).unwrap_or(0) })).collect();
     let cats: Vec<Value> = cat_ord

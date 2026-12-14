@@ -453,7 +453,7 @@ function filesSection(){
     const take = id => { const i = secs.findIndex(s => s.id === id); return i >= 0 ? secs.splice(i, 1)[0].groups : []; };
     const app = take('app'), bk = take('backup'), about = take('about');
     const card = about.filter(g => !g.name), upd = about.filter(g => g.name === 'עדכוני התוכנה'), help = about.filter(g => g.name && g.name !== 'עדכוני התוכנה');
-    secs.unshift({ id: 'sys', name: 'הגדרות מערכת', icon: 'settings', groups: [...app, ...upd, ...bk, ...help, ...card.map(g => Object.assign({}, g, { name: 'אודות' }))] });
+    secs.unshift({ id: 'sys', name: 'הגדרות מערכת', icon: 'settings', groups: [...card, ...app, ...upd, ...bk, ...help] });   // About first, at the top of the page
     return secs;
   };
 }

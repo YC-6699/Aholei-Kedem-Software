@@ -306,6 +306,8 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   expect(await page.evaluate(() => [S.chzSub.tanakh, !!S.chzSub['משנה'], baseSubOn('tanakh'), baseSubOn('משנה')])).toEqual([true, false, true, false]);
   await page.locator('#bspSubT').click();
   expect(await page.evaluate(() => S.chzSub.tanakh)).toBe(false);
+  // the codes go down to the seif until turned off, each on its own
+  expect(await page.evaluate(() => { const r = [baseSubOn('sa'), baseSubOn('tur')]; S.chzSub.sa = false; r.push(baseSubOn('sa'), baseSubOn('tur')); delete S.chzSub.sa; return r; })).toEqual([true, true, false, true]);
   expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'chzVerse' || x.row.k === 'chzRambam')))).toBe(false);
   await page.keyboard.press('Escape');
   // the keyboard shortcuts (the key ?)

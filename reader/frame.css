@@ -123,9 +123,14 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 #top #tbSet.on{background:var(--on)}
 
 /* ---------- ספרי יסוד: חלונית צפה בגובה קבוע ---------- */
-.bsp{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:930;width:min(900px,94vw);max-height:calc(100vh - 76px);display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 22px 60px rgba(0,0,0,.28);font-family:var(--ui);overflow:hidden}
-.bsptabs{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px;padding:8px 10px 0;background:var(--top);border-bottom:1px solid var(--line)}
-.bsptl{display:flex;align-items:flex-end;gap:2px;flex-wrap:wrap;justify-content:center}
+.bsp{position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:930;width:min(960px,96vw);container-type:inline-size;max-height:calc(100vh - 76px);display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 22px 60px rgba(0,0,0,.28);font-family:var(--ui);overflow:hidden}
+.bsptabs{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:8px;padding:8px 10px 0;background:var(--top);border-bottom:1px solid var(--line)}
+.bsptl{display:flex;align-items:flex-end;gap:2px;flex-wrap:nowrap;justify-content:center;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.bsptl::-webkit-scrollbar{display:none}
+/* the tabs stay in ONE row: in a narrow panel they get tighter (and, last of all, scroll) instead of wrapping */
+@container (max-width:860px){.bsptabs button[data-corp]{padding-left:9px;padding-right:9px}}
+@container (max-width:780px){.bsptabs{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}.bspfind{grid-column:1;grid-row:1;max-width:260px;margin:0}.bspend{grid-column:2;grid-row:1}.bsptl{grid-column:1/-1;grid-row:2}.bsptabs button[data-corp]{padding-left:7px;padding-right:7px}}
+@container (max-width:640px){.bsptabs button[data-corp]{padding-left:4px;padding-right:4px;font-size:12.5px}}
 .bspend{display:flex;justify-content:flex-end}
 .bspfind{align-self:center;margin-bottom:5px;display:flex;align-items:center;gap:6px;max-width:210px;padding:0 9px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--muted)}
 .bspfind .ic{width:14px;height:14px;flex:none}

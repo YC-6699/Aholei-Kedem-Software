@@ -41,9 +41,15 @@ if (DESK) {
     if (!OTZ.ready || !e || e.raw == null) return [];
     const L = b.otzLines; if (!L || L.key !== otzKey()) return [];
     const out = [];
-    for (const x of L.by[b.E.indexOf(e)] || []) {
-      if (x[0] === 't') { const src = otzFilesNamed(norm(x[1]))[0]; if (src) out.push({ id: src.id, raw: x[2], type: OTZ_TYPES[x[3]] }); }
-      else { const m = OTZ.bySrc.get(norm(x[1])); const p = m && m.get(norm(x[2])); const t = p && otzPickTarget(p); if (t) out.push({ id: t.id, raw: x[3], type: OTZ_TYPES[x[4]], he: x[5] }); }
+    const N = L.by.n || [], nm = i => N[i] != null ? N[i] : i; // books by their number in the answer's list
+    for (const x of (L.by.by || L.by)[b.E.indexOf(e)] || []) {
+      if (x[0] === 't') { const src = otzFilesNamed(norm(nm(x[1])))[0]; if (src) out.push({ id: src.id, raw: x[2], type: OTZ_TYPES[x[3]] }); }
+      else {
+        // the base text of a commentary: by the pair's own choice, or (the packs' summary keeps only commentaries) by its name
+        const m = OTZ.bySrc.get(norm(nm(x[1]))); const p = m && m.get(norm(nm(x[2])));
+        const t = p ? otzPickTarget(p) : otzFilesNamed(norm(nm(x[2])))[0];
+        if (t) out.push({ id: t.id, raw: x[3], type: OTZ_TYPES[x[4]], he: x[5] });
+      }
     }
     return out;
   };

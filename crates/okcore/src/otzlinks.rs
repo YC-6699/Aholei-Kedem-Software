@@ -336,6 +336,9 @@ fn looks_like_daf(he: &str) -> bool {
 
 /// One row per pair of books: [src, tgt, links, commentary-like, targum, daf-style refs].
 pub fn summary(dir: &str, cache: &Path) -> Result<Value> {
+    if crate::packlinks::is_packs(dir) {
+        return crate::packlinks::summary(dir);
+    }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
     let files: usize = meta(&c, "files").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -357,6 +360,9 @@ pub fn summary(dir: &str, cache: &Path) -> Result<Value> {
 
 /// The full line links of the given pairs ([[src, tgt], …]).
 pub fn pairs(dir: &str, cache: &Path, keys: &[(String, String)]) -> Result<Value> {
+    if crate::packlinks::is_packs(dir) {
+        return crate::packlinks::pairs(dir, keys);
+    }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
     let mut st = c.prepare("SELECT data FROM chunk WHERE src=?1 AND tgt=?2 ORDER BY rowid")?;
@@ -425,6 +431,9 @@ fn lists(c: &Connection, src: &str, tgt: &str) -> Result<PairLists> {
 /// The reader's lookup in mapOnto: the pair whose commentary is one of `src_names` (tried in order) and whose
 /// base text is one of `tgt_names`, with all its line links.
 pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str]) -> Result<Option<PairLists>> {
+    if crate::packlinks::is_packs(dir) {
+        return crate::packlinks::pair_for(dir, src_names, tgt_names);
+    }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
     let m = names(&c, dir)?;
@@ -436,6 +445,9 @@ pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str])
 /// Every pair that touches a book (the reader's otzLinksFor): the pairs that comment on it (OTZ.byTgt of its
 /// name, else of its title) and the pairs it comments with (OTZ.bySrc), each with its line links.
 pub fn pairs_touching(dir: &str, cache: &Path, book_names: &[&str]) -> Result<(Vec<(String, String, PairLists)>, Vec<(String, String, PairLists)>)> {
+    if crate::packlinks::is_packs(dir) {
+        return crate::packlinks::pairs_touching(dir, book_names);
+    }
     let _g = LOCK.lock();
     let c = ready(dir, cache)?;
     let m = names(&c, dir)?;

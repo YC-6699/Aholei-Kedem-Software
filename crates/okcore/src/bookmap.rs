@@ -324,6 +324,12 @@ fn by_otzaria(c: &Parsed, b: &Parsed, l: &crate::otzlinks::PairLists) -> Option<
     if at.is_empty() {
         return None;
     }
+    Some(assemble(c, &at))
+}
+
+/// The blocks of a commentary whose lines were placed (`at`: line → (base line key, unit)): every placed
+/// line starts a block there, the lines after it follow it, and lines before a heading wait for the next one.
+fn assemble(c: &Parsed, at: &HashMap<usize, (String, String)>) -> Res {
     let mut res = Res::default();
     let mut cur: Option<&(String, String)> = None;
     let mut last: Option<(String, usize)> = None;
@@ -356,7 +362,126 @@ fn by_otzaria(c: &Parsed, b: &Parsed, l: &crate::otzlinks::PairLists) -> Option<
         arr.push(Block { key: key.clone(), label: String::new(), idx, v1: None });
         last = Some((uv.clone(), arr.len() - 1));
     }
-    Some(res)
+    res
+}
+
+// ---------------------------------------------------------------- by the opening words (דיבור המתחיל)
+
+/// Hebrew letters only, as words: no vowels, cantillation, quotes or punctuation.
+fn words(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    let mut w = String::new();
+    for ch in s.chars() {
+        if ('א'..='ת').contains(&ch) {
+            w.push(ch);
+        } else if matches!(ch, '"' | '\'' | '״' | '׳') || ('\u{0591}'..='\u{05C7}').contains(&ch) && ch != '\u{05BE}' {
+            // inside a word: an abbreviation's quote, a vowel
+        } else if !w.is_empty() {
+            out.push(std::mem::take(&mut w));
+        }
+    }
+    if !w.is_empty() {
+        out.push(w);
+    }
+    out
+}
+
+/// A commentary line's opening words: its bold beginning, or the words before " - " / the first full stop,
+/// without the usual lead-ins (ד"ה, בא"ד, גמ', מתני', שם…); at most four.
+fn opening(html: &str) -> Vec<String> {
+    static EMPTY: OnceLock<Regex> = OnceLock::new();
+    static BOLD: OnceLock<Regex> = OnceLock::new();
+    let empty = EMPTY.get_or_init(|| Regex::new(r"<(\w+)[^>]*>\s*</(\w+)>").unwrap());
+    let bold = BOLD.get_or_init(|| Regex::new(r"^\s*(?:<[^>]+>\s*)*<(?:b|strong)[^>]*>([^<]*(?:<(?:i|em|span|small|big)[^>]*>[^<]*</(?:i|em|span|small|big)>[^<]*)*)</(?:b|strong)>").unwrap());
+    // empty tags (Otzaria's "<b></b><i></i>") first, as often as they nest
+    let mut h = html.to_string();
+    while empty.is_match(&h) {
+        let n = empty.replace_all(&h, "").into_owned();
+        if n == h {
+            break;
+        }
+        h = n;
+    }
+    let p = crate::hebnum::plain_of_html(&h);
+    let head = match bold.captures(&h) {
+        Some(m) if words(&m[1]).len() >= 2 => crate::hebnum::plain_of_html(&m[1]),
+        _ => {
+            let cut = ["-", "–", ".", ":", " וכו"].iter().filter_map(|s| p.find(s)).min().unwrap_or(p.len());
+            p[..cut].to_string()
+        }
+    };
+    const LEAD: [&str; 14] = ["דה", "בדה", "באד", "גמ", "בגמ", "גמרא", "מתני", "במתני", "משנה", "שם", "תוס", "בתוס", "רשי", "ברשי"];
+    let mut w = words(&head);
+    while w.first().is_some_and(|x| LEAD.contains(&x.as_str())) {
+        w.remove(0);
+    }
+    w.truncate(4);
+    w
+}
+
+/// Does `line` hold the words of `dh` one after the other (a base word may carry a one-letter prefix)?
+fn holds(line: &[String], dh: &[String]) -> bool {
+    let same = |b: &str, d: &str| b == d || (b.len() > d.len() && b.ends_with(d) && "והבלמשכ".contains(b.chars().next().unwrap()) && b.chars().count() == d.chars().count() + 1);
+    line.windows(dh.len()).any(|w| w.iter().zip(dh).all(|(b, d)| same(b, d)))
+}
+
+/// mapOnto for a commentary divided only as its base text's units (a daf, a siman): each of its lines goes
+/// to the line of the unit that holds its opening words, in order. None when under half of the lines that
+/// have opening words find them (then the addresses serve, as before).
+fn by_opening_words(c: &Parsed, b: &Parsed) -> Option<Res> {
+    let u = ud(b);
+    let mut units: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, e) in b.e.iter().enumerate() {
+        if e.h.is_some() || line_key(b, e).is_none() {
+            continue;
+        }
+        if let Some(a) = addr(e).filter(|a| a.len() >= u) {
+            units.entry(join(&a[..u])).or_default().push(i);
+        }
+    }
+    let mut wcache: HashMap<usize, Vec<String>> = HashMap::new();
+    let mut at: HashMap<usize, (String, String)> = HashMap::new();
+    let (mut tried, mut found) = (0usize, 0usize);
+    let mut pos: HashMap<String, usize> = HashMap::new();
+    let mut last_uv: Option<String> = None;
+    for (ci, e) in c.e.iter().enumerate() {
+        if e.h.is_some() {
+            continue;
+        }
+        let Some(a) = addr(e).filter(|a| a.len() >= u) else { continue };
+        let uv = join(&a[..u]);
+        let Some(lines) = units.get(&uv) else { continue };
+        tried += 1;
+        let dh = opening(&e.html);
+        let from = *pos.get(&uv).unwrap_or(&0);
+        let mut hit = None;
+        'k: for k in [dh.len().min(3), 2].into_iter().filter(|&k| k >= 2 && dh.len() >= 2) {
+            for j in (from..lines.len()).chain(0..from) {
+                let bi = lines[j];
+                let w = wcache.entry(bi).or_insert_with(|| words(&crate::hebnum::plain_of_html(&b.e[bi].html)));
+                if holds(w, &dh[..k]) {
+                    hit = Some(j);
+                    break 'k;
+                }
+            }
+        }
+        if let Some(j) = hit {
+            found += 1;
+            pos.insert(uv.clone(), j);
+            let be = &b.e[lines[j]];
+            if let (Some(key), Some(ba)) = (line_key(b, be), addr(be)) {
+                at.insert(ci, (key, join(&ba[..u.min(ba.len())])));
+            }
+            last_uv = Some(uv);
+        } else if last_uv.as_deref() != Some(uv.as_str()) {
+            // the first lines of a unit before any is found: at the unit's first line
+            if let Some(key) = line_key(b, &b.e[lines[0]]) {
+                at.insert(ci, (key, uv.clone()));
+                last_uv = Some(uv);
+            }
+        }
+    }
+    (tried >= 3 && found * 2 >= tried).then(|| assemble(c, &at))
 }
 
 /// `book_map`: { c: commentary (a book source + title), b: base text, role, cn: [name, title], bn: [name, title],
@@ -376,12 +501,20 @@ pub fn map(data_dir: &Path, a: &Value) -> Result<Value> {
             }
         }
     }
-    Ok(json!({ "res": by_addresses(&c, &b, role).to_json(), "otz": false }))
+    let r = by_addresses(&c, &b, role);
+    // a commentary that the addresses put only on whole units (a daf, a siman) goes line by line by its opening words
+    if role == "comm" && !r.by.is_empty() && r.by.values().flatten().all(|bl| !bl.key.contains('#')) {
+        if let Some(d) = by_opening_words(&c, &b) {
+            return Ok(json!({ "res": d.to_json(), "otz": false, "dh": true }));
+        }
+    }
+    Ok(json!({ "res": r.to_json(), "otz": false }))
 }
 
 /// `otz_lines`: { b: a book (source + title), names: [name, title], otz: the links folder } → the reader's
-/// otzLinksFor for every line of the book at once: { entry: [["t", commentary, its line, type] | ["s", commentary,
-/// base text, line there, type, heRef], …] } (the window finds the books by these names).
+/// otzLinksFor for every line of the book at once: { n: [names], by: { entry: [["t", commentary, its line, type] |
+/// ["s", commentary, base text, line there, type, heRef], …] } } — books as their numbers in `n` (a book like
+/// בראשית has some 300,000 links: its names once each, not in every link); the window finds the books by name.
 pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
     let b = book(data_dir, &a["b"])?;
     let dir = a.get("otz").and_then(|v| v.as_str()).unwrap_or("");
@@ -393,11 +526,22 @@ pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
         of_raw.entry(e.raw as i64).or_default().push(i);
     }
     let mut out: std::collections::BTreeMap<usize, Vec<Value>> = Default::default();
+    let mut names_of: HashMap<String, usize> = HashMap::new();
+    let mut nlist: Vec<String> = vec![];
+    let mut nid = |s: &str| -> usize {
+        if let Some(&i) = names_of.get(s) {
+            return i;
+        }
+        names_of.insert(s.to_string(), nlist.len());
+        nlist.push(s.to_string());
+        nlist.len() - 1
+    };
     let mut t = Target { b: &b, r2i: raw_to_idx(&b), he_cache: HashMap::new() };
     for (src, _, (l1, l2, ty, he)) in &as_tgt {
         let Some(mode) = t.mode(l2, he) else { continue };
+        let si = nid(src);
         for j in 0..l2.len() {
-            let item = json!(["t", src, l1[j] - 1, ty.get(j).copied().unwrap_or(5)]);
+            let item = json!(["t", si, l1[j] - 1, ty.get(j).copied().unwrap_or(5)]);
             if mode == "line" {
                 for &i in of_raw.get(&(l2[j] as i64 - 1)).into_iter().flatten() {
                     out.entry(i).or_default().push(item.clone());
@@ -408,11 +552,35 @@ pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
         }
     }
     for (src, tgt, (l1, l2, ty, he)) in &as_src {
+        let (si, ti) = (nid(src), nid(tgt));
         for j in 0..l1.len() {
             for &i in of_raw.get(&(l1[j] as i64 - 1)).into_iter().flatten() {
-                out.entry(i).or_default().push(json!(["s", src, tgt, l2[j] - 1, ty.get(j).copied().unwrap_or(5), he.get(j).cloned().unwrap_or_default()]));
+                out.entry(i).or_default().push(json!(["s", si, ti, l2[j] - 1, ty.get(j).copied().unwrap_or(5), he.get(j).cloned().unwrap_or_default()]));
             }
         }
     }
-    Ok(json!(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect::<serde_json::Map<_, _>>()))
+    let by = out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect::<serde_json::Map<_, _>>();
+    Ok(json!({ "n": nlist, "by": by }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_commentary_on_a_daf_goes_line_by_line_by_its_opening_words() {
+        let b = crate::bookparse::parse_book("<h1>ביצה</h1>\n<h2>דף ב.</h2>\nבֵּיצָה שֶׁנּוֹלְדָה בְּיוֹם טוֹב\nהַשּׁוֹחֵט חַיָּה וָעוֹף בְּיוֹם טוֹב\nגְּמָ׳ בְּמַאי עָסְקִינַן\n<h2>דף ב:</h2>\nאָמַר רַב נַחְמָן לְעוֹלָם\n", "ביצה");
+        let c = crate::bookparse::parse_book("<h1>רש\"י על ביצה</h1>\n<h2>דף ב.</h2>\n<b><b></b><i></i>ביצה שנולדה</b> - בתרנגולת\nעוד דבור בלי מילים מתאימות\n<b>השוחט חיה</b> - ועוף\nבמאי עסקינן- בגמרא\n<h2>דף ב:</h2>\nאמר רב נחמן. לעולם\n", "רש\"י על ביצה");
+        let r = by_opening_words(&c, &b).expect("found");
+        let mut at: Vec<(String, Vec<usize>)> = r.order.iter().flat_map(|uv| r.by[uv].iter().map(|bl| (bl.key.clone(), bl.idx.clone()))).collect();
+        at.sort();
+        // the line without matching words follows the line before it
+        let keys: Vec<&str> = at.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys.len(), 4);
+        assert_eq!(at[0].1.len() + at[1].1.len() + at[2].1.len() + at[3].1.len(), 5);
+        assert_eq!(opening("<b><b></b><i></i>ולא שרי ליה (מר) עד</b> - כי"), vec!["ולא", "שרי", "ליה", "מר"]);
+        assert_eq!(opening("בדאורייתא- כגון תרומה"), vec!["בדאורייתא"]);
+        assert_eq!(opening("ד\"ה אמר רב. וכו'"), vec!["אמר", "רב"]);
+        assert!(holds(&words("וְאָמַר רַב נַחְמָן"), &words("אמר רב")));
+    }
 }

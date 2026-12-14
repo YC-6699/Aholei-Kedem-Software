@@ -131,6 +131,9 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "fs_stat" => fsx::stat(s(a, "path")?),
         "fs_sig" => fsx::sig(s(a, "path")?)?,
         // Otzaria links: a short summary for the whole library, full links only per book
+        // (the packs' links: only the pairs of a commentary or translation and its book — the window needs no more,
+        // the line links of a book come with otz_lines and the library's matching (lib_links) reads them all here)
+        "otz_summary" if crate::packlinks::is_packs(s(a, "path")?) => crate::packlinks::summary_for_window(s(a, "path")?)?,
         "otz_summary" => crate::otzlinks::summary(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"))?,
         "otz_pairs" => {
             let keys: Vec<(String, String)> = serde_json::from_value(a.get("keys").cloned().unwrap_or_default())?;

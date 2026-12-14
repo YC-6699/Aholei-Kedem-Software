@@ -748,6 +748,69 @@ pub fn link_pairs(path: &str) -> Result<Value> {
     })
 }
 
+/// The line pairs of every link that starts or ends in one of `books`: (from_book, to_book, kind, [(from line, to line)]).
+pub fn lines_touching(path: &str, books: &[i64]) -> Result<Vec<(i64, i64, String, Vec<(i64, i64)>)>> {
+    #[derive(serde::Deserialize)]
+    struct Row(i64, serde::de::IgnoredAny, i64, serde::de::IgnoredAny, #[serde(default)] serde::de::IgnoredAny);
+    with_pack(path, |p| {
+        if books.is_empty() || !has_table(&p.conn, "main", "link_pair")? {
+            return Ok(vec![]);
+        }
+        let ids = books.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",");
+        let mut st = p.conn.prepare(&format!("SELECT p.from_book, p.to_book, k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book IN ({ids}) UNION ALL SELECT p.from_book, p.to_book, k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.to_book IN ({ids}) AND p.from_book NOT IN ({ids})"))?;
+        let mut rows = st.query([])?;
+        let mut out = vec![];
+        let mut dec = zstd::bulk::Decompressor::new()?;
+        while let Some(r) = rows.next()? {
+            let data: Vec<u8> = r.get(3)?;
+            let size = zstd::zstd_safe::get_frame_content_size(&data).ok().flatten().unwrap_or((data.len() * 16) as u64).min(1 << 30) as usize;
+            let raw = dec.decompress(&data, size.max(16))?;
+            let v: Vec<Row> = serde_json::from_slice(&raw)?;
+            out.push((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?, v.into_iter().map(|x| (x.0, x.2)).collect()));
+        }
+        Ok(out)
+    })
+}
+
+/// Every book's links to another pack's books (`links_out`): [(book, [[title, kind, [line, line there, …]], …])].
+pub fn links_out(path: &str) -> Result<Vec<(i64, Value)>> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "book_extra")? {
+            return Ok(vec![]);
+        }
+        let mut st = p.conn.prepare_cached("SELECT book, data FROM book_extra WHERE key = 'links_out'")?;
+        let mut rows = st.query([])?;
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            let data: Vec<u8> = r.get(1)?;
+            out.push((r.get(0)?, unzip_json(&data)?));
+        }
+        Ok(out)
+    })
+}
+
+/// The line pairs (from line, to line) of every link between two books of a pack, from `from` to `to`, by kind.
+pub fn pair_lines(path: &str, from: i64, to: i64) -> Result<Vec<(String, Vec<(i64, i64)>)>> {
+    #[derive(serde::Deserialize)]
+    struct Row(i64, serde::de::IgnoredAny, i64, serde::de::IgnoredAny, #[serde(default)] serde::de::IgnoredAny);
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "link_pair")? {
+            return Ok(vec![]);
+        }
+        let mut st = p.conn.prepare_cached("SELECT k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book = ?1 AND p.to_book = ?2")?;
+        let mut rows = st.query(params![from, to])?;
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            let data: Vec<u8> = r.get(1)?;
+            let size = zstd::zstd_safe::get_frame_content_size(&data).ok().flatten().unwrap_or((data.len() * 16) as u64).min(1 << 30) as usize;
+            let raw = zstd::bulk::decompress(&data, size.max(16))?;
+            let v: Vec<Row> = serde_json::from_slice(&raw)?;
+            out.push((r.get::<_, String>(0)?, v.into_iter().map(|x| (x.0, x.2)).collect()));
+        }
+        Ok(out)
+    })
+}
+
 /// Every link of one book, both ways: `{from: [{book, kind, rows}], to: [{book, kind, rows}]}`;
 /// `from` = links that start in this book (rows as in `Writer::add_links`), `to` = links that point to it.
 pub fn book_links(path: &str, id: i64) -> Result<Value> {
@@ -1173,6 +1236,24 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
                     }
                     v
                 }
+                // links to another pack's books: [[title, kind, [line, line there, …]], …]
+                "links_out" => Value::Array(
+                    v.as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|x| {
+                            let l: Vec<i64> = x[2].as_array().into_iter().flatten().filter_map(|n| n.as_i64()).collect();
+                            let mut m = vec![];
+                            for c in l.chunks(2) {
+                                if let (Some(n), Some(&y)) = (at(&json!(c[0])).and_then(|n| n.as_i64()), c.get(1)) {
+                                    m.push(n);
+                                    m.push(y);
+                                }
+                            }
+                            json!([x[0], x[1], m])
+                        })
+                        .collect(),
+                ),
                 // [line, …], counting letters in the line too (notes, divine names) or not (opening words)
                 "notes" | "dh" | "divine_names" => Value::Array(
                     v.as_array()
@@ -1705,6 +1786,8 @@ fn folder_links(root: &Path, placed: &[(Vec<String>, String, String)], w: &mut W
     }
     let (mut kept, mut outside) = (0usize, 0usize);
     let mut pairs: std::collections::BTreeMap<(i64, i64, String), Vec<Value>> = Default::default();
+    // links to books of another pack (Otzaria's, by the file's title): kept with the book, `links_out`
+    let mut out: std::collections::BTreeMap<i64, std::collections::BTreeMap<(String, String), Vec<i64>>> = Default::default();
     for e in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let name = e.file_name().to_string_lossy().to_string();
         let Some(stem) = name.strip_suffix("_links.json") else { continue };
@@ -1722,11 +1805,17 @@ fn folder_links(root: &Path, placed: &[(Vec<String>, String, String)], w: &mut W
             let (Some(a), Some(b)) = (l.line_index_1.filter(|x| *x >= 1.0), l.line_index_2.filter(|x| *x >= 1.0)) else { continue };
             let p2 = l.path_2.unwrap_or_default();
             let t2 = Path::new(&p2).file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
+            let kind = l.t1.or(l.t2).unwrap_or_else(|| "other".into()).to_lowercase();
             let Some(to) = find(&folder, &t2).and_then(|wk| w.book_id(wk)) else {
-                outside += 1;
+                // (a notes book that is not in the pack was put into its book as footnotes: nothing to link)
+                if !t2.is_empty() && !t2.starts_with("הערות על ") {
+                    let v = out.entry(from).or_default().entry((t2, kind)).or_default();
+                    v.push(a as i64 - 1);
+                    v.push(b as i64 - 1);
+                    outside += 1;
+                }
                 continue;
             };
-            let kind = l.t1.or(l.t2).unwrap_or_else(|| "other".into()).to_lowercase();
             pairs.entry((from, to, kind)).or_default().push(json!([a as i64 - 1, Value::Null, b as i64 - 1, Value::Null, 0]));
             kept += 1;
         }
@@ -1734,7 +1823,11 @@ fn folder_links(root: &Path, placed: &[(Vec<String>, String, String)], w: &mut W
     for ((a, b, k), rows) in pairs {
         w.add_links(a, b, &k, &Value::Array(rows))?;
     }
-    eprintln!("links: {kept} kept, {outside} to books outside this pack");
+    for (from, m) in out {
+        let v: Vec<Value> = m.into_iter().map(|((t, k), l)| json!([t, k, l])).collect();
+        w.add_extra(from, "links_out", &Value::Array(v))?;
+    }
+    eprintln!("links: {kept} kept, {outside} to books outside this pack (kept as links_out)");
     Ok(())
 }
 

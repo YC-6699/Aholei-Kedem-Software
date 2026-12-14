@@ -94,7 +94,19 @@ function makePacks(base) {
   const folderDelta12 = join(base, 'מתיקייה-1-2.okdelta'), folderDelta23 = join(base, 'מתיקייה-2-3.okdelta');
   execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'diff', folderPack, folderPack2, folderDelta12], { cwd: repo, stdio: 'inherit' });
   execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'diff', folderPack2, folderPack3, folderDelta23], { cwd: repo, stdio: 'inherit' });
-  return { openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
+  // a pack with a masechet of the Bavli, for the lesson tool (yk.spec), and a folder of the old separate tool, for its one-time import
+  const bavliPack = join(base, 'בבלי.okpack');
+  build(src('bavli', {
+    'תלמוד בבלי/סדר קדשים/תמיד.txt': '<h1>תמיד</h1>\n<h2>דף כה:</h2>\nמַתְנִי׳ <strong><big>בִּשְׁלֹשָׁה</big></strong> מְקוֹמוֹת הַכֹּהֲנִים שׁוֹמְרִים, אָמַר רַבִּי יְהוּדָה: הוֹלֵךְ לוֹ\n<h2>דף כו.</h2>\nבִּמְסִבָּה הַהוֹלֶכֶת.\nגְּמָ׳ <big><strong>מְנָא</strong></big> הָנֵי מִילֵּי? אָמַר אַבָּיֵי.\n<br><strong><big>הֲדַרַן עֲלָךְ בִּשְׁלֹשָׁה מְקוֹמוֹת</big></strong>\n<h2>דף כח:</h2>\nמַתְנִי׳ <strong><big>רָאָה</big></strong> אֲחִיו שֶׁיָּרַד, וְהֵם רָצִים וּבָאִים.\n',
+  }, [{ title: 'תלמוד בבלי', order: 1 }]), bavliPack, ['--id', 'bavli', '--name', 'בבלי לבדיקה', '--priority', '10']);
+  const ykOld = join(base, 'ירוץ קורא ישן');
+  for (const d of ['notes', 'media', 'models']) mkdirSync(join(ykOld, 'user', d), { recursive: true });
+  writeFileSync(join(ykOld, 'user', 'notes', '36.json'), JSON.stringify({ n1: { html: 'ביאור שיובא מהתוכנה הישנה', images: [{ type: 'image', path: 'user/media/pic.png', name: 'pic.png' }] } }));
+  writeFileSync(join(ykOld, 'user', 'media', 'pic.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  writeFileSync(join(ykOld, 'user', 'models', 'model.html'), '<!doctype html><title>model</title><p>מודל לבדיקה</p>');
+  writeFileSync(join(ykOld, 'user', 'settings.json'), JSON.stringify({ size: 76, width: 1850, hideMnum: true, opinionsOff: { 'אורך': ['רמב"ם'] } }));
+  writeFileSync(join(ykOld, 'user', 'state.json'), JSON.stringify({ last: '36', pos: { '36': { i: 2, frac: 0, daf: 'כו.' } } }));
+  return { bavliPack, ykOld, openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
 }
 
 /** a small PDF with a line of real text on each page (the standard Helvetica font, so its text layer can be read);

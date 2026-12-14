@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ירוץ קורא</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ================= home ================= -->
+<main id="home" class="ui">
+  <div class="side" id="sideRight"></div>
+  <div id="homeCenter">
+    <div id="homeTitle"><b>ירוץ קורא</b><span>שיעור יומי בגמרא</span></div>
+    <div id="homeNote"></div>
+    <div id="continue"></div>
+    <div id="homeTools">
+      <button class="tb" id="homeSearch" data-i="search">חיפוש בש"ס</button>
+      <button class="tb" id="homeConvert" data-i="ruler">מידות ושיעורים</button>
+      <button class="tb" id="homeSettings" data-i="settings">הגדרות</button>
+      <button class="tb" id="homeFull" data-i="full" title="מסך מלא (F)">מסך מלא</button>
+    </div>
+  </div>
+  <div class="side" id="sideLeft"></div>
+</main>
+
+<!-- ================= reader ================= -->
+<nav id="nav">
+  <button class="tb" id="navClose" data-i="x" title="סגירת סרגל הניווט"></button>
+  <h1 id="navTitle"></h1>
+  <ul id="navList"></ul>
+</nav>
+
+<!-- 3D model: shown in the left panel (in place of an explanation). The pages are the tool's models folder -->
+<aside id="modelWin">
+  <div id="modelDrag" title="גרירה לשינוי הרוחב"></div>
+  <div id="modelHead">
+    <span id="modelTitle">מודל תלת־ממדי</span><select id="modelPick" title="בחירת מודל"></select>
+    <button class="tb small" id="modelReload" data-i="reload" title="טעינה מחדש (אם הקובץ עודכן)"></button>
+    <button class="tb small" id="modelMax" data-i="maxi" title="הגדלה למסך מלא"></button>
+    <button class="tb" id="modelClose" data-i="x" title="סגירה (Esc)"></button>
+  </div>
+  <div id="modelBody">
+    <iframe id="modelFrame" title="מודל תלת־ממדי"></iframe>
+    <div id="modelMissing">קובץ המודל לא נמצא</div>
+  </div>
+</aside>
+<aside id="notes">
+  <div id="notesDrag" title="גרירה לשינוי הרוחב"></div>
+  <div id="notesHead">
+    <span id="notesWord"></span>
+    <button class="tb small" id="noteSmaller" title="הקטנת הביאור">א−</button>
+    <button class="tb small" id="noteBigger" title="הגדלת הביאור">א+</button>
+    <button class="tb small" id="noteDelBtn" data-i="trash" title="מחיקת הביאור"></button>
+    <button class="tb" id="notesClose" data-i="x" title="סגירה (Esc)"></button>
+  </div>
+  <div id="notesBody">
+    <div id="noteText" data-empty="כתוב כאן את הביאור…"></div>
+    <div class="imgs" id="noteImgs"></div>
+    <div id="noteEditTools">
+      <button class="tb small" id="addImgBtn" data-i="image" data-isize="18">הוספת תמונה / סרטון</button>
+      <span>אפשר גם להדביק תמונה (Ctrl+V) או לגרור תמונה לכאן</span>
+      <span id="progress"></span>
+    </div>
+  </div>
+</aside>
+
+<div id="bar">
+  <button class="tb" id="homeBtn" data-i="home" title="לרשימת המסכתות (Home)"></button>
+  <button class="tb" id="navBtn" data-i="menu" title="סרגל ניווט (N)"></button>
+  <span id="where"></span>
+  <span class="sep"></span>
+  <button class="tb" id="minus" title="הקטנה (−)">א−</button>
+  <input type="range" id="range" min="14" max="200" step="1">
+  <button class="tb" id="plus" title="הגדלה (+)">א+</button>
+  <span id="sizeLabel"></span>
+  <span class="sep"></span>
+  <button class="tb" id="narrow" data-i="narrow" title="צמצום רוחב השורה"></button>
+  <button class="tb" id="wide" data-i="wide" title="הרחבת רוחב השורה"></button>
+  <span class="sep"></span>
+  <button class="tb" id="searchBtn" data-i="search" title="חיפוש (Ctrl+F)"></button>
+  <button class="tb" id="convertBtn" data-i="ruler" title="מידות ושיעורים"></button>
+  <button class="tb" id="modelBtn" data-i="cube" title="מודל תלת־ממדי"></button>
+  <button class="tb" id="editBtn" data-i="edit" title="מצב עריכה – תיקון הטקסט, הביאורים והתרגומים (E)"></button>
+  <button class="tb small" id="saveBtn" data-i="save" data-isize="18" title="שמירה (Ctrl+S)">שמירה</button>
+  <button class="tb" id="wake" data-i="sun" title="מסך דולק תמיד (W)"></button>
+  <button class="tb" id="dark" data-i="moon" title="מצב כהה"></button>
+  <button class="tb" id="settingsBtn" data-i="settings" title="הגדרות"></button>
+  <button class="tb" id="full" data-i="full" title="מסך מלא (F)"></button>
+</div>
+<div id="niqqud"></div>
+<div id="addNote"><button id="addNoteBtn">+ ביאור</button><button id="addTransBtn">+ תרגום</button></div>
+
+<div id="text"></div>
+
+<!-- ================= search ================= -->
+<div class="overlay" id="searchOv">
+  <div class="dialog">
+    <header><h3>חיפוש</h3><button class="tb" data-close data-i="x"></button></header>
+    <div class="body">
+      <div id="searchBox">
+        <input id="searchInput" type="text" placeholder="הקלד מילים לחיפוש – בלי ניקוד" autocomplete="off">
+        <select id="searchScope">
+          <option value="all">בכל הש"ס</option>
+          <option value="cur">במסכת הנוכחית</option>
+        </select>
+        <button class="tb" id="searchGo" data-i="search">חיפוש</button>
+      </div>
+      <div id="searchInfo"></div>
+      <ul id="searchResults"></ul>
+    </div>
+  </div>
+</div>
+
+<!-- ================= translation editor ================= -->
+<div class="overlay" id="transOv">
+  <div class="dialog wider">
+    <header><h3>תרגום טור מול טור</h3>
+      <span id="trInfo" class="muted"></span>
+      <button class="tb small" id="trAuto" data-i="wand" data-isize="16">קישור אוטומטי לפי סופי משפטים</button>
+      <button class="tb small" id="trClear" data-i="x" data-isize="16">ניקוי הקישורים</button>
+    </header>
+    <div class="body">
+      <div class="trhelp">לקישור: לחץ על מילה במקור (ימין) ואחר כך על המילה המקבילה בתרגום (שמאל). כל קישור פותח שורה חדשה בשני הטורים. לחיצה על מילה מקושרת מבטלת את הקישור.</div>
+      <div class="tredit">
+        <div class="col"><div class="lbl2">המקור</div><div id="trSrc" class="toks src"></div></div>
+        <div class="col"><div class="lbl2">התרגום</div><textarea id="trText" placeholder="כתוב או הדבק כאן את התרגום"></textarea><div id="trWords" class="toks"></div></div>
+      </div>
+      <div class="lbl2">תצוגה מקדימה</div>
+      <div id="trPreview"></div>
+    </div>
+    <footer><button class="tb" id="trSave" data-i="check">שמירה</button><button class="tb" id="trCancel">ביטול</button></footer>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="lightbox"><img alt="" draggable="false">
+  <div id="lbTools"><button class="tb" id="lbClose" data-i="x" title="סגירת התמונה (Esc)"></button><button class="tb small" id="lbFit" data-i="fit" data-isize="18" title="ביטול ההגדלה (או לחיצה כפולה)" style="display:none">התאמה למסך</button></div>
+  <button class="lbnav" id="lbPrev" title="התמונה הקודמת (חץ ימינה)"></button>
+  <button class="lbnav" id="lbNext" title="התמונה הבאה (חץ שמאלה)"></button>
+  <div id="lbCount"></div>
+  <div id="lbHint">גלגלת – הגדלה והקטנה · גרירה – הזזה · לחיצה כפולה – חזרה לגודל המסך</div>
+</div>
+
+<script src="icons.js"></script>
+<script src="host.js"></script>
+<script src="textfilter.js"></script>
+<script src="translate.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

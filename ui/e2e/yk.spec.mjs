@@ -1,0 +1,153 @@
+// The lesson tool "ירוץ קורא" (reader/src/71-yk.js, ui/public/yk, the engine's yk.rs): a tool of כלים shown in a tab,
+// its text made from the library's Bavli, the user's files kept by the engine, its settings in the program's settings.
+import { test, expect } from '@playwright/test';
+
+const lib = JSON.parse(process.env.OK_E2E);
+const READER = '/index.html?desk=1';
+
+test.describe.configure({ mode: 'serial' });
+
+async function openWithBavli(page) {
+  const answers = [lib.bavliPack];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
+  await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(1);
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+}
+// the tool's own data and the pack go when the test ends: the tests share one engine
+async function cleanUp(page) {
+  await page.evaluate(async () => {
+    for (const rel of ['user/notes/36.json', 'user/text/36.html', 'user/trans/36.json', 'user/state.json']) await DESK.call('yk_remove', { rel }).catch(() => {});
+    for (const m of (await DESK.call('yk_index', {})).models || []) await DESK.call('yk_remove_model', { name: m });
+    for (const h of PACKS.list) await DESK.call('pack_remove', { path: h.path });
+    localStorage.clear();
+  });
+}
+const ykFrame = page => page.frames().find(f => /\/yk\/index\.html/.test(f.url()));
+
+test('the tool opens from כלים in a tab of its own, with the masechtot of the library', async ({ page }) => {
+  await openWithBavli(page);
+  await page.locator('#tbTools').click();
+  await page.locator('#toolsPop [data-t="yk"]').click();
+  const fr = page.frameLocator('#ykFrame');
+  // only the masechet the library has can be opened
+  await expect(fr.locator('#home .mcard')).toHaveCount(37);
+  await expect(fr.locator('#home .mcard:not([disabled])')).toHaveText(['תמיד']);
+  expect(await page.evaluate(() => S.tabs[S.tabIdx].title)).toBe('ירוץ קורא');
+  await fr.locator('#home .mcard[data-id="36"]').click();
+  // the engine made the tool's form from the pack's text: a chapter heading named by its הדרן, labels, daf marks
+  await expect(fr.locator('#text h2.perek')).toHaveCount(2);
+  await expect(fr.locator('#text h2.perek').first()).toContainText('פרק א');
+  await expect(fr.locator('#text .lbl').first()).toHaveText('מתניתין');
+  expect(await fr.locator('#text .daf').evaluateAll(l => l.map(d => d.dataset.daf))).toEqual(['כה:', 'כו.', 'כח:']);
+  await expect.poll(() => page.evaluate(() => S.tabs[S.tabIdx].title)).toContain('ירוץ קורא – תמיד');
+  // the letters are one of the program's own fonts, never a font that is not shipped
+  const font = await fr.locator('#text').evaluate(e => getComputedStyle(e).fontFamily);
+  expect(font).toContain('Frank Ruehl CLM');
+  // another tab hides the tool without closing it; opening it again returns to the same tab and place
+  await page.evaluate(() => openInNewTab({}));
+  await expect(page.locator('#ykFrame')).toBeHidden();
+  await page.evaluate(() => TOOLS.list.find(t => t.id === 'yk').open());
+  await expect(page.locator('#ykFrame')).toBeVisible();
+  expect(await page.evaluate(() => S.tabs.filter(t => t.params && t.params.yk).length)).toBe(1);
+  await expect(fr.locator('#text h2.perek')).toHaveCount(2);
+  if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/yk-reading.png' });
+  // closing its tab removes the frame
+  await page.evaluate(() => { const i = S.tabs.findIndex(t => t.params && t.params.yk); document.querySelector(`#tabs [data-close="${i}"]`).click(); });
+  await expect(page.locator('#ykFrame')).toHaveCount(0);
+  await cleanUp(page);
+});
+
+test('the search is the engine\'s, the measures tool opens over the page; a setting changed in the settings reaches the open tool', async ({ page }) => {
+  await openWithBavli(page);
+  await page.evaluate(() => { S.yk = { openMode: 'home' }; save(); TOOLS.list.find(t => t.id === 'yk').open(); });
+  const fr = page.frameLocator('#ykFrame');
+  await fr.locator('#home .mcard[data-id="36"]').click();
+  await expect(fr.locator('#text h2.perek')).toHaveCount(2);
+  const F = ykFrame(page);
+  // search without niqqud and punctuation
+  await F.evaluate(() => openSearch());
+  await fr.locator('#searchInput').fill('מנא הני, מילי');
+  await fr.locator('#searchGo').click();
+  await expect(fr.locator('#searchResults li')).toHaveCount(1);
+  await expect(fr.locator('#searchResults li .ref')).toHaveText('תמיד כו.');
+  await expect(fr.locator('#searchResults li mark')).toHaveText('מנא הני מילי');
+  await fr.locator('#searchResults li').click();
+  await expect(fr.locator('#searchOv')).not.toHaveClass(/show/);
+  // the measures are a tool of their own (כלים), opened from the lesson tool's bar over it:
+  // between Chazal's units one answer, to today's units an answer for each opinion left on in its settings
+  await F.evaluate(() => document.getElementById('convertBtn').click());
+  const mw = page.locator('#measWin');
+  await expect(mw.locator('.mop')).toHaveCount(6);
+  await expect(mw.locator('.mop').nth(1)).toContainText('8');
+  await page.evaluate(() => { S.measOff = { 'אורך': ['רמב"ם', 'חתם סופר'] }; save(); measDraw(); });
+  await expect(mw.locator('.mop')).toHaveCount(4);
+  await mw.locator('.mto [data-to="אמות"]').click();
+  await expect(mw.locator('.mbig')).toContainText('0.1667');
+  if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/measures.png' });
+  await page.keyboard.press('Escape');
+  await expect(mw).toHaveCount(0);
+  expect(await page.evaluate(() => TOOLS.list.some(t => t.id === 'measures') && !!TOOLS.list.find(t => t.id === 'measures').settings)).toBe(true);
+  // the settings of the tool are a page of the program's settings
+  await F.evaluate(() => document.getElementById('settingsBtn').click());
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  expect(await page.evaluate(() => SETW.cur + '/' + SETW.path.join('/'))).toBe('tools/tool-yk');
+  await page.locator('.setrow', { hasText: 'הסתרת הניקוד' }).locator('.setsw').click();
+  await expect.poll(() => F.evaluate(() => document.querySelector('#text p').textContent)).not.toMatch(/[ְ-ּ]/);
+  // רִבִּי: the engine gives the text again with the other niqqud
+  await page.locator('.setrow', { hasText: 'הסתרת הניקוד' }).locator('.setsw').click();
+  await page.locator('.setrow', { hasText: 'רִבִּי במקום' }).locator('.setsw').click();
+  await expect.poll(() => F.evaluate(() => document.querySelector('#text').textContent.includes('רִבִּי'))).toBe(true);
+  if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/yk-settings.png' });
+  await page.keyboard.press('Escape');
+  await cleanUp(page);
+});
+
+test('an explanation is kept by the engine; the old tool\'s folder is imported once and left as it was', async ({ page }) => {
+  await openWithBavli(page);
+  await page.evaluate(() => { S.yk = { openMode: 'home' }; save(); TOOLS.list.find(t => t.id === 'yk').open(); });
+  const fr = page.frameLocator('#ykFrame');
+  await fr.locator('#home .mcard[data-id="36"]').click();
+  await expect(fr.locator('#text h2.perek')).toHaveCount(2);
+  const F = ykFrame(page);
+  // edit mode: a word becomes an explanation, and leaving edit mode saves the text and the notes
+  await F.evaluate(() => document.getElementById('editBtn').click());
+  await F.evaluate(() => {
+    const p = [...document.querySelectorAll('#text > p')].find(x => x.textContent.includes('מְקוֹמוֹת'));
+    const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n;
+    while ((n = w.nextNode())) { const i = n.data.indexOf('מְקוֹמוֹת'); if (i >= 0) { const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + 'מְקוֹמוֹת'.length); getSelection().removeAllRanges(); getSelection().addRange(r); break; } }
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await fr.locator('#addNoteBtn').click();
+  await fr.locator('#noteText').fill('ביאור לבדיקה');
+  await F.evaluate(() => document.getElementById('editBtn').click());
+  await expect.poll(async () => await page.evaluate(() => DESK.call('yk_read', { rel: 'user/notes/36.json' }))).toContain('ביאור לבדיקה');
+  expect(await page.evaluate(() => DESK.call('yk_read', { rel: 'user/text/36.html' }))).toContain('class="note"');
+  expect((await page.evaluate(() => DESK.call('yk_index', {}))).edited).toEqual(['36']);
+  // the one-time import, from the tool's settings page: existing files stay, the rest is copied, the old settings come along
+  await page.evaluate(() => openSettings(['tools', 'tool-yk']));
+  const answers = [lib.ykOld];
+  page.removeAllListeners('dialog');
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.locator('.setrow', { hasText: 'ייבוא חד־פעמי' }).locator('.setbtn').click();
+  await expect.poll(() => page.evaluate(() => S.ykImported), { timeout: 20000 }).toBe(true);
+  expect(await page.evaluate(() => [S.yk.size, S.yk.hideMnum, S.yk.ribi, S.measOff['אורך'][0]])).toEqual([76, true, true, 'רמב"ם']);
+  await expect(page.locator('.setrow', { hasText: 'ייבוא חד־פעמי' })).toHaveCount(0);
+  const ix = await page.evaluate(() => DESK.call('yk_index', {}));
+  expect(ix.models).toEqual(['model.html']);
+  expect(await page.evaluate(() => DESK.call('yk_list', { rel: 'user/media' }))).toEqual(['pic.png']);
+  // the explanation written here was not replaced by the old folder's file
+  expect(await page.evaluate(() => DESK.call('yk_read', { rel: 'user/notes/36.json' }))).toContain('ביאור לבדיקה');
+  // the model's button appears in the open tool, and the picture is served from the tool's folder
+  await page.keyboard.press('Escape');
+  await expect.poll(() => F.evaluate(() => document.body.classList.contains('no-model'))).toBe(false);
+  const url = await F.evaluate(() => Host.url('user/media/pic.png'));
+  expect((await page.request.get(url)).status()).toBe(200);
+  await page.evaluate(async () => { await DESK.call('yk_remove_media', { rel: 'user/media/pic.png' }); });
+  await cleanUp(page);
+});

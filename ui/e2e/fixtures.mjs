@@ -74,7 +74,42 @@ function makePacks(base) {
   const okindex = join(base, 'dl-1.okindex');
   const ix = JSON.parse(execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'index', dl1, join(base, 'dl-1-index'), '--okindex', okindex], { cwd: repo }).toString().trim().split('\n').pop());
   const indexInfo = { name: 'dl.okindex', url: served(okindex), size: ix.okindex.size, sha256: ix.okindex.sha256, corpus_version: ix.corpus_version };
-  return { openPack, privatePack, orderedPack, nestedPack, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
+  // a private library built from a folder of the user's own files (packtool build-folder): a PDF kept whole inside, and a text book
+  const folder = join(base, 'pack-src', 'folder');
+  mkdirSync(join(folder, 'סרוקים'), { recursive: true });
+  writeFileSync(join(folder, 'סרוקים', 'ספר מודפס.pdf'), textPdf(['Zebrafinch on the first page', 'Kingfisher on the second page']));
+  writeFileSync(join(folder, 'הערות.txt'), '<h1>הערות</h1>\n<h2>פרק א</h2>\nהערה שכתבתי, ובו המילה תותית\n');
+  const map = join(base, 'folder-map.tsv');
+  writeFileSync(map, '# file\ttitle\tcategory\torder\nסרוקים/ספר מודפס.pdf\tספר מודפס\tספרים שלי/סרוקים\t1\nהערות.txt\t\tספרים שלי\t2\n');
+  const folderPack = join(base, 'מתיקייה.okpack');
+  const buildFolder = (out, v) => execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'build-folder', folder, map, out, '--id', 'mine', '--name', 'הספרים שלי', '--version', v, '--cache', join(base, 'folder-cache')], { cwd: repo, stdio: 'inherit' });
+  buildFolder(folderPack, '1');
+  // its next versions, sent by hand as update files: v2 changes the text book (the PDF stays), v3 adds a book
+  const folderPack2 = join(base, 'מתיקייה-2.okpack'), folderPack3 = join(base, 'מתיקייה-3.okpack');
+  writeFileSync(join(folder, 'הערות.txt'), '<h1>הערות</h1>\n<h2>פרק א</h2>\nהערה שתוקנה, ובו המילה פטלית\n');
+  buildFolder(folderPack2, '2');
+  writeFileSync(join(folder, 'עוד.txt'), '<h1>עוד</h1>\nספר שנוסף\n');
+  writeFileSync(map, readFileSync(map, 'utf8') + 'עוד.txt\t\tספרים שלי\t3\n');
+  buildFolder(folderPack3, '3');
+  const folderDelta12 = join(base, 'מתיקייה-1-2.okdelta'), folderDelta23 = join(base, 'מתיקייה-2-3.okdelta');
+  execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'diff', folderPack, folderPack2, folderDelta12], { cwd: repo, stdio: 'inherit' });
+  execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'diff', folderPack2, folderPack3, folderDelta23], { cwd: repo, stdio: 'inherit' });
+  return { openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
+}
+
+/** a small PDF with a line of real text on each page (the standard Helvetica font, so its text layer can be read) */
+export function textPdf(pages) {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
+  pages.forEach((t, i) => {
+    const s = `BT /F1 20 Tf 40 300 Td (${t}) Tj ET`;
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    objs.push(`<< /Length ${s.length} >>\nstream\n${s}\nendstream`);
+  });
+  let pdf = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return pdf;
 }
 
 /** the update file of the library offered for download: its version, and the file of that version */

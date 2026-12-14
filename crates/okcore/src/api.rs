@@ -169,6 +169,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "read_text_file" => crate::backup::read_file(s(a, "path")?)?,
         "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
         "pack_export" => crate::packget::export_start(&e.data_dir, a)?,
+        "pack_update_file" => crate::packget::update_file_start(a)?,
         "pack_index_download" => crate::packget::start_index(&e.data_dir, a)?,
         "pack_remove" => crate::packget::remove(&e.data_dir, a)?,
         "pack_is_ours" => json!(crate::packget::is_ours(&e.data_dir, std::path::Path::new(s(a, "path")?))),

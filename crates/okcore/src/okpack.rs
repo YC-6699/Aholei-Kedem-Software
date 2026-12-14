@@ -190,9 +190,17 @@ pub struct Writer {
     works: HashMap<String, i64>,
     kinds: HashMap<String, i64>,
     cat_desc: HashMap<Vec<String>, String>,
+    /// VACUUM at the end (compacts the file; a pack written once from scratch has little to gain, and a big one of
+    /// whole PDFs, many GB, would need as much free space again and a long time for it)
+    vacuum: bool,
 }
 
 impl Writer {
+    /// No VACUUM at the end (see `vacuum`).
+    pub fn no_vacuum(&mut self) {
+        self.vacuum = false;
+    }
+
     /// A writer that compresses with a dictionary given in advance (an update compresses with the dictionary
     /// of the pack it updates, so the books it does not change are copied as they are).
     pub fn with_dict(path: &Path, meta: PackMeta, dict: Vec<u8>) -> Result<Self> {
@@ -212,7 +220,7 @@ impl Writer {
         conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 8192;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch("BEGIN")?;
-        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new(), cat_desc: HashMap::new() })
+        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new(), cat_desc: HashMap::new(), vacuum: true })
     }
 
     /// The place of a category among its siblings (categories without one come after, by name).
@@ -424,7 +432,9 @@ impl Writer {
         let bh: String = books_hash_of(&self.conn, "main")?;
         self.conn.execute("INSERT OR REPLACE INTO pack (key, value) VALUES ('books_hash', ?1)", params![bh])?;
         self.conn.execute_batch("COMMIT; ANALYZE;")?;
-        self.conn.execute_batch("VACUUM")?;
+        if self.vacuum {
+            self.conn.execute_batch("VACUUM")?;
+        }
         Ok(())
     }
 }
@@ -1315,7 +1325,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 pub fn version_info(path: &Path) -> Result<Value> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "has_credits": m.get("credits").map_or(false, |c| !c.trim().is_empty()) }))
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").map_or(false, |c| !c.trim().is_empty()) }))
 }
 
 /// The pack's credits (meta `credits`, Markdown), for the About page; empty when it has none.
@@ -1935,6 +1945,117 @@ mod tests {
         let tanakh = cat["cats"].as_array().unwrap().iter().find(|c| c["path"] == json!(["תנך"])).unwrap();
         assert_eq!(tanakh["ord"], 1);
         assert_eq!(cat["books"][0]["path"], json!(["תנך", "תורה"]));
+    }
+
+    /// bytes that look random (no two parts alike), `n` of them
+    fn noise(n: usize, seed: u64) -> Vec<u8> {
+        let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (0..n).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 24) as u8 }).collect()
+    }
+
+    #[test]
+    fn a_books_own_file_is_kept_in_parts_and_read_back_by_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.okpack");
+        let pdf = noise(FILE_PART * 2 + 12345, 7);
+        let src = dir.path().join("a.pdf");
+        std::fs::write(&src, &pdf).unwrap();
+        let mut w = Writer::create(&path, PackMeta { id: "f".into(), name: "f".into(), ..Default::default() }).unwrap();
+        w.add(book("a", "א", &["ספרים"], "<h1>א</h1>\n<h2>עמוד א</h2>\nטקסט")).unwrap();
+        w.add(book("b", "ב", &["ספרים"], "<h1>ב</h1>\nבלי קובץ")).unwrap();
+        w.flush().unwrap();
+        let id = w.book_id("a").unwrap();
+        w.add_file(id, "application/pdf", &src).unwrap();
+        w.finish().unwrap();
+        let p = path.to_string_lossy().to_string();
+        let info = open(&p).unwrap();
+        let a = info["books"].as_array().unwrap().iter().find(|b| b["work"] == "a").unwrap();
+        assert_eq!(a["file"], json!({ "mime": "application/pdf", "size": pdf.len() }));
+        assert!(info["books"].as_array().unwrap().iter().find(|b| b["work"] == "b").unwrap().get("file").is_none());
+        let n = pdf.len() as u64;
+        let fp = FILE_PART as u64;
+        for (s, e) in [(0, Some(1)), (0, None), (fp - 3, Some(fp + 3)), (fp, Some(fp)), (fp * 2, Some(n)), (n - 5, Some(n + 100)), (10, Some(fp * 2 + 1))] {
+            let want = &pdf[s as usize..e.unwrap_or(n).min(n) as usize];
+            assert_eq!(file_range(&p, id, s, e).unwrap(), want, "{s}..{e:?}");
+        }
+        // as read_bytes asks for it (a Windows path has a colon too)
+        let v = format!("{FILE_PREFIX}{id}:{p}");
+        assert_eq!(read_virtual(&v, 5, Some(9)).unwrap().unwrap(), &pdf[5..9]);
+        assert_eq!(crate::fsx::read_range(&v, 0, Some(4)).unwrap(), &pdf[0..4]);
+        assert_eq!(virtual_size(&v), Some(n));
+        assert!(read_virtual("C:\\x.okpack", 0, None).is_none());
+        assert!(file_range(&p, w_id_of(&p, "b"), 0, None).is_err());
+        assert_eq!(verify(&p).unwrap(), (2, vec![]));
+        // a changed file is part of the version
+        let path2 = dir.path().join("f2.okpack");
+        let mut pdf2 = pdf.clone();
+        pdf2[FILE_PART + 1] ^= 1;
+        std::fs::write(&src, &pdf2).unwrap();
+        let mut w = Writer::create(&path2, PackMeta { id: "f".into(), name: "f".into(), ..Default::default() }).unwrap();
+        w.add(book("a", "א", &["ספרים"], "<h1>א</h1>\n<h2>עמוד א</h2>\nטקסט")).unwrap();
+        w.add(book("b", "ב", &["ספרים"], "<h1>ב</h1>\nבלי קובץ")).unwrap();
+        w.flush().unwrap();
+        let id2 = w.book_id("a").unwrap();
+        w.add_file(id2, "application/pdf", &src).unwrap();
+        w.finish().unwrap();
+        assert_ne!(version_info(&path).unwrap()["books_hash"], version_info(&path2).unwrap()["books_hash"]);
+    }
+
+    fn w_id_of(p: &str, work: &str) -> i64 {
+        open(p).unwrap()["books"].as_array().unwrap().iter().find(|b| b["work"] == work).unwrap()["id"].as_i64().unwrap()
+    }
+
+    #[test]
+    fn an_update_carries_only_the_files_that_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = noise(FILE_PART * 3 + 99, 1);
+        let small_v1 = noise(5000, 2);
+        let small_v2 = noise(6000, 3);
+        let mk = |file: &str, version: &str, small: &[u8], extra_text: &str| {
+            let path = dir.path().join(file);
+            let (fb, fs) = (dir.path().join(format!("{file}-big.pdf")), dir.path().join(format!("{file}-small.pdf")));
+            std::fs::write(&fb, &big).unwrap();
+            std::fs::write(&fs, small).unwrap();
+            let mut w = Writer::create(&path, PackMeta { id: "p".into(), name: "p".into(), version: version.into(), ..Default::default() }).unwrap();
+            w.add(book("big", "גדול", &["ספרים"], "<h1>גדול</h1>\n<h2>עמוד א</h2>\nא")).unwrap();
+            w.add(book("small", "קטן", &["ספרים"], &format!("<h1>קטן</h1>\n<h2>עמוד א</h2>\n{extra_text}"))).unwrap();
+            w.add(book("plain", "רגיל", &["ספרים"], "<h1>רגיל</h1>\nטקסט")).unwrap();
+            w.flush().unwrap();
+            let (ib, is) = (w.book_id("big").unwrap(), w.book_id("small").unwrap());
+            w.add_file(ib, "application/pdf", &fb).unwrap();
+            w.add_file(is, "application/pdf", &fs).unwrap();
+            w.finish().unwrap();
+            path
+        };
+        let v1 = mk("v1.okpack", "1", &small_v1, "ישן");
+        // the small book's file changes, its text does not: the book is "kept", its file still comes
+        let v2 = mk("v2.okpack", "2", &small_v2, "ישן");
+        let delta = dir.path().join("d.okdelta");
+        assert_eq!(diff(&v1, &v2, &delta).unwrap(), (0, 3));
+        // the big file, which did not change, is not in the update
+        assert!(std::fs::metadata(&delta).unwrap().len() < (FILE_PART as u64) / 2, "{}", std::fs::metadata(&delta).unwrap().len());
+        let out = dir.path().join("built.okpack");
+        apply_delta(&v1, &delta, &out).unwrap();
+        let o = out.to_string_lossy().to_string();
+        assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        assert_eq!(file_range(&o, w_id_of(&o, "big"), 0, None).unwrap(), big);
+        assert_eq!(file_range(&o, w_id_of(&o, "small"), 0, None).unwrap(), small_v2);
+        assert_eq!(verify(&o).unwrap(), (3, vec![]));
+        // a pack without files updated to one with files, and back
+        let plain = dir.path().join("plain.okpack");
+        let mut w = Writer::create(&plain, PackMeta { id: "p".into(), name: "p".into(), version: "0".into(), ..Default::default() }).unwrap();
+        w.add(book("plain", "רגיל", &["ספרים"], "<h1>רגיל</h1>\nטקסט")).unwrap();
+        w.finish().unwrap();
+        let d0 = dir.path().join("d0.okdelta");
+        diff(&plain, &v2, &d0).unwrap();
+        let out0 = dir.path().join("built0.okpack");
+        apply_delta(&plain, &d0, &out0).unwrap();
+        assert_eq!(verify(&out0.to_string_lossy()).unwrap(), (3, vec![]));
+        let d1 = dir.path().join("d1.okdelta");
+        diff(&v2, &plain, &d1).unwrap();
+        let out1 = dir.path().join("built1.okpack");
+        apply_delta(&v2, &d1, &out1).unwrap();
+        assert_eq!(version_info(&out1).unwrap()["books_hash"], version_info(&plain).unwrap()["books_hash"]);
     }
 
     #[test]

@@ -208,6 +208,23 @@ if (DESK) {
     await fxSave(); await pksInfo(h);
     return { h, v };
   }
+  // ---- an update file the user received by hand (a library that is never online: only what changed is sent).
+  // The engine finds the installed library it was made for, builds the new version beside it and puts it in place.
+  async function pksUpdateFromFile(src){
+    const b = $('#pkAddFile'); if (b) { b.disabled = true; b.textContent = 'מעדכן…'; }
+    try {
+      const r = await DESK.call('pack_update_file', { src, packs: PACKS.list.map(h => h.path) });
+      if (r.already) { toast(`הספרייה ${r.name} כבר מעודכנת לגרסה הזו`, 5000); return; }
+      const J = await pksWatch('update:' + r.out, r.job, 0, null, 'העדכון');
+      const h = PACKS.list.find(x => x.path === r.out);
+      if (J.deferred) { if (h) pksNote(h, { pending: r.version }); toast(`העדכון של ${r.name} מוכן, ויושלם בהפעלה הבאה של התוכנה`, 7000); return; }
+      if (h) { PKS.info.delete(h.path); await pksInfo(h); pksNote(h, null); }
+      toast(`הספרייה ${r.name} עודכנה`, 5000);
+      if (LIB.ready) await pksReload();
+    } catch(e) { toast('העדכון לא הוחל: ' + (e.message || e), 10000); }
+  }
+  PKS.updateFromFile = pksUpdateFromFile; // the tests use it
+
   // packs added by an earlier version were used where the user kept them: they are imported now, once
   async function pksAdopt(){
     const moved = [];
@@ -299,7 +316,7 @@ if (DESK) {
      ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon" title="${esc(PKS.indexErr)}">אין כרגע חיבור לרשימת הספריות</div>` : ''}
      <div class="lblabel">הוספה</div>
      <div class="lbtiles">
-       <button class="lbtile" id="pkAddFile" title="קובץ ‎.okpack‎ שקיבלתם. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה</span></button>
+       <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.okpack)‎ שקיבלתם, או קובץ עדכון ‎(.okdelta)‎ לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה</span></button>
        <button class="lbtile" id="fxAdd" title="Word, PDF וטקסט מהמחשב. התוכנה רק קוראת, ולא משנה שום קובץ.">${ICON('folder')}<span>תיקייה מהמחשב</span></button>
        <button class="lbtile ${key ? 'on' : ''}" id="pkKeyBtn" title="מפתח שקיבלתם פותח ספריות פרטיות להורדה">${ICON('key')}<span>מפתח ספרייה</span></button>
      </div>
@@ -330,7 +347,8 @@ if (DESK) {
       fxRedraw();
     });
     $('#pkAddFile').onclick = async () => {
-      const p = await DESK.pick(false, 'ייבוא קובץ ספרייה', ['okpack']); if (!p) return;
+      const p = await DESK.pick(false, 'ייבוא קובץ ספרייה או קובץ עדכון', ['okpack', 'okdelta']); if (!p) return;
+      if (/\.okdelta$/i.test(p)) { await pksUpdateFromFile(p); fxRedraw(); return; }
       if (PACKS.list.some(h => h.path === p)) { toast('הקובץ כבר בספרייה'); return; }
       const b = $('#pkAddFile'); b.disabled = true; b.textContent = 'מעתיק…';
       PKS.jobs.set('import', { done: 0, total: 0 }); tickOf('import')({ done: 0, total: 0 });

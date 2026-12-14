@@ -39,5 +39,6 @@ pub mod store;
 pub mod synopsis;
 pub mod measures;
 pub mod yk;
+pub mod ykbackup;
 
 pub use engine::Engine;

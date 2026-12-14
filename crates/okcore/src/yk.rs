@@ -113,6 +113,11 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
         "yk_search" => search(data_dir, a, ribi)?,
         "yk_import" => import_start(data_dir, a)?,
         "yk_import_status" => import_status(),
+        // the tool's files in the program's backups, and a whole copy of them in a folder (ykbackup.rs)
+        "yk_backup" => crate::ykbackup::snapshot(data_dir, a.get("inline").and_then(|v| v.as_bool()).unwrap_or(false))?,
+        "yk_restore" => crate::ykbackup::restore(data_dir, a)?,
+        "yk_export" => crate::ykbackup::export_start(data_dir, a)?,
+        "yk_export_status" => crate::ykbackup::export_status(),
         _ => bail!("פקודה לא מוכרת: {cmd}"),
     })
 }
@@ -429,7 +434,7 @@ pub fn convert(text: &str, ribi: bool) -> String {
 
 /// The file a name of the tool's tree stands for. Only `user/…` is the user's; nothing outside
 /// `<data>/yk` can be named.
-fn user_path(data_dir: &Path, rel: &str) -> Result<PathBuf> {
+pub(crate) fn user_path(data_dir: &Path, rel: &str) -> Result<PathBuf> {
     let rel = rel.replace('\\', "/");
     if !(rel == "user" || rel.starts_with("user/")) {
         bail!("שם קובץ לא תקין");
@@ -636,7 +641,7 @@ fn kept_segments() -> &'static Mutex<Kept> {
     K.get_or_init(|| Mutex::new(HashMap::new()))
 }
 /// After the user's text of a masechet was written, its kept search text is made again.
-fn forget_segments(rel: &str) {
+pub(crate) fn forget_segments(rel: &str) {
     if let Some(id) = rel.strip_prefix("user/text/").and_then(|r| r.strip_suffix(".html")) {
         kept_segments().lock().remove(id);
     }

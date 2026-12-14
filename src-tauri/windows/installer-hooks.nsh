@@ -58,6 +58,10 @@
     CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
   ${EndIf}
+  ; a new icon: Windows keeps the old picture of a shortcut pinned to the taskbar in its icon cache,
+  ; so it is told that icons changed and asked to read them again
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)

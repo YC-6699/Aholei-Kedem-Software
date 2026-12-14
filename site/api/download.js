@@ -37,7 +37,7 @@ async function count(req) {
   if (!db || !ua || BOTS.test(ua) || req.method === 'HEAD') return;
   const day = new Date().toISOString().slice(0, 10);
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
-  const who = createHash('sha256').update(`${process.env.STATS_SALT || ''}|${day}|${ip}|${ua}`).digest('hex').slice(0, 20);
+  const who = createHash('sha256').update(`${process.env.STATS_SALT || db.token}|${day}|${ip}|${ua}`).digest('hex').slice(0, 20);
   const country = req.headers['x-vercel-ip-country'] || '??';
   const host = String(req.headers['host'] || '').toLowerCase();
   const src = String(req.query?.src || '').slice(0, 20) || '-';

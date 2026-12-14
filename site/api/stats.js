@@ -1,5 +1,6 @@
 // /api/stats?key=…: the daily counts of /download, for the nightly job that keeps
-// them in git (stats.yml). The key is the project's STATS_KEY.
+// them in git (stats.yml). Only totals, nothing about any one visitor; if the
+// project sets STATS_KEY, the key is required.
 import { timingSafeEqual } from 'node:crypto';
 
 function same(a, b) {
@@ -12,7 +13,7 @@ const pairs = (arr) => { const o = {}; for (let i = 0; i + 1 < (arr || []).lengt
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const key = process.env.STATS_KEY;
-  if (!key || !same(req.query?.key || '', key)) { res.status(403).json({ error: 'forbidden' }); return; }
+  if (key && !same(req.query?.key || '', key)) { res.status(403).json({ error: 'forbidden' }); return; }
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) { res.status(503).json({ error: 'no storage connected' }); return; }

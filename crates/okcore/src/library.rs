@@ -172,7 +172,12 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         }
         let f = &fs[i];
         let pre = if !f.coll.is_empty() && !name_n[i].starts_with(&norm(f.coll)) { format!("{} ", f.coll) } else { String::new() };
-        let k2 = norm(&format!("{pre}{}", f.name));
+        // a book of the Tanakh in another edition, named so: "בראשית (כתאב אלתאג')" is a version of בראשית
+        let name = match f.name.trim_end().strip_suffix(')').and_then(|s| s.rfind(" (").map(|k| s[..k].trim_end().to_string())) {
+            Some(n) if tanakh_n().contains(&norm(&n)) || ["עובדיה", "תהילים"].contains(&n.as_str()) => n,
+            _ => f.name.clone(),
+        };
+        let k2 = norm(&format!("{pre}{name}"));
         fs[i].k2 = Some(k2.clone());
         match gi.get(&k2) {
             Some(&g) => groups[g].1.push(i),
@@ -501,6 +506,19 @@ mod tests {
         assert_eq!(r["files"][1][5], 0);
         assert_eq!(r["files"][1][6], "comm");
         assert_eq!(r["files"][2][6], "version");
+    }
+    #[test]
+    fn a_tanakh_book_in_another_edition_is_its_version() {
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית" },
+            { "id": 1, "path": "ספרייה/מקרא/כתאב אלתאג'/תורה/בראשית (כתאב אלתאג').txt", "title": "בראשית (כתאב אלתאג')" },
+            { "id": 2, "path": "ספרייה/שו\"ת/שו\"ת הרשב\"א (חלק א).txt", "title": "שו\"ת הרשב\"א (חלק א)" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!(r["files"][1][5], 0);
+        assert_eq!(r["files"][1][6], "version");
+        assert_eq!(r["files"][1][7], "כתאב אלתאג'");
+        assert!(r["files"][2][6].is_null());
     }
     #[test]
     fn a_renamed_base_is_found_by_its_old_name() {

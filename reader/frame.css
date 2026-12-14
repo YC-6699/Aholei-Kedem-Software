@@ -371,7 +371,7 @@ body.side-closing-float #side{display:flex;position:absolute;top:0;bottom:0;righ
 .libclr{position:absolute;left:5px;top:50%;transform:translateY(-50%);width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
 .libclr:hover{background:var(--hov);color:var(--ink)}
 .libclr .ic{width:13px;height:13px;stroke-width:2;pointer-events:none}
-#libReset .ic{width:15px;height:15px}
+#libReset .ic{width:18px;height:18px}
 #sidePin.on{color:var(--accent)}
 
 /* the path's lists by tens */

@@ -49,6 +49,8 @@ struct Pair {
     pack: usize,
     /// (from_book, to_book, turned round: the commentary is to_book)
     parts: Vec<(i64, i64, bool)>,
+    /// links to another pack's book: (from_book, the title its source gave the other book)
+    out: Vec<(i64, String)>,
 }
 
 struct Index {
@@ -100,9 +102,25 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         titles.len() as u32 - 1
     };
     let mut all: Vec<Pair> = vec![];
+    // a title as a book of a pack is called now, also by its source's old title (okorder's aliases): (pack, title)
+    let mut called: HashMap<String, (usize, u32)> = HashMap::new();
+    let mut outs: Vec<(usize, i64, u32, Value)> = vec![];
     for (pi, path) in paths.iter().enumerate() {
         let Ok(cat) = crate::okpack::open(path) else { continue };
         let ids: HashMap<i64, u32> = cat["books"].as_array().into_iter().flatten().filter_map(|b| Some((b["id"].as_i64()?, intern(b["title"].as_str()?)))).collect();
+        for b in cat["books"].as_array().into_iter().flatten() {
+            let (Some(id), Some(tt)) = (b["id"].as_i64(), b["title"].as_str()) else { continue };
+            let ti = ids[&id];
+            called.entry(crate::hebnum::norm(tt)).or_insert((pi, ti));
+            for a in b["aliases"].as_array().into_iter().flatten().filter_map(|a| a.as_str()) {
+                called.entry(crate::hebnum::norm(a)).or_insert((pi, ti));
+            }
+        }
+        for (from, v) in crate::okpack::links_out(path).unwrap_or_default() {
+            if let Some(&src) = ids.get(&from) {
+                outs.push((pi, from, src, v));
+            }
+        }
         let rels: HashSet<(i64, i64)> = crate::okpack::relations(path)?
             .as_array()
             .into_iter()
@@ -129,7 +147,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
                 continue;
             }
             let i = *here.entry((src, tgt)).or_insert_with(|| {
-                all.push(Pair { src, tgt, n: 0, comm: 0, targ: 0, pack: pi, parts: vec![] });
+                all.push(Pair { src, tgt, n: 0, comm: 0, targ: 0, pack: pi, parts: vec![], out: vec![] });
                 all.len() - 1
             });
             let p = &mut all[i];
@@ -141,6 +159,33 @@ fn index(dir: &str) -> Result<Arc<Index>> {
             }
             if !p.parts.contains(&(from, to, turn)) {
                 p.parts.push((from, to, turn));
+            }
+        }
+    }
+    // links to another pack's books, by the title they bear there now
+    let mut here: HashMap<(usize, u32, u32), usize> = HashMap::new();
+    for (pi, from, src, v) in outs {
+        for x in v.as_array().into_iter().flatten() {
+            let (Some(name), Some(kind)) = (x[0].as_str(), x[1].as_str()) else { continue };
+            let Some(&(tp, tgt)) = called.get(&crate::hebnum::norm(name)) else { continue };
+            if tp == pi || tgt == src {
+                continue;
+            }
+            let n = (x[2].as_array().map(|a| a.len()).unwrap_or(0) / 2) as i64;
+            let c = class(kind);
+            let i = *here.entry((pi, src, tgt)).or_insert_with(|| {
+                all.push(Pair { src, tgt, n: 0, comm: 0, targ: 0, pack: pi, parts: vec![], out: vec![] });
+                all.len() - 1
+            });
+            let p = &mut all[i];
+            p.n += n;
+            if c == 0 {
+                p.comm += n;
+            } else if c == 1 {
+                p.targ += n;
+            }
+            if !p.out.iter().any(|(f, t)| *f == from && t == name) {
+                p.out.push((from, name.to_string()));
             }
         }
     }
@@ -202,7 +247,26 @@ fn lists(ix: &Index, p: &Pair) -> Result<PairLists> {
             }
         }
     }
+    out_lists(path, p, &mut l1, &mut l2, &mut ty, &mut he)?;
     Ok((l1, l2, ty, he))
+}
+
+/// A pair's links to another pack's book, kept with the commentary (`links_out`), added to its lists.
+fn out_lists(path: &str, p: &Pair, l1: &mut Vec<i32>, l2: &mut Vec<i32>, ty: &mut Vec<u8>, he: &mut Vec<String>) -> Result<()> {
+    for (from, name) in &p.out {
+        let v = crate::okpack::book_extra(path, *from, "links_out")?;
+        for x in v.as_array().into_iter().flatten().filter(|x| x[0].as_str() == Some(name.as_str())) {
+            let c = class(x[1].as_str().unwrap_or(""));
+            let l: Vec<i64> = x[2].as_array().into_iter().flatten().filter_map(|n| n.as_i64()).collect();
+            for w in l.chunks(2).filter(|w| w.len() == 2) {
+                l1.push(w[0] as i32 + 1);
+                l2.push(w[1] as i32 + 1);
+                ty.push(c);
+                he.push(String::new());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// As `otzlinks::summary`: one row per pair of books, [src, tgt, links, commentary-like, targum, daf].
@@ -291,6 +355,7 @@ pub fn pairs_touching(dir: &str, book_names: &[&str]) -> Result<(Vec<(String, St
                 }
             }
         }
+        let _ = out_lists(&ix.paths[p.pack], p, &mut l1, &mut l2, &mut ty, &mut he);
         (l1, l2, ty, he)
     };
     let named = |i: usize| (ix.t(ix.pairs[i].src).to_string(), ix.t(ix.pairs[i].tgt).to_string(), lists_of(&ix.pairs[i]));
@@ -326,5 +391,21 @@ mod tests {
         // the same answers through otzlinks, as the window asks
         let p = crate::otzlinks::pairs(&d, dir.path(), &[("פירוש".into(), "ספר".into())]).unwrap();
         assert_eq!(p[0]["l1"], json!([2, 3]));
+
+        // a second pack whose book links to the first pack's book (kept with it as links_out)
+        let books2 = dir.path().join("ספרים2");
+        let g = books2.join("מפרשים");
+        std::fs::create_dir_all(&g).unwrap();
+        std::fs::write(g.join("ביאור.txt"), "<h1>ביאור</h1>\nלפסוק ב\n").unwrap();
+        std::fs::write(g.join("ביאור_links.json"), r#"[{"line_index_1":2,"line_index_2":4,"path_2":"ספר.txt","Conection Type":"commentary"},{"line_index_1":2,"line_index_2":1,"path_2":"הערות על ביאור.txt","Conection Type":"footnotes"}]"#).unwrap();
+        let out2 = dir.path().join("e.okpack");
+        crate::okpack::build_from_otzaria(&crate::okpack::OtzariaSource { books: books2, metadata: None, work_prefix: "e".into(), source: "t".into(), license: "t".into() }, &out2, crate::okpack::PackMeta { id: "e".into(), ..Default::default() }).unwrap();
+        let d2 = format!("{d}\n{}", out2.to_string_lossy());
+        let (l1, l2, _, _) = pair_for(&d2, &["ביאור"], &["ספר"]).unwrap().unwrap();
+        assert_eq!((l1, l2), (vec![2], vec![4]));
+        let (as_tgt, _) = pairs_touching(&d2, &["ספר"]).unwrap();
+        assert_eq!(as_tgt.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), vec!["פירוש", "ביאור"]);
+        let lo = crate::okpack::links_out(&out2.to_string_lossy()).unwrap();
+        assert_eq!(lo[0].1, json!([["ספר", "commentary", [1, 3]]]));
     }
 }

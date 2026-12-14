@@ -290,23 +290,7 @@ Object.assign(ICONS, {
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M16 11v4"/>',
   abc: '<path d="M4 19 8 5l4 14M5.5 14h5M14 12h3.5a2.5 2.5 0 0 1 0 5H14V7h3a2.5 2.5 0 0 1 0 5"/>',
 });
-function toolsMenu(){
-  const old = $('#toolsPop'); if (old) { old.remove(); return; }
-  const btn = $('#tbTools'), r = btn.getBoundingClientRect();
-  const items = [
-    ['nb', 'notebook', 'מחברת', 'קטעים שאספתם מהספרים, עם המקורות', () => openNotebook()],
-    ['links', 'link', 'קישורים בין ספרים', 'מפרשים, תרגומים ומהדורות של כל ספר', () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks())],
-    ['dups', 'dups', 'ספרים כפולים', 'אותו ספר ביותר ממקום אחד', () => go({ dups: 1 })],
-    ['gloss', 'abc', 'המילון האישי', 'מילים ופירושים שהוספתם', () => openGlossary()],
-    ['calc', 'calc', 'חישובים', 'המרת שנים, גימטריה, ערבית־יהודית', () => openTools()],
-  ];
-  const p = document.createElement('div'); p.id = 'toolsPop'; p.className = 'deskpop toolspop';
-  p.innerHTML = items.map(([k, ic, t, d]) => `<button class="tlrow" data-t="${k}">${ICON(ic)}<span><b>${t}</b><small>${d}</small></span></button>`).join('');
-  document.body.appendChild(p);
-  p.style.top = (r.bottom + 6) + 'px'; p.style.left = Math.max(6, r.left) + 'px';
-  $$('[data-t]', p).forEach((b, i) => b.onclick = () => { p.remove(); items[i][4](); });
-}
-$('#tbTools').onclick = toolsMenu;
+let toolsMenu; // set in 70-tools.js (one list of the tools, TOOLS, for this menu and the settings section כלים)
 document.addEventListener('mousedown', e => { const p = $('#toolsPop'); if (p && !e.target.closest('#toolsPop,#tbTools')) p.remove(); });
 document.addEventListener('keydown', e => { const p = $('#toolsPop'); if (e.key === 'Escape' && p) p.remove(); }, true);
 

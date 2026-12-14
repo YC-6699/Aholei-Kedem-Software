@@ -258,7 +258,9 @@ function setTrail(secs){
   for (let k = 0; k < SETW.path.length; k++) {
     const id = SETW.path[k], cur = trail[trail.length - 1].node;
     let pg = null;
-    for (const g of setGroups(cur)) { pg = g.rows.find(r => r.kind === 'page' && r.id === id); if (pg) break; }
+    // a sub-page may also be a derived setting of a row (its sub)
+    const find = rows => { for (const r of rows) { if (r.kind === 'page' && r.id === id) return r; if (r.sub) { const x = find(r.sub() || []); if (x) return x; } } return null; };
+    for (const g of setGroups(cur)) { pg = find(g.rows); if (pg) break; }
     if (!pg) { SETW.path = SETW.path.slice(0, k); break; }
     trail.push({ name: pg.t, node: pg, path: SETW.path.slice(0, k + 1) });
   }
@@ -387,12 +389,12 @@ function openSettings(sec){
   if (Array.isArray(sec)) setShow(sec[0], sec.slice(1)); else { if (sec) SETW.path = []; setShow(sec || SETW.cur); }
 }
 function setClose(){ document.body.classList.remove('set-open'); }
-// Esc closes the settings (a window opened above them closes first)
+// Esc closes the settings from anywhere in them, however deep (the owner's wish: never a step back); a window
+// opened above them closes first
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !document.body.classList.contains('set-open')) return;
   if ($('#panel').classList.contains('open') || (typeof K5 !== 'undefined' && K5.pops.length)) return;
   e.stopPropagation();
-  if (SETW.path.length && !SETW.q && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) { SETW.anim = 'slide-back'; setShow(null, SETW.path.slice(0, -1)); return; }
   setClose();
 }, true);
 

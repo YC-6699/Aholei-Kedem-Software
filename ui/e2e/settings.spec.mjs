@@ -38,12 +38,13 @@ test('sub-pages: a row goes into its own page, with a path back; the search find
   await page.locator('#okSet .setpage', { hasText: 'תלמוד בבלי' }).click();
   await expect(page.locator('#okSet .setbody h2')).toContainText('תלמוד בבלי');
   await expect(page.locator('#okSet .setcrumb button[data-crumb]')).toHaveCount(2);
-  // back one step, and Esc goes back one more before it closes
+  // the arrow goes back one step; Esc closes the settings from anywhere, however deep (the owner's wish)
   await page.locator('#okSet .setback').click();
   await expect(page.locator('#okSet .setbody h2')).toContainText('מבנה המקור');
   await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  await page.evaluate(() => openSettings('copy'));
   await expect(page.locator('#okSet .setbody h2')).toHaveText('העתקה');
-  await expect(page.locator('body')).toHaveClass(/set-open/);
   // the search reaches the rows of the sub-pages, and its heading leads there
   await page.locator('#okSet .setq input').fill('בין דף לעמוד');
   await expect(page.locator('#okSet .setrow')).toContainText(['בין דף לעמוד']);
@@ -190,7 +191,7 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   });
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
-  expect(r.secs).toEqual(['הגדרות מערכת', 'תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'קיצורי מקשים']);
+  expect(r.secs).toEqual(['הגדרות מערכת', 'תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'כלים', 'חיפוש בקבצים', 'קיצורי מקשים']);
   // the system section holds the theme, the backups, the updates, the help and About
   await page.evaluate(() => openSettings('about'));
   await expect(page.locator('#okSet .setbody h2')).toHaveText('הגדרות מערכת');
@@ -348,4 +349,31 @@ test('a new version found by the automatic check downloads and waits for the pro
   // a skipped version: nothing at all
   await page.evaluate(() => { document.querySelector('#updBar').remove(); S.updClose = true; S.updSkip = '9.9.9'; __calls.length = 0; updBanner({ version: '9.9.9', current: '1.0.0' }); });
   expect(await page.evaluate(() => [__calls.length, !!document.querySelector('#updBar')])).toEqual([0, false]);
+});
+
+test('כלים: every tool has a switch in the settings (off = not in the menu) and, inside it, the way to its own settings', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => { S.toolsOff = []; save(); });
+  await page.locator('#tbTools').click();
+  expect(await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t))).toEqual(['nb', 'links', 'dups', 'gloss', 'calc']);
+  // the menu's last row opens the list in the settings
+  await page.locator('#tlSet').click();
+  await expect(page.locator('.setbody h2')).toHaveText('כלים');
+  const row = t => page.locator('.setgrp', { has: page.locator('.setrow', { hasText: t }) }).first();
+  // turned off: gone from the menu, and its settings fold away
+  await page.locator('.setrow', { hasText: 'ספרים כפולים' }).locator('.setsw').click();
+  expect(await page.evaluate(() => S.toolsOff)).toEqual(['dups']);
+  // a tool another part of the program registers, with its own settings: a sub-page here
+  await page.evaluate(() => TOOLS.add({ id: 'test', icon: 'tools', name: 'כלי ניסיון', about: 'לבדיקה', open: () => { window.__opened = 1; }, settings: () => [{ kind: 'toggle', k: 'testToolSw', t: 'מתג ניסיון', d: '' }] }));
+  await expect(page.locator('.setrow .sett b', { hasText: /^כלי ניסיון$/ })).toHaveCount(1);
+  await row('כלי ניסיון').locator('.setsub .setpage').click();
+  await expect(page.locator('.setbody')).toContainText('מתג ניסיון');
+  await page.evaluate(() => setClose());
+  await page.locator('#tbTools').click();
+  const ids = await page.locator('#toolsPop [data-t]').evaluateAll(n => n.map(x => x.dataset.t));
+  expect(ids).not.toContain('dups');
+  expect(ids).toContain('test');
+  await page.locator('#toolsPop [data-t=test]').click();
+  expect(await page.evaluate(() => window.__opened)).toBe(1);
+  await page.evaluate(() => { S.toolsOff = []; save(); });
 });

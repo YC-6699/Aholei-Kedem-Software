@@ -148,16 +148,17 @@ test('the line under the library filter: no count of linked books, and a מאג�
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => /ספרים/.test(document.querySelector('#libstat').textContent));
   await expect(page.locator('#libstat')).not.toContainText('מקושרים');
-  // the choice itself is kept by the settings (LIBPOOLS); here a stand-in with two מאגרים
-  await page.evaluate(() => { const st = { a: true, b: true }; window.LIBPOOLS = { list: () => [{ id: 'a', name: 'אוצריא', on: st.a }, { id: 'b', name: 'השלמה', on: st.b }], set: (id, on) => { st[id] = on; } }; updateLibStat(); });
+  // the choice itself is kept by the settings (LIBPOOLS): the books in the computer, and a מאגר of the user's own
+  await page.evaluate(() => { S.libSets = [{ id: 'x', name: 'מאגר אישי', items: [LIB.files.find(f => f.supported).path] }]; save(); updateLibStat(); });
   await page.locator('#libPools').click();
   await expect(page.locator('#poolPop .poolit[data-pool]')).toHaveCount(2);
-  await page.locator('#poolPop [data-pool="b"]').click();
-  await expect(page.locator('#poolPop [data-pool="b"]')).toHaveAttribute('aria-checked', 'false');
+  await page.locator('#poolPop [data-pool="set:x"]').click();
+  await expect(page.locator('#poolPop [data-pool="set:x"]')).toHaveAttribute('aria-checked', 'false');
+  expect(await page.evaluate(() => S.libShow.off)).toEqual(['set:x']);
   await expect(page.locator('#libPools')).toContainText('(1/2)');
   // the last one shown cannot be unticked
-  await page.locator('#poolPop [data-pool="a"]').click();
-  await expect(page.locator('#poolPop [data-pool="a"]')).toHaveAttribute('aria-checked', 'true');
+  await page.locator('#poolPop [data-pool="own"]').click();
+  await expect(page.locator('#poolPop [data-pool="own"]')).toHaveAttribute('aria-checked', 'true');
 });
 
 test('Ctrl+F opens the search in the book; a PDF without a text layer says it cannot be searched', async ({ page }) => {

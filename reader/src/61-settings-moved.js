@@ -382,7 +382,7 @@ function filesSection(){
       const books = lib.groups[0];
       // מקומות הספרייה: the screen itself, inside the settings (on the first start it is the welcome screen)
       const pi = books.rows.findIndex(r => r.t === 'מקומות הספרייה');
-      const places = page('places', 'מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם, מפתח ספרייה והתיקיות שלך', () => [
+      const places = page('places', 'מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', () => [
         { name: '', rows: [{ kind: 'html', t: '', d: '', wideRow: true, html: () => '<div id="fxHost" class="fxhost"><span class="setmuted">טוען…</span></div>', wire: () => { fxSetup(); } }] },
       ], { val: () => { const n = (typeof PACKS !== 'undefined' ? PACKS.list.length : 0) + (typeof FX !== 'undefined' ? FX.dirs.length : 0); return n ? n + ' מקומות' : ''; }, kw: 'ספרייה הורדה חבילה תיקייה מפתח אוצריא' });
       if (pi >= 0) books.rows[pi] = places; else books.rows.unshift(places);
@@ -464,8 +464,6 @@ function fxHostEl(){
   fxSetup = function(){
     if (typeof LIB !== 'undefined' && LIB.ready && !(document.getElementById('fxHost') && document.body.classList.contains('set-open'))) { setOpenAt(['lib', 'places']); return Promise.resolve(); }
     const r = fx0.apply(this, arguments);
-    // inside the settings the library is open already: the button takes in what was changed here
-    Promise.resolve(r).then(() => { const g = document.querySelector('#fxHost #fxGo'); if (g) g.textContent = 'עדכון הספרייה לפי השינויים'; });
     return r;
   };
 }

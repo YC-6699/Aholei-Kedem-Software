@@ -1,18 +1,19 @@
-// The program's icon (taskbar, Start menu, installer, window): the logo itself, without the word,
-// in white and gold on a blue-green tile, so it stands out in the taskbar as boldly as the icons beside it.
-//   branding/logo-mark.png        – the logo without the word, in its own colours (made from
-//                                   ui/public/brand/eshkolot.webp: the word removed, the frame shortened,
-//                                   the book narrowed while the dome and the clusters keep their proportions)
-//   branding/logo-mark-light.png  – the same with the blue-green parts in cream, for dark backgrounds (the tile)
-// This script draws the tile with the browser of the tests and writes src-tauri/icons/*.png and icon.ico
-// (an .ico of PNG images). Run it after changing either file:   node scripts/make-icons.mjs
+// The program's icon (taskbar, Start menu, installer, window): the logo itself, without the word and
+// without any tile (the owner's choice), as large as the square allows.
+//   branding/logo-mark.png       – the logo without the word, in its own colours (made from
+//                                  ui/public/brand/eshkolot.webp: the word removed, the frame shortened,
+//                                  the book narrowed while the dome and the clusters keep their proportions)
+//   branding/logo-mark-icon.png  – the same with its pages filled white, as the logo stands on paper,
+//                                  so it reads clearly on any taskbar, light or dark (the icon's source)
+// This script draws it with the browser of the tests and writes src-tauri/icons/*.png and icon.ico
+// (an .ico of PNG images). Run it after changing the file:   node scripts/make-icons.mjs
 // (needs ui's node_modules: cd ui && npm ci)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = await import(join(root, 'ui/node_modules/playwright/index.mjs'));
-const mark = 'data:image/png;base64,' + readFileSync(join(root, 'branding/logo-mark-light.png')).toString('base64');
+const mark = 'data:image/png;base64,' + readFileSync(join(root, 'branding/logo-mark-icon.png')).toString('base64');
 const browser = await chromium.launch();
 const page = await browser.newPage();
 await page.setContent('<html><body></body></html>');
@@ -24,12 +25,10 @@ async function png(size){
     // drawn at 4x, then halved twice: smooth edges at every size
     const S = n * 4, c = document.createElement('canvas'); c.width = c.height = S;
     const g = c.getContext('2d');
-    const grad = g.createLinearGradient(0, 0, 0, S); grad.addColorStop(0, '#00708f'); grad.addColorStop(1, '#004d64');
-    g.fillStyle = grad; g.beginPath(); g.roundRect(0, 0, S, S, S * 0.22); g.fill();
-    const m = window.MARK, k = S * 0.88 / Math.max(m.width, m.height);
+    const m = window.MARK, k = S * 0.98 / Math.max(m.width, m.height);
     const w = m.width * k, h = m.height * k;
     g.imageSmoothingQuality = 'high';
-    g.drawImage(m, (S - w) / 2, (S - h) / 2 + S * 0.01, w, h);
+    g.drawImage(m, (S - w) / 2, (S - h) / 2, w, h);
     let cur = c;
     for (let s = S / 2; s >= n; s /= 2) {
       const d = document.createElement('canvas'); d.width = d.height = s;

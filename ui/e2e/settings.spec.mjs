@@ -297,15 +297,17 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await expect(page.locator('#okSet #fxHost #fxAdd')).toBeVisible();
   await expect(page.locator('#view #welcome')).toHaveCount(0);
   await shut();
-  // ספרי יסוד: the choice down to a verse is a setting; the panel has only a button to it
+  // ספרי יסוד: the choice down to a verse is a button in the panel itself, for each base text apart (the owner's wish)
+  await page.evaluate(() => { S.chzSub = {}; save(); });
   await page.locator('#tbBase').click();
-  await expect(page.locator('#bspV')).toHaveCount(0);
-  await page.locator('#bspSet').click();
-  expect(await at()).toEqual([true, 'lib', 'base']);
-  await page.locator('#okSet .setsw[aria-label="בחירה גם לפי פסוק, משנה או סעיף"]').click();
-  expect(await page.evaluate(() => S.chzVerse)).toBe(true);
-  await page.locator('#okSet .setsw[aria-label="בחירה גם לפי פסוק, משנה או סעיף"]').click();
-  await shut();
+  await page.locator('#bsp [data-corp="tanakh"]').click();
+  await page.locator('#bspSubT').click();
+  await expect(page.locator('#bspSubT')).toHaveClass(/on/);
+  expect(await page.evaluate(() => [S.chzSub.tanakh, !!S.chzSub['משנה'], baseSubOn('tanakh'), baseSubOn('משנה')])).toEqual([true, false, true, false]);
+  await page.locator('#bspSubT').click();
+  expect(await page.evaluate(() => S.chzSub.tanakh)).toBe(false);
+  expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'chzVerse' || x.row.k === 'chzRambam')))).toBe(false);
+  await page.keyboard.press('Escape');
   // the keyboard shortcuts (the key ?)
   await page.evaluate(() => openHelp());
   expect(await at()).toEqual([true, 'keys', '']);

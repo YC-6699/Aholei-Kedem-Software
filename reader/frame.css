@@ -160,6 +160,11 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .bspseg button + button{border-inline-start:1px solid var(--line)}
 .bspseg button.on{background:var(--on);font-weight:600}
 .bspchk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);cursor:pointer}
+.bspsubt{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--paper);color:var(--muted);border-radius:8px;padding:4px 10px;font:13px var(--ui);cursor:pointer}
+.bspsubt .ic{width:14px;height:14px;opacity:0}
+.bspsubt:hover{border-color:var(--muted);color:var(--ink)}
+.bspsubt.on{background:var(--brandSoft,var(--on));border-color:var(--brand,var(--accent));color:var(--brand,var(--accent));font-weight:600}
+.bspsubt.on .ic{opacity:1}
 .bspopen{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:4px 12px;font:13px var(--ui);cursor:pointer}
 .bspopen:hover{border-color:var(--muted)}
 .bspgrid{min-height:120px}

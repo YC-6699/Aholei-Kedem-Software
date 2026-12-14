@@ -385,17 +385,10 @@ function filesSection(){
         { name: '', rows: [{ kind: 'html', t: '', d: '', wideRow: true, html: () => '<div id="fxHost" class="fxhost"><span class="setmuted">טוען…</span></div>', wire: () => { fxSetup(); } }] },
       ], { val: () => { const n = (typeof PACKS !== 'undefined' ? PACKS.list.length : 0) + (typeof FX !== 'undefined' ? FX.dirs.length : 0); return n ? n + ' מקומות' : ''; }, kw: 'ספרייה הורדה חבילה תיקייה מפתח אוצריא' });
       if (pi >= 0) books.rows[pi] = places; else books.rows.unshift(places);
-      // the base texts' page moves to the order of the library, with the choice down to a verse
+      // the base texts' page moves to the order of the library
       const bi = books.rows.findIndex(r => r.kind === 'page' && r.id === 'base');
       const base = bi >= 0 ? books.rows.splice(bi, 1)[0] : null;
-      if (base) {
-        const g0 = base.groups;
-        base.groups = () => (typeof g0 === 'function' ? g0() : g0).concat([{ name: 'בחירת מקום', rows: [
-          sw('chzVerse', 'בחירה גם לפי פסוק, משנה או סעיף', 'אחרי בחירת הפרק מוצג גם מספר הפסוק (או המשנה, הסעיף, ההלכה), ולא רק הפרק'),
-          sw('chzRambam', 'במשנה תורה: בחירה גם לפי הלכה', 'אחרי בחירת הפרק מוצג גם מספר ההלכה'),
-        ] }]);
-        base.kw = (base.kw || '') + ' פסוק הלכה סעיף בחירה';
-      }
+      // (the choice down to a verse is a button of its own in the panel itself, for each base text: the owner's wish)
       const order = { name: 'סידור הספרייה', rows: [
         page('cats', 'מאגרים', 'אילו מאגרים מוצגים, סדר המאגרים והקטגוריות שבתוכם, ומאגרים אישיים', () => [
           { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג ברשימת הספרייה, אבל עדיין אפשר לחפש בו. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה.', rows: [

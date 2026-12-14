@@ -3,13 +3,15 @@
    ובראשה לשוניות: מקרא, משנה, בבלי, ירושלמי, תוספתא, משנה תורה, טור, שלחן ערוך.
    הפרקים / הדפים / הסימנים בשיטת העשיריות: בכל שורה עשרה (בדפים עשרים, עמוד א וב),
    כך שכל מספר במקום קבוע.  במשנה תורה, בטור ובשלחן ערוך גם ההלכה / הסעיף.
-   הסדר וההסתרה בהגדרות (ספרייה ← ספרי יסוד).
+   הסדר וההסתרה בהגדרות (ספרייה ← ספרי יסוד); הבחירה גם לפי פסוק / הלכה: כפתור בחלונית, לכל ספר יסוד בנפרד.
    ===================================================================== */
 const BASE_ALL = [['tanakh', 'מקרא'], ['משנה', 'משנה'], ['בבלי', 'תלמוד בבלי'], ['ירושלמי', 'תלמוד ירושלמי'], ['תוספתא', 'תוספתא'], ['rambam', 'משנה תורה'], ['tur', 'טור'], ['sa', 'שלחן ערוך']];
 const BASE_DEEP = new Set(['tur', 'sa']); // always down to the seif
 const BASE_NOSUB = new Set(['בבלי', 'ירושלמי']); // the Talmud: by daf / chapter only
-if (S.chzRambam == null) S.chzRambam = false;
-const baseSubOn = c => BASE_DEEP.has(c) || (c === 'rambam' ? S.chzRambam : !BASE_NOSUB.has(c) && S.chzVerse);
+// the choice down to a verse (a mishna, a halacha): a button in the panel, for each base text on its own,
+// turned on and off whenever wanted (the owner's wish); it starts as the two old settings were
+if (!S.chzSub || typeof S.chzSub !== 'object') S.chzSub = { tanakh: !!S.chzVerse, 'משנה': !!S.chzVerse, 'תוספתא': !!S.chzVerse, rambam: !!S.chzRambam };
+const baseSubOn = c => BASE_DEEP.has(c) || (!BASE_NOSUB.has(c) && !!S.chzSub[c]);
 const BASE_PARTS = ['אורח חיים', 'יורה דעה', 'אבן העזר', 'חושן משפט'];
 const RAMBAM_BOOKS = ['ספר המדע', 'ספר אהבה', 'ספר זמנים', 'ספר נשים', 'ספר קדושה', 'ספר הפלאה', 'ספר זרעים', 'ספר עבודה', 'ספר הקרבנות', 'ספר טהרה', 'ספר נזיקין', 'ספר קנין', 'ספר משפטים', 'ספר שופטים'];
 if (!Array.isArray(S.baseOrder)) S.baseOrder = BASE_ALL.map(x => x[0]);
@@ -117,15 +119,15 @@ async function baseDraw(){
     <div class="bsprow bspbooks">${books.filter(x => x.grp === BSP.grp).map(x => `<button data-bk="${x.f.id}" class="${x === BSP.book ? 'on' : ''}">${esc(x.nm)}</button>`).join('')}</div>
     <div class="bsphead"><b>${esc(BSP.book.nm)}</b><span class="grow"></span>
       ${isTorah ? `<span class="bspseg"><button data-par="0" class="${BSP.par ? '' : 'on'}">פרקים</button><button data-par="1" class="${BSP.par ? 'on' : ''}">פרשיות</button></span>` : ''}
-      ${deep || BASE_NOSUB.has(BSP.corp) ? '' : `<button class="bspset" id="bspSet" title="בחירה גם לפי ${subWord}: בהגדרות ← ספרייה ← ספרי יסוד" aria-label="הגדרות ספרי יסוד">${ICON('settings')}</button>`}
+      ${deep || BASE_NOSUB.has(BSP.corp) ? '' : `<button class="bspsubt ${S.chzSub[BSP.corp] ? 'on' : ''}" id="bspSubT" aria-pressed="${!!S.chzSub[BSP.corp]}" title="אחרי בחירת הפרק מוצג גם מספר ה${subWord}. לחיצה נוספת מבטלת">${ICON('check')}גם לפי ${subWord}</button>`}
       <button class="bspopen" id="bspOpen">פתיחת הספר</button></div>
     <div id="bspU" class="bspgrid"><div class="bspload">טוען…</div></div>
     <div id="bspSub"></div>`;
   $$('#bspBody [data-grp]').forEach(x => x.onclick = () => { BSP.grp = x.dataset.grp; BSP.book = books.find(y => y.grp === BSP.grp); BSP.unit = null; baseDraw(); });
   $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => y.f.id === +x.dataset.bk); BSP.unit = null; BSP.par = false; baseDraw(); });
   $$('#bspBody [data-par]').forEach(x => x.onclick = () => { BSP.par = x.dataset.par === '1'; baseDraw(); });
-  // the choice down to a verse is a setting (הגדרות ← ספרייה ← ספרי יסוד); the button only opens it there
-  if ($('#bspSet')) $('#bspSet').onclick = () => { basePanelClose(); openSettings(['lib', 'base']); };
+  // the choice down to a verse: this base text's own button (each one apart)
+  if ($('#bspSubT')) $('#bspSubT').onclick = () => { S.chzSub[BSP.corp] = !S.chzSub[BSP.corp]; save(); baseDraw(); };
   const f = BSP.book.f;
   $('#bspOpen').onclick = () => baseOpen({ p: f.path });
   if (BSP.par) {

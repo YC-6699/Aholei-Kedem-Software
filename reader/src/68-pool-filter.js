@@ -5,7 +5,9 @@
    same switches are in the settings too (the owner's rule); here is only the quick way to it. */
 updateLibStat = function(){
   if (INDEX.building) return;
-  const nb = LIB.files.filter(f => f.supported).length;
+  // the books shown now: a מאגר turned off takes its books out of the count too (the owner's request)
+  const shown = typeof libShown === 'function' ? libShown : () => true;
+  const nb = LIB.files.filter(f => f.supported && shown(f)).length;
   let s = `${nb.toLocaleString()} ספרים`;
   if (INDEX.ready) s += ` · אינדקס ✓${INDEX.stale ? ` (${INDEX.stale} לא מעודכנים)` : ''}`;
   $('#libstat').innerHTML = s;
@@ -51,4 +53,4 @@ function poolMenu(){
   document.addEventListener('keydown', function esc1(e){ if (e.key === 'Escape') { pop.remove(); document.removeEventListener('keydown', esc1); } });
 }
 const POOL_TICK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-window.addEventListener('libpools', () => { poolBtn(); if ($('#poolPop')) { $('#poolPop').remove(); poolMenu(); } });
+window.addEventListener('libpools', () => { updateLibStat(); poolBtn(); if ($('#poolPop')) { $('#poolPop').remove(); poolMenu(); } });

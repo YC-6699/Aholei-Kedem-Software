@@ -1,0 +1,53 @@
+# Daily snapshot of the download counters of every release of this repository.
+# GitHub keeps only a running total per file, with no dates, so this keeps the
+# history: one row per file per day, on the branch `stats` (its commits start
+# no build). Nothing here touches the program or its releases.
+name: stats
+
+on:
+  schedule:
+    - cron: "15 21 * * *"   # every night, 23:15 Israel winter time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/stats-snapshot.mjs
+          sparse-checkout-cone-mode: false
+          path: src
+      - name: Check out the stats branch (or start it)
+        run: |
+          git clone --quiet "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+          cd data
+          if git ls-remote --exit-code --heads origin stats >/dev/null; then
+            git checkout --quiet stats
+          else
+            git checkout --quiet --orphan stats
+            git rm -rq --cached . 2>/dev/null || true
+            find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          fi
+      - name: Record today's counters
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: node src/scripts/stats-snapshot.mjs data
+      - name: Commit
+        run: |
+          cd data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit --quiet -m "stats $(date -u +%F)"
+          for i in 1 2 3 4; do git push --quiet origin HEAD:stats && exit 0; sleep $((i*5)); git pull --quiet --rebase origin stats || true; done
+          exit 1

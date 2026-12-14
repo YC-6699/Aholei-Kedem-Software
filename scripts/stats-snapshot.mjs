@@ -31,6 +31,20 @@ function kindOf(name) {
   return 'other';
 }
 
+const csv0 = (r) => r.map((v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v)).join(',');
+
+if (process.argv.includes('--site')) {
+  // the site's own counter (site/api/stats.js): every day it has, replacing the old rows
+  const r = await fetch(`${process.env.SITE_URL.replace(/\/$/, '')}/api/stats?key=${encodeURIComponent(process.env.SITE_STATS_KEY || '')}`);
+  if (!r.ok) throw new Error(`site ${r.status}: ${await r.text()}`);
+  const { days } = await r.json();
+  const fmt = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${v}`).join(' ');
+  const lines = ['date,clicks,people,countries,hosts,sources', ...days.map((d) => csv0([d.date, d.hits, d.people, fmt(d.country), fmt(d.host), fmt(d.src)]))];
+  fs.writeFileSync(path.join(dir, 'site.csv'), lines.join('\n') + '\n');
+  console.log('site:', days.length, 'days');
+  process.exit(0);
+}
+
 const rows = [];
 for (let n = 1; ; n++) {
   const list = await page(n);
@@ -61,7 +75,7 @@ for (const r of rows) tot[r[3]] += r[5];
 rewrite('daily.csv', 'date,' + kinds.join(','), [[today, ...kinds.map((k) => tot[k])]]);
 
 const readme = path.join(dir, 'README.md');
-if (!fs.existsSync(readme)) {
+{
   fs.writeFileSync(readme, `# מוני הורדות
 
 נרשם אוטומטית כל לילה (\`.github/workflows/stats.yml\` בענף main).
@@ -69,6 +83,7 @@ GitHub שומר רק מספר מצטבר לכל קובץ, ולכן כאן נשמ
 
 - \`daily.csv\` – סיכום יומי מצטבר לפי סוג: קובצי התקנה (installer; גם עדכון מתוך התוכנה מוריד אותו), בדיקות עדכון (update_check, latest.json, כל עותק מותקן קורא אותו כשהוא בודק עדכונים), מאגרים (pack), עדכוני מאגרים (pack_update), אינדקסים (pack_index).
 - \`downloads.csv\` – כל קובץ של כל גרסה, שורה לכל יום.
+- \`site.csv\` – קישור ההורדה של האתר (/download): לחיצות ואנשים שונים בכל יום, לפי מדינה, כתובת ומקור.
 
 המספרים סופרים הורדות ולא אנשים, וכוללים גם הורדות של המפתח ובדיקות.
 `);

@@ -255,11 +255,12 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   const tops = () => page.evaluate(() => libKids(null).dirs.map(d => d.label));
   const t0 = await tops();
   expect(t0.length).toBeGreaterThan(1);
-  await page.locator('#okSet [data-cv="0"]').click();
+  const top0 = () => page.locator('#okSet .lurow[data-par=""]').first();
+  await top0().locator('[data-cv]').click();
   expect(await tops()).toEqual(t0.slice(1));
   await expect(page.locator('#tree .tn.cat', { hasText: t0[0] })).toHaveCount(0);
-  await page.locator('#okSet [data-cv="0"]').click();
-  await page.locator('#okSet [data-cd="0"]').click();
+  await top0().locator('[data-cv]').click();
+  await top0().locator('[data-cd]').click();
   expect((await tops()).slice(0, 2)).toEqual([t0[1], t0[0]]);
   expect(await page.evaluate(() => [...document.querySelectorAll('#tree > .tn.cat')].slice(0, 2).map(r => r.firstChild.textContent.trim()))).toEqual([t0[1], t0[0]]);
   await page.locator('#okSet .setreset').click();

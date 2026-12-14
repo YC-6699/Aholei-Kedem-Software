@@ -20,6 +20,8 @@ pub struct Entry {
     pub path: String,
     /// the title the scan gives it (the first heading of a text file; a pack's title; else empty)
     pub title: String,
+    /// other names of the book (a pack book the library's order renamed: its source title), for `lib_links`
+    pub aliases: Vec<String>,
 }
 
 struct Scans {
@@ -172,7 +174,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
                     need.push((rows.len(), disk, key));
                 }
             }
-            entries.push(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string() });
+            entries.push(Entry { path: format!("{root}/{rel}"), title: title.as_str().unwrap_or("").to_string(), aliases: vec![] });
             rows.push(json!([rel, size, mtime, cloud as u8, title]));
         }
     }
@@ -195,7 +197,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
 /// a pack root's books, kept while the packs are unchanged: compact rows for the window, and the entries
 struct PackRoot {
     rows: Value,
-    entries: Vec<(String, String)>,
+    entries: Vec<(String, String, Vec<String>)>,
     packs: Value,
     cats: Value,
     errors: Value,
@@ -233,7 +235,8 @@ fn pack_root(root: &str, paths: &[String]) -> Result<Arc<PackRoot>> {
         let alts = b.get("alts").filter(|a| a.as_array().is_some_and(|a| !a.is_empty())).cloned().unwrap_or(Value::Null);
         // [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license]
         rows.push(json!([path, title, b["lines"].as_i64().unwrap_or(0), authors.join(", "), b["pack"], b["id"], b["work"], b["hash"], b["ord"], b["path"].get(0).cloned().unwrap_or(Value::Null), alts, b["source"], b["license"]]));
-        entries.push((path, title.to_string()));
+        let aliases: Vec<String> = b["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+        entries.push((path, title.to_string(), aliases));
     }
     let v = Arc::new(PackRoot { rows: Value::Array(rows), entries, packs: cat["packs"].clone(), cats: cat["cats"].clone(), errors: cat["errors"].clone() });
     *c.lock() = Some((key, v.clone()));
@@ -244,7 +247,7 @@ fn scan_packs(root: &str, packs: Vec<Value>, entries: &mut Vec<Entry>) -> Result
     let paths: Vec<String> = packs.iter().filter_map(|p| p["path"].as_str().map(String::from)).collect();
     let pr = pack_root(root, &paths)?;
     let g0 = entries.len();
-    entries.extend(pr.entries.iter().map(|(path, title)| Entry { path: path.clone(), title: title.clone() }));
+    entries.extend(pr.entries.iter().map(|(path, title, aliases)| Entry { path: path.clone(), title: title.clone(), aliases: aliases.clone() }));
     Ok(json!({ "g0": g0, "rows": pr.rows, "packs": pr.packs, "cats": pr.cats, "errors": pr.errors }))
 }
 
@@ -258,7 +261,7 @@ pub fn links_files(a: &Value) -> Option<Value> {
         .zip(ids)
         .filter_map(|(g, id)| {
             let e = sc.get(g.as_u64()? as usize)?;
-            Some(json!({ "id": id, "path": e.path, "title": e.title }))
+            Some(if e.aliases.is_empty() { json!({ "id": id, "path": e.path, "title": e.title }) } else { json!({ "id": id, "path": e.path, "title": e.title, "aliases": e.aliases }) })
         })
         .collect();
     Some(json!(files))

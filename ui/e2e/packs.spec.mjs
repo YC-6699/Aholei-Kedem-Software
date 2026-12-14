@@ -136,3 +136,59 @@ test('search in the library finds pack books through the fast index, the same as
     expect(fast.hits).toEqual(EXP['packs:' + words]);
   }
 });
+
+test('מאגרים: the user orders and hides categories at every level, and makes מאגרים of his own, also for search only', async ({ page }) => {
+  await openPacks(page, [lib.nestedPack]);
+  await page.evaluate(() => { S.treeMode = 'cat'; drawTree(); });
+  const mikra = await page.evaluate(() => LIB.files.find(f => f.title === 'בראשית').path.split('/').slice(0, 2).join('/'));
+  const kidsOf = key => page.evaluate(k => libKids(k).dirs.map(d => d.label), key);
+  const lib0 = await kidsOf(mikra);
+  expect(lib0.sort()).toEqual(['כתובים', 'נביאים', 'תורה']);
+  // the editor in the settings: the inner categories open under their section
+  await page.evaluate(() => openSettings(['lib', 'cats']));
+  const ed = page.locator('.luted');
+  await expect(ed.locator('.lurow[data-par=""]')).toHaveCount(2);
+  await ed.locator(`[data-lx="${mikra}"]`).click();
+  const inner = ed.locator(`.lurow[data-par="${mikra}"]`);
+  await expect(inner).toHaveCount(3);
+  const before = await inner.evaluateAll(n => n.map(x => x.dataset.lab));
+  expect(before).toEqual(await kidsOf(mikra));
+  // the last one up: the list, the tree and the editor follow
+  await inner.nth(2).locator('[data-cu]').click();
+  const want = [before[0], before[2], before[1]];
+  await expect.poll(() => kidsOf(mikra)).toEqual(want);
+  expect(await ed.locator(`.lurow[data-par="${mikra}"]`).evaluateAll(n => n.map(x => x.dataset.lab))).toEqual(want);
+  await page.evaluate(k => { openDirs.add(k); drawTree(); }, mikra);
+  const treeKids = () => page.locator('#tree > .kids').first().locator(':scope > .tn.dir').evaluateAll(n => n.map(x => x.textContent.replace(/\s*\d+$/, '').trim()));
+  expect(await treeKids()).toEqual(want);
+  // hidden: gone from the list and the tree, still in the editor
+  await ed.locator(`.lurow[data-par="${mikra}"]`).nth(0).locator('[data-cv]').click();
+  await expect.poll(() => kidsOf(mikra)).toEqual(want.slice(1));
+  expect(await treeKids()).toEqual(want.slice(1));
+  await expect(ed.locator(`.lurow[data-par="${mikra}"].off`)).toHaveCount(1);
+  // a new מאגר of his own: named in the program's own dialog, books and categories found by typing
+  await page.locator('.setrow', { hasText: 'מאגר חדש' }).locator('button').click();
+  await page.locator('.okdlg-in').fill('לימוד הבוקר');
+  await page.locator('.okdlg-ok').click();
+  await expect(page.locator('.setbody h2')).toContainText('לימוד הבוקר');
+  await page.locator('#luQ').fill('תהל');
+  await page.locator('.luhit', { hasText: 'תהלים' }).click();
+  await page.locator('#luQ').fill('תורה');
+  await page.locator('.luhit', { hasText: 'תורה' }).first().click();
+  await expect(page.locator('.lufind ~ .ctxed .ctxe')).toHaveCount(2);
+  const sets = () => page.evaluate(() => LIBSETS.list().map(s => [s.name, s.searchOnly, s.files().map(f => f.title).sort()]));
+  expect(await sets()).toEqual([['לימוד הבוקר', false, ['בראשית', 'שמות', 'תהלים']]]);
+  // a normal one is a section of the library list and of the tree
+  expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).toContain('לימוד הבוקר');
+  await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(1);
+  // search only: not in the library at all, still offered for the search
+  await page.locator('.setrow', { hasText: 'לחיפוש בלבד' }).locator('.setsw').click();
+  expect(await sets()).toEqual([['לימוד הבוקר', true, ['בראשית', 'שמות', 'תהלים']]]);
+  expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).not.toContain('לימוד הבוקר');
+  await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(0);
+  // the default brings back the library's own order (his מאגרים stay)
+  await page.evaluate(() => openSettings(['lib', 'cats']));
+  await page.locator('.setreset').click();
+  await expect.poll(() => kidsOf(mikra)).toEqual(lib0);
+  expect((await sets()).length).toBe(1);
+});

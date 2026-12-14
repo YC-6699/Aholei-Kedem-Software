@@ -35,15 +35,108 @@ function setInBox(box, draw){
   try { draw(); } finally { openPanel = op; closePanel = cp; }
 }
 
-/* ---------- מאגרים: the library's top sections — their order, and which are shown ----------
-   The sections are what the library list shows at its top: the packs' own sections (in the order the
-   library's owner set) and the sections of the user's folders. S.topSec = { order: [names], hide: [names] }
-   (an empty order = the library's own order). Applied to the list in the side panel, the expanded
-   library and the breadcrumb (libKids), and to the panel's tree (drawCatTree). */
+/* ---------- מאגרים: the user's own arrangement of the library, at every level, and the user's own מאגרים ----------
+   The library's own tree (the packs' categories, in the order the library's owner set in the order editor,
+   and the sections of the user's folders) is always read live, so a change of the library's order shows here
+   by itself. Over it the user keeps only exceptions, by the categories' paths:
+   - S.topSec = { order: [names], hide: [names] }: the sections at the top of the list (an empty order = the
+     library's own order);
+   - S.libUser = { hide: [keys], order: { parentKey: [childKeys] } }: categories inside them (a key is a
+     category's path in the list, as libKids gives it);
+   - S.libSets = [{ id, name, searchOnly, items: [keys or book paths] }]: מאגרים the user made. A normal one
+     is one more section at the top of the list; a search-only one never shows in the list, only where the
+     books to search are chosen (LIBSETS.list()). Its books stay in their own places too.
+   A category the library renames or moves loses the user's exception for it, and shows as the library sets it. */
 if (!S.topSec || typeof S.topSec !== 'object') {
   // the older manager hid sections of the user's folders in S.cats: those stay hidden, now here
   S.topSec = { order: [], hide: (S.cats || []).filter(c => c.hidden).map(c => c.name) };
   if (S.cats) S.cats.forEach(c => { delete c.hidden; });
+}
+if (!S.libUser || typeof S.libUser !== 'object') S.libUser = { hide: [], order: {} };
+if (!Array.isArray(S.libSets)) S.libSets = [];
+const LU = { ver: 0, cver: -1, cache: null, cacheOf: null, open: new Set(), q: '', focus: false, byPath: null, byPathOf: null };
+/** Whether the user hid this category (a key from libKids) from the library list. */
+function libUserHidden(key){ return !!(S.libUser && S.libUser.hide && S.libUser.hide.length && S.libUser.hide.includes(key)); }
+/** The order a pack category takes among its sisters by the user's order (null = the library's own). Its sisters
+    share their own order numbers among them, so the books between them stay where the library put them. */
+function libUserOrd(path){
+  const ord = S.libUser && S.libUser.order; if (!ord || typeof PACKS === 'undefined' || !PACKS.dirOrd) return null;
+  if (LU.cacheOf !== PACKS.dirOrd || LU.cver !== LU.ver) {
+    LU.cache = new Map(); LU.cacheOf = PACKS.dirOrd; LU.cver = LU.ver;
+    for (const list of Object.values(ord)) {
+      const ks = (list || []).filter(k => PACKS.dirOrd.has(k));
+      const os = ks.map(k => PACKS.dirOrd.get(k) ?? 2147483647).sort((a, b) => a - b);
+      // equal numbers (a pack that set no order inside a category) still keep the user's order
+      for (let i = 1; i < os.length; i++) if (os[i] <= os[i - 1]) os[i] = os[i - 1] + 0.001;
+      ks.forEach((k, i) => LU.cache.set(k, os[i]));
+    }
+  }
+  return LU.cache.has(path) ? LU.cache.get(path) : null;
+}
+/** items in the user's order of their parent (items: [{ key }]; keys not in the order keep their place after). */
+function libUserOrder(parentKey, items){
+  const o = S.libUser && S.libUser.order && S.libUser.order[parentKey]; if (!o || !o.length) return items;
+  const pos = k => { const i = o.indexOf(k); return i < 0 ? o.length + 1 : i; };
+  return items.map((x, i) => ({ x, i })).sort((a, b) => pos(a.x.key) - pos(b.x.key) || a.i - b.i).map(({ x }) => x);
+}
+const luFileByPath = p => { if (LU.byPathOf !== LIB.files) { LU.byPath = new Map(LIB.files.map(f => [f.path, f])); LU.byPathOf = LIB.files; } return LU.byPath.get(p); };
+// the books under one item of a מאגר: a category of the list ('cat:…', a pack's or a folder's path) or one book
+function luItemFiles(item){
+  if (item.startsWith('cat:')) { const [c, sb] = item.slice(4).split('/'); return LIB.files.filter(f => f.supported && !f.pack && categoryOf(f) === c && (sb === undefined || catSubOf(f, c) === sb)); }
+  const f = luFileByPath(item); if (f) return f.supported ? [f] : [];
+  const pre = item + '/'; return LIB.files.filter(f => f.supported && f.path.startsWith(pre));
+}
+const luSetFiles = s => { const seen = new Set(), out = []; for (const it of s.items || []) for (const f of luItemFiles(it)) if (!seen.has(f)) { seen.add(f); out.push(f); } return out; };
+const luItemLabel = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? c : (sb || 'שונות'); } const f = luFileByPath(it); return f ? f.title : it.split('/').pop(); };
+const luItemWhere = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? '' : c; } const segs = it.split('/'); if (typeof PACKS !== 'undefined' && segs[0] === PACKS.root) segs.shift(); segs.pop(); return segs.join(' › '); };
+/** The user's own מאגרים, for the place where the books to search are chosen. */
+const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, searchOnly: !!s.searchOnly, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
+function luCommit(redraw = true){
+  LU.ver++; save();
+  if (typeof LIB !== 'undefined' && LIB.ready) { try { drawTree(); } catch(e) {} try { if (typeof sideDraw === 'function') sideDraw(); } catch(e) {} }
+  if (redraw) setRedraw();
+}
+let libKidsU = null;   // the list's steps with the user's order, hidden categories too (for the editor)
+{
+  const lk = libKids;
+  const setKids = id => {
+    const s = (S.libSets || []).find(x => x.id === id); if (!s) return { dirs: [], files: [] };
+    const dirs = [], files = [];
+    for (const it of s.items || []) { const f = luFileByPath(it); if (f) { if (f.supported) files.push(f); } else if (luItemFiles(it).length) dirs.push({ label: luItemLabel(it), key: it }); }
+    return { dirs, files };
+  };
+  libKidsU = key => {
+    if (key && key.startsWith('set:')) return setKids(key.slice(4));
+    const r = lk(key);
+    if (!key) return { dirs: r.dirs.concat((S.libSets || []).filter(s => !s.searchOnly && luSetFiles(s).length).map(s => ({ label: s.name, key: 'set:' + s.id, set: true }))), files: r.files };
+    return { dirs: libUserOrder(key, r.dirs), files: r.files };
+  };
+  libKids = function(key){
+    const r = libKidsU(key);
+    if (!key || !(S.libUser.hide || []).length) return r;
+    return { dirs: r.dirs.filter(d => !libUserHidden(d.key)), files: r.files };
+  };
+  // the side panel's tree: the user's (not search-only) מאגרים are sections of it too
+  const kidsHtml = key => {
+    const k = libKids(key); let x = '';
+    for (const d of k.dirs) { const o = openDirs.has(d.key); x += `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(d.key)}">${esc(d.label)} <span class="badge">${lxCount(d.key)}</span></div>`; if (o) x += `<div class="kids">${kidsHtml(d.key)}</div>`; }
+    return x + k.files.map(f => fileNode(f)).join('');
+  };
+  const dct = drawCatTree;
+  drawCatTree = function(){
+    const r = dct.apply(this, arguments);
+    const tree = $('#tree'); if (!tree) return r;
+    for (const s of S.libSets || []) {
+      if (s.searchOnly) continue;
+      const key = 'set:' + s.id, n = lxCount(key); if (!n) continue;
+      const o = openDirs.has(key);
+      tree.insertAdjacentHTML('beforeend', `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(key)}">${esc(s.name)} <span class="badge">${n}</span></div>${o ? `<div class="kids">${kidsHtml(key)}</div>` : ''}`);
+    }
+    return r;
+  };
+  // a מאגר of the user's is not a folder: no "assign to a section" on it
+  const tr = document.getElementById('tree');
+  if (tr) tr.addEventListener('contextmenu', e => { const d = e.target.closest('[data-dir]'); if (d && d.dataset.dir.startsWith('set:')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 }
 const topSecOn = () => S.topSec && ((S.topSec.order || []).length || (S.topSec.hide || []).length);
 const topSecSort = list => {   // list: [{ label, … }] in the library's own order
@@ -78,22 +171,103 @@ let libKidsAll = null;   // the sections before hiding and ordering (for the edi
     return r;
   };
 }
+// the count of books under a step, hidden categories too
+const luCount = key => { const k = libKidsU(key); return k.files.length + k.dirs.reduce((a, d) => a + luCount(d.key), 0); };
+/* the editor: the whole tree of categories, each level in its order, with a switch and arrows on every row */
 function catEditorHtml(){
   if (typeof LIB === 'undefined' || !LIB.ready) return '<span class="setmuted">ממתין לספרייה</span>';
   const all = libKidsAll(), ord = S.topSec.order || [], hide = new Set(S.topSec.hide || []);
   const pos = l => { const i = ord.indexOf(l); return i < 0 ? ord.length + 1 : i; };
-  const list = all.map((x, i) => ({ x, i })).sort((a, b) => pos(a.x.label) - pos(b.x.label) || a.i - b.i).map(({ x }) => x);
-  const mv = (i) => `<button class="bomv" data-cu="${i}" ${i ? '' : 'disabled'} title="למעלה">${ICON('chev', 'up')}</button><button class="bomv" data-cd="${i}" ${i < list.length - 1 ? '' : 'disabled'} title="למטה">${ICON('chev')}</button>`;
-  return `<div class="ctxed" data-n="${list.length}">${list.map((d, i) => { const off = hide.has(d.label); let n = 0; try { n = lxCount(d.key); } catch(e) {}
-    return `<div class="ctxe ${off ? 'off' : ''}" data-lab="${esc(d.label)}"><button class="setsw ${off ? '' : 'on'}" data-cv="${i}" role="switch" aria-checked="${!off}" aria-label="הצגת ${esc(d.label)}"><i></i></button><span class="nm">${esc(d.label)} <small>${n.toLocaleString()} ספרים</small></span>${mv(i)}</div>`; }).join('') || '<div class="setmuted">אין מאגרים בספרייה</div>'}</div>`;
+  const top = all.map((x, i) => ({ x, i })).sort((a, b) => pos(a.x.label) - pos(b.x.label) || a.i - b.i).map(({ x }) => x);
+  const row = (d, i, n, par, lvl, off) => {
+    const kids = d.set ? [] : libKidsU(d.key).dirs, open = kids.length && LU.open.has(d.key);
+    let cnt = 0; try { cnt = luCount(d.key); } catch(e) {}
+    const exp = kids.length ? `<button class="luexp ${open ? 'open' : ''}" data-lx="${esc(d.key)}" aria-expanded="${!!open}" title="${open ? 'סגירה' : 'הקטגוריות שבתוכו'}">${ICON('chev')}</button>` : '<span class="luexp"></span>';
+    return `<div class="ctxe lurow ${off ? 'off' : ''}" style="--lvl:${lvl}" data-k="${esc(d.key)}" data-par="${esc(par)}" data-ix="${i}" data-lab="${esc(d.label)}">${exp}`
+      + `<button class="setsw ${off ? '' : 'on'}" data-cv role="switch" aria-checked="${!off}" aria-label="הצגת ${esc(d.label)}"><i></i></button>`
+      + `<span class="nm">${esc(d.label)} <small>${cnt.toLocaleString()} ספרים${d.set ? ' · מאגר שלך' : ''}</small></span>`
+      + `<button class="bomv" data-cu ${i ? '' : 'disabled'} title="למעלה">${ICON('chev', 'up')}</button><button class="bomv" data-cd ${i < n - 1 ? '' : 'disabled'} title="למטה">${ICON('chev')}</button></div>`
+      + (open ? kids.map((k, j) => row(k, j, kids.length, d.key, lvl + 1, libUserHidden(k.key))).join('') : '');
+  };
+  return `<div class="ctxed luted" data-n="${top.length}">${top.map((d, i) => row(d, i, top.length, '', 0, hide.has(d.label))).join('') || '<div class="setmuted">אין מאגרים בספרייה</div>'}</div>`;
 }
 function catEditorWire(box){
-  const labs = $$('[data-lab]', box).map(x => x.dataset.lab);
-  const commit = () => { save(); if (LIB.ready) drawTree(); try { if (typeof sideDraw === 'function') sideDraw(); } catch(e) {} setRedraw(); };
-  $$('[data-cv]', box).forEach(b => b.onclick = () => { const l = labs[+b.dataset.cv], h = new Set(S.topSec.hide || []); h.has(l) ? h.delete(l) : h.add(l); S.topSec.hide = [...h]; commit(); });
-  const mv = (i, d) => { const o = labs.slice(), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; S.topSec.order = o; commit(); };
-  $$('[data-cu]', box).forEach(b => b.onclick = () => mv(+b.dataset.cu, -1));
-  $$('[data-cd]', box).forEach(b => b.onclick = () => mv(+b.dataset.cd, 1));
+  const rows = $$('.lurow', box);
+  $$('[data-lx]', box).forEach(b => b.onclick = () => { const k = b.dataset.lx; LU.open.has(k) ? LU.open.delete(k) : LU.open.add(k); setRedraw(); });
+  const sibs = par => rows.filter(r => r.dataset.par === par);
+  rows.forEach(r => {
+    const par = r.dataset.par, i = +r.dataset.ix;
+    $('[data-cv]', r).onclick = () => {
+      if (!par) { const l = r.dataset.lab, h = new Set(S.topSec.hide || []); h.has(l) ? h.delete(l) : h.add(l); S.topSec.hide = [...h]; }
+      else { const k = r.dataset.k, h = new Set(S.libUser.hide || []); h.has(k) ? h.delete(k) : h.add(k); S.libUser.hide = [...h]; }
+      luCommit();
+    };
+    const mv = d => {
+      const sb = sibs(par), j = i + d; if (j < 0 || j >= sb.length) return;
+      const o = sb.map(x => par ? x.dataset.k : x.dataset.lab); [o[i], o[j]] = [o[j], o[i]];
+      if (!par) S.topSec.order = o; else { S.libUser.order = Object.assign({}, S.libUser.order, { [par]: o }); }
+      luCommit();
+    };
+    $('[data-cu]', r).onclick = () => mv(-1);
+    $('[data-cd]', r).onclick = () => mv(1);
+  });
+}
+/* the user's own מאגרים: a page for each, to name it, choose its categories and books, and make it search-only */
+const luNewId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+async function luCreate(){
+  const name = ((await okPrompt('שם המאגר החדש', '', { title: 'מאגר חדש', ok: 'יצירה' })) || '').trim(); if (!name) return;
+  const s = { id: luNewId(), name, searchOnly: false, items: [] };
+  S.libSets = (S.libSets || []).concat([s]); luCommit(false);
+  setOpenAt(['lib', 'cats', 'set-' + s.id]);
+}
+// what can go into a מאגר: every category of the list, and every book, found by its name
+function luFind(q){
+  const n = s => norm(String(s || '')).replace(/["'׳״]/g, '');
+  const w = n(q).trim(); if (!w) return [];
+  const out = [];
+  // the packs' categories straight from the library's tree (the whole tree, quickly), then the sections of the user's folders
+  const root = LIB.tree && typeof PACKS !== 'undefined' && LIB.tree.dirs.get(PACKS.root);
+  const walk = node => { for (const d of node.dirs.values()) { if (out.length >= 15) return; if (n(d.name).includes(w)) out.push({ key: d.path, label: d.name, dir: true }); walk(d); } };
+  if (root) walk(root);
+  for (const d of libKidsU(null).dirs) {
+    if (!d.key.startsWith('cat:') || out.length >= 15) continue;
+    if (n(d.label).includes(w)) out.push({ key: d.key, label: d.label, dir: true });
+    for (const sd of libKidsU(d.key).dirs) if (sd.key.startsWith('cat:') && n(sd.label).includes(w)) out.push({ key: sd.key, label: sd.label, dir: true });
+  }
+  const dirs = out.slice(0, 15);
+  const books = []; for (const f of LIB.files) { if (!f.supported) continue; if (n(f.title).includes(w)) { books.push({ key: f.path, label: f.title }); if (books.length >= 30) break; } }
+  return dirs.concat(books);
+}
+function luSetPage(s){
+  const has = new Set(s.items || []);
+  const itemsHtml = () => `<div class="ctxed">${(s.items || []).map((it, i) => { const f = luFileByPath(it), n = luItemFiles(it).length;
+      return `<div class="ctxe"><span class="luic">${ICON(f ? 'book' : 'folder')}</span><span class="nm">${esc(luItemLabel(it))} <small>${esc(luItemWhere(it))}${f ? '' : ` · ${n.toLocaleString()} ספרים`}</small></span><button class="setbtn" data-rm="${i}">הסרה</button></div>`; }).join('') || '<div class="setmuted">עדיין לא נבחרו ספרים. מקלידים למעלה שם של ספר או של קטגוריה.</div>'}</div>`;
+  const results = q => { const r = luFind(q); return r.length ? r.map((x, i) => `<button class="luhit" data-add="${i}"><span class="luic">${ICON(x.dir ? 'folder' : 'book')}</span><b>${esc(x.label)}</b><small>${esc(luItemWhere(x.key))}</small>${has.has(x.key) ? '<em>כבר במאגר</em>' : ''}</button>`).join('') : (q.trim() ? '<div class="setmuted">לא נמצא</div>' : ''); };
+  return page('set-' + s.id, s.name, '', () => [
+    { name: '', rows: [
+      txt('', 'שם המאגר', '', { get: () => s.name, set: v => { if (v.trim()) s.name = v.trim(); }, after: () => luCommit() }),
+      { kind: 'toggle', t: 'לחיפוש בלבד', d: 'המאגר לא מוצג ברשימת הספרייה, ומופיע רק בחלון שבו בוחרים במה לחפש, בנפרד משאר הספרייה', on: () => !!s.searchOnly, set: v => { s.searchOnly = v; }, after: () => luCommit() },
+    ] },
+    { name: 'הספרים שבמאגר', note: 'קטגוריה שנבחרה כוללת גם ספרים שיתווספו אליה בעתיד. הספרים נשארים גם במקומם הרגיל בספרייה.', rows: [
+      { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="lufind"><input type="search" id="luQ" placeholder="שם של ספר או של קטגוריה" value="${esc(LU.q)}" aria-label="חיפוש ספר או קטגוריה"><div class="luhits" id="luHits">${results(LU.q)}</div></div>${itemsHtml()}`,
+        wire: box => {
+          const inp = $('#luQ', box), hits = $('#luHits', box);
+          let found = luFind(LU.q);
+          const wireHits = () => $$('[data-add]', hits).forEach(b => b.onclick = () => { const x = found[+b.dataset.add]; if (!x || has.has(x.key)) return; s.items = (s.items || []).concat([x.key]); LU.focus = true; luCommit(); });
+          inp.oninput = () => { LU.q = inp.value; found = luFind(LU.q); hits.innerHTML = results(LU.q); wireHits(); };
+          inp.onkeydown = e => { if (e.key === 'Enter') { const b = $('[data-add]', hits); if (b) b.click(); } };
+          wireHits();
+          $$('[data-rm]', box).forEach(b => b.onclick = () => { s.items = s.items.filter((_, i) => i !== +b.dataset.rm); luCommit(); });
+          if (LU.focus) { LU.focus = false; inp.focus(); inp.select(); }
+        } },
+    ] },
+    { name: '', rows: [
+      act('מחיקת המאגר', 'הספרים עצמם לא נמחקים ולא זזים', 'מחיקה', async () => {
+        if (!(await okConfirm(`למחוק את המאגר "${s.name}"?`, { ok: 'מחיקה', danger: true }))) return;
+        S.libSets = S.libSets.filter(x => x !== s); luCommit(false); setOpenAt(['lib', 'cats']);
+      }, { danger: true }),
+    ] },
+  ], { val: () => { const n = luSetFiles(s).length; return n.toLocaleString() + ' ספרים' + (s.searchOnly ? ' · לחיפוש בלבד' : ''); }, kw: 'מאגר חדש חיפוש בלבד' });
 }
 
 /* ---------- חיפוש בקבצים: the engine's settings of the files search ---------- */
@@ -194,11 +368,15 @@ function filesSection(){
         base.kw = (base.kw || '') + ' פסוק הלכה סעיף בחירה';
       }
       const order = { name: 'סידור הספרייה', rows: [
-        page('cats', 'מאגרים', 'המאגרים שבראש רשימת הספרייה: הסדר שלהם, ואילו מוצגים', () => [
-          { name: '', note: 'הסדר הרגיל הוא של הספרייה עצמה. ספרים מהתיקיות שלך נכנסים לבד למאגר המתאים; שיוך של ספר או תיקייה למאגר אחר: בלחיצה ימנית עליהם ברשימת הספרייה. הקבצים במחשב לא זזים.', rows: [
+        page('cats', 'מאגרים', 'סדר המאגרים והקטגוריות שבתוכם, אילו מוצגים, ומאגרים משלך', () => [
+          { name: 'סדר והצגה', note: 'הסדר הרגיל הוא של הספרייה עצמה, והוא מתעדכן לבד כשהספרייה מתעדכנת. כאן משנים רק מה שרוצים אחרת: החץ שליד שם פותח את הקטגוריות שבתוכו. ספרים מהתיקיות שלך נכנסים לבד למאגר המתאים; שיוך של ספר או תיקייה למאגר אחר: בלחיצה ימנית עליהם ברשימת הספרייה. הקבצים במחשב לא זזים.', rows: [
             { kind: 'html', t: '', d: '', wideRow: true, html: catEditorHtml, wire: catEditorWire },
           ] },
-        ], { val: () => { if (typeof LIB === 'undefined' || !LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה', reset: () => { S.topSec = { order: [], hide: [] }; save(); if (LIB.ready) drawTree(); } }),
+          { name: 'מאגרים שלך', note: 'מאגר שלך מקבץ קטגוריות וספרים מכל הספרייה. מאגר רגיל מוצג כמאגר נוסף בראש רשימת הספרייה; מאגר "לחיפוש בלבד" מופיע רק כשבוחרים במה לחפש.', rows: [
+            ...(S.libSets || []).map(luSetPage),
+            act('מאגר חדש', 'שם, ואחר כך בוחרים את הקטגוריות והספרים שבו', 'יצירה', () => luCreate(), { pri: true }),
+          ] },
+        ], { val: () => { if (typeof LIB === 'undefined' || !LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה חדש חיפוש בלבד', reset: () => { S.topSec = { order: [], hide: [] }; S.libUser = { hide: [], order: {} }; luCommit(false); } }),
         ...(base ? [base] : []),
         page('links', 'קישורים בין ספרים', 'מפרשים, תרגומים ומהדורות: הקישורים של אוצריא, וקישורים שקבעתם בעצמכם', () => [
           { name: 'הקישורים של אוצריא', note: 'הקישורים מחברים פירוש לשורה המדויקת שהוא מפרש, ומראים אילו ספרים מצטטים שורה ("מצוטט ב…"). בספרים של חבילות הספרים הם כבר מוכנים, ואין צורך לעשות דבר.', rows: [
@@ -257,6 +435,20 @@ function fxRedraw(){ if (fxHostEl() && (document.getElementById('fxHost') || $('
 {
   const st = document.createElement('style');
   st.textContent = `.fxhost{width:100%}
+.luted .lurow{padding-inline-start:calc(4px + var(--lvl,0) * 26px)}
+.luexp{width:24px;height:24px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:0;background:none;color:var(--muted);border-radius:6px;cursor:pointer;padding:0}
+button.luexp:hover{background:var(--hover,rgba(0,0,0,.06));color:var(--ink)}
+.luexp .ic{width:16px;height:16px;transform:rotate(90deg);transition:transform .15s}
+.luexp.open .ic{transform:none}
+.lurow .nm{flex:1}
+.lufind{position:relative;width:100%;margin-bottom:10px}
+.lufind input{width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.luhits{display:flex;flex-direction:column;max-height:300px;overflow:auto}
+.luhits:not(:empty){border:1px solid var(--line);border-top:0;border-radius:0 0 8px 8px}
+.luhit{display:flex;align-items:center;gap:8px;padding:6px 10px;border:0;background:none;text-align:start;font:inherit;color:var(--ink);cursor:pointer}
+.luhit:hover{background:var(--hover,rgba(0,0,0,.06))}
+.luhit small{color:var(--muted)} .luhit em{margin-inline-start:auto;color:var(--muted);font-style:normal;font-size:12px}
+.luic{display:inline-flex;color:var(--muted)} .luic .ic{width:16px;height:16px}
 #fxHost #welcome.lb{max-width:none;margin:0;padding:0;min-height:0;background:none;border:0;box-shadow:none}
 #fxHost #welcome .lbhead{display:none!important}
 .sethost{width:100%}

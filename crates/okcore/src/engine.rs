@@ -218,6 +218,10 @@ impl Engine {
             for (_, p) in crash.items.iter().filter(|(w, _)| w == "corpus") {
                 guard.add_bad_file(p);
             }
+            // a PDF that PDFium was drawing: the window shows it with pdf.js from now on
+            for (_, p) in crash.items.iter().filter(|(w, _)| w == "pdfview") {
+                guard.add_bad_file(&format!("pdfview#{p}"));
+            }
             for (_, p) in crash.items.iter().filter(|(w, _)| w == "otz") {
                 crate::otzlinks::add_skipped(data_dir, p);
             }

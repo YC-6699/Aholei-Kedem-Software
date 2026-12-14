@@ -33,6 +33,12 @@ fn call(app: tauri::AppHandle, state: tauri::State<'_, AppState>, cmd: String, a
     Ok(out)
 }
 
+/// A command whose answer is bytes (a page of a PDF as a picture): they reach the window as they are, not as JSON.
+#[tauri::command(async)]
+fn call_bin(state: tauri::State<'_, AppState>, cmd: String, args: serde_json::Value) -> Result<tauri::ipc::Response, String> {
+    okcore::api::call_bin(&state.0, &cmd, &args).map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"))
+}
+
 /// Part of a file, for the reader (large PDFs are read piece by piece, never whole).
 #[tauri::command(async)]
 fn read_bytes(state: tauri::State<'_, AppState>, path: String, start: u64, end: Option<u64>) -> Result<tauri::ipc::Response, String> {
@@ -157,7 +163,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, read_bytes, update_check, update_install, update_fetch, update_drop])
+        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

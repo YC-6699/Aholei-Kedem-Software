@@ -2956,6 +2956,7 @@ dependencies = [
  "crossbeam-channel",
  "encoding_rs",
  "fontdb",
+ "libloading",
  "log",
  "notify",
  "notify-debouncer-full",

@@ -37,6 +37,9 @@
     "targets": [
       "nsis"
     ],
+    "resources": {
+      "pdfium/": "pdfium/"
+    },
     "publisher": "Aholei Kedem Institute",
     "copyright": "Aholei Kedem Institute",
     "shortDescription": "Eshkolot - Torah library reader and Hebrew full-text search",

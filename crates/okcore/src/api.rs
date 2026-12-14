@@ -14,7 +14,7 @@ fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
-    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop", "user_all", "user_put", "mark_ranges"];
+    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_text", "pdf_links", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close"];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
     }
@@ -29,6 +29,15 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     let r = call0(e, cmd, a);
     e.guard.end(id);
     r
+}
+
+/// Commands whose answer is bytes, not JSON (the window gets them as they are): `pdf_page`, a page of a PDF
+/// as a picture (crate::pdfview::page).
+pub fn call_bin(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Vec<u8>> {
+    match cmd {
+        "pdf_page" => crate::pdfview::page(&e.data_dir, a),
+        _ => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
+    }
 }
 
 fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
@@ -185,6 +194,9 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_update_file" => crate::packget::update_file_start(a)?,
         "pack_index_download" => crate::packget::start_index(&e.data_dir, a)?,
         "pack_remove" => crate::packget::remove(&e.data_dir, a)?,
+        // the PDF viewer's engine (PDFium, crate::pdfview); a page's picture comes through `call_bin`
+        "pdf_available" => crate::pdfview::available(&e.data_dir),
+        "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
         // the ready search index of a pack that came without one (crate::packindex)
         "pack_index_build" => crate::packindex::start(&e.data_dir, a)?,
         "pack_index_ensure" => crate::packindex::ensure(&e.data_dir, a)?,

@@ -30,6 +30,7 @@ if (-not (Test-Path "$uninst\$($app.nameEn)")) { $bad += "the entry '$($app.name
 else {
   $newDir = (Get-ItemProperty "$uninst\$($app.nameEn)").InstallLocation.Trim('"')
   if (-not (Test-Path (Join-Path $newDir 'ohalei-kedem-search.exe'))) { $bad += "the new program is not in $newDir" }
+  if (-not (Test-Path (Join-Path $newDir 'pdfium\pdfium.dll'))) { $bad += "the PDF engine (pdfium\pdfium.dll) is not in $newDir" }
 }
 $lnk = Join-Path $env:APPDATA ("Microsoft\Windows\Start Menu\Programs\" + $app.name + ' - ' + $app.nameEn + '.lnk')
 if (-not (Test-Path -LiteralPath $lnk)) { $bad += "the Start menu shortcut '$lnk' is missing (Windows search in Hebrew and English)" }

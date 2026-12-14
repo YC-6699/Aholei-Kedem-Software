@@ -29,6 +29,7 @@ pub mod packlinks;
 pub mod packfolder;
 pub mod packget;
 pub mod packindex;
+pub mod pdfview;
 pub mod platform;
 pub mod query;
 pub mod refs;

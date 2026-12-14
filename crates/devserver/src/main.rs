@@ -123,6 +123,14 @@ fn handle(req: &Req, eng: &Arc<okcore::Engine>, ui: &str) -> Resp {
         };
         return resp(code, "application/json; charset=utf-8", out.into_bytes());
     }
+    // commands that answer bytes (the program's `call_bin`): a page of a PDF as a picture
+    if req.method == "POST" && path.starts_with("/bin/") {
+        let args: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or(serde_json::Value::Null);
+        return match okcore::api::call_bin(eng, &path[5..], &args) {
+            Ok(b) => resp(200, "application/octet-stream", b),
+            Err(e) => resp(500, "application/json; charset=utf-8", serde_json::json!({ "error": format!("{e:#}") }).to_string().into_bytes()),
+        };
+    }
     if path == "/file" {
         let p = req.query.split('&').find_map(|kv| kv.strip_prefix("path=")).map(pct_decode).unwrap_or_default();
         return file_response(&p, req.range.clone());

@@ -1,0 +1,47 @@
+@font-face{font-family:"Noto Sans Hebrew";font-weight:400;font-display:swap;src:url(/assets/fonts/noto-sans-hebrew-hebrew-400-normal.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+@font-face{font-family:"Noto Sans Hebrew";font-weight:600;font-display:swap;src:url(/assets/fonts/noto-sans-hebrew-hebrew-600-normal.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+@font-face{font-family:"Noto Sans Hebrew";font-weight:700;font-display:swap;src:url(/assets/fonts/noto-sans-hebrew-hebrew-700-normal.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
+@font-face{font-family:"Noto Sans Hebrew";font-weight:400;font-display:swap;src:url(/assets/fonts/noto-sans-hebrew-latin-400-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:"Noto Sans Hebrew";font-weight:600;font-display:swap;src:url(/assets/fonts/noto-sans-hebrew-latin-600-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:"Frank Ruehl CLM";font-weight:700;font-display:swap;src:url(/assets/fonts/frank-ruehl-clm-700.woff2) format("woff2")}
+:root{--brand:#005873;--brand2:#b2834b;--soft:#e8f1f3;--ink:#1d2b30;--muted:#5b6b70;--bg:#fbfaf7;--line:#e3e0d8}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:"Noto Sans Hebrew",Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.65;font-size:17px}
+a{color:var(--brand)}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.top{position:sticky;top:0;z-index:5;background:rgba(251,250,247,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.top .row{height:60px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--brand);font-weight:700;font-size:20px}
+.brand img{height:36px}
+nav{display:flex;align-items:center;gap:22px}
+nav a{text-decoration:none;color:var(--ink)}
+nav a:hover{color:var(--brand)}
+.btn{display:inline-block;background:var(--brand);color:#fff!important;text-decoration:none;border-radius:10px;font-weight:600;transition:background .15s}
+.btn:hover{background:#00445a}
+.btn.small{padding:6px 16px}
+.btn.big{padding:14px 34px;font-size:19px;box-shadow:0 4px 14px rgba(0,88,115,.22)}
+.hero{text-align:center;padding:48px 0 56px;background:linear-gradient(180deg,var(--soft),var(--bg))}
+.hero .logo{width:min(420px,80vw);height:auto}
+h1{font-family:"Frank Ruehl CLM",serif;font-size:40px;margin:8px 0 6px;color:var(--brand)}
+.lead{font-size:20px;color:var(--muted);max-width:680px;margin:0 auto 28px}
+.ver{color:var(--muted);font-size:14px;margin-top:12px}
+section{padding:56px 0}
+h2{font-family:"Frank Ruehl CLM",serif;font-size:32px;color:var(--brand);margin:0 0 24px;position:relative;padding-bottom:8px}
+h2::after{content:"";position:absolute;right:0;bottom:0;width:48px;height:3px;background:var(--brand2);border-radius:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px}
+.grid article{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px 22px;border-top:3px solid var(--brand2)}
+.grid h3{margin:0 0 6px;font-size:19px;color:var(--brand)}
+.grid p{margin:0;color:var(--muted)}
+.band{background:var(--soft)}
+.list{padding-inline-start:20px}
+.list li{margin:8px 0}
+.note{background:#fff;border-inline-start:4px solid var(--brand2);padding:12px 16px;border-radius:8px}
+details{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 18px;margin:10px 0}
+summary{cursor:pointer;font-weight:600;color:var(--brand)}
+details p{margin:8px 0 0;color:var(--muted)}
+.cta{text-align:center;padding:24px 0 64px}
+footer{border-top:1px solid var(--line);padding:22px 0;color:var(--muted);font-size:15px}
+.maker{display:flex;align-items:center;gap:12px}
+@media (max-width:640px){nav a:not(.btn){display:none}h1{font-size:30px}.lead{font-size:18px}}

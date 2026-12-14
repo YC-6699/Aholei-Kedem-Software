@@ -29,6 +29,7 @@ pub mod packlinks;
 pub mod packfolder;
 pub mod packget;
 pub mod packindex;
+pub mod pdfview;
 pub mod platform;
 pub mod query;
 pub mod refs;
@@ -39,5 +40,6 @@ pub mod store;
 pub mod synopsis;
 pub mod measures;
 pub mod yk;
+pub mod ykbackup;
 
 pub use engine::Engine;

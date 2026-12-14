@@ -20,6 +20,11 @@ const BK_PARTS = [
     keys: ['cats', 'catMap', 'catsV', 'topSec', 'libUser', 'libSets', 'libShow', 'overrides', 'pairs', 'dupHidden', 'otzOff', 'synHide', 'watch'] },
   { id: 'places', name: 'מקומות הספרייה', d: 'התיקיות שבמחשב ומקום אוצריא. במחשב אחר ייתכן שהן לא קיימות', def: true, desk: ['extra', 'fixed'] },
 ];
+// parts that are not settings but files the engine keeps (a tool's own data). A tool adds its own:
+// { id, name, d, def, make(local) → the part's value or null (local: for a backup kept by the program,
+// else for a file the user carries away), count(value), apply(value) }. Kept in the backup as extra[id].
+const BK_EXTRA = [];
+const bkAllParts = () => [...BK_PARTS, ...BK_EXTRA];
 const BK_SKIP = new Set(['v5', 'v6', 'v2']);   // marks of done upgrades: they belong to this computer
 const bkPartOf = k => (BK_PARTS.find(p => p.keys && p.keys.includes(k)) || BK_PARTS[0]).id;
 const bkDesk = () => typeof DESK !== 'undefined' && DESK;
@@ -34,12 +39,22 @@ function bkMake(parts){
   for (const p of BK_PARTS) if (p.desk && parts.has(p.id)) for (const k of p.desk) { const v = bkStore(k); if (v != null) out.desk[k] = v; }
   return out;
 }
+/** The same with the parts of BK_EXTRA (they ask the engine). */
+async function bkMakeAll(parts, local){
+  const o = bkMake(parts);
+  for (const x of BK_EXTRA) if (parts.has(x.id)) {
+    const v = await x.make(local);
+    if (v != null) (o.extra = o.extra || {})[x.id] = v;
+  }
+  return o;
+}
 /** What parts a backup holds: [{ part, n }] (n = how many entries). */
 function bkHas(o){
   const n = {};
   for (const k of Object.keys(o.reader || {})) { const p = bkPartOf(k); n[p] = (n[p] || 0) + 1; }
   for (const p of BK_PARTS) if (p.desk) for (const k of p.desk) if (o.desk && o.desk[k] != null) n[p.id] = (n[p.id] || 0) + 1;
-  return BK_PARTS.filter(p => n[p.id]).map(p => ({ part: p, n: n[p.id] }));
+  return [...BK_PARTS.filter(p => n[p.id]).map(p => ({ part: p, n: n[p.id] })),
+    ...BK_EXTRA.filter(x => o.extra && o.extra[x.id] != null).map(x => ({ part: x, n: x.count(o.extra[x.id]) }))];
 }
 function bkCheck(o){
   if (!o || typeof o !== 'object') throw new Error('הקובץ אינו קובץ הגדרות');
@@ -52,7 +67,7 @@ function bkCheck(o){
 /** Keeps a backup in the program's own folder (desktop only). `auto`: pruned by the engine. */
 async function bkKeep(note, auto){
   if (!bkDesk()) return null;
-  const o = bkMake(new Set(BK_PARTS.map(p => p.id)));
+  const o = await bkMakeAll(new Set(bkAllParts().map(p => p.id)), true);
   return DESK.call('settings_backup', { text: JSON.stringify(o), auto: !!auto, note: note || '' });
 }
 // once a day, by the main window
@@ -70,6 +85,8 @@ setTimeout(bkDaily, 60e3);
 /** Puts the chosen parts of a backup in place, and loads the page again. */
 async function bkApply(o, parts){
   try { await bkKeep('לפני טעינת הגדרות', true); } catch(e) {}
+  // the engine's parts first: if one cannot be put back, the settings stay as they are
+  for (const x of BK_EXTRA) if (parts.has(x.id) && o.extra && o.extra[x.id] != null) await x.apply(o.extra[x.id]);
   let st = {}; try { st = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}'); } catch(e) {}
   // a part that is loaded replaces that part here: its keys that are not in the file are removed
   for (const k of Object.keys(st)) if (parts.has(bkPartOf(k)) && !BK_SKIP.has(k) && !(k in o.reader)) delete st[k];
@@ -112,8 +129,8 @@ function bkChoose(title, lead, parts, btn, run){
 }
 function bkExport(){
   bkChoose('שמירת ההגדרות לקובץ', 'בחרו מה לשמור. את הקובץ אפשר לטעון אחר כך בתוכנה הזאת או במחשב אחר.',
-    BK_PARTS.map(p => ({ part: p, on: p.def })), 'שמירה', async sel => {
-      const o = bkMake(sel);
+    bkAllParts().map(p => ({ part: p, on: p.def })), 'שמירה', async sel => {
+      const o = await bkMakeAll(sel, false);
       const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       closePanel();
       await downloadBlob(JSON.stringify(o, null, 1), `הגדרות @@APP_NAME@@ ${ymd}.json`, 'application/json');

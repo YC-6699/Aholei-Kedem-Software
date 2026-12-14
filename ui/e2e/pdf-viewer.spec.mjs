@@ -1,6 +1,7 @@
 // The PDF viewer: everything a good PDF program shows — layouts, sizes, turning, the side panel (pages and the
 // document's own table of contents), its links, find (the engine finds the pages), the hand and the area picture,
-// page colours, the document's details and the keys.
+// page colours, the document's details and the keys. Every test runs twice: with the engine drawing the pages
+// (PDFium, as the program does) and with pdf.js (what the program falls back to when the engine cannot).
 import { test, expect } from '@playwright/test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,24 +15,28 @@ test.describe.configure({ mode: 'serial' });
 const WORDS = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot'];
 function makeDoc() {
   const dir = mkdtempSync(join(tmpdir(), 'ok-pdfv-'));
+  // a long document, for the order in which pages are drawn
+  writeFileSync(join(dir, 'מסמך ארוך.pdf'), textPdf(Array.from({ length: 300 }, (_, i) => `Long page ${i + 1}`)));
   // page 1 has a link to page 5; the table of contents points at pages 1, 3 and 6
   writeFileSync(join(dir, 'מסמך לבדיקה.pdf'), textPdf(WORDS.map((w, i) => `${w} page ${i + 1}`), { outline: [['Opening', 0], ['Middle', 2], ['Closing', 5]], links: [[0, 4]] }));
   return dir;
 }
 
-async function openDoc(page) {
+async function openDoc(page, mode, name = 'מסמך לבדיקה', pages = 6) {
   const dir = makeDoc();
   const answers = [lib.lib, dir];
   page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
   await page.goto('/search.html');
-  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.evaluate(mode => { localStorage.setItem('ok-desk-places2', 'true'); if (mode === 'pdfjs') localStorage.setItem('ok-desk-pdfjs', '1'); }, mode);
   await page.goto(READER);
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   await page.locator('#fxAdd').click(); await page.locator('#fxAdd').click();
   await page.locator('#fxGo').click();
-  await page.waitForFunction(() => LIB.ready && LIB.files.some(x => /מסמך לבדיקה/.test(x.path)));
-  await page.evaluate(() => { const f = LIB.files.find(x => /מסמך לבדיקה/.test(x.path)); go({ p: f.path }); });
-  await page.waitForFunction(() => PDFV.doc && PDFV.doc.numPages === 6 && document.querySelector('.pdfp canvas'), null, { timeout: 30_000 });
+  await page.waitForFunction(name => LIB.ready && LIB.files.some(x => x.path.includes(name)), name);
+  await page.evaluate(name => { const f = LIB.files.find(x => x.path.includes(name)); go({ p: f.path }); }, name);
+  await page.waitForFunction(n => (PDFV.nat || PDFV.doc) && PDFV.n === n && document.querySelector('.pdfp canvas'), pages, { timeout: 30_000 });
+  // drawn by the one the test is about
+  expect(await page.evaluate(() => PDFV.nat ? 'engine' : 'pdfjs')).toBe(mode);
 }
 // the folders added here also go into the files search's settings, which the engine keeps for every test after
 test.afterEach(async ({ page }) => {
@@ -40,8 +45,9 @@ test.afterEach(async ({ page }) => {
 const cur = page => page.evaluate(() => PDFV.cur);
 const box = (page, n) => page.evaluate(n => { const r = PDFV.pages[n - 1].getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.x), y: Math.round(r.y), shown: r.width > 0 }; }, n);
 
-test('moving in the document, and its sizes: percent of the real size, fit width, whole page, Ctrl+wheel', async ({ page }) => {
-  await openDoc(page);
+for (const mode of ['engine', 'pdfjs']) {
+test(mode + ': ' + 'moving in the document, and its sizes: percent of the real size, fit width, whole page, Ctrl+wheel', async ({ page }) => {
+  await openDoc(page, mode);
   await expect(page.locator('#bar.pdfbar')).toBeVisible();
   // pages
   await page.locator('#pNext').click(); expect(await cur(page)).toBe(2);
@@ -76,8 +82,8 @@ test('moving in the document, and its sizes: percent of the real size, fit width
   expect(sharp).toBeGreaterThan(0.95);
 });
 
-test('layouts: one page at a time, continuous, two pages right to left, and with the cover alone', async ({ page }) => {
-  await openDoc(page);
+test(mode + ': ' + 'layouts: one page at a time, continuous, two pages right to left, and with the cover alone', async ({ page }) => {
+  await openDoc(page, mode);
   const menu = async item => { await page.locator('#pViewMenu').click(); await page.locator(`#pdfMenu [data-pm="${item}"]`).click(); };
   await menu('l:single');
   await page.locator('#pdfPg').fill('3'); await page.locator('#pdfPg').press('Enter');
@@ -104,8 +110,8 @@ test('layouts: one page at a time, continuous, two pages right to left, and with
   expect(await page.evaluate(() => S.pdfv.layout)).toBe('cont');
 });
 
-test('turning the document, kept for that document; page colours', async ({ page }) => {
-  await openDoc(page);
+test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {
+  await openDoc(page, mode);
   await page.locator('#pRot').click();
   await page.waitForFunction(() => { const t = PDFV.pages[PDFV.cur - 1].querySelector('.textLayer'); return t && t.getAttribute('data-main-rotation') === '90'; });
   expect(await page.evaluate(() => PDFV.rot)).toBe(90);
@@ -124,8 +130,8 @@ test('turning the document, kept for that document; page colours', async ({ page
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.pdfp canvas')).filter)).toBe('none');
 });
 
-test('the side panel: pages as pictures and the document\'s own table of contents; the document\'s links', async ({ page }) => {
-  await openDoc(page);
+test(mode + ': ' + 'the side panel: pages as pictures and the document\'s own table of contents; the document\'s links', async ({ page }) => {
+  await openDoc(page, mode);
   await page.locator('#pSide').click();
   await expect(page.locator('.pdfside')).toBeVisible();
   await expect(page.locator('.pdfth')).toHaveCount(6);
@@ -140,6 +146,13 @@ test('the side panel: pages as pictures and the document\'s own table of content
   await expect.poll(() => cur(page)).toBe(6);
   await page.locator('.pdfol button', { hasText: 'Middle' }).click();
   await expect.poll(() => cur(page)).toBe(3);
+  // back to the pages, and the panel closed and opened again: the small pictures are there every time
+  await page.locator('[data-side="thumbs"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.pdfth canvas').length >= 3);
+  await page.locator('#pSide').click();
+  await expect(page.locator('.pdfside')).toBeHidden();
+  await page.locator('#pSide').click();
+  await page.waitForFunction(() => document.querySelectorAll('.pdfth canvas').length >= 3);
   await page.locator('#pSide').click();
   await expect(page.locator('.pdfside')).toBeHidden();
   // the link on page 1 goes to page 5
@@ -149,8 +162,8 @@ test('the side panel: pages as pictures and the document\'s own table of content
   await expect.poll(() => cur(page)).toBe(5);
 });
 
-test('find in the document: the engine finds the pages, Enter goes from one to the next, the words are marked', async ({ page }) => {
-  await openDoc(page);
+test(mode + ': ' + 'find in the document: the engine finds the pages, Enter goes from one to the next, the words are marked', async ({ page }) => {
+  await openDoc(page, mode);
   await page.keyboard.press('Control+f');
   await expect(page.locator('#pFind')).toBeFocused();
   await page.locator('#pFind').fill('Delta');
@@ -174,9 +187,9 @@ test('find in the document: the engine finds the pages, Enter goes from one to t
   await expect(page.locator('mark.pdfhit')).toHaveCount(0);
 });
 
-test('the hand drags the page, the area picture is copied, the details of the document', async ({ page, context }) => {
+test(mode + ': ' + 'the hand drags the page, the area picture is copied, the details of the document', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await openDoc(page);
+  await openDoc(page, mode);
   await page.locator('#pZoom').selectOption('200');
   await page.locator('#pTool-hand').click();
   await expect(page.locator('#pdfv')).toHaveClass(/tool-hand/);
@@ -200,8 +213,8 @@ test('the hand drags the page, the area picture is copied, the details of the do
   await expect(page.locator('.pdfprops')).toContainText('14.1 × 14.1 ס״מ');
 });
 
-test('the bar: under the pages by default, above them by the setting; find opens with Ctrl+F and closes with Esc', async ({ page }) => {
-  await openDoc(page);
+test(mode + ': ' + 'the bar: under the pages by default, above them by the setting; find opens with Ctrl+F and closes with Esc', async ({ page }) => {
+  await openDoc(page, mode);
   const where = () => page.evaluate(() => { const b = $('#bar').getBoundingClientRect(), m = $('#main').getBoundingClientRect(); return { bottom: Math.abs(b.bottom - m.bottom) < 2, top: Math.abs(b.top - m.top) < 2 }; });
   expect(await where()).toEqual({ bottom: true, top: false });
   await expect(page.locator('#bar .title')).toHaveCount(0);
@@ -216,4 +229,53 @@ test('the bar: under the pages by default, above them by the setting; find opens
   expect(await where()).toEqual({ bottom: false, top: true });
   await page.evaluate(() => { delete S.pdfBar; save(); pdfBarPlace(); });
   expect(await where()).toEqual({ bottom: true, top: false });
+});
+}
+
+test('the engine draws what is on the screen, not the pages scrolled past; pdf.js is not even loaded', async ({ page }) => {
+  await openDoc(page, 'engine', 'מסמך ארוך', 300);
+  // all the pages have their size from the start (so the scroll bar is true), and the text of the first is there
+  expect(await page.evaluate(() => PDFV.sizes.length === 300 && PDFV.sizes.every(s => s.w === 400 && s.h === 400))).toBe(true);
+  await expect(page.locator('.pdfp[data-n="1"] .textLayer span')).toHaveText('Long page 1');
+  // a jump far into the book
+  await page.evaluate(() => pdfGoPage(120));
+  await page.waitForFunction(() => PDFV.pages[119].querySelector('canvas') && PDFV.q.run === 0);
+  // heavy pages (every picture takes the engine 150 ms here), and the scroll bar dragged on through 130 pages in
+  // under half a second: the engine is asked only for what is in front of the user at the moment it is free, two
+  // requests at a time, so nearly all the pages passed on the way are never asked for
+  await page.evaluate(async () => {
+    const asked = window.__asked = []; const bin = DESK.callBin;
+    DESK.callBin = async (cmd, a) => { asked.push(a.page + 1); await new Promise(r => setTimeout(r, 150)); return bin(cmd, a); };
+    const m = $('#main'); const from = m.scrollTop, to = pdfTop(PDFV.pages[249]);
+    for (let i = 1; i <= 25; i++) { m.scrollTop = from + (to - from) * i / 25; await new Promise(r => setTimeout(r, 16)); }
+  });
+  await page.waitForFunction(() => PDFV.cur >= 249 && PDFV.pages[PDFV.cur - 1].querySelector('canvas') && PDFV.q.run === 0);
+  await expect(page.locator('.pdfp[data-n="250"] .textLayer span')).toHaveText('Long page 250');
+  const asked = await page.evaluate(() => window.__asked);
+  expect(asked.filter(n => n > 125 && n < 240).length).toBeLessThan(12);
+  // the first picture asked for after the drag ended is of a page on the screen, not of one passed on the way
+  expect(asked.some(n => n >= 249 && n <= 251)).toBe(true);
+  expect(await page.evaluate(() => !!window.pdfjsLib)).toBe(false);
+});
+
+test('at a great size the part on the screen is drawn again at the screen\'s full sharpness', async ({ page }) => {
+  await openDoc(page, 'engine');
+  await page.locator('#pZoom').selectOption('800');
+  // the whole page at 800% is more than one picture may hold: its own picture is less sharp than the screen
+  await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy; });
+  const base = await page.evaluate(() => { const d = PDFV.pages[PDFV.cur - 1]; return d.querySelector('canvas:not(.pdfdet)').width / d.clientWidth; });
+  expect(base).toBeLessThan(0.99);
+  // ...and the part on the screen is there, a pixel for a pixel, covering all of the page that is seen
+  await page.waitForFunction(() => PDFV.pages[PDFV.cur - 1].querySelector('canvas.pdfdet'));
+  const det = () => page.evaluate(() => { const d = PDFV.pages[PDFV.cur - 1], c = d.querySelector('canvas.pdfdet'), r = c.getBoundingClientRect(), m = $('#main').getBoundingClientRect(), p = d.getBoundingClientRect();
+    return { sharp: c.width / r.width, covers: r.left <= Math.max(m.left, p.left) + 1 && r.top <= Math.max(m.top, p.top) + 1 && r.right >= Math.min(m.right, p.right) - 1 && r.bottom >= Math.min(m.bottom, p.bottom) - 1, top: r.top - p.top }; });
+  const d1 = await det();
+  expect(d1.sharp).toBeGreaterThan(0.95); expect(d1.covers).toBe(true);
+  // scrolled far inside the same page: a new sharp part comes for the new place
+  await page.evaluate(() => { $('#main').scrollTop += 2500; });
+  await page.waitForFunction(top => { const c = PDFV.pages[PDFV.cur - 1].querySelector('canvas.pdfdet'); return c && c.getBoundingClientRect().top - PDFV.pages[PDFV.cur - 1].getBoundingClientRect().top > top + 1000; }, d1.top);
+  expect((await det()).covers).toBe(true);
+  // back at an ordinary size the page's own picture is sharp and the extra part is gone
+  await page.locator('#pZoom').selectOption('100');
+  await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy && !PDFV.pages[PDFV.cur - 1].querySelector('canvas.pdfdet'); });
 });

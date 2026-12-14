@@ -159,6 +159,14 @@ test('the line under the library filter: no count of linked books, and a מאג�
   // the last one shown cannot be unticked
   await page.locator('#poolPop [data-pool="own"]').click();
   await expect(page.locator('#poolPop [data-pool="own"]')).toHaveAttribute('aria-checked', 'true');
+  // the count is of the books shown now: the books in the computer turned off leave none
+  const n0 = await page.evaluate(() => LIB.files.filter(f => f.supported).length);
+  await expect(page.locator('#libstat')).toContainText(n0.toLocaleString() + ' ספרים');
+  await page.locator('#poolPop [data-pool="set:x"]').click();
+  await page.locator('#poolPop [data-pool="own"]').click();
+  await expect(page.locator('#libstat')).toContainText(/^0 ספרים/);
+  await page.locator('#poolPop [data-pool="own"]').click();
+  await expect(page.locator('#libstat')).toContainText(n0.toLocaleString() + ' ספרים');
 });
 
 test('Ctrl+F opens the search in the book; a PDF without a text layer says it cannot be searched', async ({ page }) => {
@@ -185,7 +193,7 @@ test('Ctrl+F opens the search in the book; a PDF without a text layer says it ca
   // the PDF without text
   await page.evaluate(() => { const f = LIB.files.find(x => /סרוק/.test(x.path)); go({ p: f.path }); });
   await page.waitForFunction(() => ST.bookId != null && /סרוק/.test(LIB.files[ST.bookId].path));
-  await page.waitForFunction(() => PDFV.doc && document.querySelector('#pFind'), null, { timeout: 30_000 });
+  await page.waitForFunction(() => (PDFV.nat || PDFV.doc) && document.querySelector('#pFind'), null, { timeout: 30_000 });
   await page.evaluate(() => document.activeElement && document.activeElement.blur());
   // in a PDF, Ctrl+F is the document's own find box (as in a PDF program), and it says the scan cannot be searched
   await page.keyboard.press('Control+f');

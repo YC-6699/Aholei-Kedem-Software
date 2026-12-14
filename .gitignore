@@ -11,3 +11,4 @@ node_modules/
 test-results/
 release/
 ui/public/vendor/
+src-tauri/pdfium/

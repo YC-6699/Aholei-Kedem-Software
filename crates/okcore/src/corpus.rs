@@ -1263,7 +1263,8 @@ impl Corpus {
         Ok(if shoulds.is_empty() { None } else { Some(Box::new(BooleanQuery::new(shoulds))) })
     }
 
-    /// The whole library search (rsearch.rs): `{ q: {mode, terms, not, dist, order, notes, par}, from, limit, skip: [keys] }`.
+    /// The whole library search (rsearch.rs): `{ q: {mode, terms, not, dist, order, notes, par}, from, limit, skip: [keys], only: [keys] }`
+    /// (`only`, when given, searches just those books: the window sends whichever of the two lists is shorter).
     /// Answers the matching lines found from candidate `from` on, at most `limit` of them and for about a
     /// quarter of a second: { results: [{k, l, r, snip, score, words}], next, done, candidates, stale, ms }.
     pub fn find(&self, a: &Value) -> Result<Value> {
@@ -1277,6 +1278,7 @@ impl Corpus {
         let limit = a.get("limit").and_then(|v| v.as_u64()).unwrap_or(500).clamp(1, 20000) as usize;
         let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
         let skip: HashSet<String> = a.get("skip").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let only: Option<HashSet<String>> = a.get("only").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
         let key = format!("find|{}", a.get("q").map(|v| v.to_string()).unwrap_or_default());
         {
             let mut last = self.last.lock();
@@ -1321,7 +1323,7 @@ impl Corpus {
             let end = hits[i..].iter().position(|h| h.book != ord).map(|p| i + p).unwrap_or(hits.len());
             let job = { let bs = self.books.read(); bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state))) };
             if let Some((k, src, sig, st)) = job {
-                if !skip.contains(&k) {
+                if !skip.contains(&k) && only.as_ref().map_or(true, |o| o.contains(&k)) {
                     match if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st).ok() } else { None } {
                         None => stale.push(k),
                         Some(mut text) => {
@@ -1638,6 +1640,12 @@ mod tests {
         assert_eq!(r["items"][0]["l"], 5);
         assert_eq!(r["items"][0]["t"], "וַיְכֻלּוּ הַשָּׁמַיִם");
         assert_eq!(r["items"][0]["r"], "פרק ב");
+        // the whole search (find) over chosen books only, or without some books
+        let fq = |extra: Value| { let mut a = json!({ "q": { "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] } }); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } let r = c.find(&a).unwrap(); let mut ks: Vec<String> = r["results"].as_array().unwrap().iter().map(|x| x["k"].as_str().unwrap().to_string()).collect(); ks.sort(); ks.dedup(); ks };
+        assert_eq!(fq(json!({})), vec!["lib/b.txt", "lib/plain.txt"]);
+        assert_eq!(fq(json!({ "only": ["lib/plain.txt"] })), vec!["lib/plain.txt"]);
+        assert_eq!(fq(json!({ "skip": ["lib/plain.txt"] })), vec!["lib/b.txt"]);
+        assert!(fq(json!({ "only": [] })).is_empty());
         // two words that are not on the same line
         let r = c.search(&json!({ "terms": [{ "alts": ["בראשית"] }, { "alts": ["תהו"] }] })).unwrap();
         assert_eq!(r["total"], 0);

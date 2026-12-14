@@ -108,6 +108,42 @@ test('search in the library finds a word', async ({ page }) => {
   await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
 
+test('where to search: the library tree with checkboxes, a box for a book\'s name, and the search over the chosen books only', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.waitForFunction(() => FAST.st && FAST.st.ready, null, { timeout: 60_000 });
+  await page.goto(READER + '#search=1');
+  await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('ארץ');
+  await page.locator('#sCats').click();
+  const pk = page.locator('#panelbody .pk');
+  await expect(pk.locator('#pkN')).toContainText('נבחרו 3 מתוך 3');
+  // nothing chosen, then one book by typing its name: the tree shows it ticked too
+  await pk.locator('#pkAll').uncheck();
+  await expect(pk.locator('#pkN')).toContainText('נבחרו 0 מתוך 3');
+  await pk.locator('#pkQ').fill('קונטרס');
+  const hit = pk.locator('#pkDrop .pkhit').filter({ hasText: 'קונטרס הבדיקה' });
+  await expect(hit).toHaveCount(1);
+  await hit.locator('input').check();
+  await expect(pk.locator('#pkN')).toContainText('נבחרו 1 מתוך 3');
+  const row = pk.locator('#pkTree .pkfile').filter({ hasText: 'קונטרס הבדיקה' });
+  await expect(row.locator('input')).toBeChecked();
+  // its folder is half ticked
+  expect(await pk.locator('#pkTree [data-dk]').evaluateAll(cs => cs.some(c => c.indeterminate))).toBe(true);
+  // untick it in the tree: the list under the box follows
+  await row.locator('input').uncheck();
+  await pk.locator('#pkQ').fill('קונטרס');
+  await expect(hit.locator('input')).not.toBeChecked();
+  await hit.locator('input').check();
+  await pk.locator('#pkOk').click();
+  await expect(page.locator('#sCats')).toContainText('ספר אחד');
+  await page.locator('#sGo').click();
+  await page.waitForFunction(() => !SRCH.running && SRCH.stat);
+  const books = await page.evaluate(() => [...new Set([...SRCH.groups.values()].flatMap(g => [...g.keys()].map(id => LIB.files[id].title)))]);
+  expect(books).toEqual(['קונטרס הבדיקה']);
+  // an older choice of sections that no longer exist searches the whole library
+  const all = await page.evaluate(async () => { SRCH.q.pick = null; SRCH.q.cats = ['אין כזה']; SRCH.stat = ''; await runCorpusSearch(); return [...new Set([...SRCH.groups.values()].flatMap(g => [...g.keys()].map(id => LIB.files[id].title)))].sort(); });
+  expect(all).toEqual(['בראשית', 'קונטרס הבדיקה']);
+});
+
 test("the engine finds exactly the lines the page's own search found, in every kind of search", async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 3, null, { timeout: 60_000 });

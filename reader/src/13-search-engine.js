@@ -45,28 +45,19 @@ function searchCats(){
   for (const c of Object.keys(counts)) if (!out.includes(c)) out.push(c);
   return { cats: out, counts };
 }
-function openCatPicker(){
-  const { cats, counts } = searchCats();
-  const sel = new Set(SRCH.q && SRCH.q.cats ? SRCH.q.cats.filter(c => cats.includes(c)) : cats);
-  const body = openPanel('בחר מאגרים לחיפוש', `<label class="chk"><input type="checkbox" id="cpAllC" ${sel.size === cats.length ? 'checked' : ''}> <b>הכל</b></label>${cats.map(c => `<label class="chk"><input type="checkbox" data-c="${esc(c)}" ${sel.has(c) ? 'checked' : ''}> ${esc(c)} <small>(${counts[c] || 0})</small></label>`).join('')}<div class="row"><button class="pbtn pri" id="cpOkC">אישור</button><button class="pbtn" id="cpMng">ניהול מאגרים…</button></div>`);
-  $('#cpAllC').onchange = e => $$('[data-c]', body).forEach(c => c.checked = e.target.checked);
-  $('#cpOkC').onclick = () => { readSearchFormSafe(); const ch = $$('[data-c]', body).filter(c => c.checked).map(c => c.dataset.c); SRCH.q.cats = ch.length === cats.length ? null : ch; S.lastSearch = SRCH.q; save(); closePanel(); renderSearchPage(); };
-  $('#cpMng').onclick = openCatManager;
-}
+let openCatPicker; // set in 67-search-pick.js
 async function runCorpusSearch(){
   const q = SRCH.q; if (!q) return;
   if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; return; } }
   else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; return; }
-  // a choice of sections saved before the library's sections changed (renamed, or the old fixed list) keeps only
-  // the sections that exist now; when none of them is left, the whole library is searched
-  const have = q.cats ? q.cats.filter(c => searchCats().cats.includes(c)) : [];
-  const catSet = have.length ? new Set(have) : null;
-  const list = LIB.files.filter(f => f.supported && (!catSet || catSet.has(categoryOf(f))));
+  // the chosen books (67-search-pick.js; an older choice of sections, q.cats, is read as the books of those sections)
+  const pick = searchPickSet(q);
+  const list = LIB.files.filter(f => f.supported && (!pick || pick.has(f.path)));
   SRCH.running = true; SRCH.stop = false; $('#sGo').textContent = 'עצור';
   SRCH.results = []; SRCH.groups = new Map(); $('#sMain').innerHTML = ''; $('#sSide').innerHTML = '';
   const t0 = performance.now(); const MAX = 20000;
   // the engine searches its index, and reads by itself the books the index does not hold yet
-  const fast = await fastSearch(q, list, catSet, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
+  const fast = await fastSearch(q, list, pick, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
   SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!';
   if (fast && fast.error) return;
   const total = fast ? fast.total : 0;

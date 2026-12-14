@@ -160,6 +160,35 @@ test('the line under the library filter: no count of linked books, and a מאג�
   await expect(page.locator('#poolPop [data-pool="a"]')).toHaveAttribute('aria-checked', 'true');
 });
 
+test('Ctrl+F opens the search in the book; a PDF without a text layer says it cannot be searched', async ({ page }) => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  // a scanned-like PDF: one page, no text at all
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>', '<< /Length 22 >>\nstream\n0 0 1 rg 20 20 50 50 re f\nendstream'];
+  let pdf = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const dir = mkdtempSync(join(tmpdir(), 'ok-scan-'));
+  writeFileSync(join(dir, 'ספר סרוק.pdf'), pdf);
+  await openLibrary(page, [lib.lib, dir]);
+  // a text book: Ctrl+F opens the search in this book, with no notice
+  await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'בראשית'); go({ p: f.path }); });
+  await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'בראשית');
+  await page.locator('#main').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('#ssc')).toHaveValue('book');
+  await page.waitForTimeout(800);
+  await expect(page.locator('#sstat')).not.toContainText('אין שכבת טקסט');
+  await page.evaluate(() => closePanel());
+  // the PDF without text
+  await page.evaluate(() => { const f = LIB.files.find(x => /סרוק/.test(x.path)); go({ p: f.path }); });
+  await page.waitForFunction(() => ST.bookId != null && /סרוק/.test(LIB.files[ST.bookId].path));
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('#sstat')).toContainText('אין שכבת טקסט', { timeout: 15_000 });
+});
+
 test("the engine finds exactly the lines the page's own search found, in every kind of search", async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 3, null, { timeout: 60_000 });

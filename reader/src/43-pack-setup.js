@@ -20,6 +20,7 @@ const PKS = {
 const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || (DESK && DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
 // the private libraries' list: read with the user's library key (one key gives every private library it opens)
 const PKS_PRIVATE_URL = () => (DESK && DESK.store.get('privateIndex')) || '@@APP_PRIVATE_INDEX@@';
+Object.assign(ICONS, { export: '<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>' });
 const fmtSize = n => !n ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 
 if (DESK) {
@@ -279,7 +280,7 @@ if (DESK) {
     const noteHtml = h => { const n = pksNoteOf(h); if (!n) return '';
       return n.err ? `<div class="lberr pknote">העדכון האחרון לא הצליח: ${esc(n.err)}</div>` : n.pending ? `<div class="lbnote pknote">גרסה ${esc(n.pending)} הורדה, ותיכנס בהפעלה הבאה של התוכנה</div>` : ''; };
     const packItems = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
-      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id)) + noteHtml(h)); }).join('')
+      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h)); }).join('')
       + PACKS.gone.map((p, i) => item('book', esc(DESK.baseName(p)), 'לא נמצא', iconBtn('close', 'הסרה', `data-pkgone2="${i}"`), 'gone')).join('');
     const dirItems = FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
       + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
@@ -356,6 +357,22 @@ if (DESK) {
       PACKS.list = PACKS.list.filter(x => x !== h); PKS.info.delete(h.path); await fxSave();
       if (mine) { try { await DESK.call('pack_remove', { path: h.path }); } catch(e) { toast('לא ניתן היה למחוק את הקובץ: ' + (e.message || e), 7000); } }
       if (LIB.ready) await pksReload();
+      fxRedraw();
+    });
+    // export: the program's copy of a pack to a file the user chooses (a disk on key for a computer without the
+    // internet; there it is added with "קובץ ספרייה"). Only the program's own copy is read; it is never changed.
+    $$('[data-pkexp]').forEach(b => b.onclick = async () => {
+      const h = PACKS.list[+b.dataset.pkexp]; if (!h) return;
+      const v = PKS.info.get(h.path) || {};
+      const nm = String(v.name || h.name || 'מאגר').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+      const dest = await DESK.saveAs(`${nm}${v.version ? ' ' + v.version : ''}.okpack`); if (!dest) return;
+      const key = 'export:' + h.path, tick = tickOf(v.id || h.path);
+      b.disabled = true;
+      try {
+        const r = await DESK.call('pack_export', { path: h.path, dest });
+        await pksWatch(key, r.job, 0, J => tick(J), 'הייצוא');
+        toast(`המאגר "${v.name || h.name}" יוצא לקובץ. במחשב האחר מוסיפים אותו בהגדרות ← מקומות הספרייה ← קובץ ספרייה.`, 8000);
+      } catch(e) { toast('הייצוא נכשל: ' + (e.message || e), 8000); }
       fxRedraw();
     });
     $$('[data-pkgone2]').forEach(b => b.onclick = async () => { PACKS.gone.splice(+b.dataset.pkgone2, 1); await fxSave(); fxRedraw(); });

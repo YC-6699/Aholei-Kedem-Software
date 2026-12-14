@@ -566,3 +566,4 @@ body #panel #panelbody.pkbody{display:flex;flex-direction:column;overflow:hidden
 .poolit:not(.on) .pooln{color:var(--muted)}
 .poolmng .pooln{font-size:13px;color:var(--muted)}
 .poolsep{height:1px;background:var(--line);margin:4px 6px}
+#sstat.notext{color:var(--ink);background:var(--box);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px!important;line-height:1.55}

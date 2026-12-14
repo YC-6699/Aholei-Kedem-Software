@@ -28,6 +28,7 @@ pub mod otzlinks;
 pub mod packlinks;
 pub mod packfolder;
 pub mod packget;
+pub mod packindex;
 pub mod platform;
 pub mod query;
 pub mod refs;

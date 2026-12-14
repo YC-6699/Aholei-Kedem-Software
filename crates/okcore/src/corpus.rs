@@ -17,7 +17,7 @@
 use crate::{booktext, platform, rsearch};
 #[cfg(test)]
 use crate::okpack;
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, bail, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
@@ -237,6 +237,14 @@ fn index_text(w: &IndexWriter, f: &F, ord: u64, text: &str, base: u64) -> Vec<Re
 /// pack's own book id) and `out/pack.sqlite` (`meta`: corpus_version, id, version, books_hash;
 /// `books(id, work, hash, state)`: a book of a later version of the pack is still covered when its (work, hash) is here; `refs`: the references written in each book, by book id).
 pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
+    build_pack_index_with(pack, out, threads, 100_000_000, &|_, _| true)
+}
+
+/// [`build_pack_index`] with the writer's threads and memory (per thread) given — the program builds a pack's
+/// index on the user's computer with fewer of both, in the background — and `progress(done, total)` after each
+/// book; it returns false to stop (the build then fails).
+pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usize, progress: &dyn Fn(u64, u64) -> bool) -> Result<Value> {
     let t0 = Instant::now();
     let path = pack.to_string_lossy().to_string();
     let cat = crate::okpack::open(&path)?;
@@ -246,8 +254,7 @@ pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
     let (sch, f) = schema();
     let index = Index::create_in_dir(&dir, sch)?;
     index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
-    let mut w = index.writer_with_num_threads(threads, 100_000_000 * threads)?;
+    let mut w = index.writer_with_num_threads(threads.max(1), heap.max(20_000_000) * threads.max(1))?;
     let db = Connection::open(out.join("pack.sqlite"))?;
     db.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -255,7 +262,11 @@ pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
         CREATE TABLE refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);")?;
     let tx = db.unchecked_transaction()?;
     let (mut books, mut skipped) = (0u64, 0u64);
-    for b in cat["books"].as_array().into_iter().flatten() {
+    let all = cat["books"].as_array().map(|a| a.len()).unwrap_or(0) as u64;
+    for (i, b) in cat["books"].as_array().into_iter().flatten().enumerate() {
+        if !progress(i as u64, all) {
+            bail!("stopped");
+        }
         let id = b["id"].as_i64().unwrap_or(0);
         let hash = b["hash"].as_str().unwrap_or("");
         let work = b["work"].as_str().unwrap_or("");
@@ -277,6 +288,7 @@ pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
         };
         tx.execute("INSERT INTO books(id, work, hash, state) VALUES (?1, ?2, ?3, ?4)", params![id, work, hash, state])?;
     }
+    progress(all, all);
     let m = &cat["meta"];
     for (k, v) in [("corpus_version", VERSION.to_string()), ("id", m["id"].as_str().unwrap_or("").to_string()), ("version", m["version"].as_str().unwrap_or("").to_string()), ("books_hash", m["books_hash"].as_str().unwrap_or("").to_string())] {
         tx.execute("INSERT INTO meta(key, value) VALUES (?1, ?2)", params![k, v])?;
@@ -407,6 +419,8 @@ struct PackIx {
     db: Mutex<Connection>,
     /// (work, hash) → the book's id in the pack index (books it could index)
     by_wh: HashMap<(String, String), u64>,
+    /// every (work, hash) the index was made from, also books with no text to index: what it is up to date for
+    known: HashSet<(String, String)>,
 }
 
 impl PackIx {
@@ -418,10 +432,14 @@ impl PackIx {
         }
         let (id, version, books_hash) = (meta("id")?, meta("version").unwrap_or_default(), meta("books_hash").unwrap_or_default());
         let mut by_wh = HashMap::new();
+        let mut known = HashSet::new();
         {
-            let mut st = db.prepare("SELECT id, work, hash FROM books WHERE state = 'ok'")?;
-            for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?.flatten() {
-                by_wh.insert((r.1, r.2), r.0 as u64);
+            let mut st = db.prepare("SELECT id, work, hash, state FROM books")?;
+            for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?.flatten() {
+                known.insert((r.1.clone(), r.2.clone()));
+                if r.3 == "ok" {
+                    by_wh.insert((r.1, r.2), r.0 as u64);
+                }
             }
         }
         let index = Index::open_in_dir(dir.join("index"))?;
@@ -430,7 +448,7 @@ impl PackIx {
         }
         index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
         let reader = index.reader_builder().reload_policy(ReloadPolicy::Manual).try_into()?;
-        Ok(PackIx { id, version, books_hash, dir: dir.to_path_buf(), _index: index, reader, db: Mutex::new(db), by_wh })
+        Ok(PackIx { id, version, books_hash, dir: dir.to_path_buf(), _index: index, reader, db: Mutex::new(db), by_wh, known })
     }
 }
 
@@ -453,6 +471,11 @@ fn load_pack_indexes(data_dir: &Path) -> Vec<Arc<PackIx>> {
             }
             continue;
         }
+        // an index that was being unpacked or built when the program closed
+        if p.extension().and_then(|e| e.to_str()) == Some("tmp") {
+            let _ = std::fs::remove_dir_all(&p);
+            continue;
+        }
         match PackIx::open(&p) {
             Ok(ix) => {
                 // the dirs are numbered in the order they came: a later one replaces an earlier one
@@ -472,7 +495,12 @@ fn load_pack_indexes(data_dir: &Path) -> Vec<Arc<PackIx>> {
 
 /// Packs `build_pack_index`'s folder into the file the program downloads (`<id>.okindex`: tar + zstd).
 pub fn pack_index_archive(dir: &Path, file: &Path) -> Result<()> {
-    let enc = zstd::stream::write::Encoder::new(std::fs::File::create(file)?, 9)?;
+    pack_index_archive_at(dir, file, 9)
+}
+
+/// [`pack_index_archive`] at a zstd level (the program packs an index into an exported pack quicker, at 3).
+pub fn pack_index_archive_at(dir: &Path, file: &Path, level: i32) -> Result<()> {
+    let enc = zstd::stream::write::Encoder::new(std::fs::File::create(file)?, level)?;
     let mut tb = tar::Builder::new(enc);
     tb.append_dir_all(".", dir)?;
     tb.into_inner()?.finish()?.sync_all()?;
@@ -516,18 +544,45 @@ pub fn install_pack_index(data_dir: &Path, archive: &Path) -> Result<Value> {
         } else {
             std::fs::read_dir(&tmp)?.flatten().map(|e| e.path()).find(|p| p.join("pack.sqlite").exists()).ok_or_else(|| anyhow!("קובץ האינדקס אינו שלם"))?
         };
-        let ix = PackIx::open(&root).map_err(|e| anyhow!("קובץ האינדקס אינו מתאים לגרסה הזו של התוכנה ({e})"))?;
-        let id: String = ix.id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-        drop(ix);
-        let fin = d.join(format!("{id}-{n}"));
-        std::fs::rename(&root, &fin)?;
-        let ix = Arc::new(PackIx::open(&fin)?);
-        let out = json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.by_wh.len() });
-        get(data_dir)?.add_pack_index(ix);
-        Ok(out)
+        put_in_place(data_dir, &root, n)
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     let _ = std::fs::remove_file(archive);
+    r
+}
+
+/// A finished pack index folder (`build_pack_index`'s) becomes the pack's index in use: it is checked, moved
+/// into the data folder's `corpus-packs` as `<id>-<n>`, and replaces the pack's earlier one.
+fn put_in_place(data_dir: &Path, root: &Path, n: u128) -> Result<Value> {
+    let d = packs_dir(data_dir);
+    let ix = PackIx::open(root).map_err(|e| anyhow!("קובץ האינדקס אינו מתאים לגרסה הזו של התוכנה ({e})"))?;
+    let id: String = ix.id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    drop(ix);
+    let fin = d.join(format!("{id}-{n}"));
+    std::fs::rename(root, &fin)?;
+    let ix = Arc::new(PackIx::open(&fin)?);
+    let out = json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.by_wh.len() });
+    get(data_dir)?.add_pack_index(ix);
+    Ok(out)
+}
+
+/// Builds the ready index of a pack installed here (a library that came without one, such as a private library
+/// sent as a file) and puts it to use at once: the same index `packtool index` makes where a pack is built, so an
+/// export of the pack can carry it (`packget::export`). Runs where it is called (the caller's background thread);
+/// `progress(done, total)` after each book, false stops it.
+pub fn build_pack_index_here(data_dir: &Path, pack: &Path, progress: &dyn Fn(u64, u64) -> bool) -> Result<Value> {
+    let d = packs_dir(data_dir);
+    std::fs::create_dir_all(&d)?;
+    let n = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0);
+    let tmp = d.join(format!("build-{n}.tmp"));
+    // half the computer at most, and modest memory: the user goes on working meanwhile
+    let threads = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(1).clamp(1, 4);
+    let r = build_pack_index_with(pack, &tmp, threads, 60_000_000, progress).and_then(|info| {
+        let mut out = put_in_place(data_dir, &tmp, n)?;
+        out["built"] = info;
+        Ok(out)
+    });
+    let _ = std::fs::remove_dir_all(&tmp);
     r
 }
 
@@ -610,6 +665,11 @@ pub struct Corpus {
     packs: RwLock<Vec<Arc<PackIx>>>,
     /// the books of each pack file (by path): its signature, and the catalog
     cats: Mutex<HashMap<String, (String, Arc<PackCat>)>>,
+    /// packs (by id) whose ready index is being built here: their books wait for it instead of being indexed
+    /// one by one (`hold`); meanwhile the reader reads them itself (they are in `status`'s `skip`)
+    held: Mutex<HashSet<String>>,
+    /// the reader's last list of books, to sync again when a pack's index comes in
+    last_sync: Mutex<Option<Value>>,
 }
 
 fn schema() -> (Schema, F) {
@@ -721,6 +781,8 @@ impl Corpus {
             ref_names: Mutex::new(None),
             packs: RwLock::new(packs),
             cats: Mutex::new(HashMap::new()),
+            held: Mutex::new(HashSet::new()),
+            last_sync: Mutex::new(None),
         });
         let w = c.clone();
         std::thread::Builder::new().name("corpus".into()).spawn(move || w.work())?;
@@ -730,6 +792,8 @@ impl Corpus {
     /// The reader's list of books: new and changed ones are indexed in the background, removed ones are dropped.
     pub fn sync(&self, a: &Value) -> Result<Value> {
         let list: Vec<BookIn> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
+        *self.last_sync.lock() = Some(a.clone());
+        let held = self.held.lock().clone();
         let mut want: HashMap<String, (Source, Option<String>)> = HashMap::with_capacity(list.len());
         for b in list {
             let sig = b.src.sig();
@@ -820,9 +884,13 @@ impl Corpus {
                     }
                 };
                 tx.execute("INSERT OR REPLACE INTO books(key, ord, src, sig, state) VALUES (?1, ?2, ?3, ?4, 'pending')", params![k, ord as i64, src_json(&src), sig])?;
+                // a book of a pack whose index is being built waits for it
+                let wait = !held.is_empty() && matches!(&src, Source::Pack { pack, .. } if self.pack_cat(pack).map(|c| held.contains(&c.id)).unwrap_or(false));
                 bs.keys.insert(ord, k.clone());
                 bs.by_key.insert(k.clone(), Book { ord, src, sig, state: State::Pending, cov: None });
-                todo.push(k);
+                if !wait {
+                    todo.push(k);
+                }
             }
             tx.commit()?;
             bs.rebuild_cov();
@@ -867,12 +935,17 @@ impl Corpus {
 
     /// How far the index is: books ready, waiting, and the keys of books the reader must search itself.
     pub fn status(&self) -> Value {
+        let held = self.held.lock().clone();
+        // the pack files whose index is being built (by the catalogs already read)
+        let held_files: HashSet<String> = if held.is_empty() { HashSet::new() } else { self.cats.lock().iter().filter(|(_, (_, c))| held.contains(&c.id)).map(|(p, _)| p.clone()).collect() };
         let bs = self.books.read();
         let (mut ok, mut pending) = (0usize, 0usize);
         let mut skip: Vec<&String> = vec![];
         for (k, b) in &bs.by_key {
             match b.state {
                 State::Ok | State::Conv | State::Ready => ok += 1,
+                // waiting for its pack's index: the reader reads it itself meanwhile
+                State::Pending if matches!(&b.src, Source::Pack { pack, .. } if held_files.contains(pack)) => skip.push(k),
                 State::Pending => pending += 1,
                 State::Skip => skip.push(k),
             }
@@ -1235,6 +1308,58 @@ impl Corpus {
             drop(o);
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    /// While a pack's ready index is built here, its books are not indexed one by one (`on`); afterwards
+    /// (`!on`) the reader's books are synced again: those the new index holds are taken from it, the rest
+    /// (all of them, when the build failed) are indexed here as usual.
+    pub fn hold(&self, pack_id: &str, on: bool) {
+        if on {
+            self.held.lock().insert(pack_id.to_string());
+            let files: HashSet<String> = self.cats.lock().iter().filter(|(_, (_, c))| c.id == pack_id).map(|(p, _)| p.clone()).collect();
+            let bs = self.books.read();
+            self.queue.lock().retain(|k| !matches!(bs.by_key.get(k).map(|b| &b.src), Some(Source::Pack { pack, .. }) if files.contains(pack)));
+        } else {
+            self.held.lock().remove(pack_id);
+            self.resync();
+        }
+    }
+
+    /// Syncs the reader's last list of books again (after a pack index came in or was given up).
+    pub fn resync(&self) {
+        let last = self.last_sync.lock().clone();
+        if let Some(a) = last {
+            let _ = self.sync(&a);
+        }
+    }
+
+    /// How far a pack's ready index covers the pack (`pack` = the pack file): `{id, books, covered, version}`;
+    /// `covered` counts the pack's books whose very text the index was made from. Without an index, `covered` is 0.
+    pub fn pack_cover(&self, pack: &str) -> Option<Value> {
+        let cat = self.pack_cat(pack)?;
+        let ix = self.packs.read().iter().find(|x| x.id == cat.id).cloned();
+        let covered = ix.as_ref().map(|ix| cat.books.values().filter(|wh| ix.known.contains(*wh)).count()).unwrap_or(0);
+        Some(json!({ "id": cat.id, "books": cat.books.len(), "covered": covered, "index": ix.is_some(), "version": ix.as_ref().map(|x| x.version.clone()) }))
+    }
+
+    /// The pack was removed from the program: its ready index goes too (a big library's index takes much room).
+    pub fn remove_pack_index(&self, pack_id: &str) {
+        let mut ps = self.packs.write();
+        let old: Vec<Arc<PackIx>> = ps.iter().filter(|x| x.id == pack_id).cloned().collect();
+        ps.retain(|x| x.id != pack_id);
+        drop(ps);
+        *self.last.lock() = None;
+        self.gen.fetch_add(1, Ordering::SeqCst);
+        for o in old {
+            let dir = o.dir.clone();
+            drop(o);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// The folder of a pack's ready index in use (by the pack's id), for an export of the pack.
+    pub fn pack_index_dir(&self, pack_id: &str) -> Option<PathBuf> {
+        self.packs.read().iter().find(|x| x.id == pack_id).map(|x| x.dir.clone())
     }
 
     /// The words of one search term, as index terms (skeletons; with suffixes, every word that starts with one).

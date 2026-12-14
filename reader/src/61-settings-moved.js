@@ -93,7 +93,8 @@ const luItemWhere = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slic
 const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, searchOnly: false, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
 /* the pools shown in the library (the user's choice, also from the button in the library panel): each installed pack,
    the books of the user's own computer ('own'), and each personal מאגר ('set:<id>'). S.libShow.off = [ids not shown].
-   A book of a pool not shown is not in the list, the tree, the filter or the expanded library (it is still searched). */
+   A book of a pool not shown is not in the list, the tree, the filter or the expanded library, and is not searched
+   (67-search-pick.js; the same for a hidden section or category); a personal מאגר ticked in the search is. */
 if (!S.libShow || typeof S.libShow !== 'object') S.libShow = { off: [] };
 // "לחיפוש בלבד" was replaced by this choice: such a מאגר is simply not shown
 for (const x of S.libSets) if (x.searchOnly) { delete x.searchOnly; const k = 'set:' + x.id; if (!S.libShow.off.includes(k)) S.libShow.off.push(k); }
@@ -391,7 +392,7 @@ function filesSection(){
       // (the choice down to a verse is a button of its own in the panel itself, for each base text: the owner's wish)
       const order = { name: 'סידור הספרייה', rows: [
         page('cats', 'מאגרים', 'אילו מאגרים מוצגים, סדר המאגרים והקטגוריות שבתוכם, ומאגרים אישיים', () => [
-          { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג ברשימת הספרייה, אבל עדיין אפשר לחפש בו. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה.', rows: [
+          { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג ברשימת הספרייה ולא נכלל בחיפוש (וכך גם קטגוריה מוסתרת). מאגר אישי כבוי אפשר עדיין לסמן בחיפוש, ב״איפה לחפש״. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה.', rows: [
             { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="ctxed lupools">${LIBPOOLS.list().map((p, i) => `<div class="ctxe ${p.on ? '' : 'off'}"><button class="setsw ${p.on ? 'on' : ''}" data-pool="${i}" role="switch" aria-checked="${p.on}" aria-label="הצגת ${esc(p.name)}"><i></i></button><span class="nm">${esc(p.name)}${p.personal ? ' <small>מאגר אישי</small>' : ''}</span></div>`).join('') || '<div class="setmuted">ממתין לספרייה</div>'}</div>`,
               wire: box => { const ps = LIBPOOLS.list(); $$('[data-pool]', box).forEach(b => b.onclick = () => { const x = ps[+b.dataset.pool]; LIBPOOLS.set(x.id, !x.on); }); } },
           ] },

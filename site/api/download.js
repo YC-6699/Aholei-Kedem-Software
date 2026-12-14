@@ -1,0 +1,64 @@
+// /download: sends the visitor to the newest installer of the program on GitHub,
+// and counts the visit (no cookies, no address kept: only a daily hash of it,
+// to count different people). Counting never holds up or breaks the download.
+import { createHash } from 'node:crypto';
+
+const REPO = 'YC-6699/Eshkolot';
+const FALLBACK = `https://github.com/${REPO}/releases/latest`;
+const BOTS = /bot|crawl|spider|slurp|preview|fetch|curl|wget|python|httpclient|headless|monitor|scan|facebookexternalhit|whatsapp|telegram/i;
+
+let cache = { url: null, at: 0 };
+
+async function installerUrl() {
+  if (cache.url && Date.now() - cache.at < 10 * 60 * 1000) return cache.url;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'eshkolot-site' },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (r.ok) {
+      const j = await r.json();
+      const a = (j.assets || []).find((x) => /-setup\.exe$/i.test(x.name));
+      if (a) { cache = { url: a.browser_download_url, at: Date.now() }; return a.browser_download_url; }
+    }
+  } catch {}
+  return cache.url || FALLBACK;
+}
+
+function redis() {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  return url && token ? { url, token } : null;
+}
+
+async function count(req) {
+  const db = redis();
+  const ua = req.headers['user-agent'] || '';
+  if (!db || !ua || BOTS.test(ua) || req.method === 'HEAD') return;
+  const day = new Date().toISOString().slice(0, 10);
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
+  const who = createHash('sha256').update(`${process.env.STATS_SALT || ''}|${day}|${ip}|${ua}`).digest('hex').slice(0, 20);
+  const country = req.headers['x-vercel-ip-country'] || '??';
+  const host = String(req.headers['host'] || '').toLowerCase();
+  const src = String(req.query?.src || '').slice(0, 20) || '-';
+  await fetch(`${db.url}/pipeline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${db.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify([
+      ['INCR', `dl:${day}:hits`],
+      ['PFADD', `dl:${day}:people`, who],
+      ['HINCRBY', `dl:${day}:country`, country, 1],
+      ['HINCRBY', `dl:${day}:host`, host, 1],
+      ['HINCRBY', `dl:${day}:src`, src, 1],
+      ['SADD', 'dl:days', day],
+    ]),
+    signal: AbortSignal.timeout(1500),
+  });
+}
+
+export default async function handler(req, res) {
+  const [url] = await Promise.all([installerUrl(), count(req).catch(() => {})]);
+  res.setHeader('Cache-Control', 'no-store');
+  res.writeHead(302, { Location: url });
+  res.end();
+}

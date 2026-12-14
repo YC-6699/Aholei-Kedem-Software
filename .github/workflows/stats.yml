@@ -41,6 +41,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: node src/scripts/stats-snapshot.mjs data
+      - name: Record the site's /download counts
+        if: ${{ vars.SITE_URL != '' }}
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          SITE_STATS_KEY: ${{ secrets.SITE_STATS_KEY }}
+        run: node src/scripts/stats-snapshot.mjs data --site
       - name: Commit
         run: |
           cd data

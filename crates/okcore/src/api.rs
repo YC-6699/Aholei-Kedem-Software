@@ -78,6 +78,16 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             platform::reveal(s(a, "path")?)?;
             json!(true)
         }
+        // a book's own file kept in a pack (a PDF), opened in the computer's own program: copied into the
+        // program's temporary folder first (the user's files are never touched)
+        "pack_file_open" => {
+            let id = a.get("id").and_then(|v| v.as_i64()).ok_or_else(|| anyhow::anyhow!("no id"))?;
+            let name: String = a.get("name").and_then(|v| v.as_str()).unwrap_or("book").chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).take(80).collect();
+            let dest = e.data_dir.join("tmp").join(format!("{}-{id}.pdf", name.trim()));
+            crate::okpack::file_copy_out(s(a, "pack")?, id, &dest)?;
+            platform::open_default(&dest.to_string_lossy())?;
+            json!(dest.to_string_lossy())
+        }
         "open_url" => {
             platform::open_url(s(a, "url")?)?;
             json!(true)

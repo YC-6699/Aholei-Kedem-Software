@@ -681,6 +681,33 @@ pub fn file_range(path: &str, id: i64, start: u64, end: Option<u64>) -> Result<V
     })
 }
 
+/// Writes a book's own file out of the pack to `dest`, part by part (through `<dest>.part`, renamed when whole).
+/// A file already there with the same size is kept as it is.
+pub fn file_copy_out(path: &str, id: i64, dest: &Path) -> Result<u64> {
+    use std::io::Write;
+    let size = virtual_size(&format!("{FILE_PREFIX}{id}:{path}")).ok_or_else(|| anyhow!("לספר הזה אין קובץ בחבילה"))?;
+    if std::fs::metadata(dest).map(|m| m.len() == size).unwrap_or(false) {
+        return Ok(size);
+    }
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = dest.with_extension("part");
+    let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp).with_context(|| format!("cannot write {}", tmp.display()))?);
+    let step = 8 * 1024 * 1024;
+    let mut at = 0;
+    while at < size {
+        let end = (at + step).min(size);
+        f.write_all(&file_range(path, id, at, Some(end))?)?;
+        at = end;
+    }
+    f.flush()?;
+    drop(f);
+    let _ = std::fs::remove_file(dest);
+    std::fs::rename(&tmp, dest)?;
+    Ok(size)
+}
+
 /// `read_bytes` of `okpack-file:<book id>:<pack path>` (see [`FILE_PREFIX`]); None for any other path.
 pub fn read_virtual(path: &str, start: u64, end: Option<u64>) -> Option<Result<Vec<u8>>> {
     let rest = path.strip_prefix(FILE_PREFIX)?;
@@ -1986,6 +2013,11 @@ mod tests {
         assert!(read_virtual("C:\\x.okpack", 0, None).is_none());
         assert!(file_range(&p, w_id_of(&p, "b"), 0, None).is_err());
         assert_eq!(verify(&p).unwrap(), (2, vec![]));
+        // copied out whole (to open it in the computer's own program)
+        let out = dir.path().join("tmp").join("a.pdf");
+        assert_eq!(file_copy_out(&p, id, &out).unwrap(), n);
+        assert_eq!(std::fs::read(&out).unwrap(), pdf);
+        assert!(file_copy_out(&p, w_id_of(&p, "b"), &dir.path().join("b.pdf")).is_err());
         // a changed file is part of the version
         let path2 = dir.path().join("f2.okpack");
         let mut pdf2 = pdf.clone();

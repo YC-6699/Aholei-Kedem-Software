@@ -72,8 +72,9 @@ searchViewHtml = function(){
     <details class="spmore" ${S.srchMore ? 'open' : ''}><summary>אפשרויות</summary>
       ${q.mode !== 'par' ? `<div class="spline"><label>מרחק בין המילים, עד</label><input type="number" id="sDist" min="0" max="50" value="${q.dist}"><label>מילים</label></div><div class="spline">${chk('sOrd', q.order, 'לפי הסדר', 'המילים באותו סדר')}</div>` : ''}
       <div class="spline">${chk('sNotes', q.notes, 'גם בהערות השוליים', '')}</div>
-      <div class="spline"><button class="spsmall" id="sCats">${ICON('library')}מאגרים: ${(k => k && k < cats.length ? k + ' מתוך ' + cats.length : 'כולם')((q.cats || []).filter(c => cats.includes(c)).length)}</button><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
+      <div class="spline"><span class="grow"></span><button class="spsmall" id="sClear">ניקוי</button></div>
     </details>
+    <div class="spline sppick"><button class="spsmall" id="sCats" title="בחירת הספרים והמאגרים לחיפוש">${ICON('library')}${esc(searchPickLabel(q))}</button></div>
   </div>
   <div class="sphead2"><div id="sStat" class="sstat"></div><button class="spsmall" id="sKwicT" title="תצוגת שורות (קונקורדנציה)">${ICON('list')}</button></div>
   <div class="sres"><div class="sside" id="sSide" hidden></div><div class="smain" id="sMain"></div></div>`;

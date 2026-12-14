@@ -108,6 +108,88 @@ test('search in the library finds a word', async ({ page }) => {
   await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
 
+test('where to search: the library tree with checkboxes, a box for a book\'s name, and the search over the chosen books only', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.waitForFunction(() => FAST.st && FAST.st.ready, null, { timeout: 60_000 });
+  await page.goto(READER + '#search=1');
+  await page.getByPlaceholder('הקלידו מילים לחיפוש').fill('ארץ');
+  await page.locator('#sCats').click();
+  const pk = page.locator('#panelbody .pk');
+  await expect(pk.locator('#pkN')).toContainText('נבחרו 3 מתוך 3');
+  // nothing chosen, then one book by typing its name: the tree shows it ticked too
+  await pk.locator('#pkAll').uncheck();
+  await expect(pk.locator('#pkN')).toContainText('נבחרו 0 מתוך 3');
+  await pk.locator('#pkQ').fill('קונטרס');
+  const hit = pk.locator('#pkDrop .pkhit').filter({ hasText: 'קונטרס הבדיקה' });
+  await expect(hit).toHaveCount(1);
+  await hit.locator('input').check();
+  await expect(pk.locator('#pkN')).toContainText('נבחרו 1 מתוך 3');
+  const row = pk.locator('#pkTree .pkfile').filter({ hasText: 'קונטרס הבדיקה' });
+  await expect(row.locator('input')).toBeChecked();
+  // its folder is half ticked
+  expect(await pk.locator('#pkTree [data-dk]').evaluateAll(cs => cs.some(c => c.indeterminate))).toBe(true);
+  // untick it in the tree: the list under the box follows
+  await row.locator('input').uncheck();
+  await pk.locator('#pkQ').fill('קונטרס');
+  await expect(hit.locator('input')).not.toBeChecked();
+  await hit.locator('input').check();
+  await pk.locator('#pkOk').click();
+  await expect(page.locator('#sCats')).toContainText('ספר אחד');
+  await page.locator('#sGo').click();
+  await page.waitForFunction(() => !SRCH.running && SRCH.stat);
+  const books = await page.evaluate(() => [...new Set([...SRCH.groups.values()].flatMap(g => [...g.keys()].map(id => LIB.files[id].title)))]);
+  expect(books).toEqual(['קונטרס הבדיקה']);
+  // an older choice of sections that no longer exist searches the whole library
+  const all = await page.evaluate(async () => { SRCH.q.pick = null; SRCH.q.cats = ['אין כזה']; SRCH.stat = ''; await runCorpusSearch(); return [...new Set([...SRCH.groups.values()].flatMap(g => [...g.keys()].map(id => LIB.files[id].title)))].sort(); });
+  expect(all).toEqual(['בראשית', 'קונטרס הבדיקה']);
+});
+
+test('the line under the library filter: no count of linked books, and a מאגרים button with a tick for each', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.waitForFunction(() => /ספרים/.test(document.querySelector('#libstat').textContent));
+  await expect(page.locator('#libstat')).not.toContainText('מקושרים');
+  // the choice itself is kept by the settings (LIBPOOLS): the books in the computer, and a מאגר of the user's own
+  await page.evaluate(() => { S.libSets = [{ id: 'x', name: 'מאגר אישי', items: [LIB.files.find(f => f.supported).path] }]; save(); updateLibStat(); });
+  await page.locator('#libPools').click();
+  await expect(page.locator('#poolPop .poolit[data-pool]')).toHaveCount(2);
+  await page.locator('#poolPop [data-pool="set:x"]').click();
+  await expect(page.locator('#poolPop [data-pool="set:x"]')).toHaveAttribute('aria-checked', 'false');
+  expect(await page.evaluate(() => S.libShow.off)).toEqual(['set:x']);
+  await expect(page.locator('#libPools')).toContainText('(1/2)');
+  // the last one shown cannot be unticked
+  await page.locator('#poolPop [data-pool="own"]').click();
+  await expect(page.locator('#poolPop [data-pool="own"]')).toHaveAttribute('aria-checked', 'true');
+});
+
+test('Ctrl+F opens the search in the book; a PDF without a text layer says it cannot be searched', async ({ page }) => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  // a scanned-like PDF: one page, no text at all
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>', '<< /Length 22 >>\nstream\n0 0 1 rg 20 20 50 50 re f\nendstream'];
+  let pdf = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const dir = mkdtempSync(join(tmpdir(), 'ok-scan-'));
+  writeFileSync(join(dir, 'ספר סרוק.pdf'), pdf);
+  await openLibrary(page, [lib.lib, dir]);
+  // a text book: Ctrl+F opens the search in this book, with no notice
+  await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'בראשית'); go({ p: f.path }); });
+  await page.waitForFunction(() => ST.bookId != null && LIB.files[ST.bookId].title === 'בראשית');
+  await page.locator('#main').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('#ssc')).toHaveValue('book');
+  await page.waitForTimeout(800);
+  await expect(page.locator('#sstat')).not.toContainText('אין שכבת טקסט');
+  await page.evaluate(() => closePanel());
+  // the PDF without text
+  await page.evaluate(() => { const f = LIB.files.find(x => /סרוק/.test(x.path)); go({ p: f.path }); });
+  await page.waitForFunction(() => ST.bookId != null && /סרוק/.test(LIB.files[ST.bookId].path));
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.keyboard.press('Control+f');
+  await expect(page.locator('#sstat')).toContainText('אין שכבת טקסט', { timeout: 15_000 });
+});
+
 test("the engine finds exactly the lines the page's own search found, in every kind of search", async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 3, null, { timeout: 60_000 });

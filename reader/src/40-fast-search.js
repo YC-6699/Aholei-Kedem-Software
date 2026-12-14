@@ -40,7 +40,8 @@ function fastNote(){
 }
 /** The whole search runs in the engine (crates/okcore/src/rsearch.rs): it answers the matching lines with their
  *  snippets. Returns null when the engine cannot answer, else { total, rest }: `rest` = books nobody could read. */
-async function fastSearch(q, list, catSet, MAX, progress){
+// pick: the chosen books (a Set of paths), or null for the whole library
+async function fastSearch(q, list, pick, MAX, progress){
   if (!DESK) return null;
   const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
@@ -48,10 +49,12 @@ async function fastSearch(q, list, catSet, MAX, progress){
   const stale = new Set();
   let total = 0, from = 0, last = performance.now();
   if (useIndex) {
-    const skip = catSet ? LIB.files.filter(f => f.supported && FAST.sent.has(f.path) && !catSet.has(categoryOf(f))).map(f => f.path) : [];
+    // the index is told which books to leave out, or which only to search: whichever list is shorter
+    let skip = [], only = null;
+    if (pick) { const inIx = LIB.files.filter(f => f.supported && FAST.sent.has(f.path)); const out = inIx.filter(f => !pick.has(f.path)); if (out.length * 2 > inIx.length) only = inIx.filter(f => pick.has(f.path)).map(f => f.path); else skip = out.map(f => f.path); }
     for (;;) {
       let page;
-      try { page = await DESK.call('corpus_find', { q: qq, from, limit: Math.min(2000, MAX - total), skip }); } catch(e) { console.warn('corpus_find', e); return null; }
+      try { page = await DESK.call('corpus_find', Object.assign({ q: qq, from, limit: Math.min(2000, MAX - total), skip }, only ? { only } : {})); } catch(e) { console.warn('corpus_find', e); return null; }
       if (page.error) { if ($('#sStat')) $('#sStat').textContent = page.error; return { total: 0, rest: [], error: page.error }; }
       for (const k of page.stale || []) stale.add(k);
       for (const r of page.results) {

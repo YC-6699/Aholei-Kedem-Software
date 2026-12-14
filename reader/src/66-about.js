@@ -1,15 +1,17 @@
 /* the About card (settings ← הגדרות מערכת, at the top): "תוכנת אשכולות מבית מכון אהלי קדם" with the institute's
    logo, and the credit of a library whose makers asked for one (the Otzaria library: shown only when
    such a pack is installed; its full credits, the pack meta `credits`, open in the central window). */
-// as in the opening screen (without its motion): "תוכנת" the program's full logo "מבית" the institute's logo,
+// in one row, as the owner drew it: "תוכנת" the program's full logo "מבית" the institute's logo; then
 // one line that says what the program is, the version, and the way to the institute's site
 function aboutCard() {
   setTimeout(aboutCredits, 0);
   return `<div class="abcard">
-    <div class="abword">תוכנת</div>
-    <img class="abmain" src="brand/eshkolot.webp" alt="@@APP_NAME@@">
-    <div class="abfrom">מבית</div>
-    <img class="aborg" src="brand/aholei-kedem.webp" alt="@@APP_MAKER@@">
+    <div class="abrow">
+      <span class="abword">תוכנת</span>
+      <img class="abmain" src="brand/eshkolot.webp" alt="@@APP_NAME@@">
+      <span class="abword">מבית</span>
+      <img class="aborg" src="brand/aholei-kedem.webp" alt="@@APP_MAKER@@">
+    </div>
     <p class="abline">ספרייה שהכל בה: לומדים, מעיינים ומחפשים בכל אוצר הספרים, במקום אחד.</p>
     <div class="abver">גרסה @@APP_VERSION@@</div>
     <button class="setbtn" data-absite>למעבר לאתר ״@@APP_MAKER@@״</button>
@@ -20,12 +22,11 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
 {
   const st = document.createElement('style');
   st.textContent = `.setabout.setrow{align-items:center!important;padding:30px 24px 26px}
-.abcard{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:560px;margin:0 auto}
-.abword,.abfrom{color:var(--brand2,#b2834b);font-size:22px;line-height:1;letter-spacing:.6em;padding-inline-start:.6em}
-.abword{font-family:"Frank Ruehl CLM",serif;font-weight:700;margin-bottom:14px}
-.abfrom{font-family:"EFT Pnina Splash","Frank Ruehl CLM",serif;margin-top:20px}
-.abmain{width:min(260px,60%);height:auto}
-.aborg{width:76px;height:auto;margin-top:12px}
+.abcard{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:720px;margin:0 auto}
+.abrow{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 22px}
+.abword{font-family:"Frank Ruehl CLM",serif;font-weight:700;font-size:38px;line-height:1;color:var(--brand2,#b2834b)}
+.abmain{width:200px;height:auto}
+.aborg{width:104px;height:auto}
 .abline{margin:22px 0 0;font-size:16px;line-height:1.6;color:var(--ink)}
 .abver{margin-top:6px;font-size:13px;color:var(--muted)}
 .abcard [data-absite]{margin-top:16px}

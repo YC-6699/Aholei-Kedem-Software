@@ -3,5 +3,15 @@ fn main() {
     println!("cargo:rerun-if-changed=../app.json");
     let app: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("../app.json").expect("app.json")).expect("app.json is not valid JSON");
     println!("cargo:rustc-env=OK_APP_NAME={}", app["name"].as_str().expect("app.json: name"));
+    // PDFium, the PDF viewer's engine, goes into the installer from src-tauri/pdfium (scripts/get-pdfium.mjs brings
+    // it). Where the program is built for users it must be there; elsewhere the program is built without it and
+    // shows PDFs with pdf.js.
+    println!("cargo:rerun-if-changed=pdfium");
+    println!("cargo:rerun-if-env-changed=OK_PDFIUM_REQUIRED");
+    std::fs::create_dir_all("pdfium").expect("src-tauri/pdfium");
+    let lib = if cfg!(windows) { "pdfium.dll" } else if cfg!(target_os = "macos") { "libpdfium.dylib" } else { "libpdfium.so" };
+    if std::env::var_os("OK_PDFIUM_REQUIRED").is_some() && !std::path::Path::new("pdfium").join(lib).is_file() {
+        panic!("src-tauri/pdfium/{lib} is missing: run node scripts/get-pdfium.mjs");
+    }
     tauri_build::build()
 }

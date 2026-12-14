@@ -20,6 +20,8 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      OK_PDFIUM_REQUIRED: 1
     steps:
       - uses: actions/checkout@v4
 
@@ -37,6 +39,11 @@ jobs:
 
       - name: Apply the program's name (app.json)
         run: node scripts/apply-name.mjs
+
+      # PDFium, the PDF viewer's engine: one library file, a fixed version checked by its sha256; the tests need it
+      # and the installer carries it (OK_PDFIUM_REQUIRED: a build without it fails here, instead of silently falling back to pdf.js)
+      - name: Bring the PDF engine (PDFium)
+        run: node scripts/get-pdfium.mjs
 
       - name: Build the user interface
         working-directory: ui

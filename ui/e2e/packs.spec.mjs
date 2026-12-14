@@ -250,7 +250,7 @@ test('a library built from a folder keeps a PDF whole: shown page by page from i
   expect(f.path).toMatch(/\.txt$/); // the book's place stays the same (notes, links)
   await page.goto(READER + '#p=' + encodeURIComponent(f.path));
   // the pages themselves, drawn from the file inside the pack
-  await page.waitForFunction(() => document.querySelectorAll('.pdfv canvas').length >= 1 && PDFV.doc && PDFV.doc.numPages === 2, null, { timeout: 30_000 });
+  await page.waitForFunction(() => document.querySelectorAll('.pdfv canvas').length >= 1 && (PDFV.nat || PDFV.doc) && PDFV.n === 2, null, { timeout: 30_000 });
   // its text (from the text layer): the text view, and the library search
   await page.locator('#pText').click();
   await expect(page.locator('#view')).toContainText('Zebrafinch');

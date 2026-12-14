@@ -22,6 +22,9 @@ const DESK = (() => {
   const sched = fn => fg() ? fn() : new Promise((res, rej) => { Q.q.push([fn, res, rej]); pump(); });
   const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text', 'book_refs']);
   const call = (cmd, args) => HEAVY.has(cmd) ? sched(() => call0(cmd, args)) : call0(cmd, args);
+  // a command that answers bytes (a page of a PDF as a picture): an ArrayBuffer, never through JSON
+  const callBin = T ? async (cmd, args) => { const r = await T.invoke('call_bin', { cmd, args: args || {} }); return r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer; }
+    : async (cmd, args) => { const r = await fetch('/bin/' + cmd, { method: 'POST', body: JSON.stringify(args || {}) }); if (!r.ok) { let m = 'שגיאה'; try { m = (await r.json()).error || m; } catch(e) {} throw new Error(m); } return r.arrayBuffer(); };
   // files that closed the program when they were read: not read again (the program keeps the list)
   const BAD = new Set();
   if (T) T.invoke('call', { cmd: 'bad_files', args: {} }).then(l => (l || []).forEach(x => BAD.add(x))).catch(() => {});
@@ -57,7 +60,7 @@ const DESK = (() => {
   };
   const saveAs = async (name) => T ? T.invoke('plugin:dialog|save', { options: { defaultPath: name } }) : prompt('שמירה בשם:', '/tmp/' + name);
   const store = { get: k => { try { return JSON.parse(localStorage.getItem('ok-desk-' + k)); } catch(e) { return null; } }, set: (k, v) => localStorage.setItem('ok-desk-' + k, JSON.stringify(v)) };
-  return { T, dev, call, readRange, BAD, badErr, DDirHandle, DFileHandle, pick, saveAs, store, join, baseName };
+  return { T, dev, call, callBin, readRange, BAD, badErr, DDirHandle, DFileHandle, pick, saveAs, store, join, baseName };
 })();
 
 /** Whether this copy of the program is the main window. A work desk opened in another window runs its own copy

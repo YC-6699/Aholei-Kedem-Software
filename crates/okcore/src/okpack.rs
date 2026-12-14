@@ -681,7 +681,6 @@ pub fn file_range(path: &str, id: i64, start: u64, end: Option<u64>) -> Result<V
     })
 }
 
-<<<<<<< HEAD
 /// Writes a book's own file out of the pack to `dest`, part by part (through `<dest>.part`, renamed when whole).
 /// A file already there with the same size is kept as it is.
 pub fn file_copy_out(path: &str, id: i64, dest: &Path) -> Result<u64> {
@@ -709,8 +708,6 @@ pub fn file_copy_out(path: &str, id: i64, dest: &Path) -> Result<u64> {
     Ok(size)
 }
 
-=======
->>>>>>> origin/main
 /// `read_bytes` of `okpack-file:<book id>:<pack path>` (see [`FILE_PREFIX`]); None for any other path.
 pub fn read_virtual(path: &str, start: u64, end: Option<u64>) -> Option<Result<Vec<u8>>> {
     let rest = path.strip_prefix(FILE_PREFIX)?;
@@ -2108,14 +2105,11 @@ mod tests {
         assert!(read_virtual("C:\\x.okpack", 0, None).is_none());
         assert!(file_range(&p, w_id_of(&p, "b"), 0, None).is_err());
         assert_eq!(verify(&p).unwrap(), (2, vec![]));
-<<<<<<< HEAD
         // copied out whole (to open it in the computer's own program)
         let out = dir.path().join("tmp").join("a.pdf");
         assert_eq!(file_copy_out(&p, id, &out).unwrap(), n);
         assert_eq!(std::fs::read(&out).unwrap(), pdf);
         assert!(file_copy_out(&p, w_id_of(&p, "b"), &dir.path().join("b.pdf")).is_err());
-=======
->>>>>>> origin/main
         // a changed file is part of the version
         let path2 = dir.path().join("f2.okpack");
         let mut pdf2 = pdf.clone();

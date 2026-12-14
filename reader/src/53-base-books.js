@@ -11,7 +11,11 @@ const BASE_NOSUB = new Set(['בבלי', 'ירושלמי']); // the Talmud: by da
 if (S.chzRambam == null) S.chzRambam = false;
 const baseSubOn = c => BASE_DEEP.has(c) || (c === 'rambam' ? S.chzRambam : !BASE_NOSUB.has(c) && S.chzVerse);
 const BASE_PARTS = ['אורח חיים', 'יורה דעה', 'אבן העזר', 'חושן משפט'];
-const RAMBAM_BOOKS = ['ספר המדע', 'ספר אהבה', 'ספר זמנים', 'ספר נשים', 'ספר קדושה', 'ספר הפלאה', 'ספר זרעים', 'ספר עבודה', 'ספר הקרבנות', 'ספר טהרה', 'ספר נזיקין', 'ספר קנין', 'ספר משפטים', 'ספר שופטים'];
+// a folder's name, however a library spells it (ספר הקרבנות / קרבנות, קניין / קנין), to one of RAMBAM_BOOKS
+const rbKey = s => bareTitle(s || '').replace(/^ספר\s+/, '').replace(/^ה(?=מדע|פלאה|קרבנות)/, '').replace(/יי/g, 'י').trim();
+// the halachot of the two books some libraries leave without a folder of their own
+const RAMBAM_HAL_BOOK = { 'ספר קרבנות': ['קרבן פסח', 'חגיגה', 'בכורות', 'שגגות', 'מחוסרי כפרה', 'תמורה'], 'ספר קנין': ['מכירה', 'זכיה ומתנה', 'שכנים', 'שלוחין ושותפין', 'עבדים'] };
+const RAMBAM_BOOKS = ['ספר המדע', 'ספר אהבה', 'ספר זמנים', 'ספר נשים', 'ספר קדושה', 'ספר הפלאה', 'ספר זרעים', 'ספר עבודה', 'ספר קרבנות', 'ספר טהרה', 'ספר נזיקין', 'ספר קנין', 'ספר משפטים', 'ספר שופטים'];
 if (!Array.isArray(S.baseOrder)) S.baseOrder = BASE_ALL.map(x => x[0]);
 if (!Array.isArray(S.baseHide)) S.baseHide = [];
 function baseList(){
@@ -28,6 +32,11 @@ function baseBooks(c){
   if (c === 'tur' || c === 'sa') {
     const re = c === 'tur' ? /^(?:ספר\s+)?(?:ה)?(?:טור|ארבעה טורים)[\s,:-]+(אורח חיים|יורה דעה|אבן העזר|חושן משפט)$/ : /^(?:שולחן ערוך|שלחן ערוך|שוע)[\s,:-]+(אורח חיים|יורה דעה|אבן העזר|חושן משפט)$/;
     for (const f of cands) { const m = bareTitle(f.title).match(re) || bareTitle(f.name).match(re); if (m) add(f, m[1], '', BASE_PARTS.indexOf(m[1])); }
+    // a library that keeps the Tur as ONE book (ארבעה טורים) with its four parts inside: each part is an entry of that book
+    if (c === 'tur' && !seen.size) {
+      const one = cands.find(f => /^(?:ה)?(?:טור|ארבעה טורים)$/.test(bareTitle(f.title)));
+      if (one) BASE_PARTS.forEach((pt, i) => seen.set(pt, { f: one, nm: pt, grp: '', ord: i, part: pt }));
+    }
     return [...seen.values()].sort((a, b) => a.ord - b.ord);
   }
   for (const f of cands) {
@@ -35,8 +44,10 @@ function baseBooks(c){
     if (!inMT) continue;
     const t = bareTitle(f.title).replace(/^(רמבם|משנה תורה)[\s,:-]*/, '');
     if (!/^הלכות\s/.test(t)) continue;
-    const grp = f.dirs.slice().reverse().find(d => RAMBAM_BOOKS.includes(bareTitle(d))) || '';
-    add(f, t, bareTitle(grp), f.ord ?? 0);
+    let grp = '';
+    for (const d of f.dirs.slice().reverse()) { const k = rbKey(d), b = RAMBAM_BOOKS.find(x => rbKey(x) === k); if (b) { grp = b; break; } }
+    if (!grp) { const h = t.replace(/^הלכות\s+/, '').replace(/יי/g, 'י').trim(); grp = Object.keys(RAMBAM_HAL_BOOK).find(b => RAMBAM_HAL_BOOK[b].includes(h)) || ''; }
+    add(f, t, grp, f.ord ?? 0);
   }
   return [...seen.values()].sort((a, b) => (RAMBAM_BOOKS.indexOf(a.grp) + 1 || 99) - (RAMBAM_BOOKS.indexOf(b.grp) + 1 || 99) || a.ord - b.ord || a.nm.localeCompare(b.nm, 'he'));
 }
@@ -80,7 +91,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#bsp'))
 
 // a grid by tens: cell n sits in row ⌊n/10⌋, column n%10 (so row one starts with an empty cell, then 1–9);
 // for dapim twenty cells a row, amud a and b of each daf side by side
-function tensGrid(items, daf){
+function tensGrid(items, daf, zero){ // zero: a unit without a number (פתיחה) drawn in the empty first cell
   const per = daf ? 20 : 10;
   const max = items.reduce((m, x) => Math.max(m, x.n), 0);
   const at = new Map(items.map(x => [x.n, x]));
@@ -89,12 +100,29 @@ function tensGrid(items, daf){
     let row = '';
     for (let c = 0; c < per; c++) {
       const n = r * per + c, x = at.get(n);
+      if (!n && zero) { row += `<button class="tc tz ${zero.on ? 'on' : ''}" data-u="${zero.i}" title="${esc(zero.title || zero.label)}">${esc(zero.title || zero.label)}</button>`; continue; }
       row += x ? `<button class="tc ${x.on ? 'on' : ''}" data-n="${n}" title="${esc(x.title || x.label)}">${esc(String(x.label).replace(/[׳״'"]/g, ''))}</button>` : `<span class="tc nil"></span>`;
     }
     h += `<div class="trow ${daf ? 'daf' : ''}">${row}</div>`;
   }
   return `<div class="tens">${h}</div>`;
 }
+// an entry's identity (a part of a one-book Tur shares its book), whether a unit is in that entry, and a unit's number
+const bkId = x => x.f.id + (x.part ? ':' + x.part : '');
+const unitTail = u => String(u.title || '').split(' · ').pop();
+// the lines of a part: from its heading (אורח חיים …) to the next part's heading
+function partSpan(b, part){
+  b.partSpan = b.partSpan || {};
+  if (!b.partSpan[part]) {
+    const at = BASE_PARTS.map(pt => b.E.findIndex(e => e.h && bareTitle(stripTags(e.html || e.text || '')) === pt));
+    const i = BASE_PARTS.indexOf(part), s0 = at[i];
+    const s1 = at.filter(x => x > s0).sort((a, c) => a - c)[0];
+    b.partSpan[part] = s0 < 0 ? [0, 0] : [s0, s1 ?? b.E.length];
+  }
+  return b.partSpan[part];
+}
+const inPart = (x, u, b) => { if (!x.part) return true; const t = String(u.title || ''); if (t.includes(' · ')) return t.startsWith(x.part); const [a, z] = partSpan(b, x.part); return u.start >= a && u.start < z; };
+const unitNum = u => { const n = numOf(u); if (n != null) return n; const m = unitTail(u).match(/^(?:סימן|פרק)\s+(\S+)/); return m ? baseNumParse(m[1]) : null; };
 const numOf = u => { const v = +u.val; return u.ph ? u.ph.val : (Number.isFinite(v) ? v : null); };
 async function baseDraw(){
   const body = $('#bspBody'); if (!body) return;
@@ -104,17 +132,17 @@ async function baseDraw(){
   const curF = ST.bookId != null ? LIB.files[ST.bookId] : null;
   const curT = curF && (curF.target != null ? LIB.files[curF.target] : curF);
   const last = S.baseLast || {};
-  BSP.book = BSP.book && books.find(x => x.f.id === BSP.book.f.id);
-  if (!BSP.book) BSP.book = books.find(x => curT && x.f.id === curT.id) || (last.corp === BSP.corp && books.find(x => x.f.path === last.book)) || books.find(x => x.grp === (BSP.grp || groups[0])) || books[0];
+  BSP.book = BSP.book && books.find(x => bkId(x) === bkId(BSP.book));
+  if (!BSP.book) BSP.book = books.find(x => curT && x.f.id === curT.id) || (last.corp === BSP.corp && books.find(x => x.f.path === last.book && (x.part || '') === (last.part || ''))) || books.find(x => x.grp === (BSP.grp || groups[0])) || books[0];
   BSP.grp = BSP.book.grp;
-  S.baseLast = { corp: BSP.corp, book: BSP.book.f.path }; save();
+  S.baseLast = { corp: BSP.corp, book: BSP.book.f.path, part: BSP.book.part || '' }; save();
   const deep = BASE_DEEP.has(BSP.corp), isDaf = BSP.corp === 'בבלי';
   const isTorah = BSP.corp === 'tanakh' && PARSHIOT[BSP.book.nm];
   if (!isTorah) BSP.par = false;
   const subWord = BSP.corp === 'tanakh' ? 'פסוק' : isDaf ? 'קטע' : BSP.corp === 'משנה' ? 'משנה' : BSP.corp === 'sa' || BSP.corp === 'tur' ? 'סעיף' : 'הלכה';
   body.innerHTML = `
-    ${groups.length > 1 ? `<div class="bsprow bspgrp">${groups.map(g => `<button data-grp="${esc(g)}" class="${g === BSP.grp ? 'on' : ''}">${esc(g || 'שונות')}</button>`).join('')}</div>` : ''}
-    <div class="bsprow bspbooks">${books.filter(x => x.grp === BSP.grp).map(x => `<button data-bk="${x.f.id}" class="${x === BSP.book ? 'on' : ''}">${esc(x.nm)}</button>`).join('')}</div>
+    ${groups.length > 1 ? `<div class="bsprow bspgrp">${groups.map(g => `<button data-grp="${esc(g)}" class="${g === BSP.grp ? 'on' : ''}">${esc(g ? g.replace(/^ספר\s+/, '') : 'שונות')}</button>`).join('')}</div>` : ''}
+    <div class="bsprow bspbooks">${books.filter(x => x.grp === BSP.grp).map(x => `<button data-bk="${bkId(x)}" class="${x === BSP.book ? 'on' : ''}" title="${esc(x.nm)}">${esc(x.nm.replace(/^הלכות\s+/, ''))}</button>`).join('')}</div>
     <div class="bsphead"><b>${esc(BSP.book.nm)}</b><span class="grow"></span>
       ${isTorah ? `<span class="bspseg"><button data-par="0" class="${BSP.par ? '' : 'on'}">פרקים</button><button data-par="1" class="${BSP.par ? 'on' : ''}">פרשיות</button></span>` : ''}
       ${deep || BASE_NOSUB.has(BSP.corp) ? '' : `<button class="bspset" id="bspSet" title="בחירה גם לפי ${subWord}: בהגדרות ← ספרייה ← ספרי יסוד" aria-label="הגדרות ספרי יסוד">${ICON('settings')}</button>`}
@@ -122,7 +150,7 @@ async function baseDraw(){
     <div id="bspU" class="bspgrid"><div class="bspload">טוען…</div></div>
     <div id="bspSub"></div>`;
   $$('#bspBody [data-grp]').forEach(x => x.onclick = () => { BSP.grp = x.dataset.grp; BSP.book = books.find(y => y.grp === BSP.grp); BSP.unit = null; baseDraw(); });
-  $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => y.f.id === +x.dataset.bk); BSP.unit = null; BSP.par = false; baseDraw(); });
+  $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => bkId(y) === x.dataset.bk); BSP.unit = null; BSP.par = false; baseDraw(); });
   $$('#bspBody [data-par]').forEach(x => x.onclick = () => { BSP.par = x.dataset.par === '1'; baseDraw(); });
   // the choice down to a verse is a setting (הגדרות ← ספרייה ← ספרי יסוד); the button only opens it there
   if ($('#bspSet')) $('#bspSet').onclick = () => { basePanelClose(); openSettings(['lib', 'base']); };
@@ -137,15 +165,20 @@ async function baseDraw(){
   if (!$('#bspU') || BSP.book.f !== f) return;
   BSP.b = b;
   const curU = curT && curT.id === f.id ? ST.unit : -1;
-  const lbl = u => String(u.title || '').replace(/^(פרק|דף|הלכה|סימן|הלכות)\s+/, '').replace(/^.*?פרק[\s-]+/, '');
+  const ent = BSP.book;
+  if (ent.part) { const u0 = b.units.findIndex(u => inPart(ent, u, b)); if (u0 >= 0) $('#bspOpen').onclick = () => baseOpen({ p: f.path, u: u0 }); }
+  const lbl = u => unitTail(u).replace(/^(פרק|דף|הלכה|סימן|הלכות)\s+/, '').replace(/^.*?פרק[\s-]+/, '');
   const items = [], named = [];
   b.units.forEach((u, i) => {
-    const n = numOf(u);
-    const it = { i, label: isDaf && n != null ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : (lbl(u) || heb(i + 1)), title: u.title, on: i === curU };
+    if (!inPart(ent, u, b)) return;
+    const n = unitNum(u);
+    const it = { i, label: isDaf && n != null ? heb(Math.floor(n / 2)) + (n % 2 ? ':' : '.') : (lbl(u) || heb(i + 1)), title: ent.part ? (unitTail(u) === ent.part ? 'פתיחה' : unitTail(u)) : u.title, on: i === curU };
     if (n != null && n > 0 && n < 5000 && !items.some(x => x.n === n)) { it.n = n; items.push(it); } else named.push(it);
   });
-  const word = isDaf ? 'דף' : (b.units[0] && /^סימן/.test(b.units[0].title || '')) ? 'סימן' : 'פרק';
-  $('#bspU').innerHTML = `<div class="bsplbl">${word}</div>${named.length ? `<div class="bsprow bspnamed">${named.map(x => `<button data-u="${x.i}" class="${x.on ? 'on' : ''}">${esc(x.title || x.label)}</button>`).join('')}</div>` : ''}${items.length ? tensGrid(items, isDaf) : ''}`;
+  // one unnamed unit (a פתיחה) goes into the grid's empty first cell, saving a row
+  const zero = !isDaf && named.length === 1 && items.length && !items.some(x => x.n === 0) ? named[0] : null;
+  const word = isDaf ? 'דף' : (BSP.corp === 'sa' || BSP.corp === 'tur' || b.units.some(u => /^סימן/.test(u.title || ''))) ? 'סימן' : 'פרק';
+  $('#bspU').innerHTML = `<div class="bsplbl">${word}</div>${named.length && !zero ? `<div class="bsprow bspnamed">${named.map(x => `<button data-u="${x.i}" class="${x.on ? 'on' : ''}">${esc(x.title || x.label)}</button>`).join('')}</div>` : ''}${items.length ? tensGrid(items, isDaf, zero) : ''}`;
   $$('#bspU [data-n]').forEach(x => { const it = items.find(y => y.n === +x.dataset.n); x.dataset.u = it.i; });
   $$('#bspU [data-u]').forEach(x => {
     x.onclick = () => baseUnit(+x.dataset.u);
@@ -207,7 +240,7 @@ function baseFind(){
     if (!nums.length) { $('#bspQ').value = ''; BSP.corp = r.c; BSP.book = r.bk; BSP.grp = r.bk.grp; BSP.unit = null; BSP.par = false; baseDraw(); return; }
     const b = await loadBook(r.bk.f.id);
     const want = r.c === 'בבלי' ? nums[0] * 2 + (nums[1] === 2 ? 1 : 0) : nums[0];
-    let ui = b.units.findIndex(u => numOf(u) === want);
+    let ui = b.units.findIndex(u => inPart(r.bk, u, b) && unitNum(u) === want);
     if (ui < 0) { toast('לא נמצא ' + unitWord(r.c) + ' ' + heb(nums[0]) + ' ב' + r.bk.nm); return; }
     let k = null;
     if (nums[1] && r.c !== 'בבלי') { const u = b.units[ui]; const e = unitLineIdx(b, u).map(i => b.E[i]).find(e => (b.depth >= 2 && e.addr && e.addr[1] === nums[1]) || e.ord === nums[1]); if (e) k = lineKey(b, e); }

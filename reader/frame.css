@@ -175,6 +175,7 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .trow.daf .tc{font-size:12.5px;height:28px}
 .tc:hover{border-color:var(--accent2);background:var(--paper)}
 .tc.on{background:var(--accent2);border-color:var(--accent2);color:#fff;font-weight:600}
+.tc.tz{font-size:13px;text-overflow:ellipsis}
 .tc.nil{border:0;background:transparent;cursor:default}
 #tbBase.on{background:var(--on)}
 /* the settings row */

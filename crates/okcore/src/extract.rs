@@ -784,8 +784,84 @@ fn drop_dangling(doc: &mut pdf_extract::Document) -> usize {
     n
 }
 
+/// How many of the objects the cross-reference table lists could not be read (its offsets are wrong).
+fn unread_objects(doc: &pdf_extract::Document) -> usize {
+    let have: std::collections::HashSet<u32> = doc.objects.keys().map(|k| k.0).collect();
+    doc.reference_table.entries.iter().filter(|(id, e)| matches!(e, pdf_extract::xref::XrefEntry::Normal { .. }) && !have.contains(*id)).count()
+}
+
+/// A copy of the file with a cross-reference table made again from the objects themselves, as other readers do
+/// when the file's own table is broken: every "N G obj" at the start of a line is found (the last one wins, as
+/// in an updated file), and the catalog is taken from the last trailer or cross-reference stream that names it,
+/// or else from the object that is the catalog. Objects inside object streams come with their stream.
+fn rebuild_xref(bytes: &[u8]) -> Option<Vec<u8>> {
+    let start = bytes.windows(5).position(|w| w == b"%PDF-")?;
+    let body = &bytes[start..];
+    let obj_re = regex::bytes::Regex::new(r"(?m)(?:^|[\r\n])[ \t]*(\d{1,10})[ \t\r\n]+(\d{1,5})[ \t\r\n]+obj\b").ok()?;
+    let mut offs: std::collections::BTreeMap<u32, (u16, usize)> = std::collections::BTreeMap::new();
+    for c in obj_re.captures_iter(body) {
+        let m = c.get(1)?;
+        let (Some(n), Some(g)) = (std::str::from_utf8(m.as_bytes()).ok().and_then(|x| x.parse::<u32>().ok()), std::str::from_utf8(&c[2]).ok().and_then(|x| x.parse::<u16>().ok())) else { continue };
+        if n == 0 {
+            continue;
+        }
+        offs.insert(n, (g, m.start()));
+    }
+    if offs.is_empty() {
+        return None;
+    }
+    let root_re = regex::bytes::Regex::new(r"/Root[ \t\r\n]*(\d+)[ \t\r\n]+(\d+)[ \t\r\n]+R").ok()?;
+    let root = match root_re.captures_iter(body).last() {
+        Some(c) => format!("{} {} R", String::from_utf8_lossy(&c[1]), String::from_utf8_lossy(&c[2])),
+        None => {
+            // the catalog object itself
+            let cat_re = regex::bytes::Regex::new(r"/Type[ \t\r\n]*/Catalog\b").ok()?;
+            let at = cat_re.find(body)?.start();
+            let (n, (g, _)) = offs.iter().filter(|(_, (_, o))| *o < at).max_by_key(|(_, (_, o))| *o)?;
+            format!("{n} {g} R")
+        }
+    };
+    let info_re = regex::bytes::Regex::new(r"/Info[ \t\r\n]*(\d+)[ \t\r\n]+(\d+)[ \t\r\n]+R").ok()?;
+    let info = info_re.captures_iter(body).last().map(|c| format!(" /Info {} {} R", String::from_utf8_lossy(&c[1]), String::from_utf8_lossy(&c[2]))).unwrap_or_default();
+    let max = *offs.keys().last()?;
+    let mut out = body.to_vec();
+    out.extend_from_slice(b"\n");
+    let xref_at = out.len();
+    let mut x = format!("xref\n0 {}\n0000000000 65535 f\r\n", max + 1);
+    for n in 1..=max {
+        match offs.get(&n) {
+            Some((g, o)) => x.push_str(&format!("{o:010} {g:05} n\r\n")),
+            None => x.push_str("0000000000 00000 f\r\n"),
+        }
+    }
+    x.push_str(&format!("trailer\n<< /Size {} /Root {root}{info} >>\nstartxref\n{xref_at}\n%%EOF\n", max + 1));
+    out.extend_from_slice(x.as_bytes());
+    Some(out)
+}
+
+/// Opens a PDF for its text; when its cross-reference table is broken (objects missing, or the file does not
+/// open), the table is made again and the better of the two is used.
+fn pdf_open(path: &Path) -> Result<pdf_extract::Document> {
+    let bytes = std::fs::read(path)?;
+    let first = pdf_extract::Document::load_mem(&bytes);
+    let bad = match &first {
+        Ok(d) => !d.is_encrypted() && unread_objects(d) > 0,
+        Err(_) => true,
+    };
+    if !bad {
+        return first.map_err(|e| anyhow!("PDF לא תקין: {e}"));
+    }
+    let second = rebuild_xref(&bytes).and_then(|b| pdf_extract::Document::load_mem(&b).ok());
+    match (first, second) {
+        (Ok(a), Some(b)) => Ok(if b.objects.len() > a.objects.len() { b } else { a }),
+        (Ok(a), None) => Ok(a),
+        (Err(_), Some(b)) => Ok(b),
+        (Err(e), None) => Err(anyhow!("PDF לא תקין: {e}")),
+    }
+}
+
 fn pdf_text_within(path: &Path, budget: Option<Duration>) -> Result<(String, u32)> {
-    let mut doc = pdf_extract::Document::load(path).map_err(|e| anyhow!("PDF לא תקין: {e}"))?;
+    let mut doc = pdf_open(path)?;
     if doc.is_encrypted() {
         bail!("ה־PDF מוגן בסיסמה");
     }
@@ -889,6 +965,37 @@ mod tests {
         for w in words {
             assert!(t.contains(w), "{w} missing in {t}");
         }
+    }
+
+    #[test]
+    fn a_pdf_whose_cross_reference_table_is_broken_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let words = ["Papa", "Quebec", "Romeo", "Sierra"];
+        let good = test_pdf(&words.iter().map(|w| Some(*w)).collect::<Vec<_>>(), "");
+        let s = String::from_utf8(good.clone()).unwrap();
+        // every offset in the table points 7 bytes too far (as in a file edited by a program that did not fix it)
+        let x = s.find("xref\n").unwrap();
+        let (head, table) = s.split_at(x);
+        let table: String = table.lines().map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
+            [o, g, "n"] if o.len() == 10 => format!("{:010} {g} n ", o.parse::<usize>().unwrap() + 7),
+            _ => l.to_string(),
+        }).collect::<Vec<_>>().join("\n");
+        let p = dir.path().join("x.pdf");
+        std::fs::write(&p, format!("{head}{table}\n")).unwrap();
+        let (t, n) = pdf_text_full(&p).unwrap();
+        assert_eq!(n, 4);
+        for w in words {
+            assert!(t.contains(w), "{w} missing in {t}");
+        }
+        // no table at all, and startxref pointing nowhere
+        let p2 = dir.path().join("y.pdf");
+        std::fs::write(&p2, format!("{head}startxref\n999999\n%%EOF\n")).unwrap();
+        let (t, _) = pdf_text_full(&p2).unwrap();
+        assert!(t.contains("Sierra"), "{t}");
+        // a key twice in one dictionary
+        let p3 = dir.path().join("z.pdf");
+        std::fs::write(&p3, test_pdf(&[Some("Tango")], "/BaselineShift 0 /BaselineShift 1")).unwrap();
+        assert!(pdf_text_full(&p3).unwrap().0.contains("Tango"));
     }
 
     #[test]

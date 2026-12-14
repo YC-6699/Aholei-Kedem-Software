@@ -144,10 +144,6 @@ body.set-open #okSet{display:flex}
 .setthemes .prev i{height:3px;border-radius:2px;opacity:.45}
 .setthemes .prev i + i{width:70%}
 /* keys, about */
-.setkeys table{width:100%;border-collapse:collapse;font-size:13.5px}
-.setkeys td{padding:7px 6px;border-bottom:1px solid var(--line)}
-.setkeys tr:last-child td{border-bottom:0}
-.setkeys td:first-child{white-space:nowrap;width:1%;padding-inline-end:24px}
 .setabout{flex-direction:row!important;align-items:center;gap:20px;padding:22px 24px}
 .setabout h3{margin:0;font-size:22px}
 .setabout p{margin:8px 0 0;font-size:14px}

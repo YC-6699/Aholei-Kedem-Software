@@ -1048,31 +1048,14 @@ $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ס
 $('#bLibSet').onclick = openLibSettings;
 $('#bAdd').onclick = () => openAddBooks();
 $('#bNavTop').onclick = () => LIB.ready ? openNavigator() : toast('יש לפתוח ספרייה קודם');
-$('#bHelp').onclick = openHelp;
+$('#bHelp').onclick = () => openHelp();
 const zoom = d => { if (ST.mode === 'pdf' && $('.pdfv')) { pdfZoomStep(d > 0 ? 1 : -1); return; } S.fs = Math.max(12, Math.min(44, S.fs + d)); S.cfs = Math.max(11, Math.min(34, S.cfs + d * 0.75)); applySettings(); save(); };
 $('#bZoomIn').onclick = () => zoom(2); $('#bZoomOut').onclick = () => zoom(-2);
+// the shortcuts are in 80-shortcuts.js (KEYS: every action and its keys, which the user may change); Esc stays here
 document.addEventListener('keydown', e => {
-  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
-  if (e.ctrlKey && e.shiftKey && (e.key === 'F' || e.key === 'f')) { e.preventDefault(); go({ search: 1 }); return; }
-  if (typing) { if (e.key === 'Escape') document.activeElement.blur(); return; }
-  if (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); e.key === 'ArrowRight' ? history.back() : history.forward(); return; }
-  if (e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && ST.bookId != null) { e.preventDefault(); stepBook(e.key === 'ArrowLeft' ? 1 : -1); return; }
-  if (e.ctrlKey && (e.key === 't' || e.key === 'T')) { e.preventDefault(); openInNewTab({}); return; }
-  if (e.ctrlKey && (e.key === 'w' || e.key === 'W') && (S.tabs || []).length > 1) { e.preventDefault(); $(`[data-close="${S.tabIdx}"]`)?.click(); return; }
-  if (e.ctrlKey || e.metaKey) return;
-  if (e.key === 'g' || e.key === 'G' || e.key === 'ע') { e.preventDefault(); openNavigator(); return; }
-  if (e.key === 'F7') { e.preventDefault(); togglePresent(); return; }
-  if ((e.key === 'l' || e.key === 'L' || e.key === 'ך') ) { e.preventDefault(); go({ find: 1 }); return; }
-  if ((e.key === 'm' || e.key === 'M' || e.key === 'צ') && $('#bParent')) { $('#bParent').click(); return; }
-  if ((e.key === 'b' || e.key === 'B' || e.key === 'נ') && ST.bookId != null) { addBookmark(); return; }
-  if (e.key === '+' || e.key === '=') { $('#bZoomIn').click(); return; }
-  if (e.key === '-') { $('#bZoomOut').click(); return; }
-  if (e.key === '?') { openHelp(); return; }
-  if (e.key === '/') { e.preventDefault(); $('#refbox').focus(); $('#refbox').select(); }
-  else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && ST.mode === 'mgv' && ST.bookId != null && !e.altKey) { e.preventDefault(); stepVerse(e.key === 'ArrowDown' ? 1 : -1); }
-  else if (e.key === 'ArrowLeft' && !e.altKey) { if (ST.bookId != null) stepUnit(1); }
-  else if (e.key === 'ArrowRight' && !e.altKey) { if (ST.bookId != null) stepUnit(-1); }
-  else if (e.key === 'Escape') { closePanel(); hideTip(); }
+  if (e.key !== 'Escape') return;
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { document.activeElement.blur(); return; }
+  closePanel(); hideTip();
 });
 window.addEventListener('hashchange', route);
 

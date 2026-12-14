@@ -48,10 +48,7 @@ $('#nvBack') && ($('#nvBack').onclick = () => tabGo(-1));
 $('#nvFwd') && ($('#nvFwd').onclick = () => tabGo(1));
 $('#bBack') && ($('#bBack').onclick = () => tabGo(-1));
 $('#bFwd') && ($('#bFwd').onclick = () => tabGo(1));
-// Alt+arrows and the mouse's own back/forward buttons: inside the tab, never the page's history
-window.addEventListener('keydown', e => {
-  if (e.altKey && !e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); e.stopImmediatePropagation(); tabGo(e.key === 'ArrowRight' ? -1 : 1); }
-}, true);
+// the mouse's own back/forward buttons: inside the tab, never the page's history (Alt+arrows: 80-shortcuts.js, actions back / fwd)
 for (const ev of ['mouseup', 'pointerup']) window.addEventListener(ev, e => { if (e.button === 3 || e.button === 4) { e.preventDefault(); e.stopPropagation(); if (ev === 'mouseup') tabGo(e.button === 3 ? -1 : 1); } }, true);
 
 // closing keeps the widths while the mouse is on the tabs row

@@ -76,7 +76,7 @@ const hasNikud = t => /[ְ-ׇֻּׁׂ]/.test(t || '');
 function ctxRun(fn){ return si => { const f = ST.bookId != null ? LIB.files[ST.bookId] : null; return fn(si, f); }; }
 const CTX_ITEMS = {
   copy: { t: 'העתקה', ic: 'copy', key: 'Ctrl+C', run: si => ctxCopy(si) },
-  copysrc: { t: 'העתקה עם מקור', ic: 'copySrc', key: 'Ctrl+Alt+C', run: si => ctxCopySrc(si) },
+  copysrc: { t: 'העתקה עם מקור', ic: 'copySrc', get key(){ return keysHint('copysrc'); }, run: si => ctxCopySrc(si) },   // its keys are the user's choice (80-shortcuts.js)
   copybib: { t: 'העתקה עם מידע ביבליוגרפי', ic: 'quote', run: si => ctxCopyBib(si) },
   // the other way from the copy settings: shown only when the text has niqqud
   copyalt: { t: () => S.copyOpt.nik ? 'העתקה בלי ניקוד' : 'העתקה עם ניקוד', ic: 'copy', when: si => hasNikud(si.text) || hasNikud(window.getSelection().toString()),
@@ -184,13 +184,13 @@ document.addEventListener('mouseup', ev => {
     const m = $('#ctx'); if (r.bottom + m.offsetHeight + 12 > innerHeight) m.style.top = Math.max(6, r.top - m.offsetHeight - 8) + 'px';
   }, 30);
 });
-// Ctrl+C copies as the copy settings say; Ctrl+Alt+C copies with the source
+// Ctrl+C copies as the copy settings say (copying with the source is an action with keys of its own: 80-shortcuts.js, copysrc)
 document.addEventListener('keydown', e => {
-  if (!(e.ctrlKey || e.metaKey) || !(e.code === 'KeyC')) return;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || !(e.code === 'KeyC')) return;
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   const si = selInfo(); if (!si || !window.getSelection().anchorNode || !window.getSelection().anchorNode.parentElement.closest('#view')) return;
   e.preventDefault(); $('#ctx').style.display = 'none';
-  e.altKey ? ctxCopySrc(si) : ctxCopy(si);
+  ctxCopy(si);
 }, true);
 
 

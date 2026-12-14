@@ -54,7 +54,7 @@ async function setFontsLoad(){
   $$('select[data-font]').forEach(el => { el.innerHTML = setFontOpts(el.dataset.font); });
 }
 // settings that need the open book drawn again
-const SET_REDRAW = new Set(['nikud', 'teamim', 'vn', 'flow', 'vtools', 'showEmpty', 'boxChapter', 'hashem', 'hashemV', 'elokim', 'layout', 'fnMode', 'fn', 'vcols']);
+const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'vn', 'flow', 'vtools', 'showEmpty', 'boxChapter', 'hashem', 'hashemV', 'elokim', 'layout', 'fnMode', 'fn', 'vcols']);
 
 /* ---------- row kinds ---------- */
 const sw = (k, t, d) => ({ kind: 'toggle', k, t, d });
@@ -85,6 +85,7 @@ function setSections(){
       { name: 'כתב', rows: [
         fontRow('font', 'fs', 'fbold', 'גופן הספרים', 'הטקסט של הספרים עצמם', 14, 40),
         fontRow('cfont', 'cfs', 'cbold', 'גופן המפרשים', 'המפרשים שליד הטקסט ובמקראות גדולות', 12, 30),
+        ...bookFsRows(),   // a size for each book apart (81-book-view.js)
         rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
         Object.assign(sw('justify', 'יישור לשני הצדדים', 'שורות ישרות משני צידי העמוד'), { on: () => S.justify !== false }),
       ] },
@@ -94,6 +95,8 @@ function setSections(){
           { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן מיוחד לטקסט עם טעמים', d: 'רק לטקסט שיש בו טעמי המקרא. כשכבוי, הוא מוצג בגופן הספרים', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
         ] }),
         sw('shva', 'סימון שווא נע', ''), sw('dagesh', 'סימון דגש חזק', ''),
+        // shown unless turned off (81-book-view.js takes them out of the text shown)
+        Object.assign(sw('punct', 'סימני פיסוק', 'פסיק, נקודה, נקודתיים, סימן שאלה וסימן קריאה שבתוך הטקסט'), { on: () => S.punct !== false, kw: 'פיסוק נקודות פסיקים' }),
       ] },
       { name: 'נוסח', rows: [
         page('hashem', 'שמות ה׳', 'איך שם הוי״ה ושם אלהים מוצגים בספרים', [
@@ -123,6 +126,7 @@ function setSections(){
       { name: 'קריאה', rows: [
         sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, כמו בספר, ולא כל פסוק בשורה'),
         sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ'),
+        Object.assign(seg('pdfMode', 'פתיחת ספרי PDF', 'כך נפתח ספר PDF; בתוך הספר אפשר לעבור מזה לזה', [['pdf', 'כדפי הספר'], ['plain', 'כטקסט']]), { get: () => S.pdfMode === 'plain' ? 'plain' : 'pdf', kw: 'PDF תצוגה טקסט דפים' }),
         page('mg', 'מקראות גדולות', 'הטורים, תיבות המפרשים והפריסה', [
           { name: 'תצוגת פסוק', rows: [
             rng('vcols', 'טורים', '', 1, 4), rng('vboxh', 'גובה תיבת מפרש', '', 15, 120, 5),
@@ -175,9 +179,7 @@ function setSections(){
     { id: 'app', name: 'כללי', icon: 'palette', groups: [
       { name: 'ערכת נושא', rows: [{ kind: 'themes', t: 'ערכת נושא', d: 'צבעי החלון, הדף והטקסט' }] },
     ] },
-    { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: [
-      { name: '', rows: [{ kind: 'keys', t: 'קיצורי מקשים', d: '' }] },
-    ] },
+    { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: () => keysGroups() },   // 80-shortcuts.js: every action and its keys, chosen by the user
     bkSection(),
     { id: 'about', name: 'עזרה ואודות', icon: 'info', groups: [
       { name: '', rows: [{ kind: 'about', t: 'אודות @@APP_NAME@@', d: '' }] },
@@ -238,17 +240,8 @@ function setRowHtml(r, i){
   else if (r.kind === 'font') { ctl = `<select class="setsel" data-i="${i}" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select>`; setFontsLoad(); }
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
     `<button data-theme="${id}" class="${(S.theme || 'clear') === id ? 'on' : ''}"><span class="prev" style="background:${fr}"><span style="background:${pg};color:${ink}"><b style="background:${ac}"></b><i style="background:${ink}"></i><i style="background:${ink}"></i></span></span>${n}</button>`).join('')}</div></div>`;
-  else if (r.kind === 'keys') return `<div class="setrow wide setkeys">${setKeysHtml()}</div>`;
   else if (r.kind === 'about') return `<div class="setrow wide setabout">${typeof aboutCard === 'function' ? aboutCard() : `<h3>@@APP_NAME@@</h3><div class="setmuted">גרסה @@APP_VERSION@@</div>`}</div>`;
   return `<div class="setrow">${head}${ctl}</div>`;
-}
-function setKeysHtml(){
-  if (SETW.keys) return SETW.keys;
-  // the shortcuts table of the help panel, taken as it is
-  const op = openPanel; let h = '';
-  openPanel = (t, x) => { h = x; return document.createElement('div'); };
-  try { (typeof openHelpTable === 'function' ? openHelpTable : openHelp)(); } catch(e) {} finally { openPanel = op; }
-  return SETW.keys = h;
 }
 const setGroups = pg => (typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];
 // the section and the sub-pages of SETW.path: [{ name, node, path }] (a path that no longer exists is cut where it stops)
@@ -301,7 +294,7 @@ function setShow(id, path){
   const goes = [];   // where a search result's row is: [section, path]
   let trail = null;
   if (q) {
-    const m = r => r.kind !== 'keys' && r.kind !== 'about' && (r.t + ' ' + (r.d || '') + ' ' + (r.kw || '')).includes(q);
+    const m = r => r.kind !== 'about' && (r.t + ' ' + (r.d || '') + ' ' + (r.kw || '')).includes(q);
     for (const s of secs) {
       const found = setAllRows(s).filter(x => m(x.row));
       const by = new Map(); for (const x of found) { const k = x.where; if (!by.has(k)) by.set(k, { x, rs: [] }); by.get(k).rs.push(x.row); }

@@ -24,7 +24,6 @@ openCatManager = () => setOpenAt(['lib', 'cats']);
 openOtzPanel = () => setOpenAt(['lib', 'links']);
 const openLinks0 = openLinks;
 openLinks = () => setOpenAt(['lib', 'links', 'manual']);
-const openHelpTable = openHelp;   // the shortcuts table itself (39-settings.js shows it in קיצורי מקשים)
 openHelp = () => setOpenAt('keys');
 
 /** Draws an old window's content inside a settings row instead of a side panel. */

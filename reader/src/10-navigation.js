@@ -33,23 +33,5 @@ function wireCrumbs(f){
   $$('.crumbs [data-book]').forEach(a => a.onclick = () => go({ p: f.path }));
 }
 let openNavigator; // set in 34-clean-look.js
-function openHelp(){
-  openPanel('קיצורי מקלדת ועזרה', `<table class="links">
-   <tr><td><b>← / →</b></td><td>פרק (דף) הבא / קודם</td></tr>
-   <tr><td><b>↑ / ↓</b></td><td>פסוק קודם / הבא (במקראות גדולות)</td></tr>
-   <tr><td><b>Alt + ← / →</b></td><td>חזרה / קדימה בהיסטוריה</td></tr>
-   <tr><td><b>Ctrl + ← / →</b></td><td>ספר הבא / קודם (בראשית ← שמות, ברכות ← פאה…)</td></tr>
-   <tr><td><b>G</b></td><td>ספרי יסוד (ספר ← פרק ← פסוק)</td></tr>
-   <tr><td><b>L</b></td><td>הספרייה, עם הסינון לפי שם</td></tr>
-   <tr><td><b>M</b></td><td>חזרה לספר הראשי (מתוך פירוש)</td></tr>
-   <tr><td><b>Ctrl + T / Ctrl + W</b></td><td>לשונית חדשה / סגירת לשונית</td></tr>
-   <tr><td><b>Ctrl + Shift + F</b></td><td>חיפוש בכל הספרייה</td></tr>
-   <tr><td><b>Ctrl+C / Ctrl+Alt+C</b></td><td>העתקה / העתקה עם מקור (צורת המקור בהגדרות ← העתקה)</td></tr>
-   <tr><td><b>+ / −</b></td><td>הגדלה / הקטנה של הטקסט</td></tr>
-   <tr><td><b>B</b></td><td>הוספת סימניה</td></tr>
-   <tr><td><b>Esc</b></td><td>סגירת חלון צד</td></tr>
-   <tr><td><b>Ctrl + לחיצה</b></td><td>על ספר ברשימה או על הפניה – פתיחה בלשונית חדשה</td></tr>
-   <tr><td><b>סימון כמה מילים, או לחיצה ימנית</b></td><td>העתקה עם מקור, סימניה, הזרחה בצבע, חיפוש, מילון</td></tr>
-   <tr><td><b>לחיצה כפולה על מילה</b></td><td>מילון (אם הופעל בהגדרות)</td></tr></table>`);
-}
+let openHelp; // set in 61-settings-moved.js: the settings' section קיצורי מקשים (the keys themselves: 80-shortcuts.js)
 

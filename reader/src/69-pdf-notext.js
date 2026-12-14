@@ -29,10 +29,4 @@ async function pdfHasNoText(f){
     return r;
   };
 }
-document.addEventListener('keydown', e => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-  if (!(e.key === 'f' || e.key === 'F' || e.key === 'כ' || e.code === 'KeyF')) return;
-  if (ST.bookId == null || document.body.classList.contains('set-open')) return;
-  e.preventDefault();
-  openSearch('book');
-});
+// Ctrl+F itself (or the key the user chose): 80-shortcuts.js, the action find

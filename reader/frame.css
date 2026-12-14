@@ -520,3 +520,50 @@ body #panel #panelbody{padding:8px 22px 22px;line-height:1.55}
 #libmode .pbtn{width:28px;height:28px;padding:0;display:grid;place-items:center;border-color:transparent;background:transparent;color:var(--muted)}
 #libmode .pbtn:hover{background:var(--box);color:var(--ink)}
 #libmode .pbtn .ic{width:16px;height:16px}
+
+/* ---------- איפה לחפש: the library tree with checkboxes (67-search-pick.js) ---------- */
+body #panel #panelbody.pkbody{display:flex;flex-direction:column;overflow:hidden}
+.pk{display:flex;flex-direction:column;gap:10px;min-height:0}
+.pkfind{position:relative}
+.pkfind #pkQ{width:100%;box-sizing:border-box;padding-block:9px!important;padding-inline:38px 12px!important;border:1px solid var(--line);border-radius:10px;background:var(--box);color:var(--ink);font:inherit;font-size:14px}
+.pkfind #pkQ:focus{outline:2px solid var(--accent,#b3854b);outline-offset:-1px}
+.pkic{position:absolute;inset-inline-start:11px;top:50%;transform:translateY(-50%);color:var(--muted);display:flex}
+.pkic svg{width:16px;height:16px}
+.pkdrop{position:absolute;inset-inline:0;top:calc(100% + 4px);z-index:5;max-height:min(46vh,380px);overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:4px}
+.pkhit .pkl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pkhit small{margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.pkbar{display:flex;align-items:center;gap:8px;padding:0 2px}
+.pkn{color:var(--muted);font-size:13px}
+.pktree{flex:1;min-height:180px;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px}
+.pkrow{display:flex;align-items:center;gap:6px;padding:4px 6px;padding-inline-start:calc(6px + var(--d,0) * 20px);border-radius:7px;cursor:pointer;font-size:14px;line-height:1.35}
+.pkrow:hover{background:var(--box)}
+.pkrow input{margin:0;flex:none;accent-color:var(--accent,#b3854b)}
+.pkrow small{color:var(--muted);font-size:12px}
+.pkfile{padding-inline-start:calc(30px + var(--d,0) * 20px)}
+.pkdir .pkl{font-weight:600}
+.pktw{flex:none;width:20px;height:20px;padding:0;border:0;background:none;color:var(--muted);display:grid;place-items:center;border-radius:5px;cursor:pointer}
+.pktw svg{width:14px;height:14px;transform:rotate(90deg);transition:transform .15s}
+.pkdir.open>.pktw svg{transform:none}
+.pksets{border-top:1px solid var(--line);padding-top:10px}
+.pkh{display:flex;align-items:center;font-weight:700;font-size:14px;margin-bottom:4px}
+.pkh .grow{flex:1}
+.pkh a{font-weight:400;font-size:13px;color:var(--accent,#b3854b)}
+.pktag{font-size:11px;padding:1px 7px;border-radius:9px;background:var(--box);color:var(--muted);border:1px solid var(--line)}
+.pkempty{color:var(--muted);font-size:13px;padding:6px}
+.pkbtns{margin-top:2px}
+.pk .grow{flex:1}
+
+/* ---------- the מאגרים button under the library's filter and its list (68-pool-filter.js) ---------- */
+#libmode .pbtn.libpools{width:auto;padding:0 8px;gap:4px;display:inline-flex;align-items:center;font:500 12px var(--ui)}
+#libmode .pbtn.libpools .ic{width:14px;height:14px}
+#libmode .pbtn.libpools.some{color:var(--accent,#b3854b)}
+.poolpop{position:fixed;z-index:3000;min-width:220px;max-width:320px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.18);padding:6px;font-family:var(--ui)}
+.poolh{font-size:12px;color:var(--muted);padding:4px 10px 6px}
+.poolit{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;color:inherit;font:inherit;font-size:14px;padding:7px 10px;border-radius:8px;cursor:pointer;text-align:start}
+.poolit:hover{background:var(--box)}
+.poolck{width:18px;height:18px;flex:none;display:grid;place-items:center;color:var(--accent,#b3854b)}
+.poolck svg{width:16px;height:16px}
+.poolit:not(.on) .pooln{color:var(--muted)}
+.poolmng .pooln{font-size:13px;color:var(--muted)}
+.poolsep{height:1px;background:var(--line);margin:4px 6px}
+#sstat.notext{color:var(--ink);background:var(--box);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px!important;line-height:1.55}

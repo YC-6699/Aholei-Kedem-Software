@@ -54,7 +54,7 @@ test('the library\'s own order: a book may come before a folder, and a folder ma
   // sections are arranged there), not in the search form's count, and a choice saved with old names searches everything
   await page.evaluate(() => openCatManager());
   expect(await page.locator('#panel table.links tr').count()).toBe(0);
-  expect(await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'א' }], cats: ['קבלה וחסידות'] }; return searchViewHtml(); })).toContain('מאגרים: כולם');
+  expect(await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'א' }], cats: ['קבלה וחסידות'] }; return searchViewHtml(); })).toContain('איפה לחפש: כל הספרייה');
 });
 
 test('the books of the user\'s own folders go into the library\'s own sections, as one folder inside them', async ({ page }) => {
@@ -87,6 +87,27 @@ test('the books of the user\'s own folders go into the library\'s own sections, 
   expect(await page.evaluate(() => libTrail(LIB.files.find(f => f.title === 'יונה')).map(s => s.label))).toEqual(['מקרא', 'מהתיקיות שלך']);
   // the engine forgets the folder (the next tests start from a new installation)
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); });
+});
+
+test('an installed pack can be exported to a file, to carry it to a computer without the internet', async ({ page }) => {
+  const { mkdtempSync, existsSync, readFileSync: rf } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dest = join(mkdtempSync(join(tmpdir(), 'ok-export-')), 'מאגר לדיסק.okpack');
+  const answers = [lib.openPack, dest];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await page.locator('#pkAddFile').click();
+  await expect(page.locator('#pkHave .lbitem')).toHaveCount(1);
+  await page.locator('#pkHave [data-pkexp]').click();
+  await expect.poll(() => existsSync(dest), { timeout: 20_000 }).toBe(true);
+  // the exported file is the pack itself, the same as the original the user once received
+  expect(rf(dest).equals(rf(lib.openPack))).toBe(true);
+  expect(existsSync(dest + '.part')).toBe(false);
+  // the copy inside the program is removed again (the next tests start from a new installation)
+  await page.locator('#pkHave [data-pkrm2]').click();
+  await page.locator('.okdlg button', { hasText: 'הסרה' }).click().catch(() => {});
 });
 
 test('the same book in two packs is shown from the pack with the higher priority', async ({ page }) => {

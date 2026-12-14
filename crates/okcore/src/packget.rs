@@ -340,6 +340,49 @@ fn import(job: &Job, src: &Path, out: &Path) -> Result<()> {
     r
 }
 
+/// Exports the program's own copy of a pack to a file the user chose (`{path, dest}`), to carry it to
+/// another computer without the internet; there it is imported as usual (`pack_import`). The copy is made
+/// in the background beside the destination (`<dest>.part`), checked, and only then given its name.
+/// Only a pack inside the program's packs folder is read. → `{job, out}`
+pub fn export_start(data_dir: &Path, a: &Value) -> Result<Value> {
+    let src = PathBuf::from(a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר המאגר"))?);
+    let dest = PathBuf::from(a.get("dest").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("לא נבחר מקום לשמירה"))?);
+    if !is_ours(data_dir, &src) {
+        bail!("אפשר לייצא רק מאגר שמותקן בתוכנה");
+    }
+    if same_file(&src, &dest) || is_ours(data_dir, &dest) {
+        bail!("יש לבחור מקום מחוץ לתיקיית המאגרים של התוכנה");
+    }
+    okpack::version_info(&src).map_err(|_| anyhow!("המאגר פגום"))?;
+    let size = std::fs::metadata(&src)?.len();
+    let d2 = dest.clone();
+    let job = spawn(dest.clone(), size, move |job| export(job, &src, &d2))?;
+    Ok(json!({ "job": job, "out": dest.to_string_lossy() }))
+}
+
+fn export(job: &Job, src: &Path, dest: &Path) -> Result<()> {
+    let part = PathBuf::from(format!("{}.part", dest.display()));
+    let r = (|| -> Result<()> {
+        let mut from = std::fs::File::open(src)?;
+        let mut f = std::fs::File::create(&part).map_err(|e| anyhow!("אי אפשר לכתוב במקום שנבחר: {e}"))?;
+        let mut h = Sha256::new();
+        let n = pump(job, &mut from, &mut f, &mut h).map_err(|e| if job.stop.load(Ordering::SeqCst) { e } else { anyhow!("ההעתקה נכשלה (אולי אין מספיק מקום בדיסק): {e}") })?;
+        if n != std::fs::metadata(src)?.len() {
+            bail!("המאגר השתנה בזמן ההעתקה (אולי התעדכן). נסו שוב.");
+        }
+        f.sync_all()?;
+        drop(f);
+        okpack::version_info(&part).map_err(|_| anyhow!("העותק פגום. נסו שוב."))?;
+        let _ = std::fs::remove_file(dest);
+        std::fs::rename(&part, dest)?;
+        Ok(())
+    })();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    r
+}
+
 /// Deletes the program's own copy of a pack (`{path}`), with what an update may have left beside it.
 /// Only a file inside the program's packs folder: the user's own files are never deleted.
 pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
@@ -546,6 +589,15 @@ mod tests {
         let bad = user.path().join("bad.okpack");
         std::fs::write(&bad, b"not a pack").unwrap();
         assert!(import_start(data.path(), &json!({ "src": bad.to_string_lossy() })).is_err());
+        // exporting the program's copy to a place the user chose (to carry it without the internet)
+        let dest = user.path().join("לדיסק און קי.okpack");
+        let r = export_start(data.path(), &json!({ "path": out.to_string_lossy(), "dest": dest.to_string_lossy() })).unwrap();
+        assert_eq!(wait(&r)["state"], "ok");
+        assert_eq!(std::fs::read(&dest).unwrap(), std::fs::read(&out).unwrap());
+        assert!(!PathBuf::from(format!("{}.part", dest.display())).exists());
+        // only a pack of the program's own, and never into the program's own folder
+        assert!(export_start(data.path(), &json!({ "path": src2.to_string_lossy(), "dest": user.path().join("y.okpack").to_string_lossy() })).is_err());
+        assert!(export_start(data.path(), &json!({ "path": out.to_string_lossy(), "dest": dir(data.path()).join("z.okpack").to_string_lossy() })).is_err());
         // removing: the program's copy is deleted, the user's file never
         assert_eq!(remove(data.path(), &json!({ "path": src.to_string_lossy() })).unwrap(), json!(false));
         assert!(src.exists());

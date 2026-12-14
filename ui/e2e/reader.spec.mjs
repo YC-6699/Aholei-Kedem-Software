@@ -144,6 +144,22 @@ test('where to search: the library tree with checkboxes, a box for a book\'s nam
   expect(all).toEqual(['בראשית', 'קונטרס הבדיקה']);
 });
 
+test('the line under the library filter: no count of linked books, and a מאגרים button with a tick for each', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.waitForFunction(() => /ספרים/.test(document.querySelector('#libstat').textContent));
+  await expect(page.locator('#libstat')).not.toContainText('מקושרים');
+  // the choice itself is kept by the settings (LIBPOOLS); here a stand-in with two מאגרים
+  await page.evaluate(() => { const st = { a: true, b: true }; window.LIBPOOLS = { list: () => [{ id: 'a', name: 'אוצריא', on: st.a }, { id: 'b', name: 'השלמה', on: st.b }], set: (id, on) => { st[id] = on; } }; updateLibStat(); });
+  await page.locator('#libPools').click();
+  await expect(page.locator('#poolPop .poolit[data-pool]')).toHaveCount(2);
+  await page.locator('#poolPop [data-pool="b"]').click();
+  await expect(page.locator('#poolPop [data-pool="b"]')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#libPools')).toContainText('(1/2)');
+  // the last one shown cannot be unticked
+  await page.locator('#poolPop [data-pool="a"]').click();
+  await expect(page.locator('#poolPop [data-pool="a"]')).toHaveAttribute('aria-checked', 'true');
+});
+
 test("the engine finds exactly the lines the page's own search found, in every kind of search", async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready && FAST.st.ok === 3, null, { timeout: 60_000 });

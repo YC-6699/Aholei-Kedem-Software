@@ -552,3 +552,17 @@ body #panel #panelbody.pkbody{display:flex;flex-direction:column;overflow:hidden
 .pkempty{color:var(--muted);font-size:13px;padding:6px}
 .pkbtns{margin-top:2px}
 .pk .grow{flex:1}
+
+/* ---------- the מאגרים button under the library's filter and its list (68-pool-filter.js) ---------- */
+#libmode .pbtn.libpools{width:auto;padding:0 8px;gap:4px;display:inline-flex;align-items:center;font:500 12px var(--ui)}
+#libmode .pbtn.libpools .ic{width:14px;height:14px}
+#libmode .pbtn.libpools.some{color:var(--accent,#b3854b)}
+.poolpop{position:fixed;z-index:3000;min-width:220px;max-width:320px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px rgba(0,0,0,.18);padding:6px;font-family:var(--ui)}
+.poolh{font-size:12px;color:var(--muted);padding:4px 10px 6px}
+.poolit{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;color:inherit;font:inherit;font-size:14px;padding:7px 10px;border-radius:8px;cursor:pointer;text-align:start}
+.poolit:hover{background:var(--box)}
+.poolck{width:18px;height:18px;flex:none;display:grid;place-items:center;color:var(--accent,#b3854b)}
+.poolck svg{width:16px;height:16px}
+.poolit:not(.on) .pooln{color:var(--muted)}
+.poolmng .pooln{font-size:13px;color:var(--muted)}
+.poolsep{height:1px;background:var(--line);margin:4px 6px}

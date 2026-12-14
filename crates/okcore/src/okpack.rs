@@ -1444,8 +1444,36 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
             None => ord_of(name),
         }
     };
+    // notes kept in a book of their own beside the book ("הערות על X"), linked by nothing: moved into the
+    // book as its footnotes when their marks match (notes.rs); the notes book is then left out
+    let mut merged: HashMap<std::path::PathBuf, Vec<String>> = HashMap::new();
+    {
+        let stem = |f: &Path| f.file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
+        let by_place: HashMap<(Vec<String>, String), &std::path::PathBuf> = files.iter().map(|f| ((cat_of(f), stem(f)), f)).collect();
+        for f in &files {
+            let Some(base) = crate::notes::notes_of(&stem(f)).map(str::to_string) else { continue };
+            // beside it, or in the folder above (a folder of notes inside the book's folder)
+            let cat = cat_of(f);
+            let up = cat[..cat.len().saturating_sub(1)].to_vec();
+            let Some(bf) = by_place.get(&(cat, base.clone())).or_else(|| by_place.get(&(up, base.clone()))) else { continue };
+            let mut lines: Vec<String> = read_text(bf)?.lines().map(|l| l.trim_end().to_string()).collect();
+            let notes: Vec<String> = read_text(f)?.lines().map(|l| l.trim_end().to_string()).collect();
+            match crate::notes::merge(&mut lines, &notes) {
+                Ok(r) => {
+                    eprintln!("notes: {} -> {base} ({} of {} marks, {} notes)", stem(f), r.matched, r.marks, r.notes);
+                    merged.insert((*bf).clone(), lines);
+                    merged.insert(f.clone(), vec![]);
+                }
+                Err(r) => eprintln!("notes: {} kept apart ({} of {} marks, {} notes)", stem(f), r.matched, r.marks, r.notes),
+            }
+        }
+    }
     let mut n = 0;
+    let mut placed: Vec<(Vec<String>, String, String)> = vec![];
     for f in files {
+        if merged.get(&f).is_some_and(|l| l.is_empty()) {
+            continue;
+        }
         let cat = cat_of(&f);
         for i in 1..=cat.len() {
             if let Some(o) = place(&cat[..i - 1], &cat[i - 1]) {
@@ -1453,8 +1481,10 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
             }
         }
         let title = f.file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
-        let text = read_text(&f)?;
-        let lines: Vec<String> = text.lines().map(|l| l.trim_end().to_string()).collect();
+        let lines: Vec<String> = match merged.remove(&f) {
+            Some(l) => l,
+            None => read_text(&f)?.lines().map(|l| l.trim_end().to_string()).collect(),
+        };
         let e = md.get(&title);
         let authors: Vec<String> = e
             .and_then(|e| e["author"].as_str())
@@ -1472,6 +1502,7 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
         wp.push(title.clone());
         let work = if src.work_prefix.is_empty() { wp.join("/") } else { format!("{}:{}", src.work_prefix, wp.join("/")) };
         let ord = place(&cat, &title).unwrap_or(i64::from(i32::MAX));
+        placed.push((cat.clone(), title.clone(), work.clone()));
         w.add(BookIn {
             work,
             title,
@@ -1485,8 +1516,69 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
         })?;
         n += 1;
     }
+    w.flush()?;
+    folder_links(&src.books, &placed, &mut w)?;
     w.finish()?;
     Ok(n)
+}
+
+/// The links of a books folder in Otzaria's form: "<book>_links.json" beside the book or in a "links" folder
+/// beside it, each a list of {line_index_1, line_index_2 (counted from 1), path_2 (the other book's file),
+/// "Conection Type"}. Only links between books of this pack are kept (as link pairs, lines counted from 0);
+/// the others are counted and left out.
+fn folder_links(root: &Path, placed: &[(Vec<String>, String, String)], w: &mut Writer) -> Result<()> {
+    let mut by_place: HashMap<(&[String], &str), &str> = HashMap::new();
+    let mut by_title: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (c, t, wk) in placed {
+        by_place.insert((c.as_slice(), t.as_str()), wk.as_str());
+        by_title.entry(t.as_str()).or_default().push(wk.as_str());
+    }
+    let find = |folder: &[String], t: &str| -> Option<&str> {
+        by_place.get(&(folder, t)).copied().or_else(|| by_title.get(t).filter(|v| v.len() == 1).map(|v| v[0]))
+    };
+    #[derive(serde::Deserialize)]
+    struct L {
+        line_index_1: Option<f64>,
+        line_index_2: Option<f64>,
+        path_2: Option<String>,
+        #[serde(rename = "Conection Type")]
+        t1: Option<String>,
+        #[serde(rename = "Connection Type")]
+        t2: Option<String>,
+    }
+    let (mut kept, mut outside) = (0usize, 0usize);
+    let mut pairs: std::collections::BTreeMap<(i64, i64, String), Vec<Value>> = Default::default();
+    for e in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(stem) = name.strip_suffix("_links.json") else { continue };
+        let rel = e.path().strip_prefix(root).unwrap_or(e.path());
+        let mut folder: Vec<String> = rel.parent().map(|p| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        if folder.last().is_some_and(|l| l == "links") {
+            folder.pop();
+        }
+        let Some(from) = find(&folder, stem.trim()).and_then(|wk| w.book_id(wk)) else { continue };
+        let Ok(list) = serde_json::from_str::<Vec<L>>(read_text(e.path())?.trim_start_matches('\u{feff}')) else {
+            eprintln!("links: cannot read {}", rel.display());
+            continue;
+        };
+        for l in list {
+            let (Some(a), Some(b)) = (l.line_index_1.filter(|x| *x >= 1.0), l.line_index_2.filter(|x| *x >= 1.0)) else { continue };
+            let p2 = l.path_2.unwrap_or_default();
+            let t2 = Path::new(&p2).file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
+            let Some(to) = find(&folder, &t2).and_then(|wk| w.book_id(wk)) else {
+                outside += 1;
+                continue;
+            };
+            let kind = l.t1.or(l.t2).unwrap_or_else(|| "other".into()).to_lowercase();
+            pairs.entry((from, to, kind)).or_default().push(json!([a as i64 - 1, Value::Null, b as i64 - 1, Value::Null, 0]));
+            kept += 1;
+        }
+    }
+    for ((a, b, k), rows) in pairs {
+        w.add_links(a, b, &k, &Value::Array(rows))?;
+    }
+    eprintln!("links: {kept} kept, {outside} to books outside this pack");
+    Ok(())
 }
 
 /// Turns an Otzaria library database (`seforim.db`) into a pack: its category tree and order, its books
@@ -2323,5 +2415,33 @@ mod tests {
         // by the list: משנה, then תנך, then what the list leaves out
         assert!(ord("cats", "משנה") < ord("cats", "תנך") && ord("cats", "תנך") < ord("cats", "הלכה"));
         assert!(ord("books", "א") < ord("books", "ספר משנה"));
+    }
+
+    #[test]
+    fn separate_notes_go_into_their_book_and_folder_links_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let books = dir.path().join("ספרים");
+        let f = books.join("הלכה");
+        std::fs::create_dir_all(f.join("links")).unwrap();
+        std::fs::write(f.join("ספר.txt"), "<h1>ספר</h1>\nשורה<sup>א</sup>\nשורה<sup>ב</sup>\n").unwrap();
+        std::fs::write(f.join("הערות על ספר.txt"), "<sup>א</sup> הערה א\n<sup>ב</sup> הערה ב\n").unwrap();
+        std::fs::write(f.join("פירוש על ספר.txt"), "<h1>פירוש</h1>\nדבור\n").unwrap();
+        std::fs::write(
+            f.join("links").join("פירוש על ספר_links.json"),
+            r#"[{"line_index_1":2,"line_index_2":3,"path_2":"ספר.txt","Conection Type":"commentary"},{"line_index_1":2,"line_index_2":1,"path_2":"בראשית.txt","Conection Type":"source"}]"#,
+        )
+        .unwrap();
+        let out = dir.path().join("o.okpack");
+        let n = build_from_otzaria(&OtzariaSource { books, metadata: None, work_prefix: "x".into(), source: "t".into(), license: "t".into() }, &out, PackMeta { id: "o".into(), ..Default::default() }).unwrap();
+        assert_eq!(n, 2);
+        let p = out.to_string_lossy().to_string();
+        let info = open(&p).unwrap();
+        let id = |t: &str| info["books"].as_array().unwrap().iter().find(|b| b["title"] == t).unwrap()["id"].as_i64().unwrap();
+        assert_eq!(book_lines(&p, id("ספר")).unwrap()[2], "שורה<sup class=\"footnote-marker\">ב</sup><i class=\"footnote\">הערה ב</i>");
+        let l = book_links(&p, id("פירוש על ספר")).unwrap();
+        assert_eq!(l["from"][0]["kind"], "commentary");
+        assert_eq!(l["from"][0]["rows"][0][0], 1);
+        assert_eq!(l["from"][0]["rows"][0][2], 2);
+        assert_eq!(l["from"].as_array().unwrap().len(), 1);
     }
 }

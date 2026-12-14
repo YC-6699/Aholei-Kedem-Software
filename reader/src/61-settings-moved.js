@@ -436,7 +436,7 @@ function filesSection(){
       if (typeof filesOK === 'function' ? filesOK() : (typeof DESK !== 'undefined' && DESK)) secs.splice(ai + 1, 0, filesSection());
     }
     // the parallel view of a source and its translation (its row of buttons changes the same settings)
-    const read = secs.find(s => s.id === 'read');
+    const read = secs.find(s => s.id === 'text');
     if (read) read.groups.push({ name: 'מקור ותרגום', rows: [
       Object.assign(sw('parAlign', 'יישור פסקה מול פסקה', 'בתצוגה המקבילה של מקור ותרגום'), { on: () => S.parAlign !== false, get: () => S.parAlign !== false }),
       sw('jaArabic', 'ערבית־יהודית באותיות ערביות', 'בתצוגה המקבילה, ובכל מקום שמוצג בו טקסט בערבית־יהודית'),

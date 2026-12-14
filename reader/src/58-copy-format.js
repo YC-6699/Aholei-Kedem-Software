@@ -305,7 +305,7 @@ function citeTplOf(c){
         co('vnum', 'עם מספרי הפסוקים', 'כשמעתיקים כמה פסוקים'),
       ] },
     ] };
-    const at = secs.findIndex(s => s.id === 'mg'); secs.splice(at >= 0 ? at + 1 : secs.length, 0, copy);
+    const at = secs.findIndex(s => s.id === 'text'); secs.splice(at >= 0 ? at + 1 : secs.length, 0, copy);
     return secs;
   };
 }

@@ -45,6 +45,9 @@ function applySettings(){
   const fam = f => `"${String(f).replace(/["\\]/g, '')}"`;
   if (S.font) r.setProperty('--font', `${fam(S.font)},"Noto Serif Hebrew",serif`); else r.removeProperty('--font');
   if (S.cfont) r.setProperty('--cfont', `${fam(S.cfont)},"Frank Ruehl CLM",serif`); else r.removeProperty('--cfont');
+  // text with teamim: its own font (Keter YG unless another was chosen), unless turned off (S.tfontOn === false)
+  r.setProperty('--tfont', `${fam(S.tfont || 'Keter YG')},var(--font)`); b.toggle('tmfont', S.tfontOn !== false);
+  b.toggle('fbold', !!S.fbold); b.toggle('cbold', !!S.cbold);
   b.remove('theme-sepia','theme-dark'); if (S.theme !== 'light') b.add('theme-' + S.theme);
   b.toggle('novn', !S.vn); b.toggle('nofn', !S.fn); b.toggle('fninline', S.fninline); b.toggle('expandabb', S.abb);
   b.toggle('noemnm', !S.emnm); b.toggle('noaliyah', !S.aliyah); b.toggle('nopar', !S.par);
@@ -78,6 +81,7 @@ function heb(n){
 const stripTags = s => String(s).replace(/<[^>]*>/g, '');
 const NIKUD_RE = /[ְ-ׇּֿׁׂׅׄ]/g;
 const TEAMIM_RE = /[\u0591-\u05AF\u05BD\u05C0\u05C6]/g;
+const TEAMIM1 = /[\u0591-\u05AF]/;   // a cantillation mark (not meteg): the text has teamim
 const stripAllMarks = s => s.replace(/[֑-ׇ]/g, m => m === '־' ? ' ' : '');
 const FINAL = {'ך':'כ','ם':'מ','ן':'נ','ף':'פ','ץ':'צ'};
 const ALIAS = {
@@ -338,6 +342,12 @@ function render(html, opt = {}){
         if (S.hashemV || S.elokim) v = hashemShow(v);
         if (opt.hl) v = v; // highlighting is done after
         n.nodeValue = v;
+        // text with teamim gets its own font (S.tfont, body.tmfont): its element is marked, or the text wrapped when it has none
+        if (S.teamim && TEAMIM1.test(v)) {
+          const p = n.parentNode;
+          if (p && p.nodeType === 1) p.classList.add('tm');
+          else if (p) { const sp = document.createElement('span'); sp.className = 'tm'; p.insertBefore(sp, n); sp.appendChild(n); }
+        }
         if (opt.links !== false) linkifyText(n);
       }
     }

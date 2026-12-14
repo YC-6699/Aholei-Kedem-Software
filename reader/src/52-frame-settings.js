@@ -1,16 +1,19 @@
 /* =====================================================================
-   ההגדרות של המסגרת: פתיחת ספרים בלשונית חדשה, רוחב הספר, נעיצת החלונית;
+   ההגדרות של המסגרת: רוחב הספר (בתצוגת הספרים ← כתב), פתיחת ספרים בלשונית חדשה ונעיצת החלונית (בכללי);
    (המדריך נמצא ב"עזרה ואודות", ב־39-settings.js.)
    ===================================================================== */
 {
   const ss0 = setSections;
   setSections = function(){
     const secs = ss0();
-    const read = secs.find(s => s.id === 'read');
-    if (read) read.groups.unshift({ name: 'פתיחה ופריסה', rows: [
+    // the width of the book goes with the font (as in Otzaria); the tabs and the library panel are the program's, in כללי
+    const text = secs.find(s => s.id === 'text'), app = secs.find(s => s.id === 'app');
+    const kt = text && text.groups.find(g => g.name === 'כתב');
+    if (kt) kt.rows.push(
+      Object.assign(seg('pageW', 'רוחב הספר', 'מקצה לקצה, או ברוחב מוגבל', [['full', 'כל הרוחב'], ['a4', 'דף A4'], ['cm', 'רוחב אחר']]), { after: () => setRedraw() }),
+      ...(S.pageW === 'cm' ? [rng('pageCm', 'רוחב בס״מ', '', 10, 60)] : []));
+    if (app) app.groups.push({ name: 'חלון ולשוניות', rows: [
       Object.assign(sw('bookNewTab', 'כל ספר בלשונית חדשה', 'ספר שנבחר נפתח בלשונית משלו. כשכבוי, הוא מחליף את הספר שבלשונית הנוכחית'), { on: () => S.bookNewTab !== false }),
-      Object.assign(seg('pageW', 'רוחב הספר', 'מקצה לקצה, או ברוחב מוגבל', [['full', 'כל הרוחב'], ['a4', 'דף A4'], ['cm', 'רוחב אחר']]), { after: () => setShow('read') }),
-      ...(S.pageW === 'cm' ? [rng('pageCm', 'רוחב בס״מ', '', 10, 60)] : []),
       Object.assign(sw('sidePin', 'חלונית הספרייה נעוצה', 'נשארת פתוחה כשבוחרים ספר. כשאינה נעוצה, היא נסגרת והספר נפרס על כל הרוחב'), { on: () => !!S.sidePin }),
     ] });
     return secs;

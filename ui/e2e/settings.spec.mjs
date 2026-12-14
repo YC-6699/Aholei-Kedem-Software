@@ -190,7 +190,12 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   });
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
-  expect(r.secs).toEqual(['מראה', 'טקסט', 'קריאה', 'מקראות גדולות', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
+  expect(r.secs).toEqual(['תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'כללי', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
+  // the four sections of the books' look are one now: an old way in still finds its place
+  await page.evaluate(() => openSettings('mg'));
+  await expect(page.locator('#okSet .setbody h2')).toContainText('מקראות גדולות');
+  await page.evaluate(() => openSettings('look'));
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('תצוגת הספרים');
   // one switch for the footnotes: the marks and the commentaries' popup together
   await page.evaluate(() => openSettings('text'));
   await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();

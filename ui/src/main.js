@@ -51,7 +51,7 @@ function applyUi() {
   try { const r = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}'); theme = r.theme || null; font = r.font || ''; } catch (e) {}
   document.documentElement.dataset.theme = theme || (ui.dark ? 'dark' : 'light');
   // the text of the books in the previews: the font chosen in the reader for the books
-  if (font) document.documentElement.style.setProperty('--text', `"${font.replace(/"/g, '')}", "Noto Serif Hebrew", serif`);
+  if (font) document.documentElement.style.setProperty('--text', `"${font.replace(/"/g, '')}", "SBL BibLit", serif`);
   else document.documentElement.style.removeProperty('--text');
   document.documentElement.style.setProperty('--fs', (ui.fontSize || 15) + 'px');
   if (ui.split) document.documentElement.style.setProperty('--split', ui.split + 'px');

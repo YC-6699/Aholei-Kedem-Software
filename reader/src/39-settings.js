@@ -28,12 +28,14 @@ const SET_THEMES = [ // id, name, frame, page, text, accent
 ];
 const SET_FONTS = ['Taamey Frank CLM', 'SBL Hebrew', 'Frank Ruehl CLM', 'FrankRuehl', 'David', 'Narkisim', 'Miriam', 'Times New Roman', 'Arial', 'Segoe UI'];
 // the fonts that come with the program (reader/shell.html, ui/public/fonts), and the default of each choice
-const SET_FONTS_OWN = ['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew'];
-const SET_FONT_DEF = { font: 'Noto Serif Hebrew', cfont: 'Frank Ruehl CLM' };
+const SET_FONTS_OWN = ['SBL BibLit', 'Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Keter YG', 'Keter YG Bold'];
+const SET_FONT_DEF = { font: 'SBL BibLit', cfont: 'Frank Ruehl CLM', tfont: 'Keter YG' };
+// shown names of the program's own fonts
+const SET_FONT_NAME = { 'Keter YG': 'Keter YG בינוני', 'Keter YG Bold': 'Keter YG מודגש' };
 // the Hebrew fonts installed on the computer, from the engine: [{family, niqqud, teamim}] (null = not read yet)
 const SETF = { sys: null, loading: false };
 function setFontOpts(k){
-  const cur = S[k] || '', books = k === 'font';
+  const cur = S[k] || '', books = k !== 'cfont';
   const opt = (v, n) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(n || v)}</option>`;
   const own = SET_FONTS_OWN.filter(f => f !== SET_FONT_DEF[k]);
   let sys;
@@ -41,8 +43,8 @@ function setFontOpts(k){
   else if (!SETF.sys) sys = `<option disabled>טוען את הגופנים של המחשב…</option>`;
   else sys = SETF.sys.filter(f => !SET_FONTS_OWN.includes(f.family)).map(f => opt(f.family, f.family + (books && !f.teamim ? (f.niqqud ? ' (בלי טעמים)' : ' (בלי ניקוד)') : ''))).join('') || `<option disabled>לא נמצאו במחשב גופנים עבריים נוספים</option>`;
   const known = !cur || SET_FONTS_OWN.includes(cur) || (DESK ? (SETF.sys || []).some(f => f.family === cur) || !SETF.sys : SET_FONTS.includes(cur));
-  return opt('', `ברירת מחדל (${SET_FONT_DEF[k]})`) + (known ? '' : opt(cur, cur + ' (לא נמצא במחשב)'))
-    + `<optgroup label="מובנים בתוכנה">${own.map(f => opt(f)).join('')}</optgroup><optgroup label="מותקנים במחשב">${sys}</optgroup>`;
+  return opt('', `ברירת מחדל (${SET_FONT_NAME[SET_FONT_DEF[k]] || SET_FONT_DEF[k]})`) + (known ? '' : opt(cur, cur + ' (לא נמצא במחשב)'))
+    + `<optgroup label="מובנים בתוכנה">${own.map(f => opt(f, SET_FONT_NAME[f])).join('')}</optgroup><optgroup label="מותקנים במחשב">${sys}</optgroup>`;
 }
 async function setFontsLoad(){
   if (!DESK || SETF.sys || SETF.loading) return;
@@ -65,6 +67,8 @@ const page = (id, t, d, groups, opt = {}) => Object.assign({ kind: 'page', id, t
 const sel = (k, t, d, opts, opt = {}) => Object.assign({ kind: 'select', k, t, d, opts }, opt);   // a drop-down list
 const num = (k, t, d, min, max, opt = {}) => Object.assign({ kind: 'num', k, t, d, min, max }, opt); // a small number box
 const txt = (k, t, d, opt = {}) => Object.assign({ kind: 'text', k, t, d }, opt);                    // a short text box
+// a font, bold and its size in one row: the font first, then the size (like Otzaria's, in the owner's order)
+const fontRow = (k, sk, bk, t, d, min, max) => ({ kind: 'fontsz', k, sk, bk, t, d, min, max, kw: 'גודל גופן מודגש' });
 const setVal = r => r.get ? r.get() : S[r.k];
 const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
 
@@ -76,21 +80,22 @@ function setSections(){
   // footnotes: one switch for both the marks in the text and the commentaries' popup (S.fn and S.fnHide were two)
   const fnOn = () => S.fn !== false && !S.fnHide;
   return [
-    { id: 'look', name: 'מראה', icon: 'palette', groups: [
-      { name: 'ערכת נושא', rows: [{ kind: 'themes', t: 'ערכת נושא', d: 'צבעי החלון, הדף והטקסט' }] },
+    // everything about how the books look and read is one section (the owner's wish: font, text, reading and מקראות גדולות were four)
+    { id: 'text', name: 'תצוגת הספרים', icon: 'text', groups: [
       { name: 'כתב', rows: [
-        { kind: 'font', k: 'font', t: 'גופן הספרים', d: 'הטקסט של הספרים עצמם. אפשר לבחור כל גופן עברי שמותקן במחשב' },
-        rng('fs', 'גודל הטקסט', '', 14, 40),
-        { kind: 'font', k: 'cfont', t: 'גופן המפרשים', d: 'המפרשים שליד הטקסט ובמקראות גדולות' },
-        rng('cfs', 'גודל המפרשים', '', 12, 30),
+        fontRow('font', 'fs', 'fbold', 'גופן הספרים', 'הטקסט של הספרים עצמם', 14, 40),
+        fontRow('cfont', 'cfs', 'cbold', 'גופן המפרשים', 'המפרשים שליד הטקסט ובמקראות גדולות', 12, 30),
         sw('rashi', 'כתב רש״י למפרשים', 'במקום גופן המפרשים'),
         rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
         Object.assign(sw('justify', 'יישור לשני הצדדים', 'שורות ישרות משני צידי העמוד'), { on: () => S.justify !== false }),
       ] },
-    ] },
-    { id: 'text', name: 'טקסט', icon: 'text', groups: [
       { name: 'ניקוד וטעמים', rows: [
-        sw('nikud', 'ניקוד', ''), sw('teamim', 'טעמי המקרא', ''),
+        sw('nikud', 'ניקוד', ''),
+        Object.assign(sw('teamim', 'טעמי המקרא', ''), { after: () => setRedraw() }),
+        ...(S.teamim ? [
+          Object.assign(sw('tfontOn', 'גופן מיוחד לטקסט עם טעמים', 'כשכבוי, הטקסט עם הטעמים מוצג בגופן הספרים'), { on: () => S.tfontOn !== false, after: () => setRedraw() }),
+          ...(S.tfontOn !== false ? [{ kind: 'font', k: 'tfont', t: 'הגופן לטקסט עם טעמים', d: 'רק לטקסט שיש בו טעמי המקרא' }] : []),
+        ] : []),
         sw('shva', 'סימון שווא נע', ''), sw('dagesh', 'סימון דגש חזק', ''),
       ] },
       { name: 'נוסח', rows: [
@@ -117,25 +122,23 @@ function setSections(){
           get: () => S.fninline ? 'inline' : (S.fnMode || 'pane'),
           set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true })] : []),
       ] },
-    ] },
-    { id: 'read', name: 'קריאה', icon: 'reading', groups: [
-      { name: 'גלילה', rows: [
+      { name: 'קריאה', rows: [
+        sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, כמו בספר, ולא כל פסוק בשורה'),
         sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ'),
-      ] },
-    ] },
-    { id: 'mg', name: 'מקראות גדולות', icon: 'columns', groups: [
-      { name: 'תצוגת פסוק', rows: [
-        rng('vcols', 'טורים', '', 1, 4), rng('vboxh', 'גובה תיבת מפרש', '', 15, 120, 5),
-        sw('showEmpty', 'גם מפרשים בלי פירוש לפסוק', ''),
-        sw('boxChapter', 'כל הפרק בכל תיבה', 'גלול לפסוק הנוכחי'),
-      ] },
-      { name: 'תצוגת פרק', rows: [
-        rng('mgcols', 'טורים', '', 1, 6), rng('boxh', 'גובה תיבת פירוש', '', 25, 150, 5),
-        seg('layout', 'פריסה', '', [['below', 'מפרשים מתחת'], ['around', 'צורת הדף']]),
-      ] },
-      { name: 'כללי', rows: [
-        sw('flow', 'טקסט רציף', 'הפסוקים ברצף, כמו בספר'),
-        sw('sync', 'גלילת המפרשים עם הפסוק', ''),
+        page('mg', 'מקראות גדולות', 'הטורים, תיבות המפרשים והפריסה', [
+          { name: 'תצוגת פסוק', rows: [
+            rng('vcols', 'טורים', '', 1, 4), rng('vboxh', 'גובה תיבת מפרש', '', 15, 120, 5),
+            sw('showEmpty', 'גם מפרשים בלי פירוש לפסוק', ''),
+            sw('boxChapter', 'כל הפרק בכל תיבה', 'גלול לפסוק הנוכחי'),
+          ] },
+          { name: 'תצוגת פרק', rows: [
+            rng('mgcols', 'טורים', '', 1, 6), rng('boxh', 'גובה תיבת פירוש', '', 25, 150, 5),
+            seg('layout', 'פריסה', '', [['below', 'מפרשים מתחת'], ['around', 'צורת הדף']]),
+          ] },
+          { name: 'כללי', rows: [
+            sw('sync', 'גלילת המפרשים עם הפסוק', ''),
+          ] },
+        ], { val: () => (S.layout === 'around' ? 'צורת הדף' : 'מפרשים מתחת') + ' · ' + S.mgcols + ' טורים', kw: 'טורים תיבה פריסה צורת הדף מפרשים', reset: () => { Object.assign(S, { vcols: DEF.vcols, vboxh: DEF.vboxh, showEmpty: false, boxChapter: false, mgcols: DEF.mgcols, boxh: DEF.boxh, layout: DEF.layout, sync: true }); } }),
       ] },
     ] },
     { id: 'ctx', name: 'תפריט ההקשר', icon: 'list', groups: [
@@ -170,6 +173,10 @@ function setSections(){
         }),
       ] },
     ] },
+    // the program's own look (not the books'): the theme, and how the window works (52-frame-settings.js adds its rows)
+    { id: 'app', name: 'כללי', icon: 'palette', groups: [
+      { name: 'ערכת נושא', rows: [{ kind: 'themes', t: 'ערכת נושא', d: 'צבעי החלון, הדף והטקסט' }] },
+    ] },
     { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: [
       { name: '', rows: [{ kind: 'keys', t: 'קיצורי מקשים', d: '' }] },
     ] },
@@ -191,7 +198,9 @@ function setSections(){
 }
 
 /* ---------- drawing ---------- */
-const SETW = { cur: 'look', q: '', path: [], anim: '' };
+const SETW = { cur: 'text', q: '', path: [], anim: '' };
+// sections that were merged into others: an old way in still finds its place
+const SET_MOVED = { look: ['text'], read: ['text'], mg: ['text', 'mg'] };
 function setRowHtml(r, i){
   const head = `<div class="sett"><b>${r.t}</b>${r.d ? `<small>${r.d}</small>` : ''}</div>`;
   const on = r.on ? r.on() : !!setVal(r);
@@ -206,6 +215,7 @@ function setRowHtml(r, i){
   else if (r.kind === 'action') ctl = `<button class="setbtn ${r.pri ? 'pri' : ''} ${r.danger ? 'danger' : ''}" data-i="${i}">${r.btn}</button>`;
   else if (r.kind === 'html' && r.wideRow) return `<div class="setrow wide">${r.t ? head : ''}<div class="setctl wide" data-i="${i}">${r.html()}</div></div>`;
   else if (r.kind === 'html') ctl = `<div class="setctl" data-i="${i}">${r.html()}</div>`;
+  else if (r.kind === 'fontsz') { ctl = `<div class="setfont"><select class="setsel" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select><button class="setbold ${S[r.bk] ? 'on' : ''}" data-bold aria-pressed="${!!S[r.bk]}" title="מודגש" aria-label="${esc(r.t)} מודגש">B</button><div class="setrng"><input type="range" min="${r.min}" max="${r.max}" step="1" value="${S[r.sk]}" aria-label="${esc(r.t.replace('גופן', 'גודל'))}"><output>${S[r.sk]}</output></div></div>`; setFontsLoad(); return `<div class="setrow setrow-font" data-i="${i}">${head}${ctl}</div>`; }
   else if (r.kind === 'font') { ctl = `<select class="setsel" data-i="${i}" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select>`; setFontsLoad(); }
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
     `<button data-theme="${id}" class="${(S.theme || 'clear') === id ? 'on' : ''}"><span class="prev" style="background:${fr}"><span style="background:${pg};color:${ink}"><b style="background:${ac}"></b><i style="background:${ink}"></i><i style="background:${ink}"></i></span></span>${n}</button>`).join('')}</div></div>`;
@@ -248,6 +258,7 @@ function setAllRows(sec){
 /** Shows a section (`id`), or keeps the one shown; `path` = the sub-pages inside it (left as it is when not given). */
 function setShow(id, path){
   if (!$('#okSet')) return;
+  if (id && SET_MOVED[id]) { path = SET_MOVED[id].slice(1).concat(path || []); id = SET_MOVED[id][0]; }
   if (id && id !== SETW.cur) SETW.path = [];
   SETW.cur = id || SETW.cur;
   if (path) SETW.path = path.slice();
@@ -303,6 +314,11 @@ function setShow(id, path){
     else if (r.kind === 'action') el.onclick = () => r.run();
     else if (r.kind === 'html' && r.wire) r.wire(el);
     else if (r.kind === 'font') el.onchange = () => { S[r.k] = el.value; after(r); };
+    else if (r.kind === 'fontsz') {
+      $('select', el).onchange = e => { S[r.k] = e.target.value; after(r); };
+      $('[data-bold]', el).onclick = e => { S[r.bk] = !S[r.bk]; e.currentTarget.classList.toggle('on', S[r.bk]); e.currentTarget.setAttribute('aria-pressed', S[r.bk]); after(r); };
+      const rg = $('input[type=range]', el); rg.oninput = () => { S[r.sk] = +rg.value; rg.nextElementSibling.textContent = rg.value; applySettings(); save(); }; rg.onchange = () => after(r);
+    }
     else if (r.kind === 'themes') $$('[data-theme]', el).forEach(b => b.onclick = () => { S.theme = b.dataset.theme; $$('[data-theme]', el).forEach(x => x.classList.toggle('on', x === b)); applySettings(); save(); });
   });
 }
@@ -339,7 +355,7 @@ document.addEventListener('keydown', e => {
 
 // every way into the settings opens this window
 openSettings5 = () => openSettings();
-openView = () => openSettings('look');
+openView = () => openSettings('text');
 openLibSettings = () => openSettings('lib');
 
 /* ---------- the look of the sub-pages and of the new kinds of rows ---------- */
@@ -347,6 +363,12 @@ openLibSettings = () => openSettings('lib');
   const st = document.createElement('style');
   st.textContent = `
 .setpage{width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.setfont{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.setfont .setsel{min-width:190px;max-width:240px}
+.setfont .setrng input{width:150px}
+.setbold{flex:none;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font:bold 15px/1 Georgia,serif;cursor:pointer}
+.setbold:hover{background:var(--hov)}
+.setbold.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
 .setpage:hover{background:var(--hov)}
 .setval{flex:none;max-width:45%;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .setgo{flex:none;color:var(--muted);display:flex}

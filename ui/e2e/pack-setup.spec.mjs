@@ -126,37 +126,6 @@ test('a library published in parts is downloaded part by part and joined', async
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'פאה'));
 });
 
-test('a library key shows the private libraries in the download list, and they download with it', async ({ page }) => {
-  writeManifest(lib.manifest, '1', lib.dl1);
-  const idx = join(lib.base, 'private-index.json');
-  writeFileSync(idx, JSON.stringify({ packs: [{ id: 'dl', name: 'ספרייה להורדה', kind: 'open', about: 'ספרייה פרטית לבדיקה', manifest: `http://127.0.0.1:8792/file?path=${encodeURIComponent(lib.manifest)}` }] }));
-  page.on('dialog', d => d.accept());
-  await page.goto('/search.html');
-  await page.evaluate(u => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-privateIndex', JSON.stringify(u)); }, `http://127.0.0.1:8792/file?path=${encodeURIComponent(idx)}`);
-  await page.goto(READER);
-  // no key: nothing private is offered
-  await expect(page.locator('#pkKey')).toBeHidden();
-  await page.locator('#pkKeyBtn').click();
-  await expect(page.locator('#pkKey')).toBeVisible();
-  await expect(page.locator('[data-pkget]')).toHaveCount(0);
-  // a wrong key: a clear message, and still nothing
-  await page.locator('#pkKey').fill('bad-key');
-  await page.locator('#pkKeySave').click();
-  await expect(page.locator('#pkKeyErr')).toContainText('מפתח הספרייה אינו תקף');
-  await expect(page.locator('[data-pkget]')).toHaveCount(0);
-  await page.locator('#pkKeyOff').click();
-  // the right key: the private library is offered, and is downloaded with the key
-  await page.locator('#pkKey').fill('good-key');
-  await page.locator('#pkKeySave').click();
-  await expect(page.locator('#pkKeyHave')).toBeVisible();
-  await expect(page.locator('#pkKeyErr')).toHaveCount(0);
-  asked.length = 0; auths.length = 0;
-  await page.locator('[data-pkget="dl"]').click();
-  await expect(page.locator('#pkHave')).toContainText('גרסה 1', { timeout: 30_000 });
-  const i = asked.indexOf(lib.manifest);
-  expect(i >= 0 && auths[i]).toBe('Bearer good-key');
-});
-
 test('a library added while the library is open joins it at once (no restart), and "בחירת טקסט" finds its books', async ({ page }) => {
   // (a library of one pack; no folder, which the file search would keep for the next tests)
   const answers = [lib.privatePack, lib.openPack];

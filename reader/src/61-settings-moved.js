@@ -445,6 +445,19 @@ function filesSection(){
   };
 }
 
+/* ---------- the first section: the program's own settings, its backups, help and About (the owner's order) ---------- */
+{
+  const ss5 = setSections;
+  setSections = function(){
+    const secs = ss5();
+    const take = id => { const i = secs.findIndex(s => s.id === id); return i >= 0 ? secs.splice(i, 1)[0].groups : []; };
+    const app = take('app'), bk = take('backup'), about = take('about');
+    const card = about.filter(g => !g.name), upd = about.filter(g => g.name === 'עדכוני התוכנה'), help = about.filter(g => g.name && g.name !== 'עדכוני התוכנה');
+    secs.unshift({ id: 'sys', name: 'הגדרות מערכת', icon: 'settings', groups: [...app, ...upd, ...bk, ...help, ...card.map(g => Object.assign({}, g, { name: 'אודות' }))] });
+    return secs;
+  };
+}
+
 /* ---------- מקומות הספרייה inside the settings ---------- */
 // fxSetup (43-pack-setup.js) draws into the settings while they show the page, and into the main view on the first start
 function fxHostEl(){

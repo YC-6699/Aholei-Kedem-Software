@@ -190,7 +190,13 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   });
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
-  expect(r.secs).toEqual(['תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'כללי', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
+  expect(r.secs).toEqual(['הגדרות מערכת', 'תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'קיצורי מקשים']);
+  // the system section holds the theme, the backups, the updates, the help and About
+  await page.evaluate(() => openSettings('about'));
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('הגדרות מערכת');
+  await expect(page.locator('#okSet .setbody h4')).toContainText(['ערכת נושא', 'חלון ולשוניות', 'העברה בין מחשבים', 'איפוס', 'עזרה', 'אודות']);
+  // no Rashi switch: Noto Rashi Hebrew is a font of the commentaries' list
+  expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'rashi')))).toBe(false);
   // the four sections of the books' look are one now: an old way in still finds its place
   await page.evaluate(() => openSettings('mg'));
   await expect(page.locator('#okSet .setbody h2')).toContainText('מקראות גדולות');

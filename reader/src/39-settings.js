@@ -1,6 +1,6 @@
 /* =====================================================================
-   חלון ההגדרות: חלון גדול עם סרגל צד (מראה, טקסט, קריאה, מקראות גדולות,
-   ספרייה, חיפוש, קיצורי מקשים, גיבוי ואיפוס, אודות), חיפוש בהגדרות,
+   חלון ההגדרות: חלון גדול עם סרגל צד (הגדרות מערכת, תצוגת הספרים, העתקה, תפריט ההקשר,
+   ספרייה, חיפוש בקבצים, קיצורי מקשים), חיפוש בהגדרות,
    ומתגים / בוררים במקום תיבות סימון.  כל הגדרה נשמרת מיד.
    דפי משנה כמו בהגדרות של Windows ו־Android: שורה מסוג 'page' נכנסת לדף
    משלה (שורת נתיב למעלה וכפתור חזרה), והחיפוש בהגדרות מוצא גם את שורותיהם.
@@ -85,17 +85,14 @@ function setSections(){
       { name: 'כתב', rows: [
         fontRow('font', 'fs', 'fbold', 'גופן הספרים', 'הטקסט של הספרים עצמם', 14, 40),
         fontRow('cfont', 'cfs', 'cbold', 'גופן המפרשים', 'המפרשים שליד הטקסט ובמקראות גדולות', 12, 30),
-        sw('rashi', 'כתב רש״י למפרשים', 'במקום גופן המפרשים'),
         rng('lh', 'מרווח שורות', '', 1.2, 2.6, 0.05),
         Object.assign(sw('justify', 'יישור לשני הצדדים', 'שורות ישרות משני צידי העמוד'), { on: () => S.justify !== false }),
       ] },
       { name: 'ניקוד וטעמים', rows: [
         sw('nikud', 'ניקוד', ''),
-        Object.assign(sw('teamim', 'טעמי המקרא', ''), { after: () => setRedraw() }),
-        ...(S.teamim ? [
-          Object.assign(sw('tfontOn', 'גופן מיוחד לטקסט עם טעמים', 'כשכבוי, הטקסט עם הטעמים מוצג בגופן הספרים'), { on: () => S.tfontOn !== false, after: () => setRedraw() }),
-          ...(S.tfontOn !== false ? [{ kind: 'font', k: 'tfont', t: 'הגופן לטקסט עם טעמים', d: 'רק לטקסט שיש בו טעמי המקרא' }] : []),
-        ] : []),
+        Object.assign(sw('teamim', 'טעמי המקרא', ''), { sub: () => [
+          { kind: 'swfont', k: 'tfontOn', fk: 'tfont', t: 'גופן מיוחד לטקסט עם טעמים', d: 'רק לטקסט שיש בו טעמי המקרא. כשכבוי, הוא מוצג בגופן הספרים', on: () => S.tfontOn !== false, kw: 'גופן טעמים כתר Keter' },
+        ] }),
         sw('shva', 'סימון שווא נע', ''), sw('dagesh', 'סימון דגש חזק', ''),
       ] },
       { name: 'נוסח', rows: [
@@ -117,10 +114,11 @@ function setSections(){
         sw('emnm', 'עין משפט', 'סימני עין משפט נר מצוה'),
       ] },
       { name: 'הערות שוליים', rows: [
-        Object.assign(sw('fn', 'הערות שוליים', 'מספר קטן בטקסט, ולחיצה עליו מציגה את ההערה'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, after: () => setRedraw() }),
-        ...(fnOn() ? [Object.assign(seg('fnMode', 'מקום ההערות', '', [['pane', 'בתחתית הפסקה'], ['popup', 'בחלון קופץ'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
-          get: () => S.fninline ? 'inline' : (S.fnMode || 'pane'),
-          set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true })] : []),
+        Object.assign(sw('fn', 'הערות שוליים', 'מספר קטן בטקסט, ולחיצה עליו מציגה את ההערה'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, sub: () => [
+          Object.assign(seg('fnMode', 'מקום ההערות', '', [['pane', 'בתחתית הפסקה'], ['popup', 'בחלון קופץ'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
+            get: () => S.fninline ? 'inline' : (S.fnMode || 'pane'),
+            set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true }),
+        ] }),
       ] },
       { name: 'קריאה', rows: [
         sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, כמו בספר, ולא כל פסוק בשורה'),
@@ -189,18 +187,39 @@ function setSections(){
       ] },
       { name: 'עדכוני התוכנה', rows: app ? [
         act('בדיקת עדכונים', 'גרסה מותקנת: @@APP_VERSION@@', 'בדיקה', () => openUpdatePanel(), { pri: true }),
-        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'בדיקה אם יצאה גרסה חדשה'), { on: () => S.updAuto !== false, redraw: true, after: () => typeof updCloseChanged === 'function' && updCloseChanged() }),
-        ...(S.updAuto !== false ? [Object.assign(sw('updClose', 'התקנה בסגירת התוכנה', 'גרסה חדשה יורדת ברקע ומותקנת כשסוגרים את התוכנה, בלי לחיצה. כשזה כבוי מופיעה הודעה, ומעדכנים בלחיצה'),
-          { on: () => S.updClose !== false, after: () => typeof updCloseChanged === 'function' && updCloseChanged() })] : []),
+        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'בדיקה אם יצאה גרסה חדשה'), { on: () => S.updAuto !== false, after: () => typeof updCloseChanged === 'function' && updCloseChanged(), sub: () => [
+          Object.assign(sw('updClose', 'התקנה בסגירת התוכנה', 'גרסה חדשה יורדת ברקע ומותקנת כשסוגרים את התוכנה, בלי לחיצה. כשזה כבוי מופיעה הודעה, ומעדכנים בלחיצה'),
+            { on: () => S.updClose !== false, after: () => typeof updCloseChanged === 'function' && updCloseChanged() }),
+        ] }),
       ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')] },
     ] },
   ];
 }
 
 /* ---------- drawing ---------- */
-const SETW = { cur: 'text', q: '', path: [], anim: '' };
+const SETW = { cur: 'sys', q: '', path: [], anim: '', fold: new Set(), opening: '' };
+// rows with sub-settings: their key, whether the sub-settings apply (a switch: when it is on), and a short summary of them for a folded row
+const setSubKey = r => r.k || r.t;
+const setSubOn = r => r.subOn ? r.subOn() : (r.on ? r.on() : !!setVal(r));
+function setSubSum(kids){
+  const c = kids[0]; if (!c) return '';
+  if (c.kind === 'seg' || c.kind === 'select') { const v = String(setVal(c) ?? c.opts[0][0]); const o = c.opts.find(([x]) => String(x) === v); return o ? String(o[1]).replace(/<[^>]*>/g, '') : ''; }
+  if (c.kind === 'toggle' || c.kind === 'swfont') return (c.on ? c.on() : !!setVal(c)) ? 'פעיל' : 'כבוי';
+  if (c.kind === 'range' || c.kind === 'num') return String(setVal(c));
+  return '';
+}
+// a change of the row itself: its sub-settings unfold (drawn again, then opened) or fold away (closed, then drawn again)
+function setSubChanged(r, body){
+  const g = $(`.setgrp[data-g="${CSS.escape(setSubKey(r))}"]`, body);
+  const on = setSubOn(r), shown = g && g.classList.contains('has');
+  if (on && !shown) { SETW.opening = setSubKey(r); SETW.fold.delete(SETW.opening); setRedraw(); }
+  else if (!on && shown) { g.classList.remove('open'); setTimeout(() => setRedraw(), 240); }
+  else if (on && shown) setRedraw();
+}
 // sections that were merged into others: an old way in still finds its place
-const SET_MOVED = { look: ['text'], read: ['text'], mg: ['text', 'mg'] };
+const SET_MOVED = { look: ['text'], read: ['text'], mg: ['text', 'mg'], app: ['sys'], backup: ['sys'], about: ['sys'] };
+// "כתב רש״י למפרשים" was one switch too many: Noto Rashi Hebrew is a font of the commentaries' list
+if (S.rashi) { if (!S.cfont) S.cfont = 'Noto Rashi Hebrew'; S.rashi = false; save(); }
 function setRowHtml(r, i){
   const head = `<div class="sett"><b>${r.t}</b>${r.d ? `<small>${r.d}</small>` : ''}</div>`;
   const on = r.on ? r.on() : !!setVal(r);
@@ -216,6 +235,7 @@ function setRowHtml(r, i){
   else if (r.kind === 'html' && r.wideRow) return `<div class="setrow wide">${r.t ? head : ''}<div class="setctl wide" data-i="${i}">${r.html()}</div></div>`;
   else if (r.kind === 'html') ctl = `<div class="setctl" data-i="${i}">${r.html()}</div>`;
   else if (r.kind === 'fontsz') { ctl = `<div class="setfont"><select class="setsel" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select><button class="setbold ${S[r.bk] ? 'on' : ''}" data-bold aria-pressed="${!!S[r.bk]}" title="מודגש" aria-label="${esc(r.t)} מודגש">B</button><div class="setrng"><input type="range" min="${r.min}" max="${r.max}" step="1" value="${S[r.sk]}" aria-label="${esc(r.t.replace('גופן', 'גודל'))}"><output>${S[r.sk]}</output></div></div>`; setFontsLoad(); return `<div class="setrow setrow-font" data-i="${i}">${head}${ctl}</div>`; }
+  else if (r.kind === 'swfont') { ctl = `<div class="setfont"><select class="setsel" data-font="${r.fk}" aria-label="${esc(r.t)}" ${on ? '' : 'disabled'}>${setFontOpts(r.fk)}</select><button class="setsw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(r.t)}"><i></i></button></div>`; setFontsLoad(); return `<div class="setrow" data-i="${i}">${head}${ctl}</div>`; }
   else if (r.kind === 'font') { ctl = `<select class="setsel" data-i="${i}" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select>`; setFontsLoad(); }
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
     `<button data-theme="${id}" class="${(S.theme || 'clear') === id ? 'on' : ''}"><span class="prev" style="background:${fr}"><span style="background:${pg};color:${ink}"><b style="background:${ac}"></b><i style="background:${ink}"></i><i style="background:${ink}"></i></span></span>${n}</button>`).join('')}</div></div>`;
@@ -250,6 +270,7 @@ function setAllRows(sec){
   const out = [];
   const walk = (node, where, path) => { for (const g of setGroups(node)) for (const r of g.rows) {
     out.push({ where: where + (g.name ? ' · ' + g.name : ''), row: r, path });
+    if (r.sub) for (const c of r.sub()) out.push({ where: where + (g.name ? ' · ' + g.name : '') + ' › ' + r.t, row: c, path });
     if (r.kind === 'page') walk(r, where + ' › ' + r.t, path.concat([r.id]));
   } };
   walk(sec, sec.name, []);
@@ -265,7 +286,17 @@ function setShow(id, path){
   const secs = setSections(), rows = [];
   const q = SETW.q.trim();
   let html = '';
-  const groupHtml = (g) => `${g.name ? `<h4>${g.name}</h4>` : ''}${g.note ? `<div class="setnote">${g.note}</div>` : ''}<div class="setcard">${g.rows.map(r => { rows.push(r); return setRowHtml(r, rows.length - 1); }).join('')}</div>`;
+  // a row with settings that follow from it (sub): they are drawn inside it, as in Windows, and fold away when it is off
+  const rowHtml = r => {
+    rows.push(r); const h = setRowHtml(r, rows.length - 1);
+    if (!r.sub || q) return h;
+    const key = setSubKey(r), on = setSubOn(r), kids = on ? r.sub() : [];
+    if (!kids.length) return `<div class="setgrp" data-g="${esc(key)}">${h}</div>`;
+    const open = !SETW.fold.has(key) && SETW.opening !== key;
+    const exp = `<button class="setexp" data-exp="${esc(key)}" aria-expanded="${open}" title="${open ? 'הסתרת ההגדרות שבתוכה' : 'הצגת ההגדרות שבתוכה'}">${setSubSum(kids) ? `<span class="setsum">${esc(setSubSum(kids))}</span>` : ''}${ICON('chev')}</button>`;
+    return `<div class="setgrp has ${open ? 'open' : ''}" data-g="${esc(key)}">${h.replace(/<\/(div|button)>$/, exp + '</$1>')}<div class="setsubw"><div class="setsub">${kids.map(rowHtml).join('')}</div></div></div>`;
+  };
+  const groupHtml = (g) => `${g.name ? `<h4>${g.name}</h4>` : ''}${g.note ? `<div class="setnote">${g.note}</div>` : ''}<div class="setcard">${g.rows.map(rowHtml).join('')}</div>`;
   const goes = [];   // where a search result's row is: [section, path]
   let trail = null;
   if (q) {
@@ -298,7 +329,15 @@ function setShow(id, path){
     if (node.reset) $('.setreset', body).onclick = () => { node.reset(); save(); applySettings(); rerender(); setShow(); toast('ברירת המחדל הוחזרה'); };
   }
   $$('[data-go]', body).forEach(b => b.onclick = () => { const [sid, path] = goes[+b.dataset.go]; SETW.q = ''; $('#okSet .setq input').value = ''; SETW.cur = sid; SETW.anim = 'slide-in'; setShow(null, path); });
-  const after = r => { applySettings(); save(); if (SET_REDRAW.has(r.k) || r.redraw) rerender(); if (r.after) r.after(); };
+  const after = r => { applySettings(); save(); if (SET_REDRAW.has(r.k) || r.redraw) rerender(); if (r.after) r.after(); if (r.sub && !q) setSubChanged(r, body); };
+  // the arrow of a row with sub-settings folds them away or shows them
+  $$('[data-exp]', body).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const k = b.dataset.exp, g = b.closest('.setgrp'), open = !g.classList.contains('open');
+    g.classList.toggle('open', open); b.setAttribute('aria-expanded', open);
+    if (open) SETW.fold.delete(k); else SETW.fold.add(k);
+  });
+  if (SETW.opening) { const g = $(`.setgrp[data-g="${CSS.escape(SETW.opening)}"]`, body); SETW.opening = ''; if (g) requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('open'))); }
   $$('[data-i]', body).forEach(el => {
     const r = rows[+el.dataset.i]; if (!r) return;
     if (r.kind === 'toggle') el.onclick = () => { const v = !(r.on ? r.on() : !!setVal(r)); setPut(r, v); el.classList.toggle('on', v); el.setAttribute('aria-checked', v); after(r); };
@@ -314,6 +353,11 @@ function setShow(id, path){
     else if (r.kind === 'action') el.onclick = () => r.run();
     else if (r.kind === 'html' && r.wire) r.wire(el);
     else if (r.kind === 'font') el.onchange = () => { S[r.k] = el.value; after(r); };
+    else if (r.kind === 'swfont') {
+      const swb = $('.setsw', el), sl = $('select', el);
+      swb.onclick = () => { const v = !r.on(); S[r.k] = v; swb.classList.toggle('on', v); swb.setAttribute('aria-checked', v); sl.disabled = !v; after(r); };
+      sl.onchange = () => { S[r.fk] = sl.value; after(r); };
+    }
     else if (r.kind === 'fontsz') {
       $('select', el).onchange = e => { S[r.k] = e.target.value; after(r); };
       $('[data-bold]', el).onclick = e => { S[r.bk] = !S[r.bk]; e.currentTarget.classList.toggle('on', S[r.bk]); e.currentTarget.setAttribute('aria-pressed', S[r.bk]); after(r); };
@@ -364,6 +408,23 @@ openLibSettings = () => openSettings('lib');
   st.textContent = `
 .setpage{width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
 .setfont{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.setfont .setsel:disabled{opacity:.5}
+/* a row and the settings that follow from it: one block, the sub-settings inside it under a thin line of the brand's colour */
+.setcard > * + .setgrp,.setgrp + .setrow,.setgrp + .setgrp{border-top:1px solid var(--line)}
+.setgrp > .setrow{position:relative}
+.setexp{flex:none;display:flex;align-items:center;gap:8px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;padding:6px;border-radius:7px;cursor:pointer;order:9}
+.setexp:hover{background:var(--hov);color:var(--ink)}
+.setexp .ic{width:16px;height:16px;transition:transform .22s}
+.setgrp.open .setexp .ic{transform:rotate(180deg)}
+.setgrp.open .setsum{display:none}
+.setsum{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.setsubw{display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s ease}
+.setgrp.open .setsubw{grid-template-rows:1fr}
+.setsub{min-height:0;overflow:hidden;margin-inline-start:30px;border-inline-start:2px solid var(--brand,var(--accent));background:var(--box)}
+.setgrp.open .setsub{margin-bottom:12px;margin-inline-end:18px;border-radius:0 8px 8px 0}
+.setsub > .setrow,.setsub > .setgrp > .setrow{min-height:48px;padding:9px 16px}
+.setsub .sett b{font-weight:500}
+.setsub > * + *{border-top:1px solid var(--line)}
 .setfont .setsel{min-width:190px;max-width:240px}
 .setfont .setrng input{width:150px}
 .setbold{flex:none;width:32px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);font:bold 15px/1 Georgia,serif;cursor:pointer}

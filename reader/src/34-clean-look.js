@@ -543,7 +543,7 @@ function openCommChooser(anchor, f){
   const p = popAt(anchor, `<div class="cmz"><div class="cmh"><b>בחרו פרשנים</b></div>
     <div class="cols">${list.map(k => `<label><input type="checkbox" value="${esc(norm(k.label))}" ${sel().has(norm(k.label)) ? 'checked' : ''}> ${esc(k.label)}</label>`).join('')}</div>
     <div class="btns"><button class="pbtn" id="cmzAll">בחר הכל</button><button class="pbtn" id="cmzNone">הסר הכל</button></div>
-    <div class="gen"><h4>הגדרות כלליות</h4>${tg('expandAll', 'הרחב הכל')}${tg('nikud', 'ניקוד')}${tg('teamim', 'טעמים')}${tg('hashem', 'כינוי לשמות ה׳ בפסוקים')}${tg('rashi', 'גופן רש״י')}<label><input type="checkbox" data-gs="fnShow" ${!S.fnHide ? 'checked' : ''}> הערות שוליים</label></div></div>`, 'cmzpop');
+    <div class="gen"><h4>הגדרות כלליות</h4>${tg('expandAll', 'הרחב הכל')}${tg('nikud', 'ניקוד')}${tg('teamim', 'טעמים')}${tg('hashem', 'כינוי לשמות ה׳ בפסוקים')}<label><input type="checkbox" data-gs="fnShow" ${!S.fnHide ? 'checked' : ''}> הערות שוליים</label></div></div>`, 'cmzpop');
   let t = null;
   const apply = () => { clearTimeout(t); t = setTimeout(() => rerender(), 350); };
   const syncSel = () => { const on = $$('.cols input', p).filter(c => c.checked).map(c => c.value); const old = (S.sel[corp] || []).filter(x => on.includes(x)); for (const x of on) if (!old.includes(x)) old.push(x); S.sel[corp] = old; save(); apply(); };

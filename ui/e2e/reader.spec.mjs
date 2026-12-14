@@ -310,9 +310,8 @@ test('the settings: they slide over the page, a side bar of sections, switches t
   await page.locator('#tbSet').click();
   await expect(page.locator('body')).toHaveClass(/set-open/);
   await expect(page.locator('#okSet .setwin')).toBeVisible();
-  await expect(page.locator('#okSet .setbody h2')).toHaveText('תצוגת הספרים');
-  // a theme is chosen with one click (the program's look: in כללי)
-  await page.locator('#okSet .setnav button[data-sec="app"]').click();
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('הגדרות מערכת');
+  // a theme is chosen with one click (the program's own look: in הגדרות מערכת, the first section)
   await page.locator('#okSet [data-theme="slate"]').click();
   expect(await page.evaluate(() => document.body.classList.contains('theme-slate'))).toBe(true);
   // a switch saves at once
@@ -381,6 +380,7 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   // the choice lists the computer's Hebrew fonts, read by the engine
   const sys = await page.evaluate(() => DESK.call('fonts_list', {}));
   await page.locator('#tbSet').click();
+  await page.locator('#okSet .setnav button[data-sec="text"]').click();
   const books = page.locator('#okSet select[data-font="font"]'), comm = page.locator('#okSet select[data-font="cfont"]');
   await expect(books).toBeVisible();
   await expect(books.locator('optgroup[label="מובנים בתוכנה"] option')).toHaveText(['Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Keter YG בינוני', 'Keter YG מודגש']);
@@ -413,10 +413,22 @@ test('the fonts: the program brings its own, and the books and commentaries can 
   await tf.selectOption('Keter YG Bold');
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tfont'))).toMatch(/^"Keter YG Bold"/);
   await tf.selectOption('');
+  // the switch and the font are one row, inside the row of the teamim (a sub-setting)
+  await expect(page.locator('#okSet .setgrp[data-g="teamim"] .setsub .setsw[aria-label="גופן מיוחד לטקסט עם טעמים"]')).toBeVisible();
   await page.locator('#okSet .setsw[aria-label="גופן מיוחד לטקסט עם טעמים"]').click();
-  await expect(tf).toHaveCount(0);
+  await expect(tf).toBeDisabled();
   expect(await page.evaluate(() => document.body.classList.contains('tmfont'))).toBe(false);
   await page.locator('#okSet .setsw[aria-label="גופן מיוחד לטקסט עם טעמים"]').click();
+  await expect(tf).toBeEnabled();
+  // with the teamim hidden, their font folds away; the arrow folds and opens it by hand too
+  await page.locator('#okSet .setsw[aria-label="טעמי המקרא"]').click();
+  await expect(tf).toHaveCount(0);
+  await page.locator('#okSet .setsw[aria-label="טעמי המקרא"]').click();
+  await expect(page.locator('#okSet .setgrp.open[data-g="teamim"]')).toHaveCount(1);
+  await page.locator('#okSet [data-exp="teamim"]').click();
+  await expect(page.locator('#okSet .setgrp.open[data-g="teamim"]')).toHaveCount(0);
+  await expect(page.locator('#okSet [data-exp="teamim"] .setsum')).toHaveText('פעיל');
+  await page.locator('#okSet [data-exp="teamim"]').click();
   await expect(tf).toBeVisible();
   await page.keyboard.press('Escape');
 });
@@ -657,7 +669,7 @@ test('the inbox folder: a new book put in it joins the library by itself (the en
 test('the guide opens from the settings, with every chapter and every picture', async ({ page }) => {
   await openLibrary(page, [lib.lib]);
   await page.locator('#tbSet').click();
-  await page.locator('#okSet button', { hasText: 'עזרה ואודות' }).first().click();
+  await page.locator('#okSet .setnav button[data-sec="sys"]').click();
   // the guide is offered once
   await expect(page.locator('#okSet').getByText('מדריך לתוכנה', { exact: true })).toHaveCount(1);
   await page.locator('#okSet .setrow', { hasText: 'מדריך לתוכנה' }).getByRole('button').click();

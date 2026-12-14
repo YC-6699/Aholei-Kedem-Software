@@ -134,6 +134,10 @@ fn main() -> Result<()> {
             let fix = okcore::fixes::make_for(p, w, &std::fs::read_to_string(f)?, args.get(4).map(String::as_str).unwrap_or(""))?;
             println!("{}", serde_json::to_string_pretty(&fix)?);
         }
+        Some("fix-remove") => {
+            let (Some(p), Some(w)) = (args.get(1), args.get(2)) else { bail!("usage: fix-remove <pack> <work id> [note]") };
+            println!("{}", serde_json::to_string_pretty(&okcore::fixes::remove_for(p, w, args.get(3).map(String::as_str).unwrap_or(""))?)?);
+        }
         Some("text-work") => {
             let (Some(p), Some(w)) = (args.get(1), args.get(2)) else { bail!("usage: text-work <pack> <work id>") };
             let (id, _) = okpack::book_by_work(p, w)?.ok_or_else(|| anyhow!("no book {w} in the pack"))?;
@@ -240,7 +244,7 @@ fn main() -> Result<()> {
             let id: i64 = args.get(2).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("missing the book id"))?;
             println!("{}", okpack::book_text(p, id)?);
         }
-        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | build-folder <folder> <map.tsv|-> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | set <pack> <key> <value> | fixes <pack> <dir> | fix-make <pack> <work> <corrected.txt> [note] | text-work <pack> <work> | verify <pack> | info <pack> | index <pack> <out dir> | text <pack> <id>"),
+        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | build-folder <folder> <map.tsv|-> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | set <pack> <key> <value> | fixes <pack> <dir> | fix-make <pack> <work> <corrected.txt> [note] | fix-remove <pack> <work> [note] | text-work <pack> <work> | verify <pack> | info <pack> | index <pack> <out dir> | text <pack> <id>"),
     }
     Ok(())
 }

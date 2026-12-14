@@ -1199,6 +1199,28 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
     Ok(true)
 }
 
+/// Takes a book out of a pack, by its work id, with everything that belongs to it: its place, text,
+/// divisions, links and relations from or to it, extras and kept file. False: no such book.
+/// Call `refresh_books_hash` after the last one.
+pub fn remove_book(path: &Path, work: &str) -> Result<bool> {
+    forget(path);
+    let conn = Connection::open(path)?;
+    let Some(id): Option<i64> = conn.query_row("SELECT id FROM book WHERE work = ?1", params![work], |r| r.get(0)).optional()? else {
+        return Ok(false);
+    };
+    let has = |t: &str| -> Result<bool> { Ok(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", params![t], |r| r.get::<_, i64>(0))? > 0) };
+    let tx = conn.unchecked_transaction()?;
+    for (t, w) in [("placement", "book = ?1"), ("section", "book = ?1"), ("chunk", "book = ?1"), ("link_pair", "from_book = ?1 OR to_book = ?1"), ("relation", "book = ?1 OR other = ?1"), ("book_extra", "book = ?1"), ("book_file", "book = ?1"), ("book_file_part", "book = ?1")] {
+        if has(t)? {
+            tx.execute(&format!("DELETE FROM {t} WHERE {w}"), params![id])?;
+        }
+    }
+    tx.execute("DELETE FROM link WHERE from_work = ?1 OR to_work = ?1", params![work])?;
+    tx.execute("DELETE FROM book WHERE id = ?1", params![id])?;
+    tx.commit()?;
+    Ok(true)
+}
+
 /// A book of a pack by its work id: (id, hash).
 pub fn book_by_work(path: &str, work: &str) -> Result<Option<(i64, String)>> {
     with_pack(path, |p| Ok(p.conn.query_row("SELECT id, hash FROM book WHERE work = ?1", params![work], |r| Ok((r.get(0)?, r.get(1)?))).optional()?))
@@ -2607,5 +2629,20 @@ mod tests {
         assert_eq!(book_links(&p, id("פירוש על ספר")).unwrap()["from"][0]["rows"][0][2], 4);
         assert_eq!(verify(&p).unwrap().1.len(), 0);
         assert_ne!(version_info(&out).unwrap()["books_hash"], before);
+
+        // a book taken out, with the links that pointed at it; a removal whose book changed stays
+        let (_, h) = book_by_work(&p, "x:הלכה/ספר").unwrap().unwrap();
+        let rm = dir.path().join("rm");
+        std::fs::create_dir_all(&rm).unwrap();
+        std::fs::write(rm.join("a.json"), serde_json::to_string(&crate::fixes::remove_for(&p, "x:הלכה/ספר", "copy").unwrap()).unwrap()).unwrap();
+        std::fs::write(rm.join("b.json"), r#"{"work":"x:הלכה/פירוש על ספר","source_hash":"old","remove":true}"#).unwrap();
+        let r = crate::fixes::apply_dir(&out, &rm).unwrap();
+        assert_eq!((r["removed"].as_i64(), r["failed"].as_array().unwrap().len()), (Some(1), 1));
+        assert!(book_by_work(&p, "x:הלכה/ספר").unwrap().is_none());
+        assert!(h.len() > 0);
+        let info = open(&p).unwrap();
+        assert_eq!(info["books"].as_array().unwrap().len(), 1);
+        assert_eq!(book_links(&p, id("פירוש על ספר")).unwrap()["from"].as_array().map_or(0, |a| a.len()), 0);
+        assert_eq!(verify(&p).unwrap().1.len(), 0);
     }
 }

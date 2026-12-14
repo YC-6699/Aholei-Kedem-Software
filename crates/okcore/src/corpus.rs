@@ -320,7 +320,9 @@ impl Source {
         };
         let m = std::fs::metadata(path).ok()?;
         let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-        Some(format!("{VERSION}|{}|{mt}", m.len()))
+        // a PDF of the user's is indexed again when the PDF reading improved (a pack book carries its own hash)
+        let mark = if let Source::File { p } = self { crate::extract::pdf_mark(Path::new(p)) } else { String::new() };
+        Some(format!("{VERSION}{mark}|{}|{mt}", m.len()))
     }
     fn book_src(&self) -> booktext::Src {
         match self {

@@ -119,7 +119,7 @@ fn cache_path(data_dir: &Path, path: &Path) -> PathBuf {
 fn file_sig(path: &Path) -> Result<String> {
     let m = std::fs::metadata(path).with_context(|| format!("הקובץ לא נמצא: {}", path.display()))?;
     let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
-    Ok(format!("OKBT{VER}|{}|{mt}|{}", m.len(), path.display()))
+    Ok(format!("OKBT{VER}{}|{}|{mt}|{}", extract::pdf_mark(path), m.len(), path.display()))
 }
 
 fn read_cache(cp: &Path, sig: &str) -> Option<BookText> {

@@ -10,6 +10,13 @@ pub const SUPPORTED: &[&str] = &["txt", "md", "docx", "doc", "odt", "rtf", "pdf"
 pub const MAX_PDF_BYTES: u64 = 200 * 1024 * 1024;
 pub const MAX_OTHER_BYTES: u64 = 200 * 1024 * 1024;
 const PDF_TIME_BUDGET: Duration = Duration::from_secs(90);
+/// The version of the PDF reading: a PDF read by an older one is read again (its book conversion and its place
+/// in the library search carry this number), so a book that once came out empty is read with the fixes.
+pub const PDF_VER: u32 = 2;
+/// The mark a PDF's conversions carry (empty for other files, whose conversions stay as they are).
+pub fn pdf_mark(path: &Path) -> String {
+    if ext_of(path) == "pdf" { format!("|pdf{PDF_VER}") } else { String::new() }
+}
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub enum Status {

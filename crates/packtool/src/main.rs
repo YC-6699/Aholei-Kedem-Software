@@ -6,7 +6,9 @@
 //!   packtool build-otzaria-db <seforim.db> <out.okpack> [same options] [--report report.json]
 //!   packtool build-folder <folder> <map.tsv | -> <out.okpack> [--id ID] [--name NAME] [--priority N] [--kind private]
 //!                          [--version V] [--source TEXT] [--license TEXT] [--cache DIR] [--report report.json]
-//!                          a library from the user's own files (okcore::packfolder); a PDF is kept whole inside, shown page by page
+//!                          a library from the user's own files (okcore::packfolder); a PDF is kept whole inside, shown page by page.
+//!                          map.tsv: file<TAB>title<TAB>category a/b<TAB>order<TAB>work id<TAB>authors, and
+//!                          @cat<TAB>category a/b<TAB>order for a category's place among its siblings ("-" = the folder's own tree)
 //!   packtool diff <old.okpack> <new.okpack> <out.okdelta>
 //!   packtool apply <old.okpack> <update.okdelta> <out.okpack>
 //!   packtool manifest <pack.okpack> <base url> <out.json> [--delta file.okdelta]...
@@ -76,7 +78,7 @@ fn main() -> Result<()> {
             let dir = PathBuf::from(args.get(1).ok_or_else(|| anyhow!("missing the folder"))?);
             let map = args.get(2).ok_or_else(|| anyhow!("missing the list (map.tsv, or - for every file of the folder)"))?;
             let out = PathBuf::from(args.get(3).ok_or_else(|| anyhow!("missing the output file"))?);
-            let books = if map == "-" { okcore::packfolder::walk(&dir)? } else { okcore::packfolder::read_map(&std::fs::read_to_string(map)?)? };
+            let map_ = if map == "-" { okcore::packfolder::walk(&dir)? } else { okcore::packfolder::read_map(&std::fs::read_to_string(map)?)? };
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let meta = PackMeta {
                 id: flag(&args, "--id").unwrap_or_else(|| "private".into()),
@@ -93,8 +95,8 @@ fn main() -> Result<()> {
                 PathBuf::from(c)
             });
             let t = std::time::Instant::now();
-            let n = books.len();
-            let rep = okcore::packfolder::build(&dir, &books, &out, meta, &cache, &flag(&args, "--source").unwrap_or_default(), &flag(&args, "--license").unwrap_or_default())?;
+            let n = map_.books.len();
+            let rep = okcore::packfolder::build(&dir, &map_, &out, meta, &cache, &flag(&args, "--source").unwrap_or_default(), &flag(&args, "--license").unwrap_or_default())?;
             for (f, why) in &rep.left_out {
                 eprintln!("LEFT OUT: {f}: {why}");
             }

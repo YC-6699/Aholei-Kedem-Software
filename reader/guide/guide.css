@@ -1,4 +1,5 @@
 /* The user guide (reader/guide/guide.html): in the program, and in the PDF (scripts/guide-pdf.mjs). */
+.guide,.guide *{font-family:var(--ui)}
 .guide{max-width:960px;margin:0 auto;padding:22px 32px 90px;line-height:1.8;font-family:var(--ui);font-size:15.5px;color:var(--ink)}
 .guide .ghead{display:flex;gap:16px;align-items:center;margin-bottom:6px}
 .guide .ghead h1{margin:0;color:var(--accent);font-family:var(--ui);font-size:26px;font-weight:600}
@@ -13,7 +14,7 @@
 .guide p{margin:6px 0 10px}
 .guide ul,.guide ol{margin:6px 0 12px;padding-inline-start:22px}
 .guide li{margin:3px 0}
-.guide code{font-family:Consolas,monospace;background:var(--box);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:.9em;direction:ltr;unicode-bidi:embed}
+.guide code{font-family:var(--ui);background:var(--box);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:.9em;direction:ltr;unicode-bidi:embed}
 .guide figure{margin:14px 0 18px;text-align:center}
 .guide figure img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.08);cursor:zoom-in;background:#fff}
 .guide figure.noimg{display:none}
@@ -26,7 +27,8 @@
 .guide ol.gnums li::before{content:counter(g);position:absolute;inset-inline-start:0;top:2px;width:24px;height:24px;border-radius:50%;background:#c0392b;color:#fff;font-weight:bold;font-size:13px;line-height:24px;text-align:center}
 .guide table.gkeys{border-collapse:collapse;width:100%;margin:6px 0 12px}
 .guide table.gkeys td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
-.guide table.gkeys td:first-child{white-space:nowrap;font-weight:600;width:34%;direction:ltr;text-align:right}
+.guide table.gkeys td:first-child{white-space:nowrap;font-weight:600;width:34%}
+.guide table.gkeys td[dir=ltr]{text-align:right}
 .guide dt{font-weight:600;color:var(--accent2);margin-top:12px}
 .guide dd{margin:2px 0 8px;padding:0}
 .gzoom{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:99990;display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:24px}

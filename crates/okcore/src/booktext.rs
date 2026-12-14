@@ -158,6 +158,9 @@ pub fn sig_of(path: &str) -> Option<String> {
     file_sig(Path::new(path)).ok()
 }
 
+/// The largest PDF converted into a book (the files search keeps its own, smaller limit).
+pub const MAX_BOOK_PDF_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
 fn file(data_dir: &Path, path: &Path, name: &str) -> Result<BookText> {
     let ext = extract::ext_of(path);
     if ext == "txt" || ext == "md" {
@@ -173,8 +176,10 @@ fn file(data_dir: &Path, path: &Path, name: &str) -> Result<BookText> {
         return Ok(bt);
     }
     let size = std::fs::metadata(path)?.len();
-    if size > extract::MAX_OTHER_BYTES {
-        bail!("הקובץ גדול מדי");
+    // a PDF is read page by page and converted once (then kept), so a big book is read whole too
+    let limit = if ext == "pdf" { MAX_BOOK_PDF_BYTES } else { extract::MAX_OTHER_BYTES };
+    if size > limit {
+        bail!("הקובץ גדול מדי ({} מ\"ב)", size / (1024 * 1024));
     }
     // a panic inside a third-party parser must not bring the program down
     let p = path.to_path_buf();
@@ -889,7 +894,7 @@ fn odt_lines(buf: &[u8]) -> Result<Vec<String>> {
 
 /// PDF: the text of each page under a heading "עמוד …"; a scan of images has no text to show.
 pub fn pdf_to_text(path: &Path, name: &str) -> Result<String> {
-    let (t, _) = extract::pdf_text(path)?;
+    let (t, _) = extract::pdf_text_full(path)?;
     let mut out = vec![format!("<h1>{}</h1>", esc(name))];
     let mut chars = 0usize;
     let mut pages: Vec<Vec<String>> = vec![];

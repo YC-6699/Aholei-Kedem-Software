@@ -734,37 +734,99 @@ fn layout(g: &mut Vec<(f64, f64, f64, f64, String)>) -> String {
     out
 }
 
+/// The text of a PDF for the files search: at most [`PDF_TIME_BUDGET`] for one file.
 pub fn pdf_text(path: &Path) -> Result<(String, u32)> {
-    let doc = pdf_extract::Document::load(path).map_err(|e| anyhow!("PDF לא תקין: {e}"))?;
+    pdf_text_within(path, Some(PDF_TIME_BUDGET))
+}
+
+/// The whole text of a PDF, however long it takes (a book: converted once, then kept).
+pub fn pdf_text_full(path: &Path) -> Result<(String, u32)> {
+    pdf_text_within(path, None)
+}
+
+/// References to objects the file does not hold (a font, a descriptor… lost when the file was written or
+/// that the parser could not read). Other readers skip them; the text library stops at the first one, so they
+/// are taken out first: a dictionary entry is removed (as if the key were not there), an array item becomes null.
+fn drop_dangling(doc: &mut pdf_extract::Document) -> usize {
+    use pdf_extract::Object;
+    let have: std::collections::HashSet<pdf_extract::ObjectId> = doc.objects.keys().copied().collect();
+    fn fix(o: &mut Object, have: &std::collections::HashSet<pdf_extract::ObjectId>, n: &mut usize) {
+        match o {
+            Object::Array(a) => {
+                for x in a.iter_mut() {
+                    if matches!(x, Object::Reference(r) if !have.contains(r)) {
+                        *x = Object::Null;
+                        *n += 1;
+                    } else {
+                        fix(x, have, n);
+                    }
+                }
+            }
+            Object::Dictionary(d) => fix_dict(d, have, n),
+            Object::Stream(st) => fix_dict(&mut st.dict, have, n),
+            _ => {}
+        }
+    }
+    fn fix_dict(d: &mut pdf_extract::Dictionary, have: &std::collections::HashSet<pdf_extract::ObjectId>, n: &mut usize) {
+        let gone: Vec<Vec<u8>> = d.iter().filter(|(_, v)| matches!(v, Object::Reference(r) if !have.contains(r))).map(|(k, _)| k.clone()).collect();
+        for k in gone {
+            d.remove(&k);
+            *n += 1;
+        }
+        for (_, v) in d.iter_mut() {
+            fix(v, have, n);
+        }
+    }
+    let mut n = 0;
+    for o in doc.objects.values_mut() {
+        fix(o, &have, &mut n);
+    }
+    n
+}
+
+fn pdf_text_within(path: &Path, budget: Option<Duration>) -> Result<(String, u32)> {
+    let mut doc = pdf_extract::Document::load(path).map_err(|e| anyhow!("PDF לא תקין: {e}"))?;
     if doc.is_encrypted() {
         bail!("ה־PDF מוגן בסיסמה");
     }
+    drop_dangling(&mut doc);
     let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
     let n = pages.len() as u32;
-    let mut col = Collector { pages: Vec::new(), glyphs: Vec::new(), deadline: Instant::now() + PDF_TIME_BUDGET };
-    let mut empty_run = 0u32;
+    // far in the future = no limit
+    let deadline = Instant::now() + budget.unwrap_or(Duration::from_secs(60 * 60 * 24 * 365));
+    let mut col = Collector { pages: Vec::new(), glyphs: Vec::new(), deadline };
+    // one page: a page the library cannot finish (a panic, an error) keeps the text it gave before it stopped
+    let page = |col: &mut Collector, p: u32| -> String {
+        let before = col.pages.len();
+        col.glyphs.clear();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_extract::output_doc_page(&doc, col, p)));
+        if col.pages.len() > before {
+            return col.pages.pop().unwrap_or_default();
+        }
+        let _ = r;
+        layout(&mut col.glyphs)
+    };
+    // a scan: none of the first pages has text, and neither has any of a few pages spread over the book
+    // (a printed book may begin with scanned pages: its title page, approbations…)
+    let mut out_pages: Vec<String> = Vec::with_capacity(pages.len());
+    let mut checked_spread = false;
     for (k, p) in pages.iter().enumerate() {
         if Instant::now() > col.deadline {
             break;
         }
-        let before = col.pages.len();
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_extract::output_doc_page(&doc, &mut col, *p)));
-        if col.pages.len() == before {
-            col.pages.push(String::new());
-        }
-        let _ = r;
-        // a scan: the first pages hold no text at all, so stop early instead of walking hundreds of image pages
-        if col.pages.last().map(|t| t.trim().is_empty()).unwrap_or(true) {
-            empty_run += 1;
-        } else {
-            empty_run = 0;
-        }
-        if k >= 7 && empty_run as usize == k + 1 {
-            break;
+        let t = page(&mut col, *p);
+        out_pages.push(t);
+        if !checked_spread && k == 7 && out_pages.iter().all(|t| t.trim().is_empty()) {
+            checked_spread = true;
+            let probes: Vec<usize> = (1..=10).map(|i| i * pages.len() / 11).filter(|&i| i > 7).collect();
+            let any = probes.iter().any(|&i| !page(&mut col, pages[i]).trim().is_empty());
+            if !any {
+                break;
+            }
         }
     }
     let mut out = String::new();
-    for (i, t) in col.pages.iter().enumerate() {
+    for (i, t) in out_pages.iter().enumerate() {
         out.push_str(&format!("\u{0C}[עמוד {}]\n", i + 1));
         out.push_str(t);
     }
@@ -787,6 +849,67 @@ mod tests {
         let s = "abc\u{13} HYPERLINK x \u{14}link\u{15}def\r";
         assert_eq!(clean_word_chars(s), "abclinkdef\n");
     }
+    /// a PDF of plain Helvetica pages; `font_extra` is added to the font's dictionary (e.g. a reference to an
+    /// object the file does not hold), and a page with `None` has no text (like a scanned page)
+    fn test_pdf(pages: &[Option<&str>], font_extra: &str) -> Vec<u8> {
+        let mut objs: Vec<String> = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            format!("<< /Type /Pages /Kids [{}] /Count {} >>", (0..pages.len()).map(|i| format!("{} 0 R", 4 + i * 2)).collect::<Vec<_>>().join(" "), pages.len()),
+            format!("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding {font_extra} >>"),
+        ];
+        for (i, t) in pages.iter().enumerate() {
+            let c = match t { Some(t) => format!("BT /F1 20 Tf 40 300 Td ({t}) Tj ET"), None => "0 0 1 rg 20 20 50 50 re f".into() };
+            objs.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>", 5 + i * 2));
+            objs.push(format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()));
+        }
+        let mut pdf = String::from("%PDF-1.4\n");
+        let mut offs = vec![];
+        for (i, o) in objs.iter().enumerate() {
+            offs.push(pdf.len());
+            pdf += &format!("{} 0 obj\n{o}\nendobj\n", i + 1);
+        }
+        let xref = pdf.len();
+        pdf += &format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1);
+        for o in offs {
+            pdf += &format!("{o:010} 00000 n \n");
+        }
+        pdf += &format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1);
+        pdf.into_bytes()
+    }
+
+    #[test]
+    fn a_pdf_whose_font_points_at_a_missing_object_is_still_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a.pdf");
+        let words = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet"];
+        // the font's widths and descriptor are objects that are not in the file (as in the books that failed)
+        std::fs::write(&p, test_pdf(&words.iter().map(|w| Some(*w)).collect::<Vec<_>>(), "/FirstChar 32 /LastChar 255 /Widths 90 0 R /FontDescriptor 91 0 R /ToUnicode 92 0 R")).unwrap();
+        let (t, n) = pdf_text_full(&p).unwrap();
+        assert_eq!(n, 10);
+        for w in words {
+            assert!(t.contains(w), "{w} missing in {t}");
+        }
+    }
+
+    #[test]
+    fn a_book_that_begins_with_scanned_pages_is_read_to_its_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("b.pdf");
+        // a title page and approbations as pictures, then the printed text
+        let mut pages: Vec<Option<&str>> = vec![None; 12];
+        pages.extend(["Kilo", "Lima", "Mike", "November"].iter().map(|w| Some(*w)));
+        std::fs::write(&p, test_pdf(&pages, "")).unwrap();
+        let (t, n) = pdf_text_full(&p).unwrap();
+        assert_eq!(n, 16);
+        assert!(t.contains("Kilo") && t.contains("November"), "{t}");
+        assert_eq!(t.matches("[עמוד ").count(), 16);
+        // a real scan: no page has text, and the reading stops early
+        let q = dir.path().join("c.pdf");
+        std::fs::write(&q, test_pdf(&vec![None; 40], "")).unwrap();
+        let (t, _) = pdf_text_full(&q).unwrap();
+        assert!(t.matches("[עמוד ").count() < 40 && t.replace(|c: char| c != ' ' && !c.is_alphabetic(), "").trim().chars().filter(|c| c.is_ascii_alphabetic()).count() == 0);
+    }
+
     #[test]
     fn text_1255() {
         let b = encoding_rs::WINDOWS_1255.encode("שלום עולם").0.into_owned();

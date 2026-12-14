@@ -97,14 +97,26 @@ function makePacks(base) {
   return { openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
 }
 
-/** a small PDF with a line of real text on each page (the standard Helvetica font, so its text layer can be read) */
-export function textPdf(pages) {
-  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
+/** a small PDF with a line of real text on each page (the standard Helvetica font, so its text layer can be read);
+    opts.outline [[title, page index]] = the document's own table of contents, opts.links [[from page, to page]] = a link
+    on that page (a box around its text) to another page */
+export function textPdf(pages, opts = {}) {
+  const outline = opts.outline || [], links = opts.links || [];
+  const np = pages.length, pageObj = i => 4 + i * 2;
+  const objs = [`<< /Type /Catalog /Pages 2 0 R${outline.length ? ` /Outlines ${3 + np * 2 + 1} 0 R` : ''} >>`, `<< /Type /Pages /Kids [${pages.map((_, i) => `${pageObj(i)} 0 R`).join(' ')}] /Count ${np} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
+  // objects after the pages: the outline root, its items, then the links
+  const after = 3 + np * 2 + 1; const linkBase = after + (outline.length ? 1 + outline.length : 0);
   pages.forEach((t, i) => {
     const s = `BT /F1 20 Tf 40 300 Td (${t}) Tj ET`;
-    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    const annots = links.map((l, k) => l[0] === i ? `${linkBase + k} 0 R` : '').filter(Boolean);
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R${annots.length ? ` /Annots [${annots.join(' ')}]` : ''} >>`);
     objs.push(`<< /Length ${s.length} >>\nstream\n${s}\nendstream`);
   });
+  if (outline.length) {
+    objs.push(`<< /Type /Outlines /First ${after + 1} 0 R /Last ${after + outline.length} 0 R /Count ${outline.length} >>`);
+    outline.forEach(([title, pg], k) => objs.push(`<< /Title (${title}) /Parent ${after} 0 R${k ? ` /Prev ${after + k} 0 R` : ''}${k < outline.length - 1 ? ` /Next ${after + k + 2} 0 R` : ''} /Dest [${pageObj(pg)} 0 R /Fit] >>`));
+  }
+  links.forEach(([, to]) => objs.push(`<< /Type /Annot /Subtype /Link /Rect [30 280 380 330] /Border [0 0 0] /Dest [${pageObj(to)} 0 R /Fit] >>`));
   let pdf = '%PDF-1.4\n'; const offs = [];
   objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
   const xref = pdf.length;

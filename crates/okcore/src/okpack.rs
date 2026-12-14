@@ -63,7 +63,16 @@ CREATE TABLE IF NOT EXISTS link_pair (from_book INTEGER NOT NULL, to_book INTEGE
 CREATE INDEX IF NOT EXISTS link_pair_to ON link_pair (to_book);
 CREATE TABLE IF NOT EXISTS relation (book INTEGER NOT NULL, kind TEXT NOT NULL, other INTEGER NOT NULL, ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (book, kind, other)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS book_extra (book INTEGER NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data BLOB, PRIMARY KEY (book, key)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS book_file (book INTEGER PRIMARY KEY, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, part INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS book_file_part (book INTEGER NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (book, n));
 "#;
+
+/// The original file of a book kept inside the pack (a PDF: the scanned or printed pages, shown as they
+/// are), in parts of this size, so that showing one page reads only the parts it needs.
+pub const FILE_PART: usize = 1024 * 1024;
+/// The path the reader asks `read_bytes` for, to read part of a book's own file inside a pack:
+/// `okpack-file:<book id>:<pack path>`.
+pub const FILE_PREFIX: &str = "okpack-file:";
 
 /// Links, relations and extras compress with plain zstd (the text dictionary does not fit them).
 const LINK_LEVEL: i32 = 19;
@@ -350,6 +359,43 @@ impl Writer {
         Ok(())
     }
 
+    /// The book's own file (a PDF), kept as it is beside the book's text (`book` = its id, after `flush`).
+    /// The text of the book stays its lines (for a PDF: the text layer, a `<h2>עמוד …</h2>` per page),
+    /// which the search and the commentaries use; the reader shows the file.
+    pub fn add_file(&mut self, book: i64, mime: &str, file: &Path) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        let mut f = std::fs::File::open(file).with_context(|| format!("cannot open {}", file.display()))?;
+        self.conn.execute("DELETE FROM book_file_part WHERE book = ?1", params![book])?;
+        let mut h = Sha256::new();
+        let (mut n, mut size) = (0i64, 0u64);
+        let mut buf = vec![0u8; FILE_PART];
+        loop {
+            // fill a whole part (a read may return less)
+            let mut got = 0;
+            while got < FILE_PART {
+                let k = f.read(&mut buf[got..])?;
+                if k == 0 {
+                    break;
+                }
+                got += k;
+            }
+            if got == 0 {
+                break;
+            }
+            h.update(&buf[..got]);
+            self.conn.execute("INSERT INTO book_file_part (book, n, data) VALUES (?1, ?2, ?3)", params![book, n, &buf[..got]])?;
+            n += 1;
+            size += got as u64;
+            if got < FILE_PART {
+                break;
+            }
+        }
+        let sha: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        self.conn.execute("INSERT OR REPLACE INTO book_file (book, mime, size, sha256, part) VALUES (?1, ?2, ?3, ?4, ?5)", params![book, mime, size as i64, sha, FILE_PART as i64])?;
+        Ok(())
+    }
+
     pub fn finish(self) -> Result<()> {
         self.finish_with(&[])
     }
@@ -522,6 +568,14 @@ pub fn open(path: &str) -> Result<Value> {
         for r in st.query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "parent": r.get::<_, Option<i64>>(1)?, "title": r.get::<_, String>(2)?, "ord": r.get::<_, i64>(3)?, "description": r.get::<_, Option<String>>(4)? })))? {
             cats.push(r?);
         }
+        // books whose own file (a PDF) is kept in the pack
+        let files: HashMap<i64, (String, i64)> = if has_table(&p.conn, "main", "book_file")? {
+            let mut st = p.conn.prepare("SELECT book, mime, size FROM book_file")?;
+            let m = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?;
+            m
+        } else {
+            HashMap::new()
+        };
         let mut books = vec![];
         let mut st = p.conn.prepare("SELECT id, work, title, authors, category, ord, lines, source, license, hash, meta FROM book ORDER BY id")?;
         for r in st.query_map([], |r| {
@@ -536,6 +590,9 @@ pub fn open(path: &str) -> Result<Value> {
             });
             if !aliases.is_null() {
                 b["aliases"] = aliases;
+            }
+            if let Some((mime, size)) = files.get(&b["id"].as_i64().unwrap_or(0)) {
+                b["file"] = json!({ "mime": mime, "size": size });
             }
             Ok(b)
         })? {
@@ -569,6 +626,71 @@ pub fn book_lines(path: &str, id: i64) -> Result<Vec<String>> {
 
 pub fn book_text(path: &str, id: i64) -> Result<String> {
     Ok(book_lines(path, id)?.join("\n"))
+}
+
+/// Bytes `start..end` of a book's own file in a pack (`end` past the file = to its end), read from
+/// the parts that hold them only.
+pub fn file_range(path: &str, id: i64, start: u64, end: Option<u64>) -> Result<Vec<u8>> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "book_file")? {
+            bail!("לספר הזה אין קובץ בחבילה");
+        }
+        let (size, part): (i64, i64) = p.conn.query_row("SELECT size, part FROM book_file WHERE book = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.ok_or_else(|| anyhow!("לספר הזה אין קובץ בחבילה"))?;
+        let (size, part) = (size as u64, part.max(1) as u64);
+        let end = end.unwrap_or(size).min(size);
+        let start = start.min(end);
+        if end - start > crate::fsx::MAX_READ {
+            bail!("הקובץ גדול מדי לקריאה בבת אחת ({} מ\"ב)", (end - start) / (1024 * 1024));
+        }
+        let mut out = Vec::with_capacity((end - start) as usize);
+        if end == start {
+            return Ok(out);
+        }
+        let (first, last) = (start / part, (end - 1) / part);
+        let mut st = p.conn.prepare_cached("SELECT n, data FROM book_file_part WHERE book = ?1 AND n BETWEEN ?2 AND ?3 ORDER BY n")?;
+        let mut rows = st.query(params![id, first as i64, last as i64])?;
+        let mut want = first;
+        while let Some(r) = rows.next()? {
+            let n: i64 = r.get(0)?;
+            if n as u64 != want {
+                bail!("קובץ הספר בחבילה פגום (חסר חלק {want})");
+            }
+            let data = r.get_ref(1)?.as_blob()?;
+            let base = n as u64 * part;
+            let a = start.saturating_sub(base) as usize;
+            let b = ((end - base) as usize).min(data.len());
+            if a < b {
+                out.extend_from_slice(&data[a..b]);
+            }
+            want += 1;
+        }
+        if out.len() as u64 != end - start {
+            bail!("קובץ הספר בחבילה פגום");
+        }
+        Ok(out)
+    })
+}
+
+/// `read_bytes` of `okpack-file:<book id>:<pack path>` (see [`FILE_PREFIX`]); None for any other path.
+pub fn read_virtual(path: &str, start: u64, end: Option<u64>) -> Option<Result<Vec<u8>>> {
+    let rest = path.strip_prefix(FILE_PREFIX)?;
+    let (id, pack) = rest.split_once(':')?;
+    let id: i64 = id.parse().ok()?;
+    Some(file_range(pack, id, start, end))
+}
+
+/// The size of a book's own file in a pack (for `okpack-file:` paths), if it has one.
+pub fn virtual_size(path: &str) -> Option<u64> {
+    let (id, pack) = path.strip_prefix(FILE_PREFIX)?.split_once(':')?;
+    let id: i64 = id.parse().ok()?;
+    with_pack(pack, |p| {
+        if !has_table(&p.conn, "main", "book_file")? {
+            return Ok(None);
+        }
+        Ok(p.conn.query_row("SELECT size FROM book_file WHERE book = ?1", params![id], |r| r.get::<_, i64>(0)).optional()?.map(|s| s as u64))
+    })
+    .ok()
+    .flatten()
 }
 
 fn unzip_json(data: &[u8]) -> Result<Value> {
@@ -671,6 +793,38 @@ pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
             Ok(l) if fingerprint(&l) != *hash => bad.push((title.clone(), "the text differs from the source".into())),
             Ok(_) => {}
             Err(e) => bad.push((title.clone(), format!("{e:#}"))),
+        }
+    }
+    // the books' own files: read back whole and checked against their SHA-256
+    let files: Vec<(i64, String, i64, String)> = with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "book_file")? {
+            return Ok(vec![]);
+        }
+        let mut st = p.conn.prepare("SELECT f.book, b.title, f.size, f.sha256 FROM book_file f JOIN book b ON b.id = f.book ORDER BY f.book")?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    })?;
+    for (id, title, size, sha) in files {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        let mut at = 0u64;
+        let mut err = None;
+        while at < size as u64 {
+            let to = (at + 64 * 1024 * 1024).min(size as u64);
+            match file_range(path, id, at, Some(to)) {
+                Ok(b) => h.update(&b),
+                Err(e) => {
+                    err = Some(format!("{e:#}"));
+                    break;
+                }
+            }
+            at = to;
+        }
+        let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if let Some(e) = err {
+            bad.push((title, format!("file: {e}")));
+        } else if got != sha {
+            bad.push((title, "the file differs from the source".into()));
         }
     }
     Ok((rows.len(), bad))
@@ -855,6 +1009,9 @@ pub(crate) fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     if has_table(conn, db, "book_extra")? {
         more(format!("SELECT 'x' || a.work || char(9) || e.key || char(9) || e.hash FROM {db}.book_extra e JOIN {db}.book a ON a.id = e.book"))?;
     }
+    if has_table(conn, db, "book_file")? {
+        more(format!("SELECT 'p' || a.work || char(9) || f.mime || char(9) || f.size || char(9) || f.sha256 FROM {db}.book_file f JOIN {db}.book a ON a.id = f.book"))?;
+    }
     Ok(fingerprint(&parts))
 }
 
@@ -984,6 +1141,7 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
 /// into the update (`w`): link pairs and extras that did not change carry no data, and are taken from
 /// the installed pack when the update is applied.
 fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
+    diff_files(conn, w)?;
     if !has_table(conn, "main", "link_pair")? {
         return Ok(());
     }
@@ -1033,6 +1191,37 @@ fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
             let hash: String = r.get(2)?;
             let data: Option<Vec<u8>> = if old_x.get(&key) == Some(&hash) { None } else { r.get(3)? };
             ins.execute(params![r.get::<_, i64>(0)?, key.1, hash, data])?;
+        }
+    }
+    Ok(())
+}
+
+/// The books' own files of the new version into the update: a file that the installed pack already
+/// holds (the same work, the same SHA-256) carries no parts, and is taken from it when the update is applied.
+fn diff_files(conn: &Connection, w: &Connection) -> Result<()> {
+    if !has_table(conn, "main", "book_file")? {
+        return Ok(());
+    }
+    let old: std::collections::HashSet<(String, String)> = if has_table(conn, "o", "book_file")? {
+        let mut st = conn.prepare("SELECT a.work, f.sha256 FROM o.book_file f JOIN o.book a ON a.id = f.book")?;
+        let m = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        m
+    } else {
+        Default::default()
+    };
+    let rows: Vec<(i64, String, i64, String, i64, String)> = {
+        let mut st = conn.prepare("SELECT f.book, f.mime, f.size, f.sha256, f.part, a.work FROM main.book_file f JOIN main.book a ON a.id = f.book")?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+        v
+    };
+    for (book, mime, size, sha, part, work) in rows {
+        w.execute("INSERT INTO book_file (book, mime, size, sha256, part) VALUES (?1, ?2, ?3, ?4, ?5)", params![book, mime, size, sha, part])?;
+        if !old.contains(&(work, sha)) {
+            let mut st = conn.prepare_cached("SELECT n, data FROM main.book_file_part WHERE book = ?1 ORDER BY n")?;
+            let mut rows = st.query(params![book])?;
+            while let Some(r) = rows.next()? {
+                w.execute("INSERT INTO book_file_part (book, n, data) VALUES (?1, ?2, ?3)", params![book, r.get::<_, i64>(0)?, r.get_ref(1)?.as_blob()?])?;
+            }
         }
     }
     Ok(())
@@ -1096,7 +1285,21 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
         };
         conn.execute_batch(&format!("INSERT INTO book_extra SELECT e.book, e.key, e.hash, COALESCE(e.data, {old_x}) FROM d.book_extra e JOIN d.book a ON a.id = e.book;"))?;
     }
-    let holes: i64 = conn.query_row("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
+    // the books' own files: parts in the update, or the installed pack's parts of the same file
+    let mut file_holes = 0i64;
+    if has_table(&conn, "d", "book_file")? {
+        let old_parts = if has_table(&conn, "o", "book_file")? {
+            "INSERT INTO book_file_part SELECT f.book, op.n, op.data FROM d.book_file f JOIN d.book a ON a.id = f.book
+               JOIN o.book ob ON ob.work = a.work JOIN o.book_file ofl ON ofl.book = ob.id AND ofl.sha256 = f.sha256
+               JOIN o.book_file_part op ON op.book = ob.id
+             WHERE NOT EXISTS (SELECT 1 FROM d.book_file_part dp WHERE dp.book = f.book);"
+        } else {
+            ""
+        };
+        conn.execute_batch(&format!("INSERT INTO book_file SELECT * FROM d.book_file; INSERT INTO book_file_part SELECT * FROM d.book_file_part; {old_parts}"))?;
+        file_holes = conn.query_row("SELECT count(*) FROM book_file f WHERE f.size != COALESCE((SELECT sum(length(p.data)) FROM book_file_part p WHERE p.book = f.book), 0)", [], |r| r.get(0))?;
+    }
+    let holes: i64 = file_holes + conn.query_row::<i64, _, _>("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
     let missing: i64 = conn.query_row("SELECT count(*) FROM d.keep k WHERE NOT EXISTS (SELECT 1 FROM o.book b WHERE b.work = k.work)", [], |r| r.get(0))?;
     let got = books_hash_of(&conn, "main")?;
     if missing > 0 || holes > 0 || Some(&got) != dm.get("target_hash") {

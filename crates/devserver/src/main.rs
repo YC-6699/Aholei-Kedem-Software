@@ -154,6 +154,23 @@ fn handle(req: &Req, eng: &Arc<okcore::Engine>, ui: &str) -> Resp {
 }
 
 fn file_response(p: &str, range: Option<String>) -> Resp {
+    // a book's own file inside a pack (okpack-file:<id>:<pack>), as the program's read_bytes reads it
+    if let Some(len) = okcore::okpack::virtual_size(p) {
+        let accept = "Accept-Ranges: bytes".to_string();
+        let (start, end) = match range.as_deref().and_then(|r| r.strip_prefix("bytes=")) {
+            Some(r) => {
+                let (a, b) = r.split_once('-').unwrap_or((r, ""));
+                let start: u64 = a.parse().unwrap_or(0);
+                (start, b.parse::<u64>().map(|e| e + 1).unwrap_or(len).min(len))
+            }
+            None => (0, len),
+        };
+        return match okcore::fsx::read_range(p, start, Some(end)) {
+            Ok(body) if range.is_some() => Resp { code: 206, ctype: "application/octet-stream", headers: vec![accept, format!("Content-Range: bytes {start}-{}/{len}", end.saturating_sub(1))], body },
+            Ok(body) => Resp { code: 200, ctype: "application/octet-stream", headers: vec![accept], body },
+            Err(_) => resp(404, "application/octet-stream", vec![]),
+        };
+    }
     let Ok(mut f) = std::fs::File::open(p) else { return resp(404, "application/octet-stream", vec![]) };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let accept = "Accept-Ranges: bytes".to_string();

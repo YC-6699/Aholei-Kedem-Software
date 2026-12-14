@@ -233,8 +233,12 @@ fn pack_root(root: &str, paths: &[String]) -> Result<Arc<PackRoot>> {
         let authors: Vec<&str> = b["authors"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
         let path = format!("{p}.txt");
         let alts = b.get("alts").filter(|a| a.as_array().is_some_and(|a| !a.is_empty())).cloned().unwrap_or(Value::Null);
-        // [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license]
-        rows.push(json!([path, title, b["lines"].as_i64().unwrap_or(0), authors.join(", "), b["pack"], b["id"], b["work"], b["hash"], b["ord"], b["path"].get(0).cloned().unwrap_or(Value::Null), alts, b["source"], b["license"]]));
+        // [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license, own file {mime, size}]
+        let mut row = json!([path, title, b["lines"].as_i64().unwrap_or(0), authors.join(", "), b["pack"], b["id"], b["work"], b["hash"], b["ord"], b["path"].get(0).cloned().unwrap_or(Value::Null), alts, b["source"], b["license"]]);
+        if let Some(f) = b.get("file") {
+            row.as_array_mut().expect("an array").push(f.clone());
+        }
+        rows.push(row);
         let aliases: Vec<String> = b["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
         entries.push((path, title.to_string(), aliases));
     }

@@ -7,6 +7,19 @@
    ===================================================================== */
 const PACKS = { list: [], gone: [], cat: null, dirOrd: new Map(), root: 'חבילות הספרים' };
 
+/** A book whose own file (a PDF) is kept in the pack (`own` = {mime, size}, from the catalog): its name ends
+    with the file's kind, so the reader shows it as that file, page by page; its path stays the book's (.txt),
+    so notes and links keep their place. The text (search, copy, the text view) is still the book's lines. */
+const PACK_FILE_EXT = { 'application/pdf': 'pdf' };
+function packFileName(name, own){
+  const x = own && PACK_FILE_EXT[own.mime];
+  return x ? name.replace(/\.txt$/i, '') + '.' + x : name;
+}
+/** getFile of such a book: the file is read from the pack in parts (read_bytes of okpack-file:<id>:<pack>), never whole */
+function packFileGet(pack, id, name, own, mtime){
+  return () => new DESK.DFileHandle('okpack-file:' + id + ':' + pack, name, own.size, mtime).getFile();
+}
+
 if (DESK) {
   const deskFile = async p => { try { const st = await DESK.call('fs_stat', { path: p }); return st.exists && st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : null; } catch(e) { return null; } };
   // ---- where the packs are kept: plain paths in the program's settings, like the folders
@@ -50,11 +63,11 @@ if (DESK) {
       let p = [r.name, ...b.path.map(safeSeg), safeSeg(b.title)].join('/');
       if (used.has(p)) p += ' (' + b.id + ')';
       used.add(p);
-      const nm = p.split('/').pop() + '.txt';
+      const nm = packFileName(p.split('/').pop() + '.txt', b.file);
       const where = { path: pk.path, id: b.id, work: b.work, name: pk.meta.name || DESK.baseName(pk.path), source: b.source || '', license: b.license || '', alts: b.alts || [], hash: b.hash || '' };
       raw.push({ path: p + '.txt', name: nm, db: true, title: b.title, size: b.lines || 0, mtime: mtimes.get(pk.path) || 0, author: (b.authors || []).join(', '),
         pack: where, packCat: b.path[0] || PACKS.root, ord: b.ord,
-        getFile: async () => {
+        getFile: b.file ? packFileGet(pk.path, b.id, nm, b.file, mtimes.get(pk.path) || 0) : async () => {
           if (DESK.BAD.has('pack#' + pk.path + '#' + b.id)) throw DESK.badErr();
           return new File([await DESK.call('pack_book', { path: pk.path, id: b.id })], nm, { type: 'text/plain', lastModified: mtimes.get(pk.path) || 0 });
         } });

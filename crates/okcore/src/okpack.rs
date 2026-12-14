@@ -63,7 +63,16 @@ CREATE TABLE IF NOT EXISTS link_pair (from_book INTEGER NOT NULL, to_book INTEGE
 CREATE INDEX IF NOT EXISTS link_pair_to ON link_pair (to_book);
 CREATE TABLE IF NOT EXISTS relation (book INTEGER NOT NULL, kind TEXT NOT NULL, other INTEGER NOT NULL, ord INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (book, kind, other)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS book_extra (book INTEGER NOT NULL, key TEXT NOT NULL, hash TEXT NOT NULL, data BLOB, PRIMARY KEY (book, key)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS book_file (book INTEGER PRIMARY KEY, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, part INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS book_file_part (book INTEGER NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (book, n));
 "#;
+
+/// The original file of a book kept inside the pack (a PDF: the scanned or printed pages, shown as they
+/// are), in parts of this size, so that showing one page reads only the parts it needs.
+pub const FILE_PART: usize = 1024 * 1024;
+/// The path the reader asks `read_bytes` for, to read part of a book's own file inside a pack:
+/// `okpack-file:<book id>:<pack path>`.
+pub const FILE_PREFIX: &str = "okpack-file:";
 
 /// Links, relations and extras compress with plain zstd (the text dictionary does not fit them).
 const LINK_LEVEL: i32 = 19;
@@ -181,9 +190,17 @@ pub struct Writer {
     works: HashMap<String, i64>,
     kinds: HashMap<String, i64>,
     cat_desc: HashMap<Vec<String>, String>,
+    /// VACUUM at the end (compacts the file; a pack written once from scratch has little to gain, and a big one of
+    /// whole PDFs, many GB, would need as much free space again and a long time for it)
+    vacuum: bool,
 }
 
 impl Writer {
+    /// No VACUUM at the end (see `vacuum`).
+    pub fn no_vacuum(&mut self) {
+        self.vacuum = false;
+    }
+
     /// A writer that compresses with a dictionary given in advance (an update compresses with the dictionary
     /// of the pack it updates, so the books it does not change are copied as they are).
     pub fn with_dict(path: &Path, meta: PackMeta, dict: Vec<u8>) -> Result<Self> {
@@ -203,7 +220,7 @@ impl Writer {
         conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 8192;")?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch("BEGIN")?;
-        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new(), cat_desc: HashMap::new() })
+        Ok(Self { conn, meta, cats: HashMap::new(), cat_ord: HashMap::new(), pending: vec![], pending_bytes: 0, dict: None, next_book: 1, works: HashMap::new(), kinds: HashMap::new(), cat_desc: HashMap::new(), vacuum: true })
     }
 
     /// The place of a category among its siblings (categories without one come after, by name).
@@ -350,6 +367,43 @@ impl Writer {
         Ok(())
     }
 
+    /// The book's own file (a PDF), kept as it is beside the book's text (`book` = its id, after `flush`).
+    /// The text of the book stays its lines (for a PDF: the text layer, a `<h2>עמוד …</h2>` per page),
+    /// which the search and the commentaries use; the reader shows the file.
+    pub fn add_file(&mut self, book: i64, mime: &str, file: &Path) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        let mut f = std::fs::File::open(file).with_context(|| format!("cannot open {}", file.display()))?;
+        self.conn.execute("DELETE FROM book_file_part WHERE book = ?1", params![book])?;
+        let mut h = Sha256::new();
+        let (mut n, mut size) = (0i64, 0u64);
+        let mut buf = vec![0u8; FILE_PART];
+        loop {
+            // fill a whole part (a read may return less)
+            let mut got = 0;
+            while got < FILE_PART {
+                let k = f.read(&mut buf[got..])?;
+                if k == 0 {
+                    break;
+                }
+                got += k;
+            }
+            if got == 0 {
+                break;
+            }
+            h.update(&buf[..got]);
+            self.conn.execute("INSERT INTO book_file_part (book, n, data) VALUES (?1, ?2, ?3)", params![book, n, &buf[..got]])?;
+            n += 1;
+            size += got as u64;
+            if got < FILE_PART {
+                break;
+            }
+        }
+        let sha: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        self.conn.execute("INSERT OR REPLACE INTO book_file (book, mime, size, sha256, part) VALUES (?1, ?2, ?3, ?4, ?5)", params![book, mime, size as i64, sha, FILE_PART as i64])?;
+        Ok(())
+    }
+
     pub fn finish(self) -> Result<()> {
         self.finish_with(&[])
     }
@@ -378,7 +432,9 @@ impl Writer {
         let bh: String = books_hash_of(&self.conn, "main")?;
         self.conn.execute("INSERT OR REPLACE INTO pack (key, value) VALUES ('books_hash', ?1)", params![bh])?;
         self.conn.execute_batch("COMMIT; ANALYZE;")?;
-        self.conn.execute_batch("VACUUM")?;
+        if self.vacuum {
+            self.conn.execute_batch("VACUUM")?;
+        }
         Ok(())
     }
 }
@@ -522,6 +578,14 @@ pub fn open(path: &str) -> Result<Value> {
         for r in st.query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "parent": r.get::<_, Option<i64>>(1)?, "title": r.get::<_, String>(2)?, "ord": r.get::<_, i64>(3)?, "description": r.get::<_, Option<String>>(4)? })))? {
             cats.push(r?);
         }
+        // books whose own file (a PDF) is kept in the pack
+        let files: HashMap<i64, (String, i64)> = if has_table(&p.conn, "main", "book_file")? {
+            let mut st = p.conn.prepare("SELECT book, mime, size FROM book_file")?;
+            let m = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?;
+            m
+        } else {
+            HashMap::new()
+        };
         let mut books = vec![];
         let mut st = p.conn.prepare("SELECT id, work, title, authors, category, ord, lines, source, license, hash, meta FROM book ORDER BY id")?;
         for r in st.query_map([], |r| {
@@ -536,6 +600,9 @@ pub fn open(path: &str) -> Result<Value> {
             });
             if !aliases.is_null() {
                 b["aliases"] = aliases;
+            }
+            if let Some((mime, size)) = files.get(&b["id"].as_i64().unwrap_or(0)) {
+                b["file"] = json!({ "mime": mime, "size": size });
             }
             Ok(b)
         })? {
@@ -569,6 +636,71 @@ pub fn book_lines(path: &str, id: i64) -> Result<Vec<String>> {
 
 pub fn book_text(path: &str, id: i64) -> Result<String> {
     Ok(book_lines(path, id)?.join("\n"))
+}
+
+/// Bytes `start..end` of a book's own file in a pack (`end` past the file = to its end), read from
+/// the parts that hold them only.
+pub fn file_range(path: &str, id: i64, start: u64, end: Option<u64>) -> Result<Vec<u8>> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "book_file")? {
+            bail!("לספר הזה אין קובץ בחבילה");
+        }
+        let (size, part): (i64, i64) = p.conn.query_row("SELECT size, part FROM book_file WHERE book = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.ok_or_else(|| anyhow!("לספר הזה אין קובץ בחבילה"))?;
+        let (size, part) = (size as u64, part.max(1) as u64);
+        let end = end.unwrap_or(size).min(size);
+        let start = start.min(end);
+        if end - start > crate::fsx::MAX_READ {
+            bail!("הקובץ גדול מדי לקריאה בבת אחת ({} מ\"ב)", (end - start) / (1024 * 1024));
+        }
+        let mut out = Vec::with_capacity((end - start) as usize);
+        if end == start {
+            return Ok(out);
+        }
+        let (first, last) = (start / part, (end - 1) / part);
+        let mut st = p.conn.prepare_cached("SELECT n, data FROM book_file_part WHERE book = ?1 AND n BETWEEN ?2 AND ?3 ORDER BY n")?;
+        let mut rows = st.query(params![id, first as i64, last as i64])?;
+        let mut want = first;
+        while let Some(r) = rows.next()? {
+            let n: i64 = r.get(0)?;
+            if n as u64 != want {
+                bail!("קובץ הספר בחבילה פגום (חסר חלק {want})");
+            }
+            let data = r.get_ref(1)?.as_blob()?;
+            let base = n as u64 * part;
+            let a = start.saturating_sub(base) as usize;
+            let b = ((end - base) as usize).min(data.len());
+            if a < b {
+                out.extend_from_slice(&data[a..b]);
+            }
+            want += 1;
+        }
+        if out.len() as u64 != end - start {
+            bail!("קובץ הספר בחבילה פגום");
+        }
+        Ok(out)
+    })
+}
+
+/// `read_bytes` of `okpack-file:<book id>:<pack path>` (see [`FILE_PREFIX`]); None for any other path.
+pub fn read_virtual(path: &str, start: u64, end: Option<u64>) -> Option<Result<Vec<u8>>> {
+    let rest = path.strip_prefix(FILE_PREFIX)?;
+    let (id, pack) = rest.split_once(':')?;
+    let id: i64 = id.parse().ok()?;
+    Some(file_range(pack, id, start, end))
+}
+
+/// The size of a book's own file in a pack (for `okpack-file:` paths), if it has one.
+pub fn virtual_size(path: &str) -> Option<u64> {
+    let (id, pack) = path.strip_prefix(FILE_PREFIX)?.split_once(':')?;
+    let id: i64 = id.parse().ok()?;
+    with_pack(pack, |p| {
+        if !has_table(&p.conn, "main", "book_file")? {
+            return Ok(None);
+        }
+        Ok(p.conn.query_row("SELECT size FROM book_file WHERE book = ?1", params![id], |r| r.get::<_, i64>(0)).optional()?.map(|s| s as u64))
+    })
+    .ok()
+    .flatten()
 }
 
 fn unzip_json(data: &[u8]) -> Result<Value> {
@@ -671,6 +803,38 @@ pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
             Ok(l) if fingerprint(&l) != *hash => bad.push((title.clone(), "the text differs from the source".into())),
             Ok(_) => {}
             Err(e) => bad.push((title.clone(), format!("{e:#}"))),
+        }
+    }
+    // the books' own files: read back whole and checked against their SHA-256
+    let files: Vec<(i64, String, i64, String)> = with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "book_file")? {
+            return Ok(vec![]);
+        }
+        let mut st = p.conn.prepare("SELECT f.book, b.title, f.size, f.sha256 FROM book_file f JOIN book b ON b.id = f.book ORDER BY f.book")?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    })?;
+    for (id, title, size, sha) in files {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        let mut at = 0u64;
+        let mut err = None;
+        while at < size as u64 {
+            let to = (at + 64 * 1024 * 1024).min(size as u64);
+            match file_range(path, id, at, Some(to)) {
+                Ok(b) => h.update(&b),
+                Err(e) => {
+                    err = Some(format!("{e:#}"));
+                    break;
+                }
+            }
+            at = to;
+        }
+        let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if let Some(e) = err {
+            bad.push((title, format!("file: {e}")));
+        } else if got != sha {
+            bad.push((title, "the file differs from the source".into()));
         }
     }
     Ok((rows.len(), bad))
@@ -855,6 +1019,9 @@ pub(crate) fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
     if has_table(conn, db, "book_extra")? {
         more(format!("SELECT 'x' || a.work || char(9) || e.key || char(9) || e.hash FROM {db}.book_extra e JOIN {db}.book a ON a.id = e.book"))?;
     }
+    if has_table(conn, db, "book_file")? {
+        more(format!("SELECT 'p' || a.work || char(9) || f.mime || char(9) || f.size || char(9) || f.sha256 FROM {db}.book_file f JOIN {db}.book a ON a.id = f.book"))?;
+    }
     Ok(fingerprint(&parts))
 }
 
@@ -984,6 +1151,7 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
 /// into the update (`w`): link pairs and extras that did not change carry no data, and are taken from
 /// the installed pack when the update is applied.
 fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
+    diff_files(conn, w)?;
     if !has_table(conn, "main", "link_pair")? {
         return Ok(());
     }
@@ -1033,6 +1201,37 @@ fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
             let hash: String = r.get(2)?;
             let data: Option<Vec<u8>> = if old_x.get(&key) == Some(&hash) { None } else { r.get(3)? };
             ins.execute(params![r.get::<_, i64>(0)?, key.1, hash, data])?;
+        }
+    }
+    Ok(())
+}
+
+/// The books' own files of the new version into the update: a file that the installed pack already
+/// holds (the same work, the same SHA-256) carries no parts, and is taken from it when the update is applied.
+fn diff_files(conn: &Connection, w: &Connection) -> Result<()> {
+    if !has_table(conn, "main", "book_file")? {
+        return Ok(());
+    }
+    let old: std::collections::HashSet<(String, String)> = if has_table(conn, "o", "book_file")? {
+        let mut st = conn.prepare("SELECT a.work, f.sha256 FROM o.book_file f JOIN o.book a ON a.id = f.book")?;
+        let m = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        m
+    } else {
+        Default::default()
+    };
+    let rows: Vec<(i64, String, i64, String, i64, String)> = {
+        let mut st = conn.prepare("SELECT f.book, f.mime, f.size, f.sha256, f.part, a.work FROM main.book_file f JOIN main.book a ON a.id = f.book")?;
+        let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+        v
+    };
+    for (book, mime, size, sha, part, work) in rows {
+        w.execute("INSERT INTO book_file (book, mime, size, sha256, part) VALUES (?1, ?2, ?3, ?4, ?5)", params![book, mime, size, sha, part])?;
+        if !old.contains(&(work, sha)) {
+            let mut st = conn.prepare_cached("SELECT n, data FROM main.book_file_part WHERE book = ?1 ORDER BY n")?;
+            let mut rows = st.query(params![book])?;
+            while let Some(r) = rows.next()? {
+                w.execute("INSERT INTO book_file_part (book, n, data) VALUES (?1, ?2, ?3)", params![book, r.get::<_, i64>(0)?, r.get_ref(1)?.as_blob()?])?;
+            }
         }
     }
     Ok(())
@@ -1096,7 +1295,21 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
         };
         conn.execute_batch(&format!("INSERT INTO book_extra SELECT e.book, e.key, e.hash, COALESCE(e.data, {old_x}) FROM d.book_extra e JOIN d.book a ON a.id = e.book;"))?;
     }
-    let holes: i64 = conn.query_row("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
+    // the books' own files: parts in the update, or the installed pack's parts of the same file
+    let mut file_holes = 0i64;
+    if has_table(&conn, "d", "book_file")? {
+        let old_parts = if has_table(&conn, "o", "book_file")? {
+            "INSERT INTO book_file_part SELECT f.book, op.n, op.data FROM d.book_file f JOIN d.book a ON a.id = f.book
+               JOIN o.book ob ON ob.work = a.work JOIN o.book_file ofl ON ofl.book = ob.id AND ofl.sha256 = f.sha256
+               JOIN o.book_file_part op ON op.book = ob.id
+             WHERE NOT EXISTS (SELECT 1 FROM d.book_file_part dp WHERE dp.book = f.book);"
+        } else {
+            ""
+        };
+        conn.execute_batch(&format!("INSERT INTO book_file SELECT * FROM d.book_file; INSERT INTO book_file_part SELECT * FROM d.book_file_part; {old_parts}"))?;
+        file_holes = conn.query_row("SELECT count(*) FROM book_file f WHERE f.size != COALESCE((SELECT sum(length(p.data)) FROM book_file_part p WHERE p.book = f.book), 0)", [], |r| r.get(0))?;
+    }
+    let holes: i64 = file_holes + conn.query_row::<i64, _, _>("SELECT (SELECT count(*) FROM link_pair WHERE data IS NULL) + (SELECT count(*) FROM book_extra WHERE data IS NULL)", [], |r| r.get(0))?;
     let missing: i64 = conn.query_row("SELECT count(*) FROM d.keep k WHERE NOT EXISTS (SELECT 1 FROM o.book b WHERE b.work = k.work)", [], |r| r.get(0))?;
     let got = books_hash_of(&conn, "main")?;
     if missing > 0 || holes > 0 || Some(&got) != dm.get("target_hash") {
@@ -1112,7 +1325,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 pub fn version_info(path: &Path) -> Result<Value> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "has_credits": m.get("credits").map_or(false, |c| !c.trim().is_empty()) }))
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").map_or(false, |c| !c.trim().is_empty()) }))
 }
 
 /// The pack's credits (meta `credits`, Markdown), for the About page; empty when it has none.
@@ -1824,6 +2037,117 @@ mod tests {
         let tanakh = cat["cats"].as_array().unwrap().iter().find(|c| c["path"] == json!(["תנך"])).unwrap();
         assert_eq!(tanakh["ord"], 1);
         assert_eq!(cat["books"][0]["path"], json!(["תנך", "תורה"]));
+    }
+
+    /// bytes that look random (no two parts alike), `n` of them
+    fn noise(n: usize, seed: u64) -> Vec<u8> {
+        let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (0..n).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 24) as u8 }).collect()
+    }
+
+    #[test]
+    fn a_books_own_file_is_kept_in_parts_and_read_back_by_ranges() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.okpack");
+        let pdf = noise(FILE_PART * 2 + 12345, 7);
+        let src = dir.path().join("a.pdf");
+        std::fs::write(&src, &pdf).unwrap();
+        let mut w = Writer::create(&path, PackMeta { id: "f".into(), name: "f".into(), ..Default::default() }).unwrap();
+        w.add(book("a", "א", &["ספרים"], "<h1>א</h1>\n<h2>עמוד א</h2>\nטקסט")).unwrap();
+        w.add(book("b", "ב", &["ספרים"], "<h1>ב</h1>\nבלי קובץ")).unwrap();
+        w.flush().unwrap();
+        let id = w.book_id("a").unwrap();
+        w.add_file(id, "application/pdf", &src).unwrap();
+        w.finish().unwrap();
+        let p = path.to_string_lossy().to_string();
+        let info = open(&p).unwrap();
+        let a = info["books"].as_array().unwrap().iter().find(|b| b["work"] == "a").unwrap();
+        assert_eq!(a["file"], json!({ "mime": "application/pdf", "size": pdf.len() }));
+        assert!(info["books"].as_array().unwrap().iter().find(|b| b["work"] == "b").unwrap().get("file").is_none());
+        let n = pdf.len() as u64;
+        let fp = FILE_PART as u64;
+        for (s, e) in [(0, Some(1)), (0, None), (fp - 3, Some(fp + 3)), (fp, Some(fp)), (fp * 2, Some(n)), (n - 5, Some(n + 100)), (10, Some(fp * 2 + 1))] {
+            let want = &pdf[s as usize..e.unwrap_or(n).min(n) as usize];
+            assert_eq!(file_range(&p, id, s, e).unwrap(), want, "{s}..{e:?}");
+        }
+        // as read_bytes asks for it (a Windows path has a colon too)
+        let v = format!("{FILE_PREFIX}{id}:{p}");
+        assert_eq!(read_virtual(&v, 5, Some(9)).unwrap().unwrap(), &pdf[5..9]);
+        assert_eq!(crate::fsx::read_range(&v, 0, Some(4)).unwrap(), &pdf[0..4]);
+        assert_eq!(virtual_size(&v), Some(n));
+        assert!(read_virtual("C:\\x.okpack", 0, None).is_none());
+        assert!(file_range(&p, w_id_of(&p, "b"), 0, None).is_err());
+        assert_eq!(verify(&p).unwrap(), (2, vec![]));
+        // a changed file is part of the version
+        let path2 = dir.path().join("f2.okpack");
+        let mut pdf2 = pdf.clone();
+        pdf2[FILE_PART + 1] ^= 1;
+        std::fs::write(&src, &pdf2).unwrap();
+        let mut w = Writer::create(&path2, PackMeta { id: "f".into(), name: "f".into(), ..Default::default() }).unwrap();
+        w.add(book("a", "א", &["ספרים"], "<h1>א</h1>\n<h2>עמוד א</h2>\nטקסט")).unwrap();
+        w.add(book("b", "ב", &["ספרים"], "<h1>ב</h1>\nבלי קובץ")).unwrap();
+        w.flush().unwrap();
+        let id2 = w.book_id("a").unwrap();
+        w.add_file(id2, "application/pdf", &src).unwrap();
+        w.finish().unwrap();
+        assert_ne!(version_info(&path).unwrap()["books_hash"], version_info(&path2).unwrap()["books_hash"]);
+    }
+
+    fn w_id_of(p: &str, work: &str) -> i64 {
+        open(p).unwrap()["books"].as_array().unwrap().iter().find(|b| b["work"] == work).unwrap()["id"].as_i64().unwrap()
+    }
+
+    #[test]
+    fn an_update_carries_only_the_files_that_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = noise(FILE_PART * 3 + 99, 1);
+        let small_v1 = noise(5000, 2);
+        let small_v2 = noise(6000, 3);
+        let mk = |file: &str, version: &str, small: &[u8], extra_text: &str| {
+            let path = dir.path().join(file);
+            let (fb, fs) = (dir.path().join(format!("{file}-big.pdf")), dir.path().join(format!("{file}-small.pdf")));
+            std::fs::write(&fb, &big).unwrap();
+            std::fs::write(&fs, small).unwrap();
+            let mut w = Writer::create(&path, PackMeta { id: "p".into(), name: "p".into(), version: version.into(), ..Default::default() }).unwrap();
+            w.add(book("big", "גדול", &["ספרים"], "<h1>גדול</h1>\n<h2>עמוד א</h2>\nא")).unwrap();
+            w.add(book("small", "קטן", &["ספרים"], &format!("<h1>קטן</h1>\n<h2>עמוד א</h2>\n{extra_text}"))).unwrap();
+            w.add(book("plain", "רגיל", &["ספרים"], "<h1>רגיל</h1>\nטקסט")).unwrap();
+            w.flush().unwrap();
+            let (ib, is) = (w.book_id("big").unwrap(), w.book_id("small").unwrap());
+            w.add_file(ib, "application/pdf", &fb).unwrap();
+            w.add_file(is, "application/pdf", &fs).unwrap();
+            w.finish().unwrap();
+            path
+        };
+        let v1 = mk("v1.okpack", "1", &small_v1, "ישן");
+        // the small book's file changes, its text does not: the book is "kept", its file still comes
+        let v2 = mk("v2.okpack", "2", &small_v2, "ישן");
+        let delta = dir.path().join("d.okdelta");
+        assert_eq!(diff(&v1, &v2, &delta).unwrap(), (0, 3));
+        // the big file, which did not change, is not in the update
+        assert!(std::fs::metadata(&delta).unwrap().len() < (FILE_PART as u64) / 2, "{}", std::fs::metadata(&delta).unwrap().len());
+        let out = dir.path().join("built.okpack");
+        apply_delta(&v1, &delta, &out).unwrap();
+        let o = out.to_string_lossy().to_string();
+        assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        assert_eq!(file_range(&o, w_id_of(&o, "big"), 0, None).unwrap(), big);
+        assert_eq!(file_range(&o, w_id_of(&o, "small"), 0, None).unwrap(), small_v2);
+        assert_eq!(verify(&o).unwrap(), (3, vec![]));
+        // a pack without files updated to one with files, and back
+        let plain = dir.path().join("plain.okpack");
+        let mut w = Writer::create(&plain, PackMeta { id: "p".into(), name: "p".into(), version: "0".into(), ..Default::default() }).unwrap();
+        w.add(book("plain", "רגיל", &["ספרים"], "<h1>רגיל</h1>\nטקסט")).unwrap();
+        w.finish().unwrap();
+        let d0 = dir.path().join("d0.okdelta");
+        diff(&plain, &v2, &d0).unwrap();
+        let out0 = dir.path().join("built0.okpack");
+        apply_delta(&plain, &d0, &out0).unwrap();
+        assert_eq!(verify(&out0.to_string_lossy()).unwrap(), (3, vec![]));
+        let d1 = dir.path().join("d1.okdelta");
+        diff(&v2, &plain, &d1).unwrap();
+        let out1 = dir.path().join("built1.okpack");
+        apply_delta(&v2, &d1, &out1).unwrap();
+        assert_eq!(version_info(&out1).unwrap()["books_hash"], version_info(&plain).unwrap()["books_hash"]);
     }
 
     #[test]

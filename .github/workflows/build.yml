@@ -72,3 +72,14 @@ jobs:
           name: installer-for-testing
           path: target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+      # the pack tool for Windows (built by the browser tests above): e.g. a private library from a folder of the
+      # owner's own files, built on his computer (packtool build-folder), and its small update files (packtool diff)
+      - name: Build the pack tool
+        run: cargo build --release -p packtool
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packtool-windows
+          path: target/release/packtool.exe
+          if-no-files-found: error

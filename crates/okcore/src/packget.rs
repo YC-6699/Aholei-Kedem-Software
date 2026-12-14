@@ -315,6 +315,51 @@ pub fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
     Ok(json!({ "job": job, "out": out.to_string_lossy(), "id": id }))
 }
 
+/// An update file (`.okdelta`) the user received, for a library installed here (a private library that is
+/// never online: its maker sends only what changed, not the whole pack again). `{src, packs: [paths]}`: the
+/// update is checked against the installed packs, and applied in the background to the one it was made from;
+/// the result takes its place (now, or at the next start when Windows holds it open). The user's file is only read.
+pub fn update_file_start(a: &Value) -> Result<Value> {
+    let src = PathBuf::from(a.get("src").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?);
+    let d = okpack::version_info(&src).map_err(|_| anyhow!("הקובץ אינו קובץ עדכון של ספרייה"))?;
+    let g = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    if g(&d, "delta_from").is_empty() && g(&d, "delta_from_hash").is_empty() {
+        bail!("הקובץ אינו קובץ עדכון, אלא ספרייה שלמה. ייבאו אותו כקובץ ספרייה.");
+    }
+    let (id, name) = (g(&d, "id"), g(&d, "name"));
+    let packs: Vec<PathBuf> = a.get("packs").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|p| p.as_str()).map(PathBuf::from).collect();
+    let mine: Vec<(PathBuf, Value)> = packs.into_iter().filter_map(|p| okpack::version_info(&p).ok().map(|v| (p, v))).filter(|(_, v)| g(v, "id") == id).collect();
+    if mine.is_empty() {
+        bail!("העדכון הזה שייך לספרייה \"{name}\", והיא אינה מותקנת בתוכנה. ייבאו קודם את הספרייה עצמה.");
+    }
+    let to = g(&d, "target_hash");
+    if let Some((p, v)) = mine.iter().find(|(_, v)| !to.is_empty() && g(v, "books_hash") == to) {
+        return Ok(json!({ "job": null, "already": true, "out": p.to_string_lossy(), "version": g(v, "version"), "name": name }));
+    }
+    let from = g(&d, "delta_from_hash");
+    let Some((target, _)) = mine.iter().find(|(_, v)| g(v, "books_hash") == from) else {
+        let have = mine.iter().map(|(_, v)| g(v, "version")).collect::<Vec<_>>().join(", ");
+        bail!("העדכון הזה מעדכן את \"{name}\" מגרסה {} לגרסה {}, ואצלכם מותקנת גרסה {have}. בקשו את קובץ העדכון שמתאים לגרסה שלכם, או את הספרייה השלמה.", g(&d, "delta_from"), g(&d, "version"));
+    };
+    let target = target.clone();
+    let shown = target.to_string_lossy().to_string();
+    let version = g(&d, "version");
+    let job = spawn(target.clone(), 0, move |job| {
+        let out = target.with_extension("okpack.new");
+        let r = okpack::apply_delta(&target, &src, &out).and_then(|_| {
+            if !okpack::swap_or_defer(&target, &out)? {
+                job.deferred.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        });
+        if r.is_err() {
+            let _ = std::fs::remove_file(&out);
+        }
+        r
+    })?;
+    Ok(json!({ "job": job, "out": shown, "version": version, "name": name }))
+}
+
 fn import(job: &Job, src: &Path, out: &Path) -> Result<()> {
     std::fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
     let part = part_of(out);
@@ -353,6 +398,9 @@ pub fn export_start(data_dir: &Path, a: &Value) -> Result<Value> {
     if same_file(&src, &dest) || is_ours(data_dir, &dest) {
         bail!("יש לבחור מקום מחוץ לתיקיית המאגרים של התוכנה");
     }
+    // an update that waits for the next start (Windows held the pack open) is the newest version: that is what is exported
+    let next = okpack::pending_of(&src);
+    let src = if next.is_file() && okpack::version_info(&next).is_ok() { next } else { src };
     okpack::version_info(&src).map_err(|_| anyhow!("המאגר פגום"))?;
     let size = std::fs::metadata(&src)?.len();
     let d2 = dest.clone();

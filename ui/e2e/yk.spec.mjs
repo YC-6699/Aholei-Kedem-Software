@@ -151,3 +151,32 @@ test('an explanation is kept by the engine; the old tool\'s folder is imported o
   await page.evaluate(async () => { await DESK.call('yk_remove_media', { rel: 'user/media/pic.png' }); });
   await cleanUp(page);
 });
+
+test('the program\'s backup holds the tool\'s files and puts them back', async ({ page }) => {
+  await page.goto('/search.html');
+  await page.goto(READER);
+  await page.waitForFunction(() => typeof DESK !== 'undefined' && typeof bkKeep === 'function' && BK_EXTRA.length > 0);
+  const r = await page.evaluate(async () => {
+    const rel = 'user/notes/36.json';
+    await DESK.call('yk_write', { rel, text: '{"w1":{"html":"first"}}' });
+    const kept = await bkKeep('בדיקה', false);
+    const o = bkCheck(JSON.parse((await DESK.call('settings_backup_read', { name: kept.name })).text));
+    await DESK.call('yk_write', { rel, text: '{"w1":{"html":"later"}}' });
+    await DESK.call('yk_write', { rel: 'user/trans/36.json', text: '{}' });
+    const has = bkHas(o).map(h => [h.part.id, h.n]).filter(h => h[0] === 'yk');
+    await BK_EXTRA.find(x => x.id === 'yk').apply(o.extra.yk);
+    const back = await DESK.call('yk_read', { rel }), trans = await DESK.call('yk_read', { rel: 'user/trans/36.json' });
+    // a file the user saves holds the text itself
+    const file = await bkMakeAll(new Set(['yk']), false);
+    await DESK.call('settings_backup_remove', { name: kept.name });
+    await DESK.call('yk_remove', { rel });
+    return { keys: Object.keys(o.extra.yk.files), has, back, trans, inline: file.extra.yk.inline, reader: Object.keys(file.reader).length };
+  });
+  expect(r.keys).toEqual(['user/notes/36.json']);
+  expect(r.has).toEqual([['yk', 1]]);
+  expect(r.back).toBe('{"w1":{"html":"first"}}');
+  expect(r.trans).toBeNull();
+  expect(r.inline).toEqual({ 'user/notes/36.json': '{"w1":{"html":"first"}}' });
+  expect(r.reader).toBe(0);
+  await page.evaluate(() => localStorage.clear());
+});

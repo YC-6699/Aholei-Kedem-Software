@@ -17,6 +17,10 @@ fn allow_roots(app: &tauri::AppHandle, eng: &okcore::Engine) {
     for r in eng.settings().roots {
         let _ = scope.allow_directory(&r.path, true);
     }
+    // the lesson tool's own pictures, videos and models (okcore `yk.rs`) are shown straight from its folder
+    let media = okcore::yk::root(&eng.data_dir).join("user");
+    let _ = std::fs::create_dir_all(&media);
+    let _ = scope.allow_directory(&media, true);
 }
 
 #[tauri::command(async)]

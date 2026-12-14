@@ -238,6 +238,15 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "feedback_pending" => crate::feedback::pending(&e.data_dir),
         "screen_capture" => crate::feedback::capture()?,
         "dup_status" => crate::dups::status(),
+        // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
+        // corrections, explanations, translations and media, kept in <data>/yk
+        c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
+        "measures" => crate::measures::measures(),
+        "measure" => {
+            let st = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("");
+            let off: Vec<String> = a.get("off").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            crate::measures::measure(st("kind"), a.get("value").and_then(|v| v.as_f64()).unwrap_or(1.0), st("from"), st("to"), &off)?
+        }
         "dup_stop" => crate::dups::stop(),
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
@@ -300,7 +309,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     })
 }
 
-fn b64_decode(s: &str) -> Result<Vec<u8>> {
+pub(crate) fn b64_decode(s: &str) -> Result<Vec<u8>> {
     let s = s.split(',').next_back().unwrap_or(s);
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
     let mut buf = 0u32;

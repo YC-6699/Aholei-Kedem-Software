@@ -1,23 +1,43 @@
-// The program's icon (taskbar, Start menu, installer, window) is drawn from two SVG files in branding/:
-//   app-icon.svg        – the full mark (dome, cluster, open book on the brand tile), for 32 px and up
-//   app-icon-small.svg  – the same, simplified and heavier, for 16–24 px, where the full mark would blur
-// This script renders them with the browser of the tests and writes src-tauri/icons/*.png and icon.ico
-// (an .ico of PNG images). Run it after changing either SVG:   node scripts/make-icons.mjs
+// The program's icon (taskbar, Start menu, installer, window): the logo itself, without the word,
+// in white and gold on a blue-green tile, so it stands out in the taskbar as boldly as the icons beside it.
+//   branding/logo-mark.png        – the logo without the word, in its own colours (made from
+//                                   ui/public/brand/eshkolot.webp: the word removed, the frame shortened,
+//                                   the book narrowed while the dome and the clusters keep their proportions)
+//   branding/logo-mark-light.png  – the same with the blue-green parts in cream, for dark backgrounds (the tile)
+// This script draws the tile with the browser of the tests and writes src-tauri/icons/*.png and icon.ico
+// (an .ico of PNG images). Run it after changing either file:   node scripts/make-icons.mjs
 // (needs ui's node_modules: cd ui && npm ci)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { chromium } = await import(join(root, 'ui/node_modules/playwright/index.mjs'));
-const big = readFileSync(join(root, 'branding/app-icon.svg'), 'utf8');
-const small = readFileSync(join(root, 'branding/app-icon-small.svg'), 'utf8');
+const mark = 'data:image/png;base64,' + readFileSync(join(root, 'branding/logo-mark-light.png')).toString('base64');
 const browser = await chromium.launch();
 const page = await browser.newPage();
+await page.setContent('<html><body></body></html>');
+await page.evaluate(async src => {
+  const img = new Image(); img.src = src; await img.decode(); window.MARK = img;
+}, mark);
 async function png(size){
-  const svg = (size <= 24 ? small : big).replace('<svg ', `<svg width="${size}" height="${size}" `);
-  await page.setViewportSize({ width: size, height: size });
-  await page.setContent(`<html><body style="margin:0;background:transparent">${svg}</body></html>`);
-  return page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } });
+  const url = await page.evaluate(n => {
+    // drawn at 4x, then halved twice: smooth edges at every size
+    const S = n * 4, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, S); grad.addColorStop(0, '#00708f'); grad.addColorStop(1, '#004d64');
+    g.fillStyle = grad; g.beginPath(); g.roundRect(0, 0, S, S, S * 0.22); g.fill();
+    const m = window.MARK, k = S * 0.88 / Math.max(m.width, m.height);
+    const w = m.width * k, h = m.height * k;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(m, (S - w) / 2, (S - h) / 2 + S * 0.01, w, h);
+    let cur = c;
+    for (let s = S / 2; s >= n; s /= 2) {
+      const d = document.createElement('canvas'); d.width = d.height = s;
+      const dg = d.getContext('2d'); dg.imageSmoothingQuality = 'high'; dg.drawImage(cur, 0, 0, s, s); cur = d;
+    }
+    return cur.toDataURL('image/png');
+  }, size);
+  return Buffer.from(url.split(',')[1], 'base64');
 }
 const icons = join(root, 'src-tauri/icons');
 writeFileSync(join(icons, '32x32.png'), await png(32));

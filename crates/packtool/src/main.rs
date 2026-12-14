@@ -4,6 +4,11 @@
 //!                          [--priority N] [--kind open|extra|private] [--version V] [--prefix WORK_PREFIX]
 //!                          [--source TEXT] [--license TEXT] [--update-url URL]
 //!   packtool build-otzaria-db <seforim.db> <out.okpack> [same options] [--report report.json]
+//!   packtool build-folder <folder> <map.tsv | -> <out.okpack> [--id ID] [--name NAME] [--priority N] [--kind private]
+//!                          [--version V] [--source TEXT] [--license TEXT] [--cache DIR] [--report report.json]
+//!                          a library from the user's own files (okcore::packfolder); a PDF is kept whole inside, shown page by page.
+//!                          map.tsv: file<TAB>title<TAB>category a/b<TAB>order<TAB>work id<TAB>authors, and
+//!                          @cat<TAB>category a/b<TAB>order for a category's place among its siblings ("-" = the folder's own tree)
 //!   packtool diff <old.okpack> <new.okpack> <out.okdelta>
 //!   packtool apply <old.okpack> <update.okdelta> <out.okpack>
 //!   packtool manifest <pack.okpack> <base url> <out.json> [--delta file.okdelta]...
@@ -67,6 +72,42 @@ fn main() -> Result<()> {
             if let Some(r) = flag(&args, "--report") {
                 let v: Vec<serde_json::Value> = skipped.iter().map(|(t, why)| serde_json::json!({ "title": t, "why": why })).collect();
                 std::fs::write(r, serde_json::to_string_pretty(&serde_json::json!({ "books": n, "size": size, "seconds": t.elapsed().as_secs(), "left_out": v }))?)?;
+            }
+        }
+        Some("build-folder") => {
+            let dir = PathBuf::from(args.get(1).ok_or_else(|| anyhow!("missing the folder"))?);
+            let map = args.get(2).ok_or_else(|| anyhow!("missing the list (map.tsv, or - for every file of the folder)"))?;
+            let out = PathBuf::from(args.get(3).ok_or_else(|| anyhow!("missing the output file"))?);
+            let map_ = if map == "-" { okcore::packfolder::walk(&dir)? } else { okcore::packfolder::read_map(&std::fs::read_to_string(map)?)? };
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let meta = PackMeta {
+                id: flag(&args, "--id").unwrap_or_else(|| "private".into()),
+                name: flag(&args, "--name").unwrap_or_else(|| "הספרייה הפרטית".into()),
+                priority: flag(&args, "--priority").and_then(|p| p.parse().ok()).unwrap_or(50),
+                kind: flag(&args, "--kind").unwrap_or_else(|| "private".into()),
+                version: flag(&args, "--version").unwrap_or_else(|| now.to_string()),
+                update_url: String::new(),
+            };
+            // the converted texts are kept between builds: a long PDF is read once
+            let cache = flag(&args, "--cache").map(PathBuf::from).unwrap_or_else(|| {
+                let mut c = out.clone().into_os_string();
+                c.push(".cache");
+                PathBuf::from(c)
+            });
+            let t = std::time::Instant::now();
+            let n = map_.books.len();
+            let rep = okcore::packfolder::build(&dir, &map_, &out, meta, &cache, &flag(&args, "--source").unwrap_or_default(), &flag(&args, "--license").unwrap_or_default())?;
+            for (f, why) in &rep.left_out {
+                eprintln!("LEFT OUT: {f}: {why}");
+            }
+            for (f, why) in &rep.no_text {
+                eprintln!("NO TEXT (pages shown, not searchable): {f}: {why}");
+            }
+            let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+            println!("{} of {n} books ({} PDF kept whole), {} left out, {} without text, {:.1} MB, {:.1}s", rep.books, rep.files, rep.left_out.len(), rep.no_text.len(), size as f64 / 1e6, t.elapsed().as_secs_f64());
+            if let Some(r) = flag(&args, "--report") {
+                let j = |v: &Vec<(String, String)>| v.iter().map(|(f, w)| serde_json::json!({ "file": f, "why": w })).collect::<Vec<_>>();
+                std::fs::write(r, serde_json::to_string_pretty(&serde_json::json!({ "books": rep.books, "pdf_files": rep.files, "size": size, "left_out": j(&rep.left_out), "no_text": j(&rep.no_text) }))?)?;
             }
         }
         Some("set") => {
@@ -199,7 +240,7 @@ fn main() -> Result<()> {
             let id: i64 = args.get(2).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("missing the book id"))?;
             println!("{}", okpack::book_text(p, id)?);
         }
-        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | set <pack> <key> <value> | fixes <pack> <dir> | fix-make <pack> <work> <corrected.txt> [note] | text-work <pack> <work> | verify <pack> | info <pack> | index <pack> <out dir> | text <pack> <id>"),
+        _ => bail!("usage: packtool build-otzaria <books> <out.okpack> [options] | build-folder <folder> <map.tsv|-> <out.okpack> [options] | diff <old> <new> <out> | apply <old> <update> <out> | manifest <pack> <base url> <out.json> [--delta f] | set <pack> <key> <value> | fixes <pack> <dir> | fix-make <pack> <work> <corrected.txt> [note] | text-work <pack> <work> | verify <pack> | info <pack> | index <pack> <out dir> | text <pack> <id>"),
     }
     Ok(())
 }

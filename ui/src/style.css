@@ -55,6 +55,13 @@
 :root[data-theme="dark"] { --bg:#1b1c1f; --panel:#232428; --ink:#e4e4e6; --muted:#9a9ca3; --line:#36383d; --accent:#e39b7d; --accent2:#7fb6b0; --hit:#6e5a12; --hitcur:#b3561a; --sel:#3a3c42; --chrome:#0f1012; --chromeink:#d4d5d8; --hov: rgba(255,255,255,.08); color-scheme: dark; }
 :root[data-theme="brown"] { --bg:#15130f; --panel:#1f1c17; --ink:#ece3d2; --muted:#a3967f; --line:#3a3329; --accent:#e0906f; --accent2:#d9a54a; --hit:#7b6512; --hitcur:#b3561a; --sel:#2e2a22; --chrome:#100d0a; --chromeink:#e3d6bf; --hov: rgba(255,255,255,.08); color-scheme: dark; }
 :root[data-theme="navy"] { --bg:#0f1726; --panel:#162033; --ink:#dfe6f0; --muted:#8b9ab0; --line:#27344c; --accent:#f0b37e; --accent2:#7fc4c9; --hit:#6b5a14; --hitcur:#b3561a; --sel:#2a3a5a; --chrome:#070c16; --chromeink:#cfd8e6; --hov: rgba(255,255,255,.08); color-scheme: dark; }
+/* the brand (Dec 2026): the logo's blue-green and gold, as in the reader (reader/frame.css, end) */
+:root[data-theme="light"], :root[data-theme="sepia"] { --accent:#0b5a6e; --accent2:#0b6f8a; }
+:root[data-theme="clear"] { --accent:#005873; --accent2:#0b6f8a; --sel:#e0ecf0; --chrome:#d8e5ea; --chromeink:#0f3a48; }
+:root[data-theme="slate"] { --accent:#005873; --accent2:#0b6f8a; }
+:root[data-theme="dark"] { --accent:#62b6cb; --accent2:#62b6cb; }
+:root[data-theme="brown"] { --accent:#d2a565; --accent2:#6fb3c4; }
+:root[data-theme="navy"] { --accent:#d8ac6e; --accent2:#6fbfd0; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--ink); font: var(--fs)/1.5 var(--ui); display: grid; grid-template-rows: auto auto 1fr auto; overflow: hidden; }

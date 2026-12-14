@@ -35,6 +35,10 @@ pub fn stat(path: &str) -> Value {
 pub const MAX_READ: u64 = 200 * 1024 * 1024;
 
 pub fn read_range(path: &str, start: u64, end: Option<u64>) -> Result<Vec<u8>> {
+    // a book's own file inside a pack (a PDF): `okpack-file:<book id>:<pack path>`
+    if let Some(r) = crate::okpack::read_virtual(path, start, end) {
+        return r;
+    }
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
     let end = end.unwrap_or(len).min(len);

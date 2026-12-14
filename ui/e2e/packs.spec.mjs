@@ -227,3 +227,50 @@ test('מאגרים: the user orders and hides categories at every level, and mak
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
   expect(await page.evaluate(() => [S.libSets.find(x => x.id === 'old').searchOnly, LIBPOOLS.list().find(p => p.id === 'set:old').on])).toEqual([undefined, false]);
 });
+
+test('a library built from a folder keeps a PDF whole: shown page by page from inside the pack, its text searched', async ({ page }) => {
+  await openPacks(page, [lib.folderPack]);
+  const f = await page.evaluate(() => { const f = LIB.files.find(x => x.title === 'ספר מודפס'); return f && { path: f.path, name: f.name, ext: f.ext }; });
+  expect(f.ext).toBe('pdf');
+  expect(f.path).toMatch(/\.txt$/); // the book's place stays the same (notes, links)
+  await page.goto(READER + '#p=' + encodeURIComponent(f.path));
+  // the pages themselves, drawn from the file inside the pack
+  await page.waitForFunction(() => document.querySelectorAll('.pdfv canvas').length >= 1 && PDFV.doc && PDFV.doc.numPages === 2, null, { timeout: 30_000 });
+  // its text (from the text layer): the text view, and the library search
+  await page.locator('#pText').click();
+  await expect(page.locator('#view')).toContainText('Zebrafinch');
+  expect(await page.evaluate(async () => (await getBookText(LIB.files.find(x => x.title === 'ספר מודפס'))).includes('Kingfisher'))).toBe(true);
+  // read by ranges, never whole (read_bytes of okpack-file:)
+  const bytes = await page.evaluate(async () => { const fl = await LIB.files.find(x => x.title === 'ספר מודפס').getFile(); return new TextDecoder().decode(await fl.slice(0, 8).arrayBuffer()); });
+  expect(bytes).toBe('%PDF-1.4');
+});
+
+test('an update file received by hand updates the installed library; one for another version says so', async ({ page }) => {
+  await openPacks(page, [lib.folderPack]);
+  const read = () => page.evaluate(async () => { const f = LIB.files.find(x => x.title === 'הערות'); return f ? getBookText(f) : ''; });
+  expect(await read()).toContain('תותית');
+  // an update made for version 2 → 3 does not fit version 1
+  await page.evaluate(p => PKS.updateFromFile(p), lib.folderDelta23);
+  await expect(page.locator('#toast')).toContainText('מגרסה 2 לגרסה 3');
+  await expect(page.locator('#toast')).toContainText('גרסה 1');
+  // the right one
+  await page.evaluate(p => PKS.updateFromFile(p), lib.folderDelta12);
+  await expect(page.locator('#toast')).toContainText('עודכנה');
+  await page.waitForFunction(async () => { const f = LIB.files.find(x => x.title === 'הערות'); return f && (await getBookText(f)).includes('פטלית'); }, null, { timeout: 30_000 });
+  // the PDF, which did not change, is still there, whole
+  const size = await page.evaluate(async () => (await LIB.files.find(x => x.title === 'ספר מודפס').getFile()).size);
+  expect(size).toBe(readFileSync(join(lib.base, 'pack-src', 'folder', 'סרוקים', 'ספר מודפס.pdf')).length);
+  // again: nothing to do
+  await page.evaluate(p => PKS.updateFromFile(p), lib.folderDelta12);
+  await expect(page.locator('#toast')).toContainText('כבר מעודכנת');
+  // the user's update file is only read
+  expect(readFileSync(lib.folderDelta12).length).toBeGreaterThan(0);
+  // exporting the library now gives the updated version, whole
+  const dest = join(lib.base, 'exported-mine.okpack');
+  const r = await page.evaluate(async d => { const p = PACKS.list[0].path; const { job } = await DESK.call('pack_export', { path: p, dest: d });
+    for (;;) { await new Promise(r => setTimeout(r, 200)); const s = await DESK.call('pack_download_status', { job }); if (s.state !== 'running') return s.state; } }, dest);
+  expect(r).toBe('ok');
+  const v = await page.evaluate(d => DESK.call('pack_version', { path: d }), dest);
+  expect(v.version).toBe('2');
+  expect(v.books_hash).toBe((await page.evaluate(p => DESK.call('pack_version', { path: p }), lib.folderPack2)).books_hash);
+});

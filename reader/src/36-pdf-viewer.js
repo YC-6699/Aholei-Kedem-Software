@@ -734,13 +734,14 @@ async function renderPdfView(f, token){
   pdfObserve();
   pdfHistory(f); S.lastPlace = place(); save(); syncTab();
 }
-// the keys of a PDF program, while a PDF is shown (before the reader's own keys)
+// the find box of the PDF bar gets the cursor (the action find of 80-shortcuts.js: Ctrl+F, or the key the user chose); false when no PDF is shown
+function pdfFindFocus(){ const i = $('#pdfv') && $('#pFind'); if (!i) return false; pdfFindOpen(); return true; } // (the box shows over the bar only now)
+// the keys of a PDF program, while a PDF is shown (the keys the user may choose, 80-shortcuts.js, come before them)
 document.addEventListener('keydown', e => {
   if (ST.mode !== 'pdf' || !$('#pdfv') || document.body.classList.contains('set-open')) return;
   const typing = /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '');
   const k = e.key, ctrl = e.ctrlKey || e.metaKey;
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-  if (ctrl && !e.shiftKey && !e.altKey && (k === 'f' || k === 'F' || k === 'כ' || e.code === 'KeyF')) { stop(); pdfFindOpen(); return; }
   if (k === 'F11' || (ctrl && (e.code === 'KeyL'))) { stop(); pdfFullScreen(); return; }
   if (typing) return;
   if (ctrl && e.shiftKey && (e.code === 'Equal' || e.code === 'NumpadAdd')) { stop(); pdfRotate(90); return; }

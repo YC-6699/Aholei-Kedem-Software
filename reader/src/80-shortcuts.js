@@ -1,0 +1,230 @@
+/* =====================================================================
+   קיצורי המקשים: ONE table of the program's actions (KEYS), each with its keys, and one listener that runs them.
+   The user chooses the keys of every action in the settings ← קיצורי מקשים (S.keys = { action id: [keys] }, only
+   what differs from the defaults). A key is named by its place on the keyboard (event.code: "KeyL", "Ctrl+Shift+KeyF"),
+   so a shortcut works the same with a Hebrew and an English keyboard. As the program is used mostly without
+   typing, one key alone may be a shortcut; while the user types in a box only keys with Ctrl or Alt work.
+   A new action: KEYS.add({ id, g: group id, name, d?, keys: [defaults], run, when?, typing?, rep? }); every tool
+   of TOOLS gets an action "tool:<id>" by itself.
+   ===================================================================== */
+Object.assign(ICONS, { undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10H9"/>' });
+const KEYS = {
+  acts: [],
+  rec: null,      // the action whose keys are being chosen now
+  closed: [],     // tabs closed in this run, for "reopen the closed tab"
+  map: null,
+  groups: [['app', 'התוכנה'], ['tabs', 'לשוניות'], ['book', 'בספר הפתוח'], ['tools', 'כלים']],
+  add(a){ const i = this.acts.findIndex(x => x.id === a.id); if (i >= 0) this.acts[i] = a; else this.acts.push(a); this.map = null; return a; },
+  // every action, the tools' too
+  all(){
+    const tools = typeof TOOLS === 'undefined' ? [] : TOOLS.list.map(t => ({ id: 'tool:' + t.id, g: 'tools', name: t.name, keys: [], run: () => t.open(), when: () => TOOLS.on(t.id) }));
+    return this.acts.concat(tools);
+  },
+  def: a => a.keys || [],
+  of(a){ const u = S.keys && S.keys[a.id]; return Array.isArray(u) ? u : this.def(a); },
+  changed(a){ return !!(S.keys && Array.isArray(S.keys[a.id])); },
+  // key → action; an action whose keys the user chose comes first, so that a default of another never hides it
+  index(){
+    const all = this.all(), sig = all.length;
+    if (this.map && this.map.sig === sig) return this.map;
+    const m = new Map();
+    for (const pass of [true, false]) for (const a of all) if (this.changed(a) === pass) for (const c of this.of(a)) if (!m.has(c)) m.set(c, a);
+    m.sig = sig; return this.map = m;
+  },
+  put(a, keys){
+    S.keys = S.keys || {};
+    const d = this.def(a);
+    if (keys && !(keys.length === d.length && keys.every((c, i) => c === d[i]))) S.keys[a.id] = keys; else delete S.keys[a.id];
+    this.map = null; save();
+  },
+};
+const KEY_ALONE = new Set(['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'CapsLock', 'NumLock', 'ScrollLock', 'ContextMenu', 'Unidentified']);
+// keys that stay what they are everywhere: closing, confirming, moving between buttons, and Windows' own copy and paste
+const KEY_FIXED = new Set(['Escape', 'Enter', 'NumpadEnter', 'Tab', 'Shift+Tab', 'Space', 'Ctrl+KeyC', 'Ctrl+KeyV', 'Ctrl+KeyX', 'Ctrl+KeyA', 'Ctrl+KeyZ', 'Ctrl+KeyY', 'Alt+F4']);
+const KEY_NAMES = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Equal: '=', Minus: '−', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backquote: '`',
+  Space: 'רווח', NumpadAdd: '+', NumpadSubtract: '−', NumpadMultiply: '*', NumpadDivide: '/', NumpadDecimal: '.', IntlBackslash: '\\' };
+function keyCombo(e){
+  const c = e.code; if (!c || KEY_ALONE.has(c)) return '';
+  return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + c;
+}
+// how a key is written for the user: "Ctrl + Shift + F"
+function keyLabel(combo){
+  if (combo === 'Shift+Equal') return '+';
+  if (combo === 'Shift+Slash') return '?';
+  const p = combo.split('+'), c = p.pop();
+  const n = KEY_NAMES[c] || c.replace(/^Key(?=.$)/, '').replace(/^Digit(?=.$)/, '').replace(/^Numpad(?=\d$)/, '');
+  return p.concat([n]).join(' + ');
+}
+const keyLabels = a => [...new Set(KEYS.of(a).map(keyLabel))];
+/** The keys of an action as text, for a hint beside a button or a menu row ('' when it has none). */
+function keysHint(id){ const a = KEYS.all().find(x => x.id === id); return a ? keyLabels(a).join(' / ') : ''; }
+const keyTyping = () => { const el = document.activeElement; return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|color|file)$/.test(el.type)); };
+
+// the one listener, before every other (window, capture): a key of an action runs it and goes no further
+window.addEventListener('keydown', e => {
+  if (KEYS.rec) { keysRecord(e); return; }
+  if (e.isComposing) return;
+  const combo = keyCombo(e); if (!combo) return;
+  const a = KEYS.index().get(combo); if (!a) return;
+  if (document.querySelector('.okdlg-bg')) return;
+  if (keyTyping() && !(a.typing && (e.ctrlKey || e.metaKey || e.altKey))) return;
+  if (document.body.classList.contains('set-open') && a.id !== 'settings') return;
+  if (a.when && !a.when()) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (e.repeat && !a.rep) return;
+  a.run(e);
+}, true);
+
+/* ---------- the actions ---------- */
+{
+  const book = () => ST.bookId != null;
+  const sideShow = v => { if (document.body.classList.contains('set-open')) setClose(); S.side = 'lib'; S.sideView = v; save(); frameApply(); if (v === 'tree') $('#libfilter').focus(); else sideDraw(); };
+  const tabTo = d => { const n = (S.tabs || []).length; if (n < 2) return; const t = $(`#tabs .tab[data-t="${(S.tabIdx + d + n) % n}"]`); if (t) t.click(); };
+  const selIn = () => { const si = selInfo(), an = window.getSelection().anchorNode; return si && an && an.parentElement && an.parentElement.closest('#view') ? si : null; };
+  const A = (id, g, name, keys, run, o = {}) => KEYS.add(Object.assign({ id, g, name, keys, run }, o));
+  A('lib', 'app', 'הספרייה, עם הסינון לפי שם', ['KeyL'], () => sideShow('tree'));
+  A('search', 'app', 'חיפוש בכל הספרייה', ['Ctrl+Shift+KeyF'], () => go({ search: 1 }), { typing: true });
+  A('base', 'app', 'ספרי יסוד', ['KeyG'], () => $('#tbBase').click());
+  A('hist', 'app', 'היסטוריה', [], () => sideShow('hist'));
+  A('favs', 'app', 'מועדפים וסימניות', [], () => sideShow('fav'));
+  A('desks', 'app', 'שולחנות עבודה', [], () => deskMenu(), { when: () => !!$('#tbDesk') });
+  A('toolsMenu', 'app', 'תפריט הכלים', [], () => toolsMenu());
+  A('settings', 'app', 'הגדרות', ['Ctrl+Comma'], () => $('#tbSet').click(), { typing: true });
+  A('feedback', 'app', 'כתבו לנו', [], () => $('#tbFeed').click(), { when: () => !!$('#tbFeed') });
+  A('guide', 'app', 'המדריך לתוכנה', ['F1'], () => go({ guide: 1 }));
+  A('keys', 'app', 'רשימת קיצורי המקשים', ['Shift+Slash'], () => openSettings('keys'));
+
+  A('newtab', 'tabs', 'לשונית חדשה', ['Ctrl+KeyT'], () => openInNewTab({}), { typing: true });
+  A('closetab', 'tabs', 'סגירת הלשונית', ['Ctrl+KeyW'], () => { const x = $(`#tabs [data-close="${S.tabIdx}"]`); if (x) x.click(); }, { typing: true, when: () => (S.tabs || []).length > 1 });
+  A('reopen', 'tabs', 'פתיחה מחדש של הלשונית האחרונה שנסגרה', ['Ctrl+Shift+KeyT'], () => keysReopen(), { typing: true });
+  A('closeall', 'tabs', 'סגירת כל הלשוניות', [], () => keysCloseAll());
+  A('tabnext', 'tabs', 'הלשונית הבאה', ['Ctrl+Tab'], () => tabTo(1), { typing: true, rep: true });
+  A('tabprev', 'tabs', 'הלשונית הקודמת', ['Ctrl+Shift+Tab'], () => tabTo(-1), { typing: true, rep: true });
+  A('back', 'tabs', 'חזרה למקום הקודם', ['Alt+ArrowRight'], () => tabGo(-1), { typing: true, rep: true });
+  A('fwd', 'tabs', 'קדימה, אחרי חזרה', ['Alt+ArrowLeft'], () => tabGo(1), { typing: true, rep: true });
+
+  A('next', 'book', 'הפרק (הדף) הבא', ['ArrowLeft'], () => stepUnit(1), { when: book, rep: true });
+  A('prev', 'book', 'הפרק (הדף) הקודם', ['ArrowRight'], () => stepUnit(-1), { when: book, rep: true });
+  A('vnext', 'book', 'הפסוק הבא', ['ArrowDown'], () => stepVerse(1), { d: 'במקראות גדולות', when: () => book() && ST.mode === 'mgv', rep: true });
+  A('vprev', 'book', 'הפסוק הקודם', ['ArrowUp'], () => stepVerse(-1), { d: 'במקראות גדולות', when: () => book() && ST.mode === 'mgv', rep: true });
+  A('booknext', 'book', 'הספר הבא', ['Ctrl+ArrowLeft'], () => stepBook(1), { d: 'בראשית ← שמות, ברכות ← פאה', when: book });
+  A('bookprev', 'book', 'הספר הקודם', ['Ctrl+ArrowRight'], () => stepBook(-1), { when: book });
+  A('parent', 'book', 'חזרה לספר הראשי', ['KeyM'], () => $('#bParent').click(), { d: 'מתוך פירוש', when: () => !!$('#bParent') });
+  A('toc', 'book', 'תוכן העניינים', [], () => $('#bToc').click(), { when: () => book() && !!$('#bToc') });
+  A('find', 'book', 'חיפוש בספר הפתוח', ['Ctrl+KeyF'], () => { if (!(ST.mode === 'pdf' && pdfFindFocus())) openSearch('book'); }, { typing: true, when: book });
+  A('bookmark', 'book', 'הוספת סימניה', ['KeyB'], () => addBookmark(), { when: book });
+  A('copysrc', 'book', 'העתקה עם מקור', ['Ctrl+Alt+KeyC'], () => { $('#ctx').style.display = 'none'; ctxCopySrc(selIn()); }, { d: 'של הטקסט המסומן', when: () => !!selIn() });
+  A('zoomin', 'book', 'הגדלת הכתב', ['Equal', 'Shift+Equal', 'NumpadAdd'], () => $('#bZoomIn').click(), { rep: true });
+  A('zoomout', 'book', 'הקטנת הכתב', ['Minus', 'NumpadSubtract'], () => $('#bZoomOut').click(), { rep: true });
+  A('print', 'book', 'הדפסה', ['Ctrl+KeyP'], () => { const p = $('#bPrint'); if (p) p.click(); else window.print(); }, { when: book });
+  A('present', 'book', 'מצב מצגת (מסך מלא)', ['F7'], () => togglePresent());
+}
+
+/* ---------- closed tabs: kept while the program runs, so the last one can be opened again ---------- */
+{
+  const dt0 = drawTabs;
+  drawTabs = function(){
+    dt0();
+    $$('#tabs [data-close]').forEach(x => {
+      const f = x.onclick; if (!f || f.keysWrap) return;
+      x.onclick = function(ev){ keysKeepTab(S.tabs && S.tabs[+x.dataset.close]); return f.call(this, ev); };
+      x.onclick.keysWrap = true;
+    });
+  };
+}
+function keysKeepTab(t){
+  if (!t || !t.params || !Object.keys(t.params).length) return;
+  KEYS.closed.push(JSON.parse(JSON.stringify(t))); if (KEYS.closed.length > 25) KEYS.closed.shift();
+}
+function keysReopen(){
+  const t = KEYS.closed.pop(); if (!t) { toast('אין לשונית סגורה לפתוח'); return; }
+  S.tabs = S.tabs || []; S.tabs.push(t); S.tabIdx = S.tabs.length - 1; save(); ST.hl = null; go(t.params);
+}
+function keysCloseAll(){
+  for (const t of S.tabs || []) keysKeepTab(t);
+  S.tabs = [{ params: {} }]; S.tabIdx = 0; save(); ST.hl = null; go({});
+}
+
+/* ---------- choosing keys, in the settings ---------- */
+function keysRecord(e){
+  e.preventDefault(); e.stopImmediatePropagation();
+  const a = KEYS.all().find(x => x.id === KEYS.rec); if (!a) { KEYS.rec = null; return; }
+  const mods = e.ctrlKey || e.metaKey || e.altKey || e.shiftKey;
+  if (e.code === 'Escape') { KEYS.rec = null; setRedraw(); return; }
+  if ((e.code === 'Backspace' || e.code === 'Delete') && !mods) { KEYS.rec = null; KEYS.put(a, []); setRedraw(); return; }
+  const combo = keyCombo(e); if (!combo) return;   // Ctrl, Alt or Shift alone: the key itself is still to come
+  if (KEY_FIXED.has(combo)) { toast(`${keyLabel(combo)} שמור לשימוש קבוע, ואי אפשר לבחור בו`); return; }
+  KEYS.rec = null; keysAssign(a, combo);
+}
+async function keysAssign(a, combo){
+  const other = KEYS.all().find(x => x !== a && x.id !== a.id && KEYS.of(x).includes(combo));
+  if (other) {
+    setRedraw();
+    if (!await okConfirm(`${keyLabel(combo)} כבר משמש ל"${other.name}". להעביר אותו ל"${a.name}"?`, { ok: 'העברה' })) return;
+    KEYS.put(other, KEYS.of(other).filter(c => c !== combo));
+  }
+  KEYS.put(a, [combo]); setRedraw();
+}
+// back to the defaults: a default key that another action took meanwhile stays with it
+function keysReset(a){
+  const taken = c => KEYS.all().some(x => x.id !== a.id && KEYS.changed(x) && KEYS.of(x).includes(c));
+  KEYS.put(a, KEYS.def(a).filter(c => !taken(c)));
+}
+// a click elsewhere stops the choosing
+document.addEventListener('mousedown', e => { if (KEYS.rec && !e.target.closest('.keybtn.rec')) { KEYS.rec = null; if ($('#okSet')) setRedraw(); } }, true);
+
+function keysCtlHtml(a){
+  const rec = KEYS.rec === a.id, ls = keyLabels(a);
+  const inner = rec ? '<span class="keywait">הקישו את המקש או הצירוף…</span>' : ls.length ? ls.map(l => `<kbd dir="ltr">${esc(l)}</kbd>`).join('') : '<span class="keynone">בלי קיצור</span>';
+  return `<div class="keyctl"><button class="keybtn${rec ? ' rec' : ''}" data-key="${esc(a.id)}" title="לחיצה, ואז המקש הרצוי" aria-label="הקיצור של ${esc(a.name)}">${inner}</button>`
+    + `<button class="keyrst" data-keyrst="${esc(a.id)}" title="חזרה לקיצור הרגיל" aria-label="חזרה לקיצור הרגיל של ${esc(a.name)}" ${KEYS.changed(a) ? '' : 'disabled'}>${ICON('undo')}</button></div>`;
+}
+function keysWire(el, a){
+  $('.keybtn', el).onclick = () => { KEYS.rec = KEYS.rec === a.id ? null : a.id; setRedraw(); };
+  $('.keyrst', el).onclick = () => { KEYS.rec = null; keysReset(a); setRedraw(); };
+}
+/** The groups of the settings section קיצורי מקשים (39-settings.js). */
+function keysGroups(){
+  const all = KEYS.all();
+  const row = a => Object.assign(htm(a.name, a.d || '', () => keysCtlHtml(a), el => keysWire(el, a)), { kw: 'קיצור מקש מקלדת ' + keyLabels(a).join(' ') });
+  const out = [{ name: '', note: 'לוחצים על הקיצור של פעולה, ומקישים את המקש או את צירוף המקשים הרצוי. גם מקש אחד לבדו יכול להיות קיצור, בלי Ctrl ובלי Alt; בזמן הקלדה בתיבת טקסט פועלים רק קיצורים עם Ctrl או Alt. הקיצורים פועלים באותה צורה כשהמקלדת בעברית ובאנגלית. בזמן הבחירה: Esc מבטל, ו-Delete משאיר את הפעולה בלי קיצור.', rows: [
+    act('איפוס כל הקיצורים', 'כל הפעולות חוזרות לקיצורים הרגילים שלהן', 'איפוס', async () => {
+      if (!Object.keys(S.keys || {}).length) { toast('הקיצורים כבר כמו בהתחלה'); return; }
+      if (!await okConfirm('להחזיר את כל קיצורי המקשים לקיצורים הרגילים?', { ok: 'איפוס' })) return;
+      S.keys = {}; KEYS.map = null; save(); setRedraw();
+    }),
+  ] }];
+  for (const [g, name] of KEYS.groups) { const rows = all.filter(a => a.g === g).map(row); if (rows.length) out.push({ name, rows }); }
+  out.push({ name: 'קבועים', note: 'אלה אינם ניתנים לשינוי.', rows: [Object.assign(htm('', '', () => `<table class="keyfix">
+    <tr><td><kbd dir="ltr">Esc</kbd></td><td>סגירת חלון, חלונית או ההגדרות</td></tr>
+    <tr><td><kbd dir="ltr">Ctrl + C</kbd></td><td>העתקת הטקסט המסומן (כפי שנקבע בהגדרות ← העתקה)</td></tr>
+    <tr><td><kbd dir="ltr">Ctrl</kbd> + לחיצה</td><td>על ספר ברשימה או על הפניה: פתיחה בלשונית חדשה</td></tr>
+    <tr><td>לחצן האמצע של העכבר</td><td>על לשונית: סגירה</td></tr>
+    <tr><td>לחצני "אחורה" ו"קדימה" של העכבר</td><td>חזרה למקום הקודם, וקדימה</td></tr>
+    <tr><td>סימון מילים, או לחיצה ימנית</td><td>תפריט ההקשר: העתקה עם מקור, סימניה, הזרחה, חיפוש, מילון</td></tr>
+    <tr><td>לחיצה כפולה על מילה</td><td>מילון (אם הופעל בהגדרות ← תפריט ההקשר)</td></tr>
+    <tr><td>בספר PDF: <kbd dir="ltr">Ctrl + 0</kbd> <kbd dir="ltr">Ctrl + 1</kbd> <kbd dir="ltr">Ctrl + 2</kbd></td><td>עמוד שלם, הגודל האמיתי, רוחב העמוד</td></tr>
+    <tr><td>בספר PDF: <kbd dir="ltr">Ctrl + =</kbd> <kbd dir="ltr">Ctrl + −</kbd></td><td>הגדלה והקטנה (עם Shift: סיבוב הדף)</td></tr>
+    <tr><td>בספר PDF: <kbd dir="ltr">Home</kbd> <kbd dir="ltr">End</kbd> <kbd dir="ltr">F11</kbd></td><td>העמוד הראשון, העמוד האחרון, מסך מלא</td></tr>
+  </table>`), { wideRow: true })] });
+  return out;
+}
+{
+  const st = document.createElement('style');
+  st.textContent = `
+.keyctl{display:flex;align-items:center;gap:6px}
+.keybtn{display:flex;align-items:center;gap:5px;min-width:150px;min-height:34px;justify-content:center;padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--box);color:var(--ink);cursor:pointer;font-family:inherit;font-size:13px}
+.keybtn:hover{border-color:var(--muted)}
+.keybtn.rec{border-color:var(--brand);box-shadow:0 0 0 2px var(--brandSoft);color:var(--brand)}
+.keybtn kbd,.keyfix kbd{font-family:inherit;font-size:12.5px;padding:2px 8px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--bg);color:var(--ink);white-space:nowrap}
+.keynone{color:var(--muted)}
+.keyrst{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer}
+.keyrst:hover{background:var(--brandSoft);color:var(--brand)}
+.keyrst[disabled]{visibility:hidden}
+.keyrst svg{width:16px;height:16px}
+.keyfix{width:100%;border-collapse:collapse;font-size:13.5px}
+.keyfix td{padding:7px 6px;border-bottom:1px solid var(--line);line-height:1.9}
+.keyfix tr:last-child td{border-bottom:0}
+.keyfix td:first-child{white-space:nowrap;width:1%;padding-inline-end:24px}`;
+  document.head.appendChild(st);
+}

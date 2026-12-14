@@ -270,14 +270,7 @@ function libKids(key){
   const n = node(key); return n ? dirKids(n) : { dirs: [], files: [] };
 }
 
-/* ---------- keys: no quick-open box and no go-to box any more ---------- */
-window.addEventListener('keydown', e => {
-  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyK' || e.key === 'k' || e.key === 'K' || e.key === 'ל')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === '/') { e.preventDefault(); e.stopImmediatePropagation(); return; }
-  if (e.key === 'l' || e.key === 'L' || e.key === 'ך') { e.preventDefault(); e.stopImmediatePropagation(); S.side = 'lib'; S.sideView = 'tree'; save(); frameApply(); $('#libfilter').focus(); }
-}, true);
+/* the keys (L = the library with its filter, and the rest) are in 80-shortcuts.js; there is no quick-open box and no go-to box any more */
 // the settings button shows whether the settings are open
 new MutationObserver(() => $('#tbSet').classList.toggle('on', document.body.classList.contains('set-open'))).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 // the side rail is gone: its buttons are in the top row (and עיון, מהדורה, לימוד, סימניות, בית were removed)

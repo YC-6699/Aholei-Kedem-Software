@@ -377,3 +377,156 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   expect(await page.evaluate(() => window.__opened)).toBe(1);
   await page.evaluate(() => { S.toolsOff = []; save(); });
 });
+
+test('קיצורי מקשים: every action has keys the user may choose, one key alone too; a taken key moves only when the user agrees', async ({ page }) => {
+  await ready(page);
+  await page.evaluate(() => { S.keys = {}; KEYS.map = null; S.tabs = [{ params: {} }]; S.tabIdx = 0; S.side = null; save(); frameApply(); go({ p: LIB.files.find(f => f.title === 'בראשית').path, u: 0 }); });
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  const unit = () => page.evaluate(() => ST.unit);
+  // the keys the program always had still work: the next chapter, a new tab, the library with its filter
+  await page.keyboard.press('ArrowLeft'); await expect.poll(unit).toBe(1);
+  await page.keyboard.press('ArrowRight'); await expect.poll(unit).toBe(0);
+  await page.keyboard.press('KeyL');
+  await expect(page.locator('#libfilter')).toBeFocused();
+  // while typing, a key alone is a letter and not a shortcut
+  await page.keyboard.press('ArrowLeft'); await page.keyboard.press('KeyB');
+  expect(await unit()).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+KeyT');
+  expect(await page.evaluate(() => [S.tabs.length, S.tabIdx])).toEqual([2, 1]);
+  // closing a tab and opening it again; the tab before and after
+  await page.keyboard.press('Control+Shift+Tab');
+  expect(await page.evaluate(() => S.tabIdx)).toBe(0);
+  await page.keyboard.press('Control+KeyW');
+  expect(await page.evaluate(() => [S.tabs.length, !!S.tabs[0].params.p])).toEqual([1, false]);
+  await page.keyboard.press('Control+Shift+KeyT');
+  await expect.poll(() => page.evaluate(() => [S.tabs.length, S.tabIdx, !!S.tabs[1].params.p, ST.bookId != null])).toEqual([2, 1, true, true]);
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  // the settings: Ctrl+, opens them; in them the other keys rest
+  await page.keyboard.press('Control+Comma');
+  await expect(page.locator('#okSet')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  expect(await unit()).toBe(0);
+  await page.evaluate(() => openSettings('keys'));
+  const row = t => page.locator('#okSet .setrow', { has: page.locator('.sett b', { hasText: new RegExp('^' + t + '$') }) });
+  await expect(row('הספרייה, עם הסינון לפי שם').locator('kbd')).toHaveText(['L']);
+  await expect(row('חיפוש בכל הספרייה').locator('kbd')).toHaveText(['Ctrl + Shift + F']);
+  await expect(row('הגדלת הכתב').locator('kbd')).toHaveText(['=', '+']);
+  await expect(row('תוכן העניינים').locator('.keynone')).toBeVisible();
+  // every tool has an action of its own
+  await expect(row('ספרים כפולים').locator('.keybtn')).toBeVisible();
+  // one key alone for the table of contents
+  await row('תוכן העניינים').locator('.keybtn').click();
+  await expect(row('תוכן העניינים').locator('.keybtn')).toHaveClass(/rec/);
+  await page.keyboard.press('Control+KeyC');                // a fixed key is refused, and the choosing goes on
+  await expect(row('תוכן העניינים').locator('.keybtn')).toHaveClass(/rec/);
+  await page.keyboard.press('KeyT');
+  await expect(row('תוכן העניינים').locator('kbd')).toHaveText(['T']);
+  expect(await page.evaluate(() => S.keys)).toEqual({ toc: ['KeyT'] });
+  // Esc while choosing only stops the choosing: the settings stay open
+  await row('הוספת סימניה').locator('.keybtn').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#okSet')).toBeVisible();
+  await expect(row('הוספת סימניה').locator('kbd')).toHaveText(['B']);
+  // a key of another action: asked first; "no" changes nothing, "yes" moves it
+  await row('הוספת סימניה').locator('.keybtn').click();
+  await page.keyboard.press('KeyL');
+  await expect(page.locator('.okdlg')).toContainText('הספרייה, עם הסינון לפי שם');
+  await page.locator('.okdlg-no').click();
+  expect(await page.evaluate(() => S.keys)).toEqual({ toc: ['KeyT'] });
+  await row('הוספת סימניה').locator('.keybtn').click();
+  await page.keyboard.press('KeyL');
+  await page.locator('.okdlg-ok').click();
+  await expect(row('הוספת סימניה').locator('kbd')).toHaveText(['L']);
+  await expect(row('הספרייה, עם הסינון לפי שם').locator('.keynone')).toBeVisible();
+  expect(await page.evaluate(() => S.keys)).toEqual({ toc: ['KeyT'], lib: [], bookmark: ['KeyL'] });
+  // Delete leaves an action with no key; its arrow brings the usual key back
+  await row('הפרק \\(הדף\\) הבא').locator('.keybtn').click();
+  await page.keyboard.press('Delete');
+  await expect(row('הפרק \\(הדף\\) הבא').locator('.keynone')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  // now the keys do what was chosen: T opens the table of contents, L adds a bookmark, the left arrow rests
+  const marks = await page.evaluate(() => (S.bookmarks || []).length);
+  await page.keyboard.press('KeyL');
+  expect(await page.evaluate(() => (S.bookmarks || []).length)).toBe(marks + 1);
+  await page.keyboard.press('ArrowLeft');
+  expect(await unit()).toBe(0);
+  await page.keyboard.press('KeyT');
+  await expect(page.locator('#panel')).toHaveClass(/open/);
+  await page.keyboard.press('Escape');
+  // the usual key of one action comes back, except a key another action took; then all of them
+  await page.evaluate(() => openSettings('keys'));
+  await row('הפרק \\(הדף\\) הבא').locator('.keyrst').click();
+  await expect(row('הפרק \\(הדף\\) הבא').locator('kbd')).toHaveText(['←']);
+  await row('הספרייה, עם הסינון לפי שם').locator('.keyrst').click();
+  await expect(row('הספרייה, עם הסינון לפי שם').locator('.keynone')).toBeVisible();
+  await page.locator('#okSet .setrow', { hasText: 'איפוס כל הקיצורים' }).locator('.setbtn').click();
+  await page.locator('.okdlg-ok').click();
+  expect(await page.evaluate(() => S.keys)).toEqual({});
+  await expect(row('הספרייה, עם הסינון לפי שם').locator('kbd')).toHaveText(['L']);
+  // the settings' search finds an action by its name
+  await page.locator('#okSet .setq input').fill('סימניה');
+  await expect(page.locator('#okSet .setbody')).toContainText('הוספת סימניה');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await page.evaluate(() => { S.bookmarks = (S.bookmarks || []).slice(1); S.tabs = [{ params: {} }]; S.tabIdx = 0; S.side = 'lib'; save(); frameApply(); go({}); });
+});
+
+test('תצוגת הספרים: a size for each book apart, punctuation hidden, how a PDF opens', async ({ page }) => {
+  await ready(page);
+  const fs = () => page.evaluate(() => [S.fs, getComputedStyle(document.documentElement).getPropertyValue('--fs').trim()]);
+  const open = t => page.evaluate(t => go({ p: LIB.files.find(f => f.title === t).path, u: 0 }), t);
+  await page.evaluate(() => { S.keys = {}; KEYS.map = null; S.bookZoom = false; S.bookFs = {}; S.punct = true; S.fs = 22; S.cfs = 17; S.side = null; save(); frameApply(); applySettings(); });
+  await open('בראשית');
+  await page.waitForFunction(() => document.querySelectorAll('#content [data-i]').length > 1);
+  // without the setting, + changes the general size
+  await page.keyboard.press('Equal');
+  expect(await fs()).toEqual([24, '24px']);
+  await page.keyboard.press('Minus');
+  // with it, + inside a book is kept for that book only
+  await page.evaluate(() => openSettings('text'));
+  await page.locator('#okSet .setsw[aria-label="גודל כתב נפרד לכל ספר"]').click();
+  await expect(page.locator('#okSet .setbody')).toContainText('עדיין לא נשמר גודל לאף ספר');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Equal'); await page.keyboard.press('Equal');
+  expect(await fs()).toEqual([22, '26px']);
+  const other = await page.evaluate(() => LIB.files.find(f => f.title !== 'בראשית' && /\.txt$/.test(f.path)).title);
+  await open(other);
+  await expect.poll(async () => (await fs())[1]).toBe('22px');
+  await open('בראשית');
+  await expect.poll(async () => (await fs())[1]).toBe('26px');
+  expect(await page.evaluate(() => Object.values(S.bookFs))).toEqual([4]);
+  // the sizes kept are forgotten from the settings
+  await page.evaluate(() => openSettings('text'));
+  await expect(page.locator('#okSet .setbody')).toContainText('נשמר גודל משלו ל־1 ספרים');
+  await page.locator('#okSet .setrow', { hasText: 'איפוס הגדלים שנשמרו לספרים' }).locator('.setbtn').click();
+  await page.locator('.okdlg-ok').click();
+  expect(await fs()).toEqual([22, '22px']);
+  await page.locator('#okSet .setsw[aria-label="גודל כתב נפרד לכל ספר"]').click();
+  await page.keyboard.press('Escape');
+  // punctuation leaves the text shown, not the book: a reference keeps its comma, and so does a heading
+  const shown = h => page.evaluate(h => render(h, { links: false }), h);
+  const line = '(א) אמר רבי, מאי טעמא דכתיב: (שם) ויאמר למה? כך!';
+  expect(await shown(line)).toBe(line);
+  await page.evaluate(() => { S.punct = false; });
+  expect(await shown(line)).toBe('(א) אמר רבי מאי טעמא דכתיב (שם) ויאמר למה כך');
+  expect(await shown('<a>בראשית א, ג</a> וגו\'.')).toBe('<a>בראשית א, ג</a> וגו\'');
+  expect(await shown('<h2>פרק א. ראשון</h2>')).toBe('<h2>פרק א. ראשון</h2>');
+  await page.evaluate(() => { S.punct = true; });
+  // a switch of the settings, and the open book is drawn again
+  await page.evaluate(() => openSettings('text'));
+  await page.locator('#okSet .setsw[aria-label="סימני פיסוק"]').click();
+  expect(await page.evaluate(() => S.punct)).toBe(false);
+  await expect.poll(() => page.evaluate(() => /[,.:]/.test(document.querySelector('#content [data-i]').textContent))).toBe(false);
+  await page.locator('#okSet .setsw[aria-label="סימני פיסוק"]').click();
+  expect(await page.evaluate(() => S.punct)).toBe(true);
+  // how a PDF opens (kept until now only as the last choice inside a book)
+  const seg = page.locator('#okSet .setrow', { hasText: 'פתיחת ספרי PDF' }).locator('.setseg button');
+  await expect(seg.first()).toHaveClass(/on/);
+  await seg.nth(1).click();
+  expect(await page.evaluate(() => S.pdfMode)).toBe('plain');
+  await seg.first().click();
+  expect(await page.evaluate(() => S.pdfMode)).toBe('pdf');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); go({}); });
+});

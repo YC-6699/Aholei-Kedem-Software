@@ -167,7 +167,7 @@ test('מאגרים: the user orders and hides categories at every level, and mak
   expect(await treeKids()).toEqual(want.slice(1));
   await expect(ed.locator(`.lurow[data-par="${mikra}"].off`)).toHaveCount(1);
   // a new מאגר of his own: named in the program's own dialog, books and categories found by typing
-  await page.locator('.setrow', { hasText: 'מאגר חדש' }).locator('button').click();
+  await page.locator('.setrow', { hasText: 'מאגר אישי חדש' }).locator('button').click();
   await page.locator('.okdlg-in').fill('לימוד הבוקר');
   await page.locator('.okdlg-ok').click();
   await expect(page.locator('.setbody h2')).toContainText('לימוד הבוקר');
@@ -181,14 +181,28 @@ test('מאגרים: the user orders and hides categories at every level, and mak
   // a normal one is a section of the library list and of the tree
   expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).toContain('לימוד הבוקר');
   await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(1);
-  // search only: not in the library at all, still offered for the search
-  await page.locator('.setrow', { hasText: 'לחיפוש בלבד' }).locator('.setsw').click();
-  expect(await sets()).toEqual([['לימוד הבוקר', true, ['בראשית', 'שמות', 'תהלים']]]);
+  // not shown: not in the library at all, still offered for the search
+  await page.locator('.setrow', { hasText: 'מוצג בספרייה' }).locator('.setsw').click();
+  expect(await sets()).toEqual([['לימוד הבוקר', false, ['בראשית', 'שמות', 'תהלים']]]);
   expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).not.toContain('לימוד הבוקר');
   await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(0);
+  expect(await page.evaluate(() => LIBPOOLS.list().map(p => [p.name, p.on]))).toEqual([['חבילה מקוננת', true], ['לימוד הבוקר', false]]);
+  // a pack turned off (the same choice as the library panel's button): its books leave the list, the tree and the filter
+  await page.evaluate(() => window.addEventListener('libpools', () => { window.__lp = (window.__lp || 0) + 1; }));
+  await page.evaluate(() => LIBPOOLS.set(LIBPOOLS.list()[0].id, false));
+  expect(await page.evaluate(() => [libKids(null).dirs.length, document.querySelectorAll('#tree .tn').length, window.__lp])).toEqual([0, 0, 1]);
+  await page.evaluate(() => { $('#libfilter').value = 'בראשית'; drawTree(); });
+  await expect(page.locator('#tree .tn')).toHaveCount(0);
+  await page.evaluate(() => { $('#libfilter').value = ''; LIBPOOLS.set(LIBPOOLS.list()[0].id, true); });
+  expect(await page.evaluate(() => libKids(null).dirs.length)).toBeGreaterThan(0);
   // the default brings back the library's own order (his מאגרים stay)
   await page.evaluate(() => openSettings(['lib', 'cats']));
   await page.locator('.setreset').click();
   await expect.poll(() => kidsOf(mikra)).toEqual(lib0);
   expect((await sets()).length).toBe(1);
+  // a מאגר saved by the version that had "לחיפוש בלבד" becomes one that is not shown
+  await page.evaluate(() => { S.libSets.push({ id: 'old', name: 'ישן', searchOnly: true, items: [] }); save(); });
+  await page.reload();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+  expect(await page.evaluate(() => [S.libSets.find(x => x.id === 'old').searchOnly, LIBPOOLS.list().find(p => p.id === 'set:old').on])).toEqual([undefined, false]);
 });

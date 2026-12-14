@@ -926,7 +926,7 @@ function drawTree(){
   if (!q && (S.treeMode || 'cat') === 'cat' && LIB.tree) { drawCatTree(); markTree(ST.bookId != null ? LIB.files[ST.bookId] : null); return; }
   if (q) {
     const qt = q.split(' ');
-    const hits = LIB.files.filter(f => { const h = norm(f.title + ' ' + f.name + ' ' + f.dirs.slice(-2).join(' ')); return qt.every(t => h.includes(t)); }).slice(0, 300);
+    const hits = LIB.files.filter(f => { if (typeof libShown === 'function' && !libShown(f)) return false; const h = norm(f.title + ' ' + f.name + ' ' + f.dirs.slice(-2).join(' ')); return qt.every(t => h.includes(t)); }).slice(0, 300);
     tree.innerHTML = hits.map(f => fileNode(f, true)).join('') || '<div class="empty" style="padding:10px">לא נמצא</div>';
   } else {
     const rec = (n) => {

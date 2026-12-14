@@ -43,9 +43,9 @@ function setInBox(box, draw){
      library's own order);
    - S.libUser = { hide: [keys], order: { parentKey: [childKeys] } }: categories inside them (a key is a
      category's path in the list, as libKids gives it);
-   - S.libSets = [{ id, name, searchOnly, items: [keys or book paths] }]: מאגרים the user made. A normal one
-     is one more section at the top of the list; a search-only one never shows in the list, only where the
-     books to search are chosen (LIBSETS.list()). Its books stay in their own places too.
+   - S.libSets = [{ id, name, items: [keys or book paths] }]: personal מאגרים, gathered from all the pools, each
+     one more section at the top of the list (its books stay in their own places too); LIBSETS.list() for the search;
+   - S.libShow = { off: [pool ids] }: the pools not shown in the list (LIBPOOLS, libShown, below).
    A category the library renames or moves loses the user's exception for it, and shows as the library sets it. */
 if (!S.topSec || typeof S.topSec !== 'object') {
   // the older manager hid sections of the user's folders in S.cats: those stay hidden, now here
@@ -90,7 +90,36 @@ const luSetFiles = s => { const seen = new Set(), out = []; for (const it of s.i
 const luItemLabel = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? c : (sb || 'שונות'); } const f = luFileByPath(it); return f ? f.title : it.split('/').pop(); };
 const luItemWhere = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? '' : c; } const segs = it.split('/'); if (typeof PACKS !== 'undefined' && segs[0] === PACKS.root) segs.shift(); segs.pop(); return segs.join(' › '); };
 /** The user's own מאגרים, for the place where the books to search are chosen. */
-const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, searchOnly: !!s.searchOnly, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
+const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, searchOnly: false, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
+/* the pools shown in the library (the user's choice, also from the button in the library panel): each installed pack,
+   the books of the user's own computer ('own'), and each personal מאגר ('set:<id>'). S.libShow.off = [ids not shown].
+   A book of a pool not shown is not in the list, the tree, the filter or the expanded library (it is still searched). */
+if (!S.libShow || typeof S.libShow !== 'object') S.libShow = { off: [] };
+// "לחיפוש בלבד" was replaced by this choice: such a מאגר is simply not shown
+for (const x of S.libSets) if (x.searchOnly) { delete x.searchOnly; const k = 'set:' + x.id; if (!S.libShow.off.includes(k)) S.libShow.off.push(k); }
+const poolOfPack = () => { const m = new Map(); const ps = (typeof PACKS !== 'undefined' && PACKS.cat && PACKS.cat.packs) || []; ps.forEach((pk, i) => m.set(i, { id: 'pack:' + (pk.meta && pk.meta.id || DESK.baseName(pk.path)), name: (pk.meta && pk.meta.name) || DESK.baseName(pk.path), path: pk.path })); return m; };
+/** Whether a book is shown: its pool (or, for a book that several packs hold, any of them) is not turned off. */
+function libShown(f){
+  const off = S.libShow && S.libShow.off; if (!off || !off.length) return true;
+  if (!f.pack) return !off.includes('own');
+  if (LU.poolsOf !== PACKS.cat) { LU.poolsOf = PACKS.cat; LU.pools = poolOfPack(); LU.poolByPath = new Map([...LU.pools.values()].map(p => [p.path, p.id])); }
+  if (!off.includes(LU.poolByPath.get(f.pack.path))) return true;
+  return (f.pack.alts || []).some(a => { const p = LU.pools.get(a.pack); return p && !off.includes(p.id); });
+}
+const LIBPOOLS = {
+  list(){
+    const out = [], off = new Set((S.libShow && S.libShow.off) || []);
+    for (const p of poolOfPack().values()) if (!out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, on: !off.has(p.id) });
+    if (typeof LIB !== 'undefined' && LIB.files.some(f => f.supported && !f.pack)) out.push({ id: 'own', name: 'הספרים שבמחשב שלך', on: !off.has('own') });
+    for (const x of S.libSets || []) out.push({ id: 'set:' + x.id, name: x.name, on: !off.has('set:' + x.id), personal: true });
+    return out;
+  },
+  set(id, on){
+    const off = new Set(S.libShow.off || []); on ? off.delete(id) : off.add(id); S.libShow = { off: [...off] };
+    luCommit(document.body.classList.contains('set-open'));
+    window.dispatchEvent(new Event('libpools'));
+  },
+};
 function luCommit(redraw = true){
   LU.ver++; save();
   if (typeof LIB !== 'undefined' && LIB.ready) { try { drawTree(); } catch(e) {} try { if (typeof sideDraw === 'function') sideDraw(); } catch(e) {} }
@@ -102,13 +131,13 @@ let libKidsU = null;   // the list's steps with the user's order, hidden categor
   const setKids = id => {
     const s = (S.libSets || []).find(x => x.id === id); if (!s) return { dirs: [], files: [] };
     const dirs = [], files = [];
-    for (const it of s.items || []) { const f = luFileByPath(it); if (f) { if (f.supported) files.push(f); } else if (luItemFiles(it).length) dirs.push({ label: luItemLabel(it), key: it }); }
+    for (const it of s.items || []) { const f = luFileByPath(it); if (f) { if (f.supported && libShown(f)) files.push(f); } else if (luItemFiles(it).some(libShown)) dirs.push({ label: luItemLabel(it), key: it }); }
     return { dirs, files };
   };
   libKidsU = key => {
     if (key && key.startsWith('set:')) return setKids(key.slice(4));
     const r = lk(key);
-    if (!key) return { dirs: r.dirs.concat((S.libSets || []).filter(s => !s.searchOnly && luSetFiles(s).length).map(s => ({ label: s.name, key: 'set:' + s.id, set: true }))), files: r.files };
+    if (!key) return { dirs: r.dirs.concat((S.libSets || []).filter(s => !(S.libShow.off || []).includes('set:' + s.id) && luSetFiles(s).some(libShown)).map(s => ({ label: s.name, key: 'set:' + s.id, set: true }))), files: r.files };
     return { dirs: libUserOrder(key, r.dirs), files: r.files };
   };
   libKids = function(key){
@@ -127,7 +156,7 @@ let libKidsU = null;   // the list's steps with the user's order, hidden categor
     const r = dct.apply(this, arguments);
     const tree = $('#tree'); if (!tree) return r;
     for (const s of S.libSets || []) {
-      if (s.searchOnly) continue;
+      if ((S.libShow.off || []).includes('set:' + s.id)) continue;
       const key = 'set:' + s.id, n = lxCount(key); if (!n) continue;
       const o = openDirs.has(key);
       tree.insertAdjacentHTML('beforeend', `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(key)}">${esc(s.name)} <span class="badge">${n}</span></div>${o ? `<div class="kids">${kidsHtml(key)}</div>` : ''}`);
@@ -185,7 +214,7 @@ function catEditorHtml(){
     const exp = kids.length ? `<button class="luexp ${open ? 'open' : ''}" data-lx="${esc(d.key)}" aria-expanded="${!!open}" title="${open ? 'סגירה' : 'הקטגוריות שבתוכו'}">${ICON('chev')}</button>` : '<span class="luexp"></span>';
     return `<div class="ctxe lurow ${off ? 'off' : ''}" style="--lvl:${lvl}" data-k="${esc(d.key)}" data-par="${esc(par)}" data-ix="${i}" data-lab="${esc(d.label)}">${exp}`
       + `<button class="setsw ${off ? '' : 'on'}" data-cv role="switch" aria-checked="${!off}" aria-label="הצגת ${esc(d.label)}"><i></i></button>`
-      + `<span class="nm">${esc(d.label)} <small>${cnt.toLocaleString()} ספרים${d.set ? ' · מאגר שלך' : ''}</small></span>`
+      + `<span class="nm">${esc(d.label)} <small>${cnt.toLocaleString()} ספרים${d.set ? ' · מאגר אישי' : ''}</small></span>`
       + `<button class="bomv" data-cu ${i ? '' : 'disabled'} title="למעלה">${ICON('chev', 'up')}</button><button class="bomv" data-cd ${i < n - 1 ? '' : 'disabled'} title="למטה">${ICON('chev')}</button></div>`
       + (open ? kids.map((k, j) => row(k, j, kids.length, d.key, lvl + 1, libUserHidden(k.key))).join('') : '');
   };
@@ -215,8 +244,8 @@ function catEditorWire(box){
 /* the user's own מאגרים: a page for each, to name it, choose its categories and books, and make it search-only */
 const luNewId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 async function luCreate(){
-  const name = ((await okPrompt('שם המאגר החדש', '', { title: 'מאגר חדש', ok: 'יצירה' })) || '').trim(); if (!name) return;
-  const s = { id: luNewId(), name, searchOnly: false, items: [] };
+  const name = ((await okPrompt('שם המאגר האישי', '', { title: 'מאגר אישי חדש', ok: 'יצירה' })) || '').trim(); if (!name) return;
+  const s = { id: luNewId(), name, items: [] };
   S.libSets = (S.libSets || []).concat([s]); luCommit(false);
   setOpenAt(['lib', 'cats', 'set-' + s.id]);
 }
@@ -246,7 +275,7 @@ function luSetPage(s){
   return page('set-' + s.id, s.name, '', () => [
     { name: '', rows: [
       txt('', 'שם המאגר', '', { get: () => s.name, set: v => { if (v.trim()) s.name = v.trim(); }, after: () => luCommit() }),
-      { kind: 'toggle', t: 'לחיפוש בלבד', d: 'המאגר לא מוצג ברשימת הספרייה, ומופיע רק בחלון שבו בוחרים במה לחפש, בנפרד משאר הספרייה', on: () => !!s.searchOnly, set: v => { s.searchOnly = v; }, after: () => luCommit() },
+      { kind: 'toggle', t: 'מוצג בספרייה', d: 'כבוי: המאגר לא מוצג ברשימת הספרייה, ועדיין אפשר לבחור בו בחיפוש. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה', on: () => !(S.libShow.off || []).includes('set:' + s.id), set: v => LIBPOOLS.set('set:' + s.id, v) },
     ] },
     { name: 'הספרים שבמאגר', note: 'קטגוריה שנבחרה כוללת גם ספרים שיתווספו אליה בעתיד. הספרים נשארים גם במקומם הרגיל בספרייה.', rows: [
       { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="lufind"><input type="search" id="luQ" placeholder="שם של ספר או של קטגוריה" value="${esc(LU.q)}" aria-label="חיפוש ספר או קטגוריה"><div class="luhits" id="luHits">${results(LU.q)}</div></div>${itemsHtml()}`,
@@ -267,7 +296,7 @@ function luSetPage(s){
         S.libSets = S.libSets.filter(x => x !== s); luCommit(false); setOpenAt(['lib', 'cats']);
       }, { danger: true }),
     ] },
-  ], { val: () => { const n = luSetFiles(s).length; return n.toLocaleString() + ' ספרים' + (s.searchOnly ? ' · לחיפוש בלבד' : ''); }, kw: 'מאגר חדש חיפוש בלבד' });
+  ], { val: () => { const n = luSetFiles(s).length; return n.toLocaleString() + ' ספרים' + ((S.libShow.off || []).includes('set:' + s.id) ? ' · לא מוצג' : ''); }, kw: 'מאגר אישי חדש וירטואלי' });
 }
 
 /* ---------- חיפוש בקבצים: the engine's settings of the files search ---------- */
@@ -368,15 +397,19 @@ function filesSection(){
         base.kw = (base.kw || '') + ' פסוק הלכה סעיף בחירה';
       }
       const order = { name: 'סידור הספרייה', rows: [
-        page('cats', 'מאגרים', 'סדר המאגרים והקטגוריות שבתוכם, אילו מוצגים, ומאגרים משלך', () => [
+        page('cats', 'מאגרים', 'אילו מאגרים מוצגים, סדר המאגרים והקטגוריות שבתוכם, ומאגרים אישיים', () => [
+          { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג ברשימת הספרייה, אבל עדיין אפשר לחפש בו. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה.', rows: [
+            { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="ctxed lupools">${LIBPOOLS.list().map((p, i) => `<div class="ctxe ${p.on ? '' : 'off'}"><button class="setsw ${p.on ? 'on' : ''}" data-pool="${i}" role="switch" aria-checked="${p.on}" aria-label="הצגת ${esc(p.name)}"><i></i></button><span class="nm">${esc(p.name)}${p.personal ? ' <small>מאגר אישי</small>' : ''}</span></div>`).join('') || '<div class="setmuted">ממתין לספרייה</div>'}</div>`,
+              wire: box => { const ps = LIBPOOLS.list(); $$('[data-pool]', box).forEach(b => b.onclick = () => { const x = ps[+b.dataset.pool]; LIBPOOLS.set(x.id, !x.on); }); } },
+          ] },
           { name: 'סדר והצגה', note: 'הסדר הרגיל הוא של הספרייה עצמה, והוא מתעדכן לבד כשהספרייה מתעדכנת. כאן משנים רק מה שרוצים אחרת: החץ שליד שם פותח את הקטגוריות שבתוכו. ספרים מהתיקיות שלך נכנסים לבד למאגר המתאים; שיוך של ספר או תיקייה למאגר אחר: בלחיצה ימנית עליהם ברשימת הספרייה. הקבצים במחשב לא זזים.', rows: [
             { kind: 'html', t: '', d: '', wideRow: true, html: catEditorHtml, wire: catEditorWire },
           ] },
-          { name: 'מאגרים שלך', note: 'מאגר שלך מקבץ קטגוריות וספרים מכל הספרייה. מאגר רגיל מוצג כמאגר נוסף בראש רשימת הספרייה; מאגר "לחיפוש בלבד" מופיע רק כשבוחרים במה לחפש.', rows: [
+          { name: 'מאגרים אישיים', note: 'מאגר אישי אוסף ספרים וקטגוריות מכל המאגרים שברשותך, ומוצג כמאגר נפרד בראש רשימת הספרייה. הספרים נשארים גם במקומם הרגיל.', rows: [
             ...(S.libSets || []).map(luSetPage),
-            act('מאגר חדש', 'שם, ואחר כך בוחרים את הקטגוריות והספרים שבו', 'יצירה', () => luCreate(), { pri: true }),
+            act('מאגר אישי חדש', 'שם, ואחר כך בוחרים את הספרים והקטגוריות שבו', 'יצירה', () => luCreate(), { pri: true }),
           ] },
-        ], { val: () => { if (typeof LIB === 'undefined' || !LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה חדש חיפוש בלבד', reset: () => { S.topSec = { order: [], hide: [] }; S.libUser = { hide: [], order: {} }; luCommit(false); } }),
+        ], { val: () => { if (typeof LIB === 'undefined' || !LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה אישי וירטואלי מוצגים סינון', reset: () => { S.topSec = { order: [], hide: [] }; S.libUser = { hide: [], order: {} }; S.libShow = { off: [] }; luCommit(false); window.dispatchEvent(new Event('libpools')); } }),
         ...(base ? [base] : []),
         page('links', 'קישורים בין ספרים', 'מפרשים, תרגומים ומהדורות: הקישורים של אוצריא, וקישורים שקבעתם בעצמכם', () => [
           { name: 'הקישורים של אוצריא', note: 'הקישורים מחברים פירוש לשורה המדויקת שהוא מפרש, ומראים אילו ספרים מצטטים שורה ("מצוטט ב…"). בספרים של חבילות הספרים הם כבר מוכנים, ואין צורך לעשות דבר.', rows: [

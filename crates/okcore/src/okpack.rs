@@ -14,7 +14,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -965,6 +965,9 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
     let mut works: HashMap<String, (usize, Value)> = HashMap::new();
     let mut alts: HashMap<String, Vec<Value>> = HashMap::new();
     let mut seq: Vec<String> = vec![];
+    // which packs hold each category (to know where several packs meet)
+    let mut cat_packs: HashMap<Vec<String>, HashSet<usize>> = HashMap::new();
+    let mut cat_src: HashMap<Vec<String>, usize> = HashMap::new();
     for &pi in &order {
         let p = &ps[pi];
         let cats: HashMap<i64, (Option<i64>, String, i64)> = p.info["cats"]
@@ -990,6 +993,8 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
         for (id, (par, _, ord)) in &cats {
             let mut full = path_of(*par);
             full.push(cats[id].1.clone());
+            cat_packs.entry(full.clone()).or_default().insert(pi);
+            cat_src.entry(full.clone()).or_insert(pi);
             cat_ord.entry(full).or_insert(*ord);
         }
         for b in p.info["books"].as_array().into_iter().flatten() {
@@ -1057,6 +1062,10 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             }
         }
     }
+    // a pack the library's order was applied to (okorder) has places of its own; another pack (one built
+    // from the user's folder, …) only a list
+    let ordered: Vec<bool> = ps.iter().map(|p| p.meta.contains_key("cat_flags")).collect();
+    mix_by_name(&ordered, &flags, &cat_packs, &cat_src, &mut cat_ord, &mut books);
     let packs: Vec<Value> = ps.iter().map(|p| json!({ "path": p.path, "meta": p.meta, "books": p.info["books"].as_array().map(|a| a.len()).unwrap_or(0) })).collect();
     let cats: Vec<Value> = cat_ord
         .into_iter()
@@ -1070,6 +1079,120 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
         })
         .collect();
     Ok(json!({ "packs": packs, "cats": cats, "books": books, "errors": errors }))
+}
+
+/// The books of the Bible, the tractates of the Mishna and the Talmud, and the four parts of the
+/// Shulchan Aruch, in their order: books named for them keep this order when packs are joined.
+const CANON: &[&str] = &[
+    "בראשית", "שמות", "ויקרא", "במדבר", "דברים", "יהושע", "שופטים", "שמואל", "מלכים", "ישעיה", "ישעיהו", "ירמיה", "ירמיהו", "יחזקאל",
+    "הושע", "יואל", "עמוס", "עובדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי", "תהלים", "תהילים", "משלי", "איוב",
+    "שיר השירים", "רות", "איכה", "קהלת", "אסתר", "דניאל", "עזרא", "נחמיה", "דברי הימים",
+    "ברכות", "פאה", "דמאי", "כלאים", "שביעית", "תרומות", "מעשרות", "מעשר שני", "חלה", "ערלה", "ביכורים", "בכורים",
+    "שבת", "עירובין", "ערובין", "פסחים", "שקלים", "יומא", "סוכה", "ביצה", "ראש השנה", "תענית", "מגילה", "מועד קטן", "חגיגה",
+    "יבמות", "כתובות", "נדרים", "נזיר", "סוטה", "גיטין", "קידושין", "קדושין",
+    "בבא קמא", "בבא מציעא", "בבא בתרא", "סנהדרין", "מכות", "שבועות", "עדיות", "עבודה זרה", "אבות", "הוריות",
+    "זבחים", "מנחות", "חולין", "בכורות", "ערכין", "תמורה", "כריתות", "מעילה", "תמיד", "מדות", "מידות", "קנים",
+    "כלים", "אהלות", "נגעים", "פרה", "טהרות", "מקואות", "נדה", "מכשירין", "זבים", "טבול יום", "ידים", "עוקצין",
+    "אורח חיים", "יורה דעה", "אבן העזר", "חושן משפט",
+];
+
+/// The place in `CANON` of the last name of it in a title (פני יהושע על ברכות → ברכות), if any.
+fn canon_rank(title: &str) -> Option<usize> {
+    let words: Vec<String> = title.split(|c: char| c.is_whitespace() || "-–,.:()[]".contains(c)).map(|w| w.chars().filter(|c| !"״\"׳'".contains(*c)).collect::<String>()).filter(|w| !w.is_empty()).collect();
+    let mut best: Option<(usize, usize)> = None; // (position in the title, place in CANON)
+    for (r, name) in CANON.iter().enumerate() {
+        let nw: Vec<&str> = name.split(' ').collect();
+        for at in (0..words.len()).rev() {
+            if at + nw.len() <= words.len() && nw.iter().zip(&words[at..]).all(|(a, b)| *a == b.as_str()) {
+                if best.map(|b| at > b.0).unwrap_or(true) {
+                    best = Some((at, r));
+                }
+                break;
+            }
+        }
+    }
+    best.map(|b| b.1)
+}
+
+#[cfg(test)]
+pub(crate) fn canon_rank_for_test(t: &str) -> Option<usize> {
+    canon_rank(t)
+}
+
+/// Where several packs meet in one category, their lists must not follow one another (each pack's
+/// folders, then each pack's books). What has a place of its own stays there: a folder with its
+/// source's order (Otzaria's `orderIndex`, not its default 999) or a place in the library's order
+/// (`okorder`, below `BOOKS_FROM`), a book placed by the library's order — only in a pack the library's
+/// order was applied to (it has `cat_flags`); a pack built from a folder has no such places. The rest is put in one
+/// order, folders first, then books: by name, but books named for the Bible, the tractates or the
+/// parts of the Shulchan Aruch (most of them) in that order (`CANON`), the books of all packs together.
+/// A category ordered by name (`alpha`) is put in order in `catalog` itself.
+fn mix_by_name(
+    ordered: &[bool],
+    flags: &BTreeMap<Vec<String>, serde_json::Map<String, Value>>,
+    cat_packs: &HashMap<Vec<String>, HashSet<usize>>,
+    cat_src: &HashMap<Vec<String>, usize>,
+    cat_ord: &mut BTreeMap<Vec<String>, i64>, books: &mut [Value]) {
+    use crate::okorder::{alpha_key, ALPHA_MID};
+    const BOOKS_FROM: i64 = 1_000_000;
+    const OTZ_DEFAULT: i64 = 999;
+    let mut dirs: HashMap<Vec<String>, Vec<(Vec<String>, i64)>> = HashMap::new();
+    let mut packs_in: HashMap<Vec<String>, HashSet<usize>> = HashMap::new();
+    for (k, o) in cat_ord.iter() {
+        if k.is_empty() {
+            continue;
+        }
+        let parent = k[..k.len() - 1].to_vec();
+        packs_in.entry(parent.clone()).or_default().extend(cat_packs.get(k).into_iter().flatten().copied());
+        dirs.entry(parent).or_default().push((k.clone(), *o));
+    }
+    let mut bks: HashMap<Vec<String>, Vec<usize>> = HashMap::new();
+    for (i, b) in books.iter().enumerate() {
+        let path: Vec<String> = b["path"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+        packs_in.entry(path.clone()).or_default().insert(b["pack"].as_u64().unwrap_or(0) as usize);
+        bks.entry(path).or_default().push(i);
+    }
+    let by_name = |a: &str, b: &str| alpha_key(a).cmp(&alpha_key(b)).then(a.cmp(b));
+    for (parent, ps) in &packs_in {
+        if ps.len() < 2 || flags.get(parent).map(|f| f.contains_key("alpha")).unwrap_or(false) {
+            continue;
+        }
+        let mut n = ALPHA_MID;
+        let mut free: Vec<(Vec<String>, String)> = dirs
+            .get(parent)
+            .into_iter()
+            .flatten()
+            .filter(|(k, o)| *o == OTZ_DEFAULT || *o >= BOOKS_FROM - 1 || !cat_src.get(k).map(|&p| ordered.get(p).copied().unwrap_or(false)).unwrap_or(false))
+            .map(|(k, _)| (k.clone(), k.last().cloned().unwrap_or_default()))
+            .collect();
+        free.sort_by(|a, b| by_name(&a.1, &b.1));
+        for (k, _) in free {
+            cat_ord.insert(k, n);
+            n += 1;
+        }
+        let mut free: Vec<(usize, String, Option<usize>)> = bks
+            .get(parent)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&i| books[i]["ord"].as_i64().unwrap_or(0) >= BOOKS_FROM || !ordered.get(books[i]["pack"].as_u64().unwrap_or(0) as usize).copied().unwrap_or(false))
+            .map(|i| {
+                let t = books[i]["title"].as_str().unwrap_or("").to_string();
+                let r = canon_rank(&t);
+                (i, t, r)
+            })
+            .collect();
+        let canon = free.iter().filter(|x| x.2.is_some()).count() * 5 >= free.len() * 3;
+        free.sort_by(|a, b| {
+            let c = if canon { a.2.unwrap_or(usize::MAX).cmp(&b.2.unwrap_or(usize::MAX)) } else { std::cmp::Ordering::Equal };
+            c.then(by_name(&a.1, &b.1))
+        });
+        n = n.max(ALPHA_MID + 100_000);
+        for (i, _, _) in free {
+            books[i]["ord"] = json!(n);
+            n += 1;
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------------

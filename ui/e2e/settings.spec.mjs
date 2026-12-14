@@ -190,7 +190,22 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   });
   expect(r.dup).toEqual([]);
   expect(r.guide).toBe(1);
-  expect(r.secs).toEqual(['מראה', 'טקסט', 'קריאה', 'מקראות גדולות', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'קיצורי מקשים', 'גיבוי ואיפוס', 'עזרה ואודות']);
+  expect(r.secs).toEqual(['הגדרות מערכת', 'תצוגת הספרים', 'העתקה', 'תפריט ההקשר', 'ספרייה', 'חיפוש בקבצים', 'קיצורי מקשים']);
+  // the system section holds the theme, the backups, the updates, the help and About
+  await page.evaluate(() => openSettings('about'));
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('הגדרות מערכת');
+  await expect(page.locator('#okSet .setbody h4')).toContainText(['ערכת נושא', 'חלון ולשוניות', 'העברה בין מחשבים', 'איפוס', 'עזרה']);
+  // About at the top: "תוכנת" the logo "מבית" the institute's logo, and the way to the institute's site (only there)
+  await expect(page.locator('#okSet .setbody .setcard').first().locator('.abcard .abmain')).toBeVisible();
+  await expect(page.locator('#okSet .abcard [data-absite]')).toContainText('מכון אהלי קדם');
+  await expect(page.locator('#okSet .setbody').getByText('אתר אשכולות')).toHaveCount(0);
+  // no Rashi switch: Noto Rashi Hebrew is a font of the commentaries' list
+  expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'rashi')))).toBe(false);
+  // the four sections of the books' look are one now: an old way in still finds its place
+  await page.evaluate(() => openSettings('mg'));
+  await expect(page.locator('#okSet .setbody h2')).toContainText('מקראות גדולות');
+  await page.evaluate(() => openSettings('look'));
+  await expect(page.locator('#okSet .setbody h2')).toHaveText('תצוגת הספרים');
   // one switch for the footnotes: the marks and the commentaries' popup together
   await page.evaluate(() => openSettings('text'));
   await page.locator('#okSet .setsw[aria-label="הערות שוליים"]').click();
@@ -282,15 +297,19 @@ test('every setting is in the settings: a settings button elsewhere only opens i
   await expect(page.locator('#okSet #fxHost #fxAdd')).toBeVisible();
   await expect(page.locator('#view #welcome')).toHaveCount(0);
   await shut();
-  // ספרי יסוד: the choice down to a verse is a setting; the panel has only a button to it
+  // ספרי יסוד: the choice down to a verse is a button in the panel itself, for each base text apart (the owner's wish)
+  await page.evaluate(() => { S.chzSub = {}; save(); });
   await page.locator('#tbBase').click();
-  await expect(page.locator('#bspV')).toHaveCount(0);
-  await page.locator('#bspSet').click();
-  expect(await at()).toEqual([true, 'lib', 'base']);
-  await page.locator('#okSet .setsw[aria-label="בחירה גם לפי פסוק, משנה או סעיף"]').click();
-  expect(await page.evaluate(() => S.chzVerse)).toBe(true);
-  await page.locator('#okSet .setsw[aria-label="בחירה גם לפי פסוק, משנה או סעיף"]').click();
-  await shut();
+  await page.locator('#bsp [data-corp="tanakh"]').click();
+  await page.locator('#bspSubT').click();
+  await expect(page.locator('#bspSubT')).toHaveClass(/on/);
+  expect(await page.evaluate(() => [S.chzSub.tanakh, !!S.chzSub['משנה'], baseSubOn('tanakh'), baseSubOn('משנה')])).toEqual([true, false, true, false]);
+  await page.locator('#bspSubT').click();
+  expect(await page.evaluate(() => S.chzSub.tanakh)).toBe(false);
+  // the codes go down to the seif until turned off, each on its own
+  expect(await page.evaluate(() => { const r = [baseSubOn('sa'), baseSubOn('tur')]; S.chzSub.sa = false; r.push(baseSubOn('sa'), baseSubOn('tur')); delete S.chzSub.sa; return r; })).toEqual([true, true, false, true]);
+  expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'chzVerse' || x.row.k === 'chzRambam')))).toBe(false);
+  await page.keyboard.press('Escape');
   // the keyboard shortcuts (the key ?)
   await page.evaluate(() => openHelp());
   expect(await at()).toEqual([true, 'keys', '']);

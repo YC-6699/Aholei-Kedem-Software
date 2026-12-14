@@ -145,6 +145,7 @@ fn handle(req: &Req, eng: &Arc<okcore::Engine>, ui: &str) -> Resp {
                 "wasm" => "application/wasm",
                 "json" => "application/json",
                 "woff2" => "font/woff2",
+                "ttf" => "font/ttf",
                 _ => "application/octet-stream",
             };
             resp(200, ct, b)

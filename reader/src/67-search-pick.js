@@ -7,31 +7,42 @@
    user's own מאגרים (LIBSETS, from the settings; a "search only" one is chosen only here).
    The choice is kept in the search: q.pick = { inc: [paths] } or { exc: [paths] } (the shorter one;
    none = the whole library) and q.sets = [ids]. An older choice of sections (q.cats) still works.
+   What the user hid from the library (a pool switched off, a section or a category hidden: the settings ←
+   ספרייה ← מאגרים) is not searched either, and is not in this tree (the owner's wish: a big pool hidden
+   from the list must not fill the results); a personal מאגר ticked here is searched even when hidden.
    ===================================================================== */
 const PICK = { files: new Map(), all: null };
-// the steps of the list as the library shows them (its order and the user's), but with the categories he hid
-// from the library too (hiding is for the list only: libKidsU, 61-settings-moved.js); the user's own מאגרים
-// ('set:…') are not in the tree, they have their own group below it
-const pickKids = key => { const k = typeof libKidsU === 'function' ? libKidsU(key) : libKids(key); return { dirs: k.dirs.filter(d => !String(d.key).startsWith('set:')), files: k.files }; };
+// the steps of the list exactly as the library shows them (its order and the user's, without what he hid);
+// the user's own מאגרים ('set:…') are not in the tree, they have their own group below it
+const pickKids = key => { const k = libKids(key); return { dirs: k.dirs.filter(d => !String(d.key).startsWith('set:')), files: k.files.filter(f => typeof libShown !== 'function' || libShown(f)) }; };
+// the kept answers are for one state of the library and of what is shown
+function pickFresh(){
+  const v = [typeof LU !== 'undefined' ? LU.ver : 0, LIB.scanN || 0, LIB.files.length, JSON.stringify((S.libShow && S.libShow.off) || []), S.treeMode || ''].join('|');
+  if (PICK.v !== v) { PICK.v = v; PICK.files.clear(); PICK.all = null; }
+}
 
 // every book under a step of the list (its key in libKids), each once
 function pickFilesUnder(key){
+  pickFresh();
   if (PICK.files.has(key)) return PICK.files.get(key);
   const k = key === '' ? pickTop() : pickKids(key), out = new Set(k.files.filter(f => f.supported).map(f => f.path));
   for (const d of k.dirs) for (const p of pickFilesUnder(d.key)) out.add(p);
   const arr = [...out]; PICK.files.set(key, arr); return arr;
 }
-// the top of the tree: as in the library, and also the sections hidden there (hiding is for the list only)
-function pickTop(){
-  const k = pickKids('');
-  const dirs = k.dirs.slice();
-  if (typeof libKidsU !== 'function' && typeof libKidsAll === 'function') { try { for (const d of libKidsAll()) if (!dirs.some(x => x.key === d.key) && !String(d.key).startsWith('set:')) dirs.push(d); } catch(e) {} }
-  return { dirs, files: k.files };
-}
+// the top of the tree: as in the library
+function pickTop(){ return pickKids(''); }
+// the whole library as shown: every book the list reaches (a book under a hidden category, or of a pool
+// switched off, is not searched); with nothing hidden, every book
 function pickAll(){
+  pickFresh();
   if (PICK.all) return PICK.all;
-  const s = new Set(LIB.files.filter(f => f.supported).map(f => f.path));
-  PICK.all = s; return s;
+  const sup = LIB.files.filter(f => f.supported);
+  const hid = (S.libShow && (S.libShow.off || []).length) || (S.libUser && (S.libUser.hide || []).length) || (S.topSec && (S.topSec.hide || []).length);
+  let s = null;
+  if (hid) { try { const reach = new Set(pickFilesUnder('')); s = new Set(sup.filter(f => reach.has(f.path)).map(f => f.path)); } catch(e) { s = null; } }
+  PICK.all = s || new Set(sup.map(f => f.path));
+  PICK.hidden = sup.length - PICK.all.size;
+  return PICK.all;
 }
 function pickReset(){ PICK.files.clear(); PICK.all = null; }
 function pickSets(){
@@ -51,18 +62,18 @@ function searchPickSet(q){
   } else if (q.cats && q.cats.length) {
     // a choice of sections saved before: the books of the sections that exist now; none left = everything
     const have = q.cats.filter(c => searchCats().cats.includes(c));
-    if (have.length) { const cs = new Set(have); sel = new Set(LIB.files.filter(f => f.supported && cs.has(categoryOf(f))).map(f => f.path)); }
+    if (have.length) { const cs = new Set(have); sel = new Set(LIB.files.filter(f => f.supported && all.has(f.path) && cs.has(categoryOf(f))).map(f => f.path)); }
   }
   const sets = (q.sets || []).map(id => pickSets().find(s => s.id === id)).filter(Boolean);
   if (sets.length) { if (!sel) sel = new Set(); for (const s of sets) for (const p of pickSetPaths(s)) sel.add(p); }
-  if (!sel) return null;
-  if (!sets.length && !q.pick && sel.size === all.size) return null;
+  if (!sel) return PICK.hidden ? all : null;
+  if (!sets.length && !q.pick && sel.size === all.size && !PICK.hidden) return null;
   return sel;
 }
 function searchPickLabel(q){
   if (typeof LIB === 'undefined' || !LIB.ready) return 'איפה לחפש: כל הספרייה';
   const s = searchPickSet(q);
-  if (!s) return 'איפה לחפש: כל הספרייה';
+  if (!s || (s === pickAll() && PICK.hidden)) return 'איפה לחפש: כל הספרייה';
   const sets = (q.sets || []).map(id => pickSets().find(x => x.id === id)).filter(Boolean);
   if (sets.length && !(q.pick && (q.pick.inc || q.pick.exc))) return 'איפה לחפש: ' + sets.map(x => x.name).join(', ');
   return s.size === 1 ? 'איפה לחפש: ספר אחד' : `איפה לחפש: ${s.size.toLocaleString()} ספרים`;

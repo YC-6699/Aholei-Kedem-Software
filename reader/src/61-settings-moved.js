@@ -93,7 +93,8 @@ const luItemWhere = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slic
 const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, searchOnly: false, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
 /* the pools shown in the library (the user's choice, also from the button in the library panel): each installed pack,
    the books of the user's own computer ('own'), and each personal מאגר ('set:<id>'). S.libShow.off = [ids not shown].
-   A book of a pool not shown is not in the list, the tree, the filter or the expanded library (it is still searched). */
+   A book of a pool not shown is not in the list, the tree, the filter or the expanded library, and is not searched
+   (67-search-pick.js; the same for a hidden section or category); a personal מאגר ticked in the search is. */
 if (!S.libShow || typeof S.libShow !== 'object') S.libShow = { off: [] };
 // "לחיפוש בלבד" was replaced by this choice: such a מאגר is simply not shown
 for (const x of S.libSets) if (x.searchOnly) { delete x.searchOnly; const k = 'set:' + x.id; if (!S.libShow.off.includes(k)) S.libShow.off.push(k); }
@@ -385,20 +386,13 @@ function filesSection(){
         { name: '', rows: [{ kind: 'html', t: '', d: '', wideRow: true, html: () => '<div id="fxHost" class="fxhost"><span class="setmuted">טוען…</span></div>', wire: () => { fxSetup(); } }] },
       ], { val: () => { const n = (typeof PACKS !== 'undefined' ? PACKS.list.length : 0) + (typeof FX !== 'undefined' ? FX.dirs.length : 0); return n ? n + ' מקומות' : ''; }, kw: 'ספרייה הורדה חבילה תיקייה מפתח אוצריא' });
       if (pi >= 0) books.rows[pi] = places; else books.rows.unshift(places);
-      // the base texts' page moves to the order of the library, with the choice down to a verse
+      // the base texts' page moves to the order of the library
       const bi = books.rows.findIndex(r => r.kind === 'page' && r.id === 'base');
       const base = bi >= 0 ? books.rows.splice(bi, 1)[0] : null;
-      if (base) {
-        const g0 = base.groups;
-        base.groups = () => (typeof g0 === 'function' ? g0() : g0).concat([{ name: 'בחירת מקום', rows: [
-          sw('chzVerse', 'בחירה גם לפי פסוק, משנה או סעיף', 'אחרי בחירת הפרק מוצג גם מספר הפסוק (או המשנה, הסעיף, ההלכה), ולא רק הפרק'),
-          sw('chzRambam', 'במשנה תורה: בחירה גם לפי הלכה', 'אחרי בחירת הפרק מוצג גם מספר ההלכה'),
-        ] }]);
-        base.kw = (base.kw || '') + ' פסוק הלכה סעיף בחירה';
-      }
+      // (the choice down to a verse is a button of its own in the panel itself, for each base text: the owner's wish)
       const order = { name: 'סידור הספרייה', rows: [
         page('cats', 'מאגרים', 'אילו מאגרים מוצגים, סדר המאגרים והקטגוריות שבתוכם, ומאגרים אישיים', () => [
-          { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג ברשימת הספרייה, אבל עדיין אפשר לחפש בו. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה.', rows: [
+          { name: 'מאגרים מוצגים', note: 'מאגר כבוי לא מוצג ברשימת הספרייה ולא נכלל בחיפוש (וכך גם קטגוריה מוסתרת). מאגר אישי כבוי אפשר עדיין לסמן בחיפוש, ב״איפה לחפש״. אותה בחירה גם בכפתור המאגרים שבחלונית הספרייה.', rows: [
             { kind: 'html', t: '', d: '', wideRow: true, html: () => `<div class="ctxed lupools">${LIBPOOLS.list().map((p, i) => `<div class="ctxe ${p.on ? '' : 'off'}"><button class="setsw ${p.on ? 'on' : ''}" data-pool="${i}" role="switch" aria-checked="${p.on}" aria-label="הצגת ${esc(p.name)}"><i></i></button><span class="nm">${esc(p.name)}${p.personal ? ' <small>מאגר אישי</small>' : ''}</span></div>`).join('') || '<div class="setmuted">ממתין לספרייה</div>'}</div>`,
               wire: box => { const ps = LIBPOOLS.list(); $$('[data-pool]', box).forEach(b => b.onclick = () => { const x = ps[+b.dataset.pool]; LIBPOOLS.set(x.id, !x.on); }); } },
           ] },
@@ -436,11 +430,24 @@ function filesSection(){
       if (typeof filesOK === 'function' ? filesOK() : (typeof DESK !== 'undefined' && DESK)) secs.splice(ai + 1, 0, filesSection());
     }
     // the parallel view of a source and its translation (its row of buttons changes the same settings)
-    const read = secs.find(s => s.id === 'read');
+    const read = secs.find(s => s.id === 'text');
     if (read) read.groups.push({ name: 'מקור ותרגום', rows: [
       Object.assign(sw('parAlign', 'יישור פסקה מול פסקה', 'בתצוגה המקבילה של מקור ותרגום'), { on: () => S.parAlign !== false, get: () => S.parAlign !== false }),
       sw('jaArabic', 'ערבית־יהודית באותיות ערביות', 'בתצוגה המקבילה, ובכל מקום שמוצג בו טקסט בערבית־יהודית'),
     ] });
+    return secs;
+  };
+}
+
+/* ---------- the first section: the program's own settings, its backups, help and About (the owner's order) ---------- */
+{
+  const ss5 = setSections;
+  setSections = function(){
+    const secs = ss5();
+    const take = id => { const i = secs.findIndex(s => s.id === id); return i >= 0 ? secs.splice(i, 1)[0].groups : []; };
+    const app = take('app'), bk = take('backup'), about = take('about');
+    const card = about.filter(g => !g.name), upd = about.filter(g => g.name === 'עדכוני התוכנה'), help = about.filter(g => g.name && g.name !== 'עדכוני התוכנה');
+    secs.unshift({ id: 'sys', name: 'הגדרות מערכת', icon: 'settings', groups: [...card, ...app, ...upd, ...bk, ...help] });   // About first, at the top of the page
     return secs;
   };
 }

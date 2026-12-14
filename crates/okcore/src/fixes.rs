@@ -95,7 +95,7 @@ pub fn apply(lines: &[String], edits: &[Edit]) -> Result<Applied> {
         // an old line that stays in the hunk unchanged keeps its place; the rest go to the hunk's start
         let mut used = vec![false; e.new.len()];
         for (k, old) in e.old.iter().enumerate() {
-            let same = e.new.iter().enumerate().position(|(j, n)| !used[j] && n == old);
+            let same = e.new.iter().enumerate().position(|(j, n)| !used[j] && n.trim_end() == old.trim_end());
             map[at + k] = match same {
                 Some(j) => {
                     used[j] = true;
@@ -167,7 +167,14 @@ pub fn make_for(pack: &str, work: &str, corrected: &str, note: &str) -> Result<V
     let (id, hash) = crate::okpack::book_by_work(pack, work)?.ok_or_else(|| anyhow!("no book {work} in the pack"))?;
     let old = crate::okpack::book_lines(pack, id)?;
     let new: Vec<String> = corrected.trim_start_matches('\u{feff}').lines().map(|l| l.trim_end().to_string()).collect();
-    let edits: Vec<Value> = make(&old, &new).into_iter().map(|e| json!({ "at": e.at, "old": e.old, "new": e.new })).collect();
+    // compared without trailing spaces (many source books have them, the corrected copy may not), but the
+    // edits name the book's own lines exactly, so `find` still finds them
+    let old_t: Vec<String> = old.iter().map(|l| l.trim_end().to_string()).collect();
+    let mut list = make(&old_t, &new);
+    for e in &mut list {
+        e.old = old[e.at..e.at + e.old.len()].to_vec();
+    }
+    let edits: Vec<Value> = list.into_iter().map(|e| json!({ "at": e.at, "old": e.old, "new": e.new })).collect();
     Ok(json!({ "work": work, "note": note, "source_hash": hash, "edits": edits }))
 }
 
@@ -282,5 +289,25 @@ mod tests {
         let a = apply(&v(&["א", "ב", "ג"]), &[e(1, &["ב"], &[])]).unwrap();
         assert_eq!(a.lines, v(&["א", "ג"]));
         assert_eq!(a.map, vec![Some(0), None, Some(1)]);
+    }
+}
+
+#[cfg(test)]
+mod trim_tests {
+    use super::*;
+    #[test]
+    fn trailing_spaces_are_not_a_change() {
+        let old: Vec<String> = ["א ", "ב ", "ג "].iter().map(|s| s.to_string()).collect();
+        let new: Vec<String> = ["א", "<h2>כותרת</h2>", "ב", "ג"].iter().map(|s| s.to_string()).collect();
+        let old_t: Vec<String> = old.iter().map(|l| l.trim_end().to_string()).collect();
+        let mut list = make(&old_t, &new);
+        for e in &mut list {
+            e.old = old[e.at..e.at + e.old.len()].to_vec();
+        }
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].old.len(), 1);
+        let a = apply(&old, &list).unwrap();
+        assert_eq!(a.map, vec![Some(0), Some(2), Some(3)]);
+        assert_eq!(a.changed.len(), 1);
     }
 }

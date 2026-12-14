@@ -794,23 +794,6 @@ pub fn pair_lines(path: &str, from: i64, to: i64) -> Result<Vec<(String, Vec<(i6
     })
 }
 
-/// The rows of every link between two books of a pack, from `from` to `to`: `[(kind, rows)]`.
-pub fn pair_rows(path: &str, from: i64, to: i64) -> Result<Vec<(String, Value)>> {
-    with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "link_pair")? {
-            return Ok(vec![]);
-        }
-        let mut st = p.conn.prepare_cached("SELECT k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book = ?1 AND p.to_book = ?2")?;
-        let mut rows = st.query(params![from, to])?;
-        let mut out = vec![];
-        while let Some(r) = rows.next()? {
-            let data: Vec<u8> = r.get(1)?;
-            out.push((r.get::<_, String>(0)?, unzip_json(&data)?));
-        }
-        Ok(out)
-    })
-}
-
 /// Every link of one book, both ways: `{from: [{book, kind, rows}], to: [{book, kind, rows}]}`;
 /// `from` = links that start in this book (rows as in `Writer::add_links`), `to` = links that point to it.
 pub fn book_links(path: &str, id: i64) -> Result<Value> {

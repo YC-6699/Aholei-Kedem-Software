@@ -3,22 +3,31 @@
   "id": "extra",
   "name": "ספרים שאינם באוצריא",
   "kind": "extra",
-  "version": "2026.12.13.1807",
-  "books_hash": "2918727516c7e74b",
+  "version": "2026.12.14.0447",
+  "books_hash": "839240ab86f514cb",
   "file": {
     "name": "extra.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.13.1807/extra.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.0447/extra.okpack",
     "size": 1088585728,
-    "sha256": "2e4c62027a711ab1fbf9465478f390c12020a6da74d4df97f2270c351952ae62"
+    "sha256": "04c8deced5833fd63c00d2b6fb5b271ea5ab681bd7a5a5961446c342c51ad29a"
   },
-  "deltas": [],
+  "deltas": [
+    {
+      "name": "extra-from-2918727516c7.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.0447/extra-from-2918727516c7.okdelta",
+      "size": 1859584,
+      "sha256": "8381bda6769f2a9a6a96e30e74f3a2b4c1598ad65bb07670c94e23b7feed9c1c",
+      "from": "2026.12.13.1807",
+      "from_hash": "2918727516c7e74b"
+    }
+  ],
   "index": {
     "name": "extra.okindex",
-    "size": 509896949,
-    "sha256": "a1c527a4e1f3db63c0fb60dd4eb4f4bf363b6bcf15db06b3c1e4b599df1b880e",
+    "size": 509894799,
+    "sha256": "c76a289a16cefc4e934c304aa8eddc6f0c916875c323ba39cc58cf8527373a57",
     "corpus_version": 4,
-    "books_hash": "2918727516c7e74b",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.13.1807/extra.okindex"
+    "books_hash": "839240ab86f514cb",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-extra-2026.12.14.0447/extra.okindex"
   },
-  "source_version": "e60df1d0d876+order-db5446d3"
+  "source_version": "e60df1d0d876+order-d15e8cae"
 }

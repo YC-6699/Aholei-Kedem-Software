@@ -288,7 +288,10 @@ if (DESK) {
   const otzDirPath = async () => {
     const r = LIB.roots.find(x => x.otzBase && x.otzBase.path);
     if (r) return r.otzBase.path;
-    const d = await IDB.get('otzDir'); return d && d.path ? d.path : null;
+    const d = await IDB.get('otzDir'); if (d && d.path) return d.path;
+    // no Otzaria folder: the installed book packs' own links (packlinks.rs), served the same way
+    const ps = typeof PACKS !== 'undefined' && PACKS.list ? PACKS.list.map(h => h.path).filter(Boolean) : [];
+    return ps.length ? '@packs\n' + ps.join('\n') : null;
   };
   DESK.otzDir = otzDirPath;
   // names of the books in the library, to fetch only links that can be shown
@@ -299,7 +302,7 @@ if (DESK) {
   };
   const E32 = new Int32Array(0), E8 = new Uint8Array(0);
   async function otzSummary(path){
-    const slow = setTimeout(() => toast('קורא את קישורי אוצריא (בפעם הראשונה זה לוקח כמה דקות; אפשר להמשיך לעבוד)', 8000), 3000);
+    const slow = setTimeout(() => toast(path.startsWith('@packs') ? 'מכין את הקישורים בין הספרים (אפשר להמשיך לעבוד)' : 'קורא את קישורי אוצריא (בפעם הראשונה זה לוקח כמה דקות; אפשר להמשיך לעבוד)', 8000), 3000);
     let r; try { r = await DESK.call('otz_summary', { path }); } finally { clearTimeout(slow); }
     OTZ.pairs = new Array(r.pairs.length);
     for (let i = 0; i < r.pairs.length; i++) {

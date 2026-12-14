@@ -380,8 +380,9 @@ pub fn map(data_dir: &Path, a: &Value) -> Result<Value> {
 }
 
 /// `otz_lines`: { b: a book (source + title), names: [name, title], otz: the links folder } → the reader's
-/// otzLinksFor for every line of the book at once: { entry: [["t", commentary, its line, type] | ["s", commentary,
-/// base text, line there, type, heRef], …] } (the window finds the books by these names).
+/// otzLinksFor for every line of the book at once: { n: [names], by: { entry: [["t", commentary, its line, type] |
+/// ["s", commentary, base text, line there, type, heRef], …] } } — books as their numbers in `n` (a book like
+/// בראשית has some 300,000 links: its names once each, not in every link); the window finds the books by name.
 pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
     let b = book(data_dir, &a["b"])?;
     let dir = a.get("otz").and_then(|v| v.as_str()).unwrap_or("");
@@ -393,11 +394,22 @@ pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
         of_raw.entry(e.raw as i64).or_default().push(i);
     }
     let mut out: std::collections::BTreeMap<usize, Vec<Value>> = Default::default();
+    let mut names_of: HashMap<String, usize> = HashMap::new();
+    let mut nlist: Vec<String> = vec![];
+    let mut nid = |s: &str| -> usize {
+        if let Some(&i) = names_of.get(s) {
+            return i;
+        }
+        names_of.insert(s.to_string(), nlist.len());
+        nlist.push(s.to_string());
+        nlist.len() - 1
+    };
     let mut t = Target { b: &b, r2i: raw_to_idx(&b), he_cache: HashMap::new() };
     for (src, _, (l1, l2, ty, he)) in &as_tgt {
         let Some(mode) = t.mode(l2, he) else { continue };
+        let si = nid(src);
         for j in 0..l2.len() {
-            let item = json!(["t", src, l1[j] - 1, ty.get(j).copied().unwrap_or(5)]);
+            let item = json!(["t", si, l1[j] - 1, ty.get(j).copied().unwrap_or(5)]);
             if mode == "line" {
                 for &i in of_raw.get(&(l2[j] as i64 - 1)).into_iter().flatten() {
                     out.entry(i).or_default().push(item.clone());
@@ -408,11 +420,13 @@ pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
         }
     }
     for (src, tgt, (l1, l2, ty, he)) in &as_src {
+        let (si, ti) = (nid(src), nid(tgt));
         for j in 0..l1.len() {
             for &i in of_raw.get(&(l1[j] as i64 - 1)).into_iter().flatten() {
-                out.entry(i).or_default().push(json!(["s", src, tgt, l2[j] - 1, ty.get(j).copied().unwrap_or(5), he.get(j).cloned().unwrap_or_default()]));
+                out.entry(i).or_default().push(json!(["s", si, ti, l2[j] - 1, ty.get(j).copied().unwrap_or(5), he.get(j).cloned().unwrap_or_default()]));
             }
         }
     }
-    Ok(json!(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect::<serde_json::Map<_, _>>()))
+    let by = out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect::<serde_json::Map<_, _>>();
+    Ok(json!({ "n": nlist, "by": by }))
 }

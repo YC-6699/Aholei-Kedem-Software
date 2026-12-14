@@ -748,6 +748,69 @@ pub fn link_pairs(path: &str) -> Result<Value> {
     })
 }
 
+/// The line pairs of every link that starts or ends in one of `books`: (from_book, to_book, kind, [(from line, to line)]).
+pub fn lines_touching(path: &str, books: &[i64]) -> Result<Vec<(i64, i64, String, Vec<(i64, i64)>)>> {
+    #[derive(serde::Deserialize)]
+    struct Row(i64, serde::de::IgnoredAny, i64, serde::de::IgnoredAny, #[serde(default)] serde::de::IgnoredAny);
+    with_pack(path, |p| {
+        if books.is_empty() || !has_table(&p.conn, "main", "link_pair")? {
+            return Ok(vec![]);
+        }
+        let ids = books.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",");
+        let mut st = p.conn.prepare(&format!("SELECT p.from_book, p.to_book, k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book IN ({ids}) UNION ALL SELECT p.from_book, p.to_book, k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.to_book IN ({ids}) AND p.from_book NOT IN ({ids})"))?;
+        let mut rows = st.query([])?;
+        let mut out = vec![];
+        let mut dec = zstd::bulk::Decompressor::new()?;
+        while let Some(r) = rows.next()? {
+            let data: Vec<u8> = r.get(3)?;
+            let size = zstd::zstd_safe::get_frame_content_size(&data).ok().flatten().unwrap_or((data.len() * 16) as u64).min(1 << 30) as usize;
+            let raw = dec.decompress(&data, size.max(16))?;
+            let v: Vec<Row> = serde_json::from_slice(&raw)?;
+            out.push((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?, v.into_iter().map(|x| (x.0, x.2)).collect()));
+        }
+        Ok(out)
+    })
+}
+
+/// The line pairs (from line, to line) of every link between two books of a pack, from `from` to `to`, by kind.
+pub fn pair_lines(path: &str, from: i64, to: i64) -> Result<Vec<(String, Vec<(i64, i64)>)>> {
+    #[derive(serde::Deserialize)]
+    struct Row(i64, serde::de::IgnoredAny, i64, serde::de::IgnoredAny, #[serde(default)] serde::de::IgnoredAny);
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "link_pair")? {
+            return Ok(vec![]);
+        }
+        let mut st = p.conn.prepare_cached("SELECT k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book = ?1 AND p.to_book = ?2")?;
+        let mut rows = st.query(params![from, to])?;
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            let data: Vec<u8> = r.get(1)?;
+            let size = zstd::zstd_safe::get_frame_content_size(&data).ok().flatten().unwrap_or((data.len() * 16) as u64).min(1 << 30) as usize;
+            let raw = zstd::bulk::decompress(&data, size.max(16))?;
+            let v: Vec<Row> = serde_json::from_slice(&raw)?;
+            out.push((r.get::<_, String>(0)?, v.into_iter().map(|x| (x.0, x.2)).collect()));
+        }
+        Ok(out)
+    })
+}
+
+/// The rows of every link between two books of a pack, from `from` to `to`: `[(kind, rows)]`.
+pub fn pair_rows(path: &str, from: i64, to: i64) -> Result<Vec<(String, Value)>> {
+    with_pack(path, |p| {
+        if !has_table(&p.conn, "main", "link_pair")? {
+            return Ok(vec![]);
+        }
+        let mut st = p.conn.prepare_cached("SELECT k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book = ?1 AND p.to_book = ?2")?;
+        let mut rows = st.query(params![from, to])?;
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            let data: Vec<u8> = r.get(1)?;
+            out.push((r.get::<_, String>(0)?, unzip_json(&data)?));
+        }
+        Ok(out)
+    })
+}
+
 /// Every link of one book, both ways: `{from: [{book, kind, rows}], to: [{book, kind, rows}]}`;
 /// `from` = links that start in this book (rows as in `Writer::add_links`), `to` = links that point to it.
 pub fn book_links(path: &str, id: i64) -> Result<Value> {

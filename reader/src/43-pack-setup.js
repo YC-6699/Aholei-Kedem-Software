@@ -117,8 +117,9 @@ if (DESK) {
     else if (x.state === 'waiting') t = 'אינדקס החיפוש ממתין לבנייה';
     else if (x.state === 'error') { t = `בניית אינדקס החיפוש לא הצליחה: ${esc(x.error || '')}` + btn('ניסיון נוסף', 'build'); cls = 'lberr'; }
     else if (dl) t = `מוריד אינדקס חיפוש: ${dl.total ? Math.floor(100 * dl.done / dl.total) + '%' : fmtSize(dl.done)}`;
-    else if (x.covered >= x.books) t = 'אינדקס החיפוש מעודכן';
-    else if (x.covered > 0) t = `אינדקס החיפוש מעודכן ל־${Math.floor(100 * x.covered / x.books)}% מהספרים (השאר נוספו לחיפוש בנפרד)` + (x.manifest ? '' : btn('בנייה מחדש', 'build'));
+    // books changed since the index was made are searched all the same (indexed here), and a whole new index comes by
+    // itself when it holds too few of them (`pksIndexEnsure`, `pack_index_ensure`): nothing the user has to know or do
+    else if (x.covered > 0) t = 'אינדקס החיפוש מעודכן';
     else t = x.manifest ? 'אין אינדקס חיפוש מוכן: הספרים נוספים לחיפוש אחד אחד' : 'אין עדיין אינדקס חיפוש' + btn('בנייה', 'build');
     return `<div class="${cls} pknote pkix" data-pkixline="${esc(h.path)}">${t}</div>`;
   }

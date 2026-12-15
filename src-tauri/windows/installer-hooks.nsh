@@ -12,7 +12,7 @@
   ; never the folder that was just installed
   ${If} $R2 != $INSTDIR
   ${AndIf} ${FileExists} "$R2\uninstall.exe"
-    DetailPrint "Removing the copy installed as ${NAME}: $R2"
+    DetailPrint "מסיר את העותק שהותקן בשם ${NAME}: $R2"
     ; silent, and waits until it is done (_?= keeps the uninstaller in place); the settings are kept
     ExecWait '"$R2\uninstall.exe" /S _?=$R2'
     Delete "$R2\uninstall.exe"

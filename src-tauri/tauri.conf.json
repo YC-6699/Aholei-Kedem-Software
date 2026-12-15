@@ -56,7 +56,13 @@
       "nsis": {
         "installMode": "currentUser",
         "displayLanguageSelector": false,
-        "installerHooks": "./windows/installer-hooks.nsh"
+        "installerHooks": "./windows/installer-hooks.nsh",
+        "languages": [
+          "Hebrew"
+        ],
+        "customLanguageFiles": {
+          "Hebrew": "./windows/hebrew.nsh"
+        }
       }
     },
     "createUpdaterArtifacts": true

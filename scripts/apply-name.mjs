@@ -65,7 +65,7 @@ function installerHooks(a) {
   ; never the folder that was just installed
   ${D}{If} ${D}R2 != ${D}INSTDIR
   ${D}{AndIf} ${D}{FileExists} "${D}R2\\uninstall.exe"
-    DetailPrint "Removing the copy installed as ${D}{NAME}: ${D}R2"
+    DetailPrint "מסיר את העותק שהותקן בשם ${D}{NAME}: ${D}R2"
     ; silent, and waits until it is done (_?= keeps the uninstaller in place); the settings are kept
     ExecWait '"${D}R2\\uninstall.exe" /S _?=${D}R2'
     Delete "${D}R2\\uninstall.exe"
@@ -106,6 +106,107 @@ function installerHooks(a) {
 `;
 }
 
+/** The installer's own texts in Hebrew (Tauri's NSIS installer, `languages: ["Hebrew"]` with this file as its
+ *  `customLanguageFiles.Hebrew`). Included right after NSIS's own Hebrew language (right to left), so that:
+ *  - the windows show the Hebrew name (`Name`: the title "התקנת אשכולות", every $(^NameDA) of the pages); the
+ *    product name itself (the English one) still names the installation folder and the entry in "Apps";
+ *  - the line at the bottom of the window (`BrandingText`, by default the copyright) is the program's name;
+ *  - Tauri's own messages (another version installed, the program is running, WebView2…) are in plain Hebrew;
+ *  - the texts of NSIS's pages that the installer shows are said again in one voice (plural, like
+ *    "ברוכים הבאים"), without the mistakes of the stock translation.
+ *  makensis warns that Name and these strings are "specified multiple times": the later one is the one used. */
+function installerHebrew(a) {
+  const N = a.name.replace(/["$`\\]/g, '');
+  const L = '${LANG_HEBREW}';
+  const D = '$';
+  const nl = `${D}\\r${D}\\n`;
+  const t = {
+    // Tauri's messages
+    addOrReinstall: 'הוספה או התקנה מחדש',
+    alreadyInstalled: 'כבר מותקן',
+    alreadyInstalledLong: `${N} בגרסה ${D}{VERSION} כבר מותקנת במחשב. בחרו מה לעשות ולחצו על "הבא".`,
+    appRunning: `${N} פתוחה כעת. סגרו אותה ונסו שוב.`,
+    noPermissionToCloseApp: `אין הרשאה לסגור את ${N}. סגרו אותה בעצמכם ונסו שוב.`,
+    appRunningOkKill: `${N} פתוחה כעת.${D}\\nלחצו על "אישור" כדי לסגור אותה.`,
+    chooseMaintenanceOption: 'בחרו את הפעולה הרצויה.',
+    chooseHowToInstall: `בחרו כיצד להתקין את ${N}.`,
+    createDesktop: 'יצירת קיצור דרך בשולחן העבודה',
+    dontUninstall: 'לא להסיר',
+    dontUninstallDowngrade: 'לא להסיר (אי אפשר להתקין גרסה ישנה יותר בלי להסיר קודם את הנוכחית)',
+    failedToKillApp: `לא ניתן היה לסגור את ${N}. סגרו אותה בעצמכם ונסו שוב.`,
+    installingWebview2: 'מתקין את WebView2...',
+    newerVersionInstalled: `במחשב מותקנת גרסה חדשה יותר של ${N}. לא מומלץ להתקין גרסה ישנה יותר; אם בכל זאת רוצים בכך, מוטב להסיר קודם את הגרסה הנוכחית. בחרו מה לעשות ולחצו על "הבא".`,
+    older: 'ישנה יותר',
+    olderOrUnknownVersionInstalled: `במחשב מותקנת גרסה ${D}ExistingVersionKind של ${N}. מומלץ להסיר אותה לפני ההתקנה (ההגדרות והספרים שלכם נשמרים). בחרו מה לעשות ולחצו על "הבא".`,
+    silentDowngrades: `אי אפשר להתקין גרסה ישנה יותר בהתקנה שקטה. הפעילו את ההתקנה בחלון הרגיל.${D}\\n`,
+    unableToUninstall: 'ההסרה לא הצליחה.',
+    uninstallApp: `הסרת ${N}`,
+    uninstallBeforeInstalling: 'הסרת הגרסה הנוכחית לפני ההתקנה',
+    unknown: 'שאינה ידועה',
+    webview2AbortError: `התקנת WebView2 נכשלה, ו${N} אינה יכולה לפעול בלעדיו. הפעילו את ההתקנה שוב.`,
+    webview2DownloadError: `שגיאה: הורדת WebView2 נכשלה (${D}Webview2DownloadResult)`,
+    webview2DownloadSuccess: 'תוכנת ההתקנה של WebView2 הורדה',
+    webview2Downloading: 'מוריד את תוכנת ההתקנה של WebView2...',
+    webview2InstallError: `שגיאה: התקנת WebView2 נכשלה (קוד ${D}Webview2InstallExitCode)`,
+    webview2InstallSuccess: 'WebView2 הותקן',
+    deleteAppData: 'מחיקת ההגדרות ונתוני התוכנה',
+    // NSIS's pages
+    MUI_TEXT_WELCOME_INFO_TITLE: `ברוכים הבאים להתקנת ${N}`,
+    MUI_TEXT_WELCOME_INFO_TEXT: `אשף זה יתקין את ${N} במחשב.${nl}${nl}מומלץ לסגור תוכנות אחרות לפני ההתקנה.${nl}${nl}${D}_CLICK`,
+    MUI_TEXT_DIRECTORY_TITLE: 'מיקום ההתקנה',
+    MUI_TEXT_DIRECTORY_SUBTITLE: `בחרו את התיקייה שבה תותקן ${N}.`,
+    MUI_TEXT_INSTALLING_TITLE: 'מתקין',
+    MUI_TEXT_INSTALLING_SUBTITLE: `נא להמתין עד שהתקנת ${N} תסתיים.`,
+    MUI_TEXT_FINISH_TITLE: 'ההתקנה הסתיימה',
+    MUI_TEXT_FINISH_SUBTITLE: 'ההתקנה הושלמה בהצלחה.',
+    MUI_TEXT_ABORT_TITLE: 'ההתקנה בוטלה',
+    MUI_TEXT_ABORT_SUBTITLE: 'ההתקנה לא הושלמה.',
+    MUI_TEXT_FINISH_INFO_TITLE: `התקנת ${N} הסתיימה`,
+    MUI_TEXT_FINISH_INFO_TEXT: `${N} הותקנה במחשב בהצלחה.${nl}${nl}לחצו על "סיום" כדי לסגור את האשף.`,
+    MUI_TEXT_FINISH_INFO_REBOOT: `כדי לסיים את התקנת ${N} יש להפעיל מחדש את המחשב. להפעיל אותו מחדש עכשיו?`,
+    MUI_TEXT_FINISH_REBOOTNOW: 'הפעלה מחדש עכשיו',
+    MUI_TEXT_FINISH_REBOOTLATER: 'אפעיל מחדש מאוחר יותר',
+    MUI_TEXT_FINISH_RUN: `&פתיחת ${N}`,
+    MUI_BUTTONTEXT_FINISH: '&סיום',
+    MUI_TEXT_ABORTWARNING: `לצאת מהתקנת ${N}?`,
+    MUI_UNTEXT_CONFIRM_TITLE: `הסרת ${N}`,
+    MUI_UNTEXT_CONFIRM_SUBTITLE: `הסרת ${N} מהמחשב.`,
+    MUI_UNTEXT_UNINSTALLING_TITLE: 'מסיר',
+    MUI_UNTEXT_UNINSTALLING_SUBTITLE: `נא להמתין עד שהסרת ${N} תסתיים.`,
+    MUI_UNTEXT_FINISH_TITLE: 'ההסרה הסתיימה',
+    MUI_UNTEXT_FINISH_SUBTITLE: 'ההסרה הושלמה בהצלחה.',
+    MUI_UNTEXT_ABORT_TITLE: 'ההסרה בוטלה',
+    MUI_UNTEXT_ABORT_SUBTITLE: 'ההסרה לא הושלמה.',
+    MUI_UNTEXT_ABORTWARNING: `לצאת מהסרת ${N}?`,
+    // NSIS's own buttons and lines
+    '^ClickNext': 'לחצו על "הבא" כדי להמשיך.',
+    '^ClickInstall': 'לחצו על "התקנה" כדי להתחיל.',
+    '^ClickUninstall': 'לחצו על "הסרה" כדי להתחיל.',
+    '^BackBtn': '< ה&קודם',
+    '^NextBtn': 'ה&בא >',
+    '^InstallBtn': '&התקנה',
+    '^UninstallBtn': '&הסרה',
+    '^CloseBtn': '&סגירה',
+    '^BrowseBtn': '&עיון...',
+    '^ShowDetailsBtn': 'הצגת &פרטים',
+    '^Completed': 'הסתיים',
+    '^DirText': `${N} תותקן בתיקייה שלהלן. כדי להתקין בתיקייה אחרת, לחצו על "עיון" ובחרו אותה. ${D}_CLICK`,
+    '^DirBrowseText': `בחרו תיקייה להתקנת ${N}:`,
+    '^UninstallingText': `${N} תוסר מהתיקייה שלהלן. ${D}_CLICK`,
+    '^UninstallingSubText': 'מסיר מ:',
+    '^SpaceAvailable': 'מקום פנוי: ',
+    '^SpaceRequired': 'מקום נדרש: ',
+    '^CreateFolder': 'יצירת תיקייה: ',
+    '^CopyTo': 'העתקה אל ',
+  };
+  const q = s => s.replace(/"/g, `${D}\\"`);
+  return `; Written by scripts/apply-name.mjs from app.json – do not edit by hand.
+; The installer in Hebrew (tauri.conf.json → bundle.windows.nsis.customLanguageFiles.Hebrew).
+Name "${N}"
+BrandingText "${N}"
+` + Object.entries(t).map(([k, v]) => `LangString ${k} ${L} "${q(v)}"`).join('\n') + '\n';
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const a = appInfo();
   const p = join(root, 'src-tauri/tauri.conf.json');
@@ -116,8 +217,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   c.bundle.copyright = a.makerEn || a.nameEn;
   c.bundle.shortDescription = `${a.nameEn} - Torah library reader and Hebrew full-text search`;
   c.bundle.windows.nsis.installerHooks = './windows/installer-hooks.nsh';
+  // the installer speaks Hebrew, right to left, with our own texts (installerHebrew above)
+  c.bundle.windows.nsis.languages = ['Hebrew'];
+  c.bundle.windows.nsis.customLanguageFiles = { Hebrew: './windows/hebrew.nsh' };
   writeFileSync(p, JSON.stringify(c, null, 2) + '\n');
   // with a byte order mark: NSIS reads the file as UTF-8 only so (the Hebrew name of the shortcut)
   writeFileSync(join(root, 'src-tauri/windows/installer-hooks.nsh'), '\ufeff' + installerHooks(a));
+  writeFileSync(join(root, 'src-tauri/windows/hebrew.nsh'), '\ufeff' + installerHebrew(a));
   console.log(`name: ${a.name} / ${a.nameEn} (installer file: ${a.slug}_<version>_x64-setup.exe)`);
 }

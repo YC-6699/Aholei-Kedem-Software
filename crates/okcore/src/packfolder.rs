@@ -128,11 +128,22 @@ pub struct Report {
     pub left_out: Vec<(String, String)>,
     /// books whose text could not be read; a PDF among them is still shown as it is
     pub no_text: Vec<(String, String)>,
+    /// books whose file is no longer in the folder, taken as they are from the earlier version of the pack
+    pub from_base: usize,
 }
 
 /// Builds `out` from the files of `dir` listed in `books`. `cache` keeps the converted texts between builds
 /// (a long PDF is read once, not at every build).
+///
+/// `base`: an earlier version of this pack. A book of the list whose file is no longer in the folder is taken
+/// from it, by its work id — its text as it is and its PDF —, so the user may delete his files once they are in
+/// the pack and keep only the list: a new version is then built from the old pack and the files added since.
 pub fn build(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, cache: &Path, source: &str, license: &str) -> Result<Report> {
+    build_with_base(dir, map, out, meta, cache, source, license, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_with_base(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, cache: &Path, source: &str, license: &str, base: Option<&Path>) -> Result<Report> {
     let mut rep = Report::default();
     let prefix = meta.id.clone();
     let mut w = Writer::create(out, meta)?;
@@ -141,18 +152,34 @@ pub fn build(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, cache: &Pa
         w.category_order(path, *ord);
     }
     let mut files: Vec<(String, PathBuf)> = vec![];
+    let mut old_files: Vec<(String, String, i64)> = vec![];
     let mut seen = std::collections::HashSet::new();
     for b in &map.books {
         let path = b.rel.split('/').fold(dir.to_path_buf(), |p, s| p.join(s));
         let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let title = if b.title.is_empty() { stem } else { b.title.clone() };
         let work = if b.work.is_empty() { format!("{prefix}:{}", b.rel) } else { b.work.clone() };
-        if !path.is_file() {
-            rep.left_out.push((b.rel.clone(), "the file is not there".into()));
-            continue;
-        }
         if !seen.insert(work.clone()) {
             rep.left_out.push((b.rel.clone(), format!("the work id {work} is used twice")));
+            continue;
+        }
+        if !path.is_file() {
+            let bp = base.map(|p| p.to_string_lossy().to_string());
+            let old = match &bp {
+                Some(bp) => crate::okpack::book_by_work(bp, &work)?.map(|(id, _)| (bp.clone(), id)),
+                None => None,
+            };
+            let Some((bp, id)) = old else {
+                rep.left_out.push((b.rel.clone(), if base.is_some() { "the file is not there, nor in the earlier pack".into() } else { "the file is not there".into() }));
+                continue;
+            };
+            let lines = crate::okpack::book_lines(&bp, id)?;
+            w.add(BookIn { work: work.clone(), title, authors: b.authors.clone(), category: b.category.clone(), ord: b.ord, source: source.into(), license: license.into(), lines, meta: serde_json::json!({}) })?;
+            if crate::okpack::virtual_size(&format!("{}{id}:{bp}", crate::okpack::FILE_PREFIX)).is_some() {
+                old_files.push((work, bp, id));
+            }
+            rep.books += 1;
+            rep.from_base += 1;
             continue;
         }
         let pdf = extract::ext_of(&path) == "pdf";
@@ -182,6 +209,19 @@ pub fn build(dir: &Path, map: &FolderMap, out: &Path, meta: PackMeta, cache: &Pa
     for (work, path) in files {
         let id = w.book_id(&work).ok_or_else(|| anyhow!("no book for {work}"))?;
         w.add_file(id, "application/pdf", &path)?;
+        rep.files += 1;
+    }
+    // a PDF of the earlier pack: copied out for a moment (next to the new pack), put in, and deleted
+    for (work, bp, old_id) in old_files {
+        let id = w.book_id(&work).ok_or_else(|| anyhow!("no book for {work}"))?;
+        let mut tmp = out.as_os_str().to_owned();
+        tmp.push(".base-file.pdf");
+        let tmp = PathBuf::from(tmp);
+        let _ = std::fs::remove_file(&tmp);
+        crate::okpack::file_copy_out(&bp, old_id, &tmp)?;
+        let r = w.add_file(id, "application/pdf", &tmp);
+        let _ = std::fs::remove_file(&tmp);
+        r?;
         rep.files += 1;
     }
     w.finish()?;
@@ -225,6 +265,46 @@ mod tests {
         let mut kids: Vec<(i64, String)> = info["cats"].as_array().unwrap().iter().filter(|c| c["parent"].is_i64()).map(|c| (c["ord"].as_i64().unwrap(), c["title"].as_str().unwrap().to_string())).collect();
         kids.sort();
         assert_eq!(kids.iter().map(|k| k.1.as_str()).collect::<Vec<_>>(), ["ברכות", "שבת", "בבא קמא"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_version_takes_the_deleted_files_from_the_earlier_pack() {
+        let dir = std::env::temp_dir().join(format!("okfolder-base-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "<h1>א</h1>\nשורה ראשונה של א").unwrap();
+        // not a real PDF: its text cannot be read, but the file itself is kept whole in the pack
+        let pdf = b"%PDF-1.4 not really a pdf, kept as it is".to_vec();
+        std::fs::write(dir.join("b.pdf"), &pdf).unwrap();
+        let meta = |v: &str| PackMeta { id: "t".into(), name: "t".into(), version: v.into(), ..Default::default() };
+        let v1 = dir.join("v1.okpack");
+        let rep = build(&dir, &read_map("a.txt\tא\tקטגוריה\nb.pdf\tב\tקטגוריה\n").unwrap(), &v1, meta("1"), &dir.join("cache"), "", "").unwrap();
+        assert_eq!((rep.books, rep.files), (2, 1));
+        // the files are deleted, a new one comes, and the list grows by one line
+        std::fs::remove_file(dir.join("a.txt")).unwrap();
+        std::fs::remove_file(dir.join("b.pdf")).unwrap();
+        std::fs::write(dir.join("c.txt"), "<h1>ג</h1>\nשורה של ג").unwrap();
+        let map = read_map("a.txt\tא\tקטגוריה\nb.pdf\tב\tקטגוריה\nc.txt\tג\tקטגוריה\n").unwrap();
+        let without = build(&dir, &map, &dir.join("x.okpack"), meta("2"), &dir.join("cache"), "", "").unwrap();
+        assert_eq!((without.books, without.left_out.len()), (1, 2));
+        let v2 = dir.join("v2.okpack");
+        let rep = build_with_base(&dir, &map, &v2, meta("2"), &dir.join("cache"), "", "", Some(&v1)).unwrap();
+        assert_eq!((rep.books, rep.from_base, rep.files, rep.left_out.len()), (3, 2, 1, 0));
+        let (p1, p2) = (v1.to_str().unwrap(), v2.to_str().unwrap());
+        for work in ["t:a.txt", "t:b.pdf"] {
+            let (i1, h1) = crate::okpack::book_by_work(p1, work).unwrap().unwrap();
+            let (i2, h2) = crate::okpack::book_by_work(p2, work).unwrap().unwrap();
+            assert_eq!(h1, h2, "{work}");
+            assert_eq!(crate::okpack::book_lines(p1, i1).unwrap(), crate::okpack::book_lines(p2, i2).unwrap());
+        }
+        let (ib, _) = crate::okpack::book_by_work(p2, "t:b.pdf").unwrap().unwrap();
+        assert_eq!(crate::okpack::file_range(p2, ib, 0, None).unwrap(), pdf);
+        assert!(crate::okpack::book_by_work(p2, "t:c.txt").unwrap().is_some());
+        assert_eq!(crate::okpack::verify(p2).unwrap().1.len(), 0);
+        // the update from the first version carries only the new book
+        let d = dir.join("u.okdelta");
+        crate::okpack::diff(&v1, &v2, &d).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

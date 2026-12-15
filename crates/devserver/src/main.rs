@@ -194,7 +194,9 @@ fn file_response(p: &str, range: Option<String>) -> Resp {
     }
     let mut buf = Vec::new();
     let _ = f.read_to_end(&mut buf);
-    Resp { code: 200, ctype: "application/octet-stream", headers: vec![accept], body: buf }
+    // a page (the Temple model, mikdash.rs) is shown in a frame, as the program's asset protocol shows it
+    let ctype = if p.to_ascii_lowercase().ends_with(".html") { "text/html; charset=utf-8" } else { "application/octet-stream" };
+    Resp { code: 200, ctype, headers: vec![accept], body: buf }
 }
 
 fn pct_decode(s: &str) -> String {

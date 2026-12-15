@@ -115,6 +115,9 @@ test('the search is the engine\'s, the measures tool opens over the page; a sett
   await page.keyboard.press('Escape');
   expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text h2.perek')).fontFamily)).toMatch(/Noto Sans Hebrew/);
   expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text .open')).fontFamily)).toMatch(/Noto Sans Hebrew/);
+  // the opening words keep the old tool's own colour (not the labels' blue-green); a label's box hugs its letters on the text's line
+  expect(await F.evaluate(() => document.body.classList.contains('dark') || getComputedStyle(document.querySelector('#text .open')).color === 'rgb(122, 46, 18)')).toBe(true);
+  expect(await F.evaluate(() => { const l = document.querySelector('#text .lbl'); return !l || getComputedStyle(l).textBoxTrim === 'trim-both'; })).toBe(true);
   expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text p')).fontFamily)).toMatch(/Frank Ruehl/);
   // a width wider than the window shows: one press of "narrower" narrows at once, and "wider" stops at what fits
   const w = await F.evaluate(() => {

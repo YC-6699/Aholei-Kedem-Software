@@ -25,11 +25,12 @@ export default async function handler(req, res) {
   days.sort();
   const out = [];
   for (const d of days) {
-    const [hits, people, country, host, src] = await call([
+    const [hits, people, country, host, src, skipped] = await call([
       ['GET', `dl:${d}:hits`], ['PFCOUNT', `dl:${d}:people`],
       ['HGETALL', `dl:${d}:country`], ['HGETALL', `dl:${d}:host`], ['HGETALL', `dl:${d}:src`],
+      ['HGETALL', `dl:${d}:skipped`],
     ]);
-    out.push({ date: d, hits: Number(hits || 0), people: Number(people || 0), country: pairs(country), host: pairs(host), src: pairs(src) });
+    out.push({ date: d, hits: Number(hits || 0), people: Number(people || 0), country: pairs(country), host: pairs(host), src: pairs(src), skipped: pairs(skipped) });
   }
   res.status(200).json({ days: out });
 }

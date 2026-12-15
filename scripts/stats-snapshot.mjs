@@ -39,7 +39,7 @@ if (process.argv.includes('--site')) {
   if (!r.ok) throw new Error(`site ${r.status}: ${await r.text()}`);
   const { days } = await r.json();
   const fmt = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${v}`).join(' ');
-  const lines = ['date,clicks,people,countries,hosts,sources', ...days.map((d) => csv0([d.date, d.hits, d.people, fmt(d.country), fmt(d.host), fmt(d.src)]))];
+  const lines = ['date,clicks,people,countries,hosts,sources,skipped', ...days.map((d) => csv0([d.date, d.hits, d.people, fmt(d.country), fmt(d.host), fmt(d.src), fmt(d.skipped)]))];
   fs.writeFileSync(path.join(dir, 'site.csv'), lines.join('\n') + '\n');
   console.log('site:', days.length, 'days');
   process.exit(0);

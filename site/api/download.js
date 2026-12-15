@@ -33,10 +33,27 @@ function redis() {
 
 async function count(req) {
   const db = redis();
-  const ua = req.headers['user-agent'] || '';
-  if (!db || !ua || BOTS.test(ua) || req.method === 'HEAD') return;
+  if (!db) return;
+  const h = req.headers;
+  const ua = h['user-agent'] || '';
   const day = new Date().toISOString().slice(0, 10);
-  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
+  // Only a person's own click counts: a browser marks it as a navigation
+  // (Sec-Fetch-Mode: navigate). A filter's or a scanner's own copy of the
+  // request (NetFree checks every page and file first), a link preview, a
+  // prefetch or a bot carries no such mark, and is kept apart as "skipped".
+  const prefetch = /prefetch|prerender/i.test(`${h['sec-purpose'] || ''} ${h['purpose'] || ''} ${h['x-purpose'] || ''}`);
+  const why = req.method === 'HEAD' ? 'head' : !ua || BOTS.test(ua) ? 'bot' : prefetch ? 'prefetch'
+    : h['sec-fetch-mode'] !== 'navigate' ? 'not-browser' : '';
+  if (why) {
+    await fetch(`${db.url}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${db.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify([['HINCRBY', `dl:${day}:skipped`, why, 1], ['SADD', 'dl:days', day]]),
+      signal: AbortSignal.timeout(1500),
+    });
+    return;
+  }
+  const ip = String(h['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
   const who = createHash('sha256').update(`${process.env.STATS_SALT || db.token}|${day}|${ip}|${ua}`).digest('hex').slice(0, 20);
   const country = req.headers['x-vercel-ip-country'] || '??';
   const host = String(req.headers['host'] || '').toLowerCase();

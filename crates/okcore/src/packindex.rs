@@ -83,13 +83,14 @@ pub fn start(data_dir: &Path, a: &Value) -> Result<Value> {
                 !b.stop.load(Ordering::SeqCst)
             })
         };
+        // the books the new index holds are taken from it; the rest are indexed here. Done before the build is
+        // reported finished, so whoever sees it finished finds the pack's books already taken from it.
+        c.hold(&b.id, false);
         *b.state.lock() = match r {
             Ok(_) => ("ok".into(), None),
             Err(_) if b.stop.load(Ordering::SeqCst) => ("stopped".into(), None),
             Err(e) => ("error".into(), Some(format!("{e:#}"))),
         };
-        // the books the new index holds are taken from it; the rest are indexed here
-        c.hold(&b.id, false);
     })?;
     Ok(json!({ "state": "waiting" }))
 }

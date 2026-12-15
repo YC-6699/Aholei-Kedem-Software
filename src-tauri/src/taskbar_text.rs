@@ -469,12 +469,12 @@ fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, h
         let (hr, hg, hb) = if dark { (0u32, 0u32, 0u32) } else { (255u32, 255u32, 255u32) };
         let px = std::slice::from_raw_parts_mut(bits as *mut u32, (wdt * hgt) as usize);
         let cov: Vec<u32> = px.iter().map(|p| ((p >> 8) & 0xFF).max((p >> 16) & 0xFF).max(p & 0xFF)).collect();
-        // the halo: the letters' cover spread by about a pixel and a half (at the screen's scale) and softened
-        let hal = if halo { spread(&cov, wdt as usize, hgt as usize, ((dpi as f32 / 96.0) * 1.5).round().max(1.0) as usize) } else { vec![] };
+        // the halo: the letters' cover spread by about two pixels (at the screen's scale) and softened
+        let hal = if halo { spread(&cov, wdt as usize, hgt as usize, ((dpi as f32 / 96.0) * 2.0).round().max(2.0) as usize) } else { vec![] };
         for (i, p) in px.iter_mut().enumerate() {
             let c = cov[i];
-            // letters over the halo, premultiplied: the halo at most 60% opaque, and only where the letters are not
-            let h = if halo { hal[i] * 60 / 100 * (255 - c) / 255 } else { 0 };
+            // letters over the halo, premultiplied: the halo nearly opaque close to the letters (88%), fading out, and only where the letters are not
+            let h = if halo { (hal[i] * 2).min(255) * 88 / 100 * (255 - c) / 255 } else { 0 };
             let a = (c + h).clamp(1, 255);
             let r = (cr * c + hr * h) / 255;
             let g = (cg * c + hg * h) / 255;

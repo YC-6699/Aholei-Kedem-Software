@@ -91,5 +91,10 @@ $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
 [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
 $bmp.Save((Join-Path $out 'screen.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 Remove-Item (Join-Path $dir 'tray.json') -ErrorAction SilentlyContinue
+# the corner pictures in the log too, in base64 lines (`SHOT <name> <part>`), for a reader that cannot fetch artifacts
+Get-ChildItem $out -Filter '*.png' | Where-Object { $_.Name -ne 'screen.png' } | ForEach-Object {
+  $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+  for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host ("SHOT {0} {1}" -f $_.BaseName, $b.Substring($i, [Math]::Min(4000, $b.Length - $i))) }
+}
 if ($bad.Count) { $bad | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
 Write-Host 'the date helper drew every form'

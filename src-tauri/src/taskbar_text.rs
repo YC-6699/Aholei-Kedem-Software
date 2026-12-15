@@ -4,10 +4,12 @@
 // colour of the taskbar's theme (light or dark), smoothed by its own alpha so it sits on the taskbar's colour or
 // picture. A timer every 1.5 s keeps it beside the clock (the taskbar moved, the screen or its scale changed, the
 // theme changed) and hides it while the taskbar is hidden or a program fills the whole screen (a video, a
-// presentation). Inside the taskbar the text takes only free room: a thread of its own asks Windows (UI Automation)
-// where the taskbar's own buttons end (`ROOM`), and when the text does not fit between them and the notification
-// area it stands above the clock instead, never over a button. Above the clock it sits on the desktop's picture, so
-// its letters get a soft halo in the opposite colour, readable on any wallpaper. A left click opens the calendar, a
+// presentation). It stands inside the taskbar on the side the user chose (the owner's choice, Dec 2026: left or
+// right; on the clock's side it is beside the notification area, on the other side in the screen's corner), and only
+// in free room: a thread of its own asks Windows (UI Automation) where the taskbar's own buttons begin and end
+// (`ROOM`); when the chosen side has no room it takes the other side, and only when neither has it stands above the
+// clock, never over a button. Above the clock it sits on the desktop's picture, so its letters get a soft halo in
+// the opposite colour, readable on any wallpaper. A left click opens the calendar, a
 // right click its menu.
 // Everything here runs on the helper's main thread, whose message loop (Tauri's) serves this window too.
 #![cfg(windows)]
@@ -23,11 +25,13 @@ use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWI
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// Where: inside the taskbar beside the notification area, or just above the clock
+/// Which side of the taskbar: the clock's (beside the notification area, the default), or the left or right side as
+/// the user sees it — on the clock's side beside it, on the other in the corner
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Pos {
-    Bar,
-    Above,
+    Clock,
+    Left,
+    Right,
 }
 
 /// What a click asks for: open the calendar, or hide the date
@@ -43,8 +47,8 @@ pub fn on_act(f: impl Fn(Act) + Send + Sync + 'static) {
     let _ = ON_ACT.set(Box::new(f));
 }
 
-/// (x, y, w, h, dpi, dark, lines, halo)
-type Drawn = (i32, i32, i32, i32, u32, bool, [String; 2], bool);
+/// (x, y, w, h, dpi, dark, lines, halo, align)
+type Drawn = (i32, i32, i32, i32, u32, bool, [String; 2], bool, u32);
 
 struct State {
     hwnd: HWND,
@@ -67,11 +71,12 @@ const TIMER_SOON: usize = 2;
 const CMD_OPEN: usize = 1;
 const CMD_HIDE: usize = 2;
 
-/// Where the taskbar's own buttons end, on the side of the text: (state, edge); state 0 = not looked yet, 1 = known
-/// (`EDGE`: the right end of the buttons before the notification area, or their left start when it is on the left,
-/// as in a right-to-left Windows), 2 = Windows did not say (then the text stands above the clock)
+/// Where the taskbar's own buttons are: state 0 = not looked yet, 1 = known (`LEFT_END`: the left end of the
+/// leftmost button, `RIGHT_END`: the right end of the rightmost, the notification area's own buttons not counted),
+/// 2 = Windows did not say (then the text stands above the clock)
 static ROOM: AtomicU8 = AtomicU8::new(0);
-static EDGE: AtomicI32 = AtomicI32::new(0);
+static LEFT_END: AtomicI32 = AtomicI32::new(0);
+static RIGHT_END: AtomicI32 = AtomicI32::new(0);
 /// the thread looks only while the text is shown inside the taskbar
 static ROOM_WANT: AtomicBool = AtomicBool::new(false);
 static ROOM_THREAD: OnceLock<()> = OnceLock::new();
@@ -82,9 +87,10 @@ fn room_thread() {
             let ua = room::Ua::new();
             loop {
                 if ROOM_WANT.load(Ordering::Relaxed) {
-                    match ua.as_ref().and_then(|u| u.edge()) {
-                        Some(e) => {
-                            EDGE.store(e, Ordering::Relaxed);
+                    match ua.as_ref().and_then(|u| u.ends()) {
+                        Some((l, r)) => {
+                            LEFT_END.store(l, Ordering::Relaxed);
+                            RIGHT_END.store(r, Ordering::Relaxed);
                             ROOM.store(1, Ordering::Relaxed);
                         }
                         None => ROOM.store(2, Ordering::Relaxed),
@@ -112,28 +118,30 @@ mod room {
                 CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok().map(Ua)
             }
         }
-        /// The edge of the buttons on the text's side of the notification area
-        pub fn edge(&self) -> Option<i32> {
+        /// The left end of the leftmost of the taskbar's buttons and the right end of the rightmost, the
+        /// notification area's own buttons (icons, the clock) not counted; with none, the taskbar's middle
+        pub fn ends(&self) -> Option<(i32, i32)> {
             let (bar, t, n) = super::bar_rects()?;
-            let notify_right = (n.left + n.right) / 2 > (t.left + t.right) / 2;
             unsafe {
                 let el = self.0.ElementFromHandle(HWND(bar as _)).ok()?;
                 let cond = self.0.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0)).ok()?;
                 let all = el.FindAll(TreeScope_Descendants, &cond).ok()?;
-                let mut edge = if notify_right { t.left } else { t.right };
+                let mid = (t.left + t.right) / 2;
+                let (mut l, mut r) = (mid, mid);
                 for i in 0..all.Length().ok()? {
                     let Ok(e) = all.GetElement(i) else { continue };
-                    let Ok(r) = e.CurrentBoundingRectangle() else { continue };
-                    if r.right - r.left < 2 || r.bottom - r.top < 2 || r.bottom <= t.top || r.top >= t.bottom {
+                    let Ok(b) = e.CurrentBoundingRectangle() else { continue };
+                    if b.right - b.left < 2 || b.bottom - b.top < 2 || b.bottom <= t.top || b.top >= t.bottom {
                         continue;
                     }
-                    if notify_right && r.right <= n.left {
-                        edge = edge.max(r.right);
-                    } else if !notify_right && r.left >= n.right {
-                        edge = edge.min(r.left);
+                    // inside the notification area
+                    if b.left >= n.left && b.right <= n.right {
+                        continue;
                     }
+                    l = l.min(b.left);
+                    r = r.max(b.right);
                 }
-                Some(edge)
+                Some((l, r))
             }
         }
     }
@@ -307,12 +315,12 @@ fn refresh() {
         let (mut wdt, mut hgt) = (tw + 2 * pad, th + pad);
         let notify_right = (n.left + n.right) / 2 > (t.left + t.right) / 2;
         let (mut x, mut y);
-        // inside the taskbar only where it is free of buttons; else above the clock
+        // inside the taskbar, on the chosen side and only where it is free of buttons; else the other side; else above
         let mut halo = true;
-        let mut inside = horizontal && pos == Pos::Bar;
-        ROOM_WANT.store(inside, Ordering::Relaxed);
-        if inside {
+        let mut at: Option<(i32, bool)> = None;
+        if horizontal {
             room_thread();
+            ROOM_WANT.store(true, Ordering::Relaxed);
             match ROOM.load(Ordering::Relaxed) {
                 0 => {
                     // the first look takes a moment: nothing is drawn over a button meanwhile
@@ -320,17 +328,41 @@ fn refresh() {
                     return;
                 }
                 1 => {
-                    let edge = EDGE.load(Ordering::Relaxed);
-                    inside = if notify_right { n.left - gap - wdt >= edge + gap } else { n.right + gap + wdt <= edge - gap };
+                    let (le, re) = (LEFT_END.load(Ordering::Relaxed), RIGHT_END.load(Ordering::Relaxed));
+                    // where the text would stand on a side, if it fits there
+                    let side = |right: bool| -> Option<(i32, bool)> {
+                        let x = match (right, notify_right) {
+                            (true, true) => n.left - wdt - gap,
+                            (true, false) => t.right - wdt - gap,
+                            (false, false) => n.right + gap,
+                            (false, true) => t.left + gap,
+                        };
+                        let fits = if right { x >= re + gap } else { x + wdt <= le - gap };
+                        // (where, on the right side)
+                        fits.then_some((x, right))
+                    };
+                    let first = match pos {
+                        Pos::Right => true,
+                        Pos::Left => false,
+                        Pos::Clock => notify_right,
+                    };
+                    at = side(first).or_else(|| side(!first));
                 }
-                _ => inside = false,
+                _ => {}
             }
+        } else {
+            ROOM_WANT.store(false, Ordering::Relaxed);
         }
-        if inside {
+        // the lines centred; in a corner of the screen, aligned to its edge (as the clock's own lines)
+        let mut align = DT_CENTER;
+        if let Some((ax, right)) = at {
             hgt = t.bottom - t.top;
-            x = if notify_right { n.left - wdt - gap } else { n.right + gap };
+            x = ax;
             y = t.top;
             halo = false;
+            if right != notify_right {
+                align = if right { DT_RIGHT } else { DT_LEFT };
+            }
         } else if horizontal {
             // above the clock (below it, for a taskbar at the top of the screen)
             x = if notify_right { n.right - wdt } else { n.left };
@@ -344,8 +376,8 @@ fn refresh() {
         // never past the screen's edge
         x = x.clamp(m.left, (m.right - wdt).max(m.left));
         y = y.clamp(m.top, (m.bottom - hgt).max(m.top));
-        let key = (x, y, wdt, hgt, dpi, dark, lines.clone(), halo);
-        if drawn.as_ref() != Some(&key) && paint(hwnd, x, y, wdt, hgt, dpi, dark, halo, &lines) {
+        let key = (x, y, wdt, hgt, dpi, dark, lines.clone(), halo, align);
+        if drawn.as_ref() != Some(&key) && paint(hwnd, x, y, wdt, hgt, dpi, dark, halo, align, &lines) {
             ST.with(|s| {
                 if let Some(st) = s.borrow_mut().as_mut() {
                     st.drawn = Some(key);
@@ -423,7 +455,7 @@ fn measure(lines: &[String; 2], dpi: u32) -> (i32, i32) {
 /// Draw the lines into the window: white letters on black give each pixel's cover, which becomes the alpha of the
 /// theme's colour (grey smoothing, which keeps its edges right on any background)
 #[allow(clippy::too_many_arguments)]
-fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, halo: bool, lines: &[String; 2]) -> bool {
+fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, halo: bool, align: u32, lines: &[String; 2]) -> bool {
     if wdt <= 0 || hgt <= 0 {
         return false;
     }
@@ -456,8 +488,9 @@ fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, h
             let mut m = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut m, FMT | DT_CALCRECT);
             let lh = m.bottom - m.top;
-            let mut r = RECT { left: 0, top, right: wdt, bottom: top + lh };
-            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r, FMT | DT_CENTER);
+            let pad = (6 * dpi / 96) as i32;
+            let mut r = RECT { left: pad, top, right: wdt - pad, bottom: top + lh };
+            DrawTextW(dc, t.as_ptr(), t.len() as i32, &mut r, FMT | align);
             top += lh;
             SelectObject(dc, old);
             DeleteObject(f as HGDIOBJ);

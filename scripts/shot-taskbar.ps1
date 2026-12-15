@@ -1,6 +1,6 @@
 # The Hebrew date in the taskbar (src-tauri/src/tray.rs, taskbar_text.rs) on a real Windows: the program's own file
-# started with --tray, as Windows starts it, in each of its forms (icon, text inside the taskbar, text above the
-# clock, both), with a dark and a light taskbar; the corner of the screen is photographed each time, into
+# started with --tray, as Windows starts it, in each of its forms (icon, text on the right or the left of the
+# taskbar, both), with a dark and a light taskbar; the corner of the screen is photographed each time, into
 # target/taskbar-shots (uploaded by build.yml for a look; it checks only that the helper lives and draws).
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -56,8 +56,9 @@ function Shot($name) {
   $bar = [W]::FindWindow('Shell_TrayWnd', $null)
   $r = New-Object W+RECT
   [W]::GetWindowRect($bar, [ref]$r) | Out-Null
-  $w = 760; $h = ($r.Bottom - $r.Top) + 90
-  $x = $r.Right - $w; $y = $r.Bottom - $h
+  # the whole taskbar (the text may stand on either side) and a strip above it
+  $w = $r.Right - $r.Left; $h = ($r.Bottom - $r.Top) + 90
+  $x = $r.Left; $y = $r.Bottom - $h
   $bmp = New-Object System.Drawing.Bitmap $w, $h
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
@@ -73,7 +74,7 @@ $bad = @()
 foreach ($light in 0, 1) {
   Theme $light
   Start-Sleep 3
-  foreach ($f in @(@('icon', 'bar'), @('text', 'bar'), @('text', 'above'), @('both', 'bar'), @('both', 'above'))) {
+  foreach ($f in @(@('icon', 'right'), @('text', 'right'), @('text', 'left'), @('both', 'right'), @('both', 'left'))) {
     Stop-Helper
     $c = $base.Clone(); $c.style = $f[0]; $c.pos = $f[1]
     [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))

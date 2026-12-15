@@ -28,6 +28,26 @@ fn main() -> anyhow::Result<()> {
             .filter(|x: &String| !x.is_empty()).collect();
         println!("{n}: {}", line.join(" "));
     }
+    for e in s["a"].as_array().unwrap().iter().take(12) {
+        println!("APP {}", e);
+    }
+    // a search of the whole corpus, slice by slice, when asked: OK_PROBE_Q=<words>
+    if let Ok(q) = std::env::var("OK_PROBE_Q") {
+        let t = std::time::Instant::now();
+        let (mut from, mut n, mut calls) = (0u64, 0usize, 0);
+        loop {
+            let r = okcore::garsinan::call(&d, "garsinan_search", &json!({ "q": q, "corpus": corpus, "from": from }))?;
+            calls += 1;
+            for h in r["hits"].as_array().unwrap() {
+                if n < 5 { println!("HIT {} {} {} b={} {}", h["book"], h["label"], h["s"], h["b"], h["wits"].as_array().unwrap().len()); }
+                n += 1;
+            }
+            match r["next"].as_u64() { Some(k) => from = k, None => break }
+        }
+        println!("search: {n} units, {calls} calls, {} ms", t.elapsed().as_millis());
+        let r = okcore::garsinan::call(&d, "garsinan_search", &json!({ "q": q, "id": f["id"] }))?;
+        println!("in this unit: {}", r["pos"].as_array().unwrap().len());
+    }
     Ok(())
 }
 fn tempfile_dir() -> std::path::PathBuf { let d = std::env::temp_dir().join("garsinan-probe"); let _ = std::fs::create_dir_all(&d); d }

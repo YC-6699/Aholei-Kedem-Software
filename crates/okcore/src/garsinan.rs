@@ -517,7 +517,14 @@ fn align_key(w: &str) -> String {
     let l = letters(w);
     let mut it = l.chars();
     match it.next() {
-        Some(f) => std::iter::once(f).chain(it.filter(|c| *c != 'ו' && *c != 'י')).collect(),
+        Some(f) => {
+            // the plural's ין / ים alike, and the vowel letters ו / י left out
+            let mut k: String = std::iter::once(f).chain(it.filter(|c| *c != 'ו' && *c != 'י')).collect();
+            if l.chars().count() > 3 && (l.ends_with("ין") || l.ends_with("ימ") || l.ends_with("ינ")) {
+                k.pop();
+            }
+            k
+        }
         None => shown(w),
     }
 }
@@ -542,7 +549,20 @@ fn align_texts(texts: &[Option<Vec<String>>], anchor: usize) -> Vec<Vec<Option<S
             continue;
         }
         let tk: Vec<String> = t.iter().map(|w| align_key(w)).collect();
+        // a word left out beside a word put in is one word read otherwise: the diff gives them apart
+        let mut ops: Vec<DiffOp> = vec![];
         for op in capture_diff_slices(Algorithm::Myers, &ak, &tk) {
+            let merged = match (ops.last(), &op) {
+                (Some(&DiffOp::Delete { old_index, old_len, new_index }), &DiffOp::Insert { new_len, .. }) => Some(DiffOp::Replace { old_index, old_len, new_index, new_len }),
+                (Some(&DiffOp::Insert { old_index, new_index, new_len }), &DiffOp::Delete { old_len, .. }) => Some(DiffOp::Replace { old_index, old_len, new_index, new_len }),
+                _ => None,
+            };
+            match merged {
+                Some(m) => *ops.last_mut().unwrap() = m,
+                None => ops.push(op),
+            }
+        }
+        for op in ops {
             match op {
                 DiffOp::Equal { old_index, new_index, len } => {
                     for k in 0..len {
@@ -763,6 +783,87 @@ CREATE TABLE unit(id INTEGER PRIMARY KEY, corpus TEXT NOT NULL, book TEXT NOT NU
 
 /// Builds the data file. → `{units, bavli, rambam, witnesses, size}`.
 pub fn build(input: &Path, out: &Path, version: &str) -> Result<Value> {
+    build_with(input, None, out, version)
+}
+
+/// The corpora of the Tannaitic literature in the files of Otzaria's synopsis plugin (data/<letter>/*.js),
+/// by their folder's letter: (letter, corpus id, its source).
+const EXTRA: [(&str, &str, &str); 6] = [
+    ("n", "mishnah", "Digital Mishnah"),
+    ("t", "tosefta", "תורת התנאים"),
+    ("k", "mekhilta", "תורת התנאים"),
+    ("s", "sifra", "תורת התנאים"),
+    ("b", "sifrei_bam", "תורת התנאים"),
+    ("d", "sifrei_dev", "תורת התנאים"),
+];
+
+/// The extra corpora's records: (corpus, the file's number, its records), from the plugin's folder or file.
+fn extra_inputs(path: &Path) -> Result<Vec<(&'static str, i64, Vec<Value>)>> {
+    let mut files: Vec<(String, String)> = vec![]; // (inner path, text)
+    if path.is_dir() {
+        for (l, _, _) in EXTRA {
+            let dir = path.join("data").join(l);
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().map(|x| x == "js").unwrap_or(false) {
+                    files.push((format!("data/{l}/{}", e.file_name().to_string_lossy()), std::fs::read_to_string(&p)?));
+                }
+            }
+        }
+    } else {
+        let mut z = zip::ZipArchive::new(std::fs::File::open(path).with_context(|| format!("לא נפתח {}", path.display()))?)?;
+        for i in 0..z.len() {
+            let mut f = z.by_index(i)?;
+            let name = f.name()?.to_string();
+            if EXTRA.iter().any(|(l, _, _)| name.starts_with(&format!("data/{l}/"))) && name.ends_with(".js") {
+                let mut t = String::new();
+                std::io::Read::read_to_string(&mut f, &mut t)?;
+                files.push((name, t));
+            }
+        }
+    }
+    files.sort();
+    let mut out = vec![];
+    for (name, text) in files {
+        let l = &name[5..6];
+        let Some(&(_, corpus, _)) = EXTRA.iter().find(|x| x.0 == l) else { continue };
+        let Some(open) = text.find("SYN_DATA(") else { continue };
+        let rest = &text[open + 9..];
+        let comma = rest.find(',').ok_or_else(|| anyhow!("{name}: אין נתונים"))?;
+        let n: i64 = rest[..comma].trim().parse().unwrap_or(999);
+        let body = rest[comma + 1..].trim_end().trim_end_matches(';').trim_end().trim_end_matches(')');
+        let recs: Vec<Value> = serde_json::from_str(body).with_context(|| format!("{name}: הנתונים אינם תקינים"))?;
+        out.push((corpus, n, recs));
+    }
+    Ok(out)
+}
+
+/// A unit of the extra corpora: the running text of each witness, passage by passage, aligned word by word
+/// to the witness that has the most words (as the Rambam's chapters).
+fn extra_unit(corpus: &'static str, book_ord: i64, ord: i64, r: &Value) -> Option<Unit> {
+    let wits: Vec<(String, String)> = r["witnesses"].as_array()?.iter().map(|w| (w["key"].as_str().unwrap_or("").to_string(), shown(w["name"].as_str().unwrap_or("")))).collect();
+    let mut segs = vec![];
+    for x in r["units"].as_array()? {
+        let texts: Vec<Option<Vec<String>>> = wits.iter().map(|(k, _)| x["cells"][k].as_str().map(split_words).filter(|w| !w.is_empty())).collect();
+        if texts.iter().all(|t| t.is_none()) {
+            continue;
+        }
+        let anchor = (0..texts.len()).max_by_key(|&j| (texts[j].as_ref().map(|t| t.len()).unwrap_or(0), std::cmp::Reverse(j))).unwrap_or(0);
+        segs.push(Seg { p: x["ref"].as_str().unwrap_or("").to_string(), rows: align_texts(&texts, anchor) });
+    }
+    if segs.is_empty() {
+        return None;
+    }
+    let mut label = r["chapter"].as_str().unwrap_or("").to_string();
+    if let Some(hr) = r["hr"].as_str().filter(|h| !h.is_empty()) {
+        label = format!("{label} (עמ' {hr})");
+    }
+    Some(Unit { corpus, book: r["book"].as_str().unwrap_or("").to_string(), book_ord, sub: String::new(), sub_ord: Some(0), label, ord, form: "cols", wits: wits.into_iter().map(|w| w.1).collect(), segs })
+}
+
+/// The data, with the Tannaitic corpora of Otzaria's synopsis plugin too (`extra`, its folder or file).
+pub fn build_with(input: &Path, extra: Option<&Path>, out: &Path, version: &str) -> Result<Value> {
     let tmp = out.with_extension("part");
     let _ = std::fs::remove_file(&tmp);
     let mut db = Connection::open(&tmp)?;
@@ -771,26 +872,15 @@ pub fn build(input: &Path, out: &Path, version: &str) -> Result<Value> {
     let mut wit_ids: HashMap<String, i64> = HashMap::new();
     let mut blocks: Vec<(String, String, Value)> = vec![];
     let mut seen: HashMap<(String, String, String, String), i64> = HashMap::new();
-    let (mut nb, mut nr) = (0, 0);
+    let (mut nb, mut nr, mut ne) = (0, 0, 0);
+    let mut extra_info: HashMap<String, Value> = HashMap::new();
     let mut with_info;
     let tx = db.transaction()?;
     {
         let mut add_wit = tx.prepare("INSERT INTO wit(name) VALUES(?1)")?;
         let mut add_unit = tx.prepare("INSERT INTO unit(corpus, book, book_ord, sub, sub_ord, label, ord, form, words, data) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")?;
         let mut repl_unit = tx.prepare("UPDATE unit SET form=?2, words=?3, data=?4 WHERE id=?1")?;
-        each_input(input, &mut |r: Rec| {
-            if let Some(d) = &r.doc {
-                blocks.extend(witness_blocks(d));
-                return Ok(());
-            }
-            let u = if r.p.starts_with("פרידברג בבלי/") {
-                bavli_unit(&r)
-            } else if r.p.starts_with("פרידברג רמבם/") {
-                rambam_unit(&r)
-            } else {
-                None
-            };
-            let Some(u) = u else { return Ok(()) };
+        let mut add = |u: Unit| -> Result<()> {
             let mut ids = vec![];
             for w in &u.wits {
                 let id = match wit_ids.get(w) {
@@ -817,13 +907,43 @@ pub fn build(input: &Path, out: &Path, version: &str) -> Result<Value> {
             }
             add_unit.execute(params![u.corpus, u.book, u.book_ord, u.sub, u.sub_ord, u.label, u.ord, u.form, words as i64, data])?;
             seen.insert(key, tx.last_insert_rowid());
-            if u.corpus == "bavli" {
-                nb += 1;
-            } else {
-                nr += 1;
+            match u.corpus {
+                "bavli" => nb += 1,
+                "rambam" => nr += 1,
+                _ => ne += 1,
             }
             Ok(())
+        };
+        each_input(input, &mut |r: Rec| {
+            if let Some(d) = &r.doc {
+                blocks.extend(witness_blocks(d));
+                return Ok(());
+            }
+            let u = if r.p.starts_with("פרידברג בבלי/") {
+                bavli_unit(&r)
+            } else if r.p.starts_with("פרידברג רמבם/") {
+                rambam_unit(&r)
+            } else {
+                None
+            };
+            let Some(u) = u else { return Ok(()) };
+            add(u)
         })?;
+        if let Some(extra) = extra {
+            for (corpus, n, recs) in extra_inputs(extra)? {
+                for (k, r) in recs.iter().enumerate() {
+                    if let Some(u) = extra_unit(corpus, n, k as i64, r) {
+                        for w in &u.wits {
+                            let note = r["witnesses"].as_array().and_then(|l| l.iter().find(|x| shown(x["name"].as_str().unwrap_or("")) == *w)).and_then(|x| x["fullName"].as_str()).unwrap_or("");
+                            if !note.is_empty() && note != w {
+                                extra_info.entry(w.clone()).or_insert_with(|| json!({ "note": note }));
+                            }
+                        }
+                        add(u)?;
+                    }
+                }
+            }
+        }
     }
     // the order of a book or of hilchot known only from another of its files
     tx.execute_batch(
@@ -840,6 +960,9 @@ pub fn build(input: &Path, out: &Path, version: &str) -> Result<Value> {
             if let Some(b) = b {
                 set.execute(params![id, b.2.to_string()])?;
                 with_info += 1;
+            } else if let Some(i) = extra_info.get(name) {
+                set.execute(params![id, i.to_string()])?;
+                with_info += 1;
             }
         }
     }
@@ -851,7 +974,7 @@ pub fn build(input: &Path, out: &Path, version: &str) -> Result<Value> {
     drop(db);
     std::fs::rename(&tmp, out)?;
     let size = std::fs::metadata(out).map(|m| m.len()).unwrap_or(0);
-    Ok(json!({ "units": nb + nr, "bavli": nb, "rambam": nr, "witnesses": wit_ids.len(), "with_info": with_info, "size": size }))
+    Ok(json!({ "units": nb + nr + ne, "bavli": nb, "rambam": nr, "extra": ne, "witnesses": wit_ids.len(), "with_info": with_info, "size": size }))
 }
 
 // ================================================================ the installed file
@@ -1036,17 +1159,18 @@ fn toc(data_dir: &Path) -> Result<Value> {
     with_db(data_dir, |c| {
         let version: String = c.query_row("SELECT v FROM meta WHERE k='version'", [], |r| r.get(0)).optional()?.unwrap_or_default();
         let mut st = c.prepare("SELECT id, corpus, book, sub, label FROM unit ORDER BY corpus, book_ord, book, sub_ord, sub, ord, label")?;
-        let mut bavli: Vec<Value> = vec![];
-        let mut rambam: Vec<Value> = vec![];
+        // the Rambam: book → hilchot → chapter; every other corpus: book (a tractate, a parasha …) → unit
+        let mut out = serde_json::Map::new();
         let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
         for row in rows {
             let (id, corpus, book, sub, label) = row?;
-            let list = if corpus == "bavli" { &mut bavli } else { &mut rambam };
+            let tree = corpus == "rambam";
+            let list = out.entry(corpus).or_insert_with(|| json!([])).as_array_mut().unwrap();
             if list.last().map(|b| b["n"] != json!(book)).unwrap_or(true) {
-                list.push(if corpus == "bavli" { json!({ "n": book, "u": [] }) } else { json!({ "n": book, "s": [] }) });
+                list.push(if tree { json!({ "n": book, "s": [] }) } else { json!({ "n": book, "u": [] }) });
             }
             let b = list.last_mut().unwrap();
-            if corpus == "bavli" {
+            if !tree {
                 b["u"].as_array_mut().unwrap().push(json!([id, label]));
             } else {
                 let s = b["s"].as_array_mut().unwrap();
@@ -1056,7 +1180,13 @@ fn toc(data_dir: &Path) -> Result<Value> {
                 s.last_mut().unwrap()["u"].as_array_mut().unwrap().push(json!([id, label]));
             }
         }
-        Ok(json!({ "version": version, "bavli": bavli, "rambam": rambam }))
+        let corpora: Vec<String> = out.keys().cloned().collect();
+        for k in ["bavli", "rambam"] {
+            out.entry(k).or_insert_with(|| json!([]));
+        }
+        out.insert("version".into(), json!(version));
+        out.insert("corpora".into(), json!(corpora));
+        Ok(Value::Object(out))
     })
 }
 
@@ -1100,19 +1230,345 @@ fn unit(data_dir: &Path, a: &Value) -> Result<Value> {
         if let Some(l) = a.get("bases").and_then(|v| v.as_array()) {
             bases.extend(l.iter().filter_map(|x| x.as_str().map(String::from)));
         }
-        bases.extend(["וילנא", "דפוס ורשה-וילנה", "רמב\"ם יד שבתי פרנקל", "רמב\"ם מהדורת הרב קאפח"].iter().map(|s| s.to_string()));
-        let base = bases.iter().find_map(|b| names.iter().position(|n| n == b)).unwrap_or(0);
+        let base = pick_base(&names, &bases);
         let mut segs = vec![];
         for s in d["s"].as_array().cloned().unwrap_or_default() {
             let rows: Vec<Vec<Option<String>>> = serde_json::from_value(s["r"].clone())?;
             let cls = classify(&rows, base);
-            segs.push(json!({ "p": s["p"], "r": rows, "c": cls }));
+            let app = apparatus(&rows, &cls, base);
+            segs.push(json!({ "p": s["p"], "r": rows, "c": cls, "a": app }));
         }
         let key = (book_ord, book.clone(), sub_ord, sub.clone(), ord, label.clone());
         let prev = neighbour(c, &corpus, key.clone(), false)?;
         let next = neighbour(c, &corpus, key, true)?;
         Ok(json!({ "id": id, "corpus": corpus, "book": book, "sub": sub, "label": label, "form": form, "prev": prev, "next": next, "wits": wits, "base": base, "segs": segs }))
     })
+}
+
+/// The base among a unit's witnesses: the first of `wanted` it has, else the usual printing or edition, else
+/// the first.
+fn pick_base(names: &[&str], wanted: &[String]) -> usize {
+    const USUAL: [&str; 4] = ["וילנא", "דפוס ורשה-וילנה", "רמב\"ם יד שבתי פרנקל", "רמב\"ם מהדורת הרב קאפח"];
+    wanted.iter().map(|s| s.as_str()).chain(USUAL).find_map(|b| names.iter().position(|n| *n == b)).unwrap_or(0)
+}
+
+/// The apparatus of a passage, as in a critical edition: every run of places where a witness reads
+/// otherwise than the base, the witnesses that read alike together:
+/// `[[from, to, lemma, [[text, kind, minor, [witness, …]], …]], …]` (places `from..to` of the passage;
+/// kind 0 another reading, 1 lacking, 2 added — the lemma is then the base's word before it; minor = 1
+/// when it is spelling or abbreviation only). Damaged and lost places are not readings.
+pub fn apparatus(rows: &[Vec<Option<String>>], cls: &[Vec<u8>], base: usize) -> Value {
+    let n = rows.len();
+    let nw = rows.first().map(|r| r.len()).unwrap_or(0);
+    let word = |i: usize, j: usize| rows[i].get(j).and_then(|c| c.as_deref()).map(shown);
+    // (from, to, text) → (minor, witnesses)
+    let mut found: Vec<((usize, usize, String), (bool, Vec<usize>))> = vec![];
+    let mut at: HashMap<(usize, usize, String), usize> = HashMap::new();
+    for j in (0..nw).filter(|&j| j != base) {
+        let mut run: Option<(usize, usize, bool, Vec<String>)> = None;
+        for i in 0..=n {
+            let c = if i < n { cls[i].get(j).copied().unwrap_or(6) } else { 0 };
+            // a place neither has a word for (another witness adds there) neither starts nor ends a run
+            if i < n && c == 0 && word(i, base).map(|b| b.is_empty()).unwrap_or(false) {
+                continue;
+            }
+            if i < n && (1..=4).contains(&c) {
+                let r = run.get_or_insert((i, i, true, vec![]));
+                r.1 = i;
+                r.2 &= c == 1;
+                if let Some(w) = word(i, j).filter(|w| !w.is_empty()) {
+                    r.3.push(w);
+                }
+                continue;
+            }
+            if let Some((from, last, minor, words)) = run.take() {
+                let key = (from, last + 1, words.join(" "));
+                match at.get(&key) {
+                    Some(&k) => {
+                        found[k].1 .0 &= minor;
+                        found[k].1 .1.push(j);
+                    }
+                    None => {
+                        at.insert(key.clone(), found.len());
+                        found.push((key, (minor, vec![j])));
+                    }
+                }
+            }
+        }
+    }
+    let mut by_range: Vec<((usize, usize), Vec<Value>)> = vec![];
+    found.sort_by(|a, b| (a.0 .0, a.0 .1).cmp(&(b.0 .0, b.0 .1)).then(b.1 .1.len().cmp(&a.1 .1.len())));
+    for ((from, to, text), (minor, wits)) in found {
+        let lemma: Vec<String> = (from..to).filter_map(|i| word(i, base)).filter(|w| !w.is_empty()).collect();
+        let kind = if text.is_empty() { 1 } else if lemma.is_empty() { 2 } else { 0 };
+        let v = json!([text, kind, minor as u8, wits]);
+        match by_range.last_mut() {
+            Some((r, list)) if *r == (from, to) => list.push(v),
+            _ => by_range.push(((from, to), vec![v])),
+        }
+    }
+    let base_words_before = |i: usize| (0..i).rev().filter_map(|k| word(k, base)).find(|w| !w.is_empty()).unwrap_or_default();
+    Value::Array(
+        by_range
+            .into_iter()
+            .map(|((from, to), vars)| {
+                let lemma: Vec<String> = (from..to).filter_map(|i| word(i, base)).filter(|w| !w.is_empty()).collect();
+                let lemma = if lemma.is_empty() { base_words_before(from) } else { lemma.join(" ") };
+                json!([from, to, lemma, vars])
+            })
+            .collect(),
+    )
+}
+
+// ================================================================ search
+
+/// A witness's words of a passage for searching: the letters of each word that has any, with its place.
+fn seq_of(rows: &[Vec<Option<String>>], j: usize) -> (String, Vec<(usize, usize)>) {
+    let mut text = String::new();
+    let mut at = vec![]; // (start in text, place)
+    for (i, r) in rows.iter().enumerate() {
+        let Some(w) = r.get(j).and_then(|c| c.as_deref()) else { continue };
+        let l = letters(w);
+        if l.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        at.push((text.len(), i));
+        text.push_str(&l);
+    }
+    (text, at)
+}
+
+/// Where the words `q` (letters, one space between) are in a witness's words: the places of each finding.
+fn find_in(text: &str, at: &[(usize, usize)], q: &str) -> Vec<Vec<usize>> {
+    let mut out = vec![];
+    let mut from = 0;
+    while let Some(k) = text[from..].find(q) {
+        let (s, e) = (from + k, from + k + q.len());
+        let first = at.partition_point(|x| x.0 <= s).saturating_sub(1);
+        let last = at.partition_point(|x| x.0 < e).saturating_sub(1);
+        out.push((first..=last).map(|x| at[x].1).collect());
+        from = e;
+    }
+    out
+}
+
+/// A search of the witnesses' words. In one unit (`id`): `{pos: [[passage, place, witness], …]}`, every
+/// word found. Else in the units of a corpus (`corpus`, optionally `book`), about 250 ms at a time from
+/// `from`: `{hits: [{id, book, sub, label, wits: [names], s: words around it, b: the base has it}], next,
+/// total}` (`next` null at the end). The words are compared by their letters only (no marks, no finals),
+/// and a word may be a part of one (as in the synopses themselves).
+fn search(data_dir: &Path, a: &Value) -> Result<Value> {
+    let q = a.get("q").and_then(|v| v.as_str()).unwrap_or("");
+    let q = q.split_whitespace().map(letters).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    if q.is_empty() {
+        bail!("אין מה לחפש");
+    }
+    let bases: Vec<String> = a.get("bases").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    with_db(data_dir, |c| {
+        let names_of = |ids: &[i64]| -> Result<Vec<String>> {
+            ids.iter().map(|wid| Ok(c.query_row("SELECT name FROM wit WHERE id=?1", [wid], |r| r.get::<_, String>(0))?)).collect()
+        };
+        let load = |data: Vec<u8>| -> Result<(Vec<i64>, Vec<Vec<Vec<Option<String>>>>)> {
+            #[derive(serde::Deserialize)]
+            struct Seg {
+                r: Vec<Vec<Option<String>>>,
+            }
+            #[derive(serde::Deserialize)]
+            struct D {
+                w: Vec<i64>,
+                s: Vec<Seg>,
+            }
+            let d: D = serde_json::from_slice(&zstd::decode_all(data.as_slice())?)?;
+            Ok((d.w, d.s.into_iter().map(|s| s.r).collect()))
+        };
+        if let Some(id) = a.get("id").and_then(|v| v.as_i64()) {
+            let data: Vec<u8> = c.query_row("SELECT data FROM unit WHERE id=?1", [id], |r| r.get(0)).optional()?.ok_or_else(|| anyhow!("אין יחידה כזו"))?;
+            let (w, segs) = load(data)?;
+            let mut pos = vec![];
+            for (si, rows) in segs.iter().enumerate() {
+                for j in 0..w.len() {
+                    let (text, at) = seq_of(rows, j);
+                    for f in find_in(&text, &at, &q) {
+                        pos.extend(f.into_iter().map(|i| json!([si, i, j])));
+                    }
+                }
+            }
+            return Ok(json!({ "pos": pos }));
+        }
+        let corpus = a.get("corpus").and_then(|v| v.as_str()).unwrap_or("bavli");
+        let book = a.get("book").and_then(|v| v.as_str()).unwrap_or("");
+        let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let mut st = c.prepare("SELECT id FROM unit WHERE corpus=?1 AND (?2='' OR book=?2) ORDER BY book_ord, book, sub_ord, sub, ord, label")?;
+        let ids: Vec<i64> = st.query_map(params![corpus, book], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        // the units are read from the file in turn and searched side by side, a batch at a time
+        let one = |book: String, sub: String, label: String, id: i64, w: Vec<i64>, names: Vec<String>, segs: Vec<Vec<Vec<Option<String>>>>| -> Option<Value> {
+            let base = pick_base(&names.iter().map(|s| s.as_str()).collect::<Vec<_>>(), &bases);
+            let mut wits = vec![false; w.len()];
+            let mut snippet: Option<(usize, String)> = None; // (witness, words)
+            for rows in &segs {
+                for (j, has) in wits.iter_mut().enumerate() {
+                    let (text, at) = seq_of(rows, j);
+                    let f = find_in(&text, &at, &q);
+                    let Some(first) = f.first() else { continue };
+                    *has = true;
+                    // the words around the first finding, of the base if it has them
+                    if snippet.as_ref().map(|s| s.0 != base && j == base).unwrap_or(true) {
+                        let places: Vec<usize> = at.iter().map(|x| x.1).collect();
+                        let k0 = places.iter().position(|&p| p == first[0]).unwrap_or(0);
+                        let k1 = places.iter().position(|&p| p == *first.last().unwrap()).unwrap_or(k0);
+                        let w = |p: usize| rows[p][j].as_deref().map(shown).unwrap_or_default();
+                        let before: Vec<String> = places[k0.saturating_sub(6)..k0].iter().map(|&p| w(p)).collect();
+                        let hit: Vec<String> = places[k0..=k1].iter().map(|&p| w(p)).collect();
+                        let after: Vec<String> = places[(k1 + 1).min(places.len())..(k1 + 7).min(places.len())].iter().map(|&p| w(p)).collect();
+                        snippet = Some((j, format!("{} «{}» {}", before.join(" "), hit.join(" "), after.join(" ")).trim().to_string()));
+                    }
+                }
+            }
+            if !wits.iter().any(|&x| x) {
+                return None;
+            }
+            let found: Vec<&String> = names.iter().zip(&wits).filter(|x| *x.1).map(|x| x.0).collect();
+            Some(json!({ "id": id, "book": book, "sub": sub, "label": label, "wits": found, "s": snippet.map(|s| s.1).unwrap_or_default(), "b": wits.get(base).copied().unwrap_or(false) }))
+        };
+        let t0 = std::time::Instant::now();
+        let mut hits = vec![];
+        let mut k = from;
+        while k < ids.len() && t0.elapsed().as_millis() < 250 {
+            let mut batch = vec![];
+            for &id in ids.iter().skip(k).take(48) {
+                let (book, sub, label, data): (String, String, String, Vec<u8>) =
+                    c.query_row("SELECT book, sub, label, data FROM unit WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                batch.push((id, book, sub, label, data));
+            }
+            k += batch.len();
+            use rayon::prelude::*;
+            let loaded: Vec<_> = batch.into_par_iter().map(|(id, book, sub, label, data)| load(data).map(|(w, segs)| (id, book, sub, label, w, segs))).collect::<Result<_>>()?;
+            let named: Vec<_> = loaded.into_iter().map(|(id, book, sub, label, w, segs)| Ok((id, book, sub, label, names_of(&w)?, w, segs))).collect::<Result<_>>()?;
+            hits.extend(named.into_par_iter().filter_map(|(id, book, sub, label, names, w, segs)| one(book, sub, label, id, w, names, segs)).collect::<Vec<_>>());
+        }
+        Ok(json!({ "hits": hits, "next": if k < ids.len() { json!(k) } else { Value::Null }, "total": ids.len() }))
+    })
+}
+
+/// A unit saved as an Excel file (`path`), as the window shows it: the witnesses of `order` that are not
+/// `hidden`, against the base of `bases`; `minor` = spelling differences left out of the apparatus. Three
+/// sheets: the apparatus, the words of every witness place by place (a colour for each kind of difference)
+/// and the witnesses' details.
+fn export(data_dir: &Path, a: &Value) -> Result<Value> {
+    use rust_xlsxwriter::{Color, Format, FormatBorder, Workbook};
+    let path = a.get("path").and_then(|v| v.as_str()).filter(|p| !p.is_empty()).ok_or_else(|| anyhow!("חסר שם קובץ"))?;
+    let u = unit(data_dir, a)?;
+    let strs = |k: &str| -> Vec<String> { a.get(k).and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+    let (hidden, order) = (strs("hidden"), strs("order"));
+    let hide_minor = a.get("minor").and_then(|v| v.as_bool()).unwrap_or(true);
+    let wits = u["wits"].as_array().cloned().unwrap_or_default();
+    let names: Vec<String> = wits.iter().map(|w| w["n"].as_str().unwrap_or("").to_string()).collect();
+    let base = u["base"].as_u64().unwrap_or(0) as usize;
+    let mut cols: Vec<usize> = (0..names.len()).filter(|&j| j == base || !hidden.contains(&names[j])).collect();
+    cols.sort_by_key(|&j| (j != base, order.iter().position(|n| *n == names[j]).unwrap_or(usize::MAX), j));
+    let title = [u["book"].as_str(), u["sub"].as_str(), u["label"].as_str()].iter().flatten().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" ");
+
+    let mut wb = Workbook::new();
+    let bold = Format::new().set_bold();
+    let wrap = Format::new().set_text_wrap();
+    let fill = |c: u32| Format::new().set_background_color(Color::RGB(c)).set_border(FormatBorder::Thin).set_border_color(Color::RGB(0xdddddd));
+    let kinds = [fill(0xffffff), fill(0xfff4c2), fill(0xf8c9c4), fill(0xe2e2e2), fill(0xcdebd3), fill(0xf2f2f2), fill(0xffffff)];
+    let kind_names = ["", "כתיב או קיצור", "נוסח אחר", "חסר", "נוסף", "פגום", ""];
+
+    // the apparatus
+    let ws = wb.add_worksheet();
+    ws.set_name("חילופי נוסח")?;
+    ws.set_right_to_left(true);
+    ws.write_string_with_format(0, 0, &title, &bold)?;
+    for (i, h) in ["מקום", "נוסח הבסיס", "חילוף", "בעדים"].iter().enumerate() {
+        ws.write_string_with_format(1, i as u16, *h, &bold)?;
+    }
+    let mut row = 2u32;
+    for seg in u["segs"].as_array().cloned().unwrap_or_default() {
+        let place = seg["p"].as_str().unwrap_or("").to_string();
+        for e in seg["a"].as_array().cloned().unwrap_or_default() {
+            let lemma = e[2].as_str().unwrap_or("");
+            for v in e[3].as_array().cloned().unwrap_or_default() {
+                let ws_of: Vec<String> = v[3].as_array().cloned().unwrap_or_default().iter().filter_map(|x| x.as_u64()).map(|j| j as usize).filter(|j| cols.contains(j)).map(|j| names[j].clone()).collect();
+                if ws_of.is_empty() || (hide_minor && v[2].as_u64() == Some(1)) {
+                    continue;
+                }
+                let text = match v[1].as_u64() {
+                    Some(1) => "חסר".to_string(),
+                    Some(2) => format!("נוסף אחריו: {}", v[0].as_str().unwrap_or("")),
+                    _ => v[0].as_str().unwrap_or("").to_string(),
+                };
+                ws.write_string(row, 0, &place)?;
+                ws.write_string(row, 1, lemma)?;
+                ws.write_string(row, 2, &text)?;
+                ws.write_string_with_format(row, 3, ws_of.join(", "), &wrap)?;
+                row += 1;
+            }
+        }
+    }
+    ws.set_column_width(0, 14)?;
+    ws.set_column_width(1, 30)?;
+    ws.set_column_width(2, 30)?;
+    ws.set_column_width(3, 60)?;
+
+    // the words, place by place
+    let ws = wb.add_worksheet();
+    ws.set_name("מילים")?;
+    ws.set_right_to_left(true);
+    ws.write_string_with_format(0, 0, &title, &bold)?;
+    ws.write_string_with_format(1, 0, "מקום", &bold)?;
+    for (k, &j) in cols.iter().enumerate() {
+        ws.write_string_with_format(1, (k + 1) as u16, &names[j], &bold)?;
+        ws.set_column_width((k + 1) as u16, 14)?;
+    }
+    let mut row = 2u32;
+    for seg in u["segs"].as_array().cloned().unwrap_or_default() {
+        let place = seg["p"].as_str().unwrap_or("");
+        let (r, c) = (seg["r"].as_array().cloned().unwrap_or_default(), seg["c"].as_array().cloned().unwrap_or_default());
+        for (i, words) in r.iter().enumerate() {
+            if cols.iter().all(|&j| words[j].as_str().map(|w| shown(w).is_empty()).unwrap_or(true)) {
+                continue;
+            }
+            ws.write_string(row, 0, place)?;
+            for (k, &j) in cols.iter().enumerate() {
+                let mut cl = c[i][j].as_u64().unwrap_or(0) as usize;
+                if cl == 1 && hide_minor {
+                    cl = 0;
+                }
+                let w = words[j].as_str().map(shown).unwrap_or_default();
+                let text = if cl == 3 { "—".to_string() } else { w };
+                ws.write_string_with_format(row, (k + 1) as u16, &text, &kinds[cl.min(6)])?;
+            }
+            row += 1;
+        }
+    }
+    ws.set_freeze_panes(2, 1)?;
+    let legend = row + 1;
+    for (k, n) in kind_names.iter().enumerate().filter(|x| !x.1.is_empty()) {
+        ws.write_string_with_format(legend + k as u32, 1, *n, &kinds[k])?;
+    }
+
+    // the witnesses
+    let ws = wb.add_worksheet();
+    ws.set_name("עדי הנוסח")?;
+    ws.set_right_to_left(true);
+    for (i, h) in ["עד", "סוג", "מספר", "ספרייה", "מסורת", "זמן"].iter().enumerate() {
+        ws.write_string_with_format(0, i as u16, *h, &bold)?;
+    }
+    for (k, &j) in cols.iter().enumerate() {
+        let info = &wits[j]["info"];
+        ws.write_string((k + 1) as u32, 0, &names[j])?;
+        for (i, f) in ["kind", "shelf", "place", "trad", "date"].iter().enumerate() {
+            ws.write_string((k + 1) as u32, (i + 1) as u16, info[*f].as_str().unwrap_or(""))?;
+        }
+    }
+    ws.set_column_width(0, 30)?;
+    ws.set_column_width(3, 30)?;
+    wb.save(path).with_context(|| format!("לא ניתן לשמור את {path}"))?;
+    Ok(json!({ "rows": row }))
 }
 
 /// A unit by its place: `{corpus, book, sub?, label}` (a daf as a number or in letters; the names loosely)
@@ -1170,6 +1626,8 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
         "garsinan_toc" => toc(data_dir)?,
         "garsinan_unit" => unit(data_dir, a)?,
         "garsinan_find" => find(data_dir, a)?,
+        "garsinan_search" => search(data_dir, a)?,
+        "garsinan_export" => export(data_dir, a)?,
         _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     })
 }
@@ -1325,5 +1783,64 @@ mod tests {
         assert!(f["id"].as_i64().is_some());
         call(&data, "garsinan_remove", &json!({})).unwrap();
         assert!(!root(&data).exists());
+    }
+
+    #[test]
+    fn apparatus_groups_witnesses() {
+        // base, two witnesses that read alike, one that lacks, one that adds
+        let rows = vec![row(&["אמר", "אמר", "אמר", "אמר", "אמר"]), row(&["רבי", "ר'", "ר'", "", "רבי"]), row(&["", "", "", "", "יוחנן"]), row(&["שמעון", "שמעון", "שמעון", "שמעון", "שמעון"])];
+        let cls = classify(&rows, 0);
+        let a = apparatus(&rows, &cls, 0);
+        let a = a.as_array().unwrap();
+        assert_eq!(a.len(), 2, "{a:?}");
+        // רבי: ר' (spelling only) in 1 and 2, lacking in 3
+        assert_eq!(a[0][2], json!("רבי"));
+        let vars = a[0][3].as_array().unwrap();
+        assert_eq!(vars[0], json!(["ר'", 0, 1, [1, 2]]));
+        assert_eq!(vars[1], json!(["", 1, 0, [3]]));
+        // יוחנן added after רבי
+        assert_eq!(a[1][2], json!("רבי"));
+        assert_eq!(a[1][3][0], json!(["יוחנן", 2, 0, [4]]));
+    }
+
+    #[test]
+    fn aligns_a_word_read_otherwise() {
+        let t = |s: &str| Some(split_words(s));
+        let rows = align_texts(&[t("משעה שהכהנים נכנסים לאכל"), t("משעה שהכהנים נכנסין לאכול"), t("משעה שהכוהנים באים לאכל")], 0);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[2], vec![Some("נכנסים".into()), Some("נכנסין".into()), Some("באים".into())]);
+    }
+
+    #[test]
+    fn searches_and_builds_the_extra_corpora() {
+        let dir = std::env::temp_dir().join(format!("ok-garsinan-extra-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("plugin/data/n")).unwrap();
+        let rec = json!([{ "book": "ברכות", "chapter": "פרק א", "witnesses": [{ "key": "w1", "name": "קאופמן", "fullName": "כתב יד קאופמן, בודפשט" }, { "key": "w2", "name": "פרמה" }],
+            "units": [{ "ref": "משנה א", "cells": { "w1": "מאמתי קורין את שמע בערבים", "w2": "מאימתי קורין את שמע בערבין" } }] }]);
+        std::fs::write(dir.join("plugin/data/n/n01.js"), format!("window.SYN_DATA(1,{rec});")).unwrap();
+        std::fs::write(dir.join("in.jsonl"), "").unwrap();
+        let out = dir.join("g.sqlite");
+        let r = build_with(&dir.join("in.jsonl"), Some(&dir.join("plugin")), &out, "1").unwrap();
+        assert_eq!(r["extra"], json!(1));
+        let data = dir.join("data");
+        call(&data, "garsinan_import", &json!({ "path": out.to_string_lossy() })).unwrap();
+        let t = call(&data, "garsinan_toc", &json!({})).unwrap();
+        assert_eq!(t["corpora"], json!(["mishnah"]));
+        let id = t["mishnah"][0]["u"][0][0].as_i64().unwrap();
+        let u = call(&data, "garsinan_unit", &json!({ "id": id })).unwrap();
+        assert_eq!(u["wits"][0]["info"]["note"], json!("כתב יד קאופמן, בודפשט"));
+        // spelling only: מאימתי, בערבין
+        assert!(u["segs"][0]["a"].as_array().unwrap().iter().all(|e| e[3][0][2] == json!(1)));
+        let f = call(&data, "garsinan_search", &json!({ "q": "קורין את", "corpus": "mishnah" })).unwrap();
+        assert_eq!(f["hits"][0]["wits"], json!(["קאופמן", "פרמה"]));
+        assert_eq!(f["hits"][0]["s"], json!("מאמתי «קורין את» שמע בערבים"));
+        let p = call(&data, "garsinan_search", &json!({ "q": "בערבים", "id": id })).unwrap();
+        assert_eq!(p["pos"], json!([[0, 4, 0]]));
+        let x = dir.join("out.xlsx");
+        call(&data, "garsinan_export", &json!({ "id": id, "path": x.to_string_lossy() })).unwrap();
+        assert!(std::fs::metadata(&x).unwrap().len() > 1000);
+        call(&data, "garsinan_remove", &json!({})).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -45,7 +45,12 @@ toolsMenu = function(){
     + `<button class="tlmore" id="tlSet">${ICON('settings')}<span>בחירת הכלים והגדרותיהם</span></button>`;
   document.body.appendChild(p);
   p.style.top = (r.bottom + 6) + 'px'; p.style.left = Math.max(6, r.left) + 'px';
-  $$('[data-t]', p).forEach(b => b.onclick = () => { p.remove(); items.find(t => t.id === b.dataset.t).open(); });
+  // a tool opens in front: the settings, if open, slide up and close (else they would cover it)
+  $$('[data-t]', p).forEach(b => b.onclick = () => {
+    p.remove();
+    if (document.body.classList.contains('set-open') && typeof setClose === 'function') setClose();
+    items.find(t => t.id === b.dataset.t).open();
+  });
   $('#tlSet', p).onclick = () => { p.remove(); openSettings('tools'); };
 };
 $('#tbTools').onclick = toolsMenu;

@@ -375,6 +375,12 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   expect(ids).toContain('test');
   await page.locator('#toolsPop [data-t=test]').click();
   expect(await page.evaluate(() => window.__opened)).toBe(1);
+  // a tool chosen while the settings are open: they close, so the tool is not hidden behind them
+  await page.evaluate(() => { window.__opened = 0; openSettings('tools'); });
+  await expect(page.locator('body')).toHaveClass(/set-open/);
+  await page.locator('#tbTools').click();
+  await page.locator('#toolsPop [data-t=test]').click();
+  expect(await page.evaluate(() => [window.__opened, document.body.classList.contains('set-open')])).toEqual([1, false]);
   await page.evaluate(() => { S.toolsOff = []; save(); });
 });
 

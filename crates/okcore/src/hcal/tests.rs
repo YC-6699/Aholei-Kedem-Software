@@ -202,31 +202,6 @@ fn personal_days() {
 }
 
 #[test]
-fn ics_roundtrip() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("x.ics");
-    let r = ics::export(&json!({ "path": path.to_str().unwrap(), "from": "2027-01-01", "years": 1, "holidays": true, "parasha": true, "israel": true,
-        "events": [{ "kind": "birthday", "name": "ראובן", "cal": "h", "y": 5750, "m": 1, "d": 10 }] }))
-    .unwrap();
-    assert!(r["events"].as_i64().unwrap() > 100);
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.lines().all(|l| l.len() <= 76));
-    let (_, evs) = super::ics::tests_parse(&text);
-    assert!(evs.iter().any(|t| t.starts_with("יום הולדת ראובן")));
-    assert!(evs.iter().any(|t| t == "פרשת בא"));
-}
-
-#[test]
-fn ics_repeats() {
-    let text = "BEGIN:VCALENDAR\r\nX-WR-CALNAME:בדיקה\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:שיעור\r\nDTSTART;TZID=Asia/Jerusalem:20270104T200000\r\nDTEND;TZID=Asia/Jerusalem:20270104T210000\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5\r\nEXDATE;TZID=Asia/Jerusalem:20270106T200000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nSUMMARY:חודשי\r\nDTSTART;VALUE=DATE:20270101\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-    let r = super::ics::expand_text(text, fixed_from_greg(2027, 1, 1), fixed_from_greg(2027, 3, 31));
-    let days: Vec<String> = r.iter().filter(|e| e["t"] == "שיעור").map(|e| e["date"].as_str().unwrap().to_string()).collect();
-    assert_eq!(days, ["2027-01-04", "2027-01-11", "2027-01-13", "2027-01-18"]);
-    let fr: Vec<String> = r.iter().filter(|e| e["t"] == "חודשי").map(|e| e["date"].as_str().unwrap().to_string()).collect();
-    assert_eq!(fr, ["2027-01-29", "2027-02-26", "2027-03-26"]);
-}
-
-#[test]
 fn the_icon() {
     // only where the computer has a Hebrew font
     if let Some(px) = icon::day_icon("כ״ד", 32) {

@@ -1,8 +1,6 @@
 // The tool "לוח שנה" (reader/src/73-calendar.js, the engine's crates/okcore/src/hcal): a tab of its own with the
-// Hebrew month, the chosen day in full, the converter, the user's own days and the export to an .ics file.
+// Hebrew month, the chosen day in full, the converter, the user's own days (no Google, no export, for now).
 import { test, expect } from '@playwright/test';
-import { readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -80,15 +78,7 @@ test('the converter, the user\'s own days and the export', async ({ page }) => {
   await expect(page.locator('.calday[data-d="2027-04-22"]')).toContainText('יום פטירת ר׳ ראובן');
   await page.evaluate(() => calJump('2028-04-11')); // 15 Nisan 5788
   await expect(page.locator('.calday[data-d="2028-04-11"]')).toContainText('יום פטירת ר׳ ראובן (שנה אחת)');
-  // the export writes an .ics file with the user's days
-  const out = join(lib.base, 'לוח עברי.ics');
-  await page.evaluate(p => { DESK.saveAs = async () => p; }, out);
-  await page.locator('#calExp').click();
-  await page.locator('#exP').check();
-  await page.locator('#exGo').click();
-  await expect.poll(() => existsSync(out)).toBe(true);
-  const text = readFileSync(out, 'utf8');
-  expect(text).toContain('SUMMARY:יום פטירת ר׳ ראובן');
-  expect(text).toContain('SUMMARY:פרשת');
+  // Google and the export are taken out for now (the owner's wish)
+  await expect(page.locator('#calExp')).toHaveCount(0);
   await page.evaluate(() => { S.calEvents = []; save(); localStorage.clear(); });
 });

@@ -3,17 +3,16 @@
    Everything that is a calculation is the engine's (crates/okcore/src/hcal: `cal_*` commands): the dates of both
    calendars, festivals and fasts (Israel or the diaspora), Rosh Chodesh and the molad, the special Shabbatot, the
    portion, the Omer, the tekufot, the daily learning, the times of the day by the opinions, the user's own days
-   (yahrzeits, birthdays: S.calEvents), the calendars of Google read from their private iCal address, and the
-   export of ours to an .ics file. This file only draws.
+   (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
+   owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, learn, gcals, tray, traySunset}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, learn, tray, traySunset}.
    The taskbar's date (src-tauri/src/tray.rs) is turned on and told the place by calTraySync().
    ===================================================================== */
-const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), g: new Map(), gErr: {}, zm: new Map(), draw: 0 };
+const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), zm: new Map(), draw: 0 };
 const CAL_ZM_DEF = ['alot72', 'misheyakir115', 'netz', 'shma_mga', 'shma_gra', 'tfila_gra', 'chatzot', 'mincha_g', 'plag', 'shkia', 'tzeit85', 'rt72'];
 const CAL_LEARN_DEF = ['daf', 'mishna', 'rambam3', 'tehillim'];
-const CAL_KIND = { yt: 'חג', chol: 'חול המועד', fast: 'תענית', rc: 'ראש חודש', minor: 'מועד', shabbat: 'שבת', erev: 'ערב חג', info: 'הערה', ev: 'שלי', g: 'גוגל' };
-const CAL_GCOLORS = ['#3a7bd5', '#2e8b57', '#c0392b', '#8e44ad', '#d35400', '#16a085'];
+const CAL_KIND = { yt: 'חג', chol: 'חול המועד', fast: 'תענית', rc: 'ראש חודש', minor: 'מועד', shabbat: 'שבת', erev: 'ערב חג', info: 'הערה', ev: 'שלי' };
 
 function calSet(){
   if (!S.cal || typeof S.cal !== 'object' || Array.isArray(S.cal)) {
@@ -64,34 +63,6 @@ async function calDays(from, n){
   const out = []; for (let i = 0; i < n; i++) out.push(CAL.days.get(calAdd(from, i)));
   return out;
 }
-// the events of the Google calendars the user added, for the days shown
-async function calGoogle(from, to){
-  const out = new Map();
-  if (calSet().gshow === false) return out;
-  const list = (calSet().gcals || []).filter(c => c && c.url && c.on !== false);
-  await Promise.all(list.map(async (c, i) => {
-    const k = c.url + '|' + from + '|' + to;
-    let r = CAL.g.get(k);
-    if (!r) {
-      try { r = await DESK.call('cal_ics', { url: c.url, from: calAdd(from, -1), to: calAdd(to, 1) }); CAL.g.set(k, r); delete CAL.gErr[c.url]; if (r.error) CAL.gErr[c.url] = r.error; }
-      catch(e) { CAL.gErr[c.url] = String(e.message || e); return; }
-    }
-    const color = c.color || CAL_GCOLORS[i % CAL_GCOLORS.length];
-    for (const e of r.events || []) {
-      // a time in UTC is placed on the day it falls on here
-      const date = e.utc != null ? calISO(new Date(e.utc)) : e.date;
-      const time = e.utc != null ? calTime(e.utc) : (e.time || '');
-      for (let j = 0; j < Math.min(e.days || 1, 60); j++) {
-        const d = calAdd(date, j);
-        if (d < from || d > to) continue;
-        if (!out.has(d)) out.set(d, []);
-        out.get(d).push({ t: e.t, time: j ? '' : time, loc: e.loc, color, cal: c.name || r.name || 'גוגל' });
-      }
-    }
-  }));
-  return out;
-}
-
 /* ---------- the tab ---------- */
 function calTabIdx(){ return (S.tabs || []).findIndex(t => t && t.params && t.params.cal); }
 // (a function of the page is window.calOpen too: the taskbar date opens the calendar through it)
@@ -134,7 +105,6 @@ async function calShow(){
         <div class="caltools">
           <button class="calpill" id="calConv">המרת תאריך</button>
           <button class="calpill" id="calMine">הימים שלי</button>
-          <button class="calpill" id="calExp">ייצוא לגוגל</button>
           <button class="calbtn" id="calGear" title="הגדרות לוח השנה">${ICON('settings')}</button>
         </div>
       </div>
@@ -147,7 +117,6 @@ async function calShow(){
     $$('#calViews button').forEach(b => b.onclick = () => { CAL.view = b.dataset.v; calDraw(); });
     $('#calConv').onclick = calConverter;
     $('#calMine').onclick = () => calMineList();
-    $('#calExp').onclick = calExport;
     $('#calGear').onclick = () => openSettings(['tools', 'tool-cal']);
   }
   calDraw();
@@ -175,11 +144,10 @@ async function calDraw(){
   if (tok === CAL.draw) calDrawDay();
 }
 
-function calChips(d, g){
+function calChips(d){
   const out = [];
   for (const it of d.items || []) if (it.k !== 'info') out.push(`<span class="calchip k-${it.k}" ${it.color ? `style="--c:${esc(it.color)}"` : ''}>${esc(it.t.split(' – המולד')[0])}</span>`);
   if (d.parasha) out.push(`<span class="calchip k-par">${esc('פרשת ' + d.parasha)}</span>`);
-  for (const e of g || []) out.push(`<span class="calchip k-g" style="--c:${esc(e.color)}">${e.time ? `<i>${esc(e.time)}</i> ` : ''}${esc(e.t)}</span>`);
   return out;
 }
 
@@ -204,7 +172,6 @@ async function calDrawMonth(tok){
   const start = calAdd(first, -lead);
   const cells = Math.ceil((lead + len) / 7) * 7;
   const days = await calDays(start, cells);
-  const g = await calGoogle(start, calAdd(start, cells - 1));
   if (tok !== CAL.draw) return;
   $('#calTitle').innerHTML = `${esc(title)}<small>${esc(sub)}</small>`;
   const today = calToday(), endIso = calAdd(first, len - 1);
@@ -213,14 +180,13 @@ async function calDrawMonth(tok){
     const out = d.date < first || d.date > endIso;
     const cls = ['calday', out ? 'out' : '', d.date === today ? 'today' : '', d.date === CAL.sel ? 'sel' : '', d.dow === 6 ? 'shab' : '',
       (d.items || []).some(x => x.k === 'yt') ? 'yt' : '', (d.items || []).some(x => x.k === 'fast') ? 'fast' : ''].filter(Boolean).join(' ');
-    const chips = calChips(d, g.get(d.date));
+    const chips = calChips(d);
     const more = chips.length > 3 ? `<span class="calmore">ועוד ${chips.length - 3}</span>` : '';
     const big = CAL.view === 'hm' ? d.hd : String(d.g[2]);
     const small = CAL.view === 'hm' ? (d.g[2] === 1 ? `${d.g[2]} ${CAL_GM[d.g[1] - 1]}` : String(d.g[2])) : (d.h[2] === 1 ? `${d.hd} ${d.hm}` : d.hd);
     return `<button class="${cls}" data-d="${d.date}"><span class="calnum"><b>${esc(big)}</b><small>${esc(small)}</small></span>${chips.slice(0, 3).join('')}${more}</button>`;
   }).join('');
-  const errs = Object.entries(CAL.gErr).map(([u, e]) => { const c = (calSet().gcals || []).find(x => x.url === u); return `<div class="calwarn">${esc((c && c.name) || 'לוח גוגל')}: ${esc(e)}</div>`; }).join('');
-  $('#calMain').innerHTML = `${errs}<div class="calgrid">${head}${body}</div>`;
+  $('#calMain').innerHTML = `<div class="calgrid">${head}${body}</div>`;
   $$('#calMain [data-d]').forEach(b => {
     b.onclick = () => { CAL.sel = b.dataset.d; $$('#calMain .calday.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); calDrawDay(); };
     b.ondblclick = () => calEventEdit(null, b.dataset.d);
@@ -272,7 +238,6 @@ async function calDrawDay(){
   const side = $('#calSide'); if (!side) return;
   const iso = CAL.sel || calToday();
   const [d] = await calDays(iso, 1);
-  const g = (await calGoogle(iso, iso)).get(iso) || [];
   const place = calPlace();
   let zm = null;
   if (place) {
@@ -308,7 +273,6 @@ async function calDrawDay(){
   } else {
     h += `<section><h5>זמני היום</h5><div class="cdit muted">כדי לראות את זמני היום בחרו מקום בהגדרות.</div><button class="cdlink" id="cdPlace">בחירת מקום</button></section>`;
   }
-  if (g.length) h += `<section><h5>מהלוח של גוגל</h5>${g.map(e => `<div class="cdg" style="--c:${esc(e.color)}">${e.time ? `<i>${esc(e.time)}</i>` : ''}<b>${esc(e.t)}</b>${e.loc ? `<small>${esc(e.loc)}</small>` : ''}</div>`).join('')}</section>`;
   h += `<section><h5>הימים שלי</h5>${mine.map(x => `<div class="cdmine"><b>${esc(x.t)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ''}<button class="cdlink" data-ed="${esc(String(x.id))}">עריכה</button></div>`).join('')}<button class="cdadd" id="cdAdd">${ICON('plus')}<span>יום אישי בתאריך הזה</span></button></section>`;
   side.innerHTML = h;
   $$('[data-l]', side).forEach(b => b.onclick = ev => calOpenLearn(d.learn[+b.dataset.l].open, ev));
@@ -443,27 +407,6 @@ async function calMineList(){
   $('#myAdd', w).onclick = () => calEventEdit(null, CAL.sel);
 }
 
-/* ---------- export to Google (or any calendar) ---------- */
-function calExport(){
-  const w = calDlg('ייצוא לגוגל ולכל לוח אחר', `
-    <div class="cdit muted">נוצר קובץ לוח (‎.ics‎) שאפשר לייבא ללוח של גוגל: בלוח גוגל באתר – הגדרות ← ייבוא וייצוא ← ייבוא, ובחירת הקובץ. כדאי לייבא אותו ללוח נפרד, כדי שיהיה קל להחליף אותו בעתיד.</div>
-    <div class="cvrow"><label>מה ייכלל</label><div class="cvchks">
-      <label class="cvchk"><input type="checkbox" id="exE" checked> הימים שלי (${calEvents().length})</label>
-      <label class="cvchk"><input type="checkbox" id="exH"> חגים, צומות וראשי חודשים</label>
-      <label class="cvchk"><input type="checkbox" id="exP"> פרשת השבוע</label>
-      <label class="cvchk"><input type="checkbox" id="exD"> התאריך העברי בכל יום</label></div></div>
-    <div class="cvrow"><label>לכמה שנים</label><select id="exY">${[1, 2, 3, 5, 10, 20, 30].map(n => `<option value="${n}" ${n === 10 ? 'selected' : ''}>${n === 1 ? 'שנה אחת' : n + ' שנים'}</option>`).join('')}</select></div>
-    <div class="cvrow end"><button class="calpill pri" id="exGo">שמירת הקובץ</button></div>`);
-  $('#exGo', w).onclick = async () => {
-    const dest = await DESK.saveAs('לוח עברי.ics'); if (!dest) return;
-    try {
-      const r = await DESK.call('cal_export', calOpts({ path: dest, from: calToday().slice(0, 8) + '01', years: +$('#exY', w).value, events: $('#exE', w).checked ? calEvents() : [],
-        holidays: $('#exH', w).checked, parasha: $('#exP', w).checked, hdate: $('#exD', w).checked, name: 'לוח עברי' }));
-      calDlgClose(); toast(`נשמר קובץ עם ${r.events.toLocaleString('he-IL')} אירועים`, 3200);
-    } catch(e) { toast('השמירה נכשלה: ' + (e.message || e), 4000); }
-  };
-}
-
 /* ---------- the date in the taskbar ---------- */
 function calTraySync(){
   if (!DESK || !DESK.T) return;
@@ -474,7 +417,7 @@ function calTraySync(){
 window.calTrayOff = () => { calSet().tray = false; save(); calTraySync(); toast('התאריך הוסר משורת המשימות. אפשר להחזיר אותו בהגדרות לוח השנה.', 3600); };
 
 /* ---------- the settings (הגדרות ← כלים ← לוח שנה) ---------- */
-function calAfter(){ save(); CAL.days.clear(); CAL.zm.clear(); CAL.g.clear(); CAL.gErr = {}; calTraySync(); if ($('#calRoot')) calDraw(); }
+function calAfter(){ save(); CAL.days.clear(); CAL.zm.clear(); calTraySync(); if ($('#calRoot')) calDraw(); }
 function calSettings(){
   const cv = (kind, k, t, d, more) => Object.assign({ kind, k: 'cal.' + k, t, d, get: () => calSet()[k], set: v => { calSet()[k] = v; }, after: calAfter }, more || {});
   const meta = CAL.meta;
@@ -510,25 +453,6 @@ function calSettings(){
       { kind: 'html', t: 'המסלולים שיוצגו בכל יום', d: 'לחיצה על מסלול בלוח פותחת את המקום בספרייה', wideRow: true, kw: 'דף יומי משנה יומית רמב"ם תהלים',
         html: () => meta ? checks(meta.learn, calLearn(), 'learn') : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'learn', CAL_LEARN_DEF) },
     ] },
-    { name: 'לוחות של גוגל', note: 'אירועים מלוח גוגל מוצגים בלוח השנה. בלוח גוגל באתר: הגדרות ← בחירת הלוח ← "כתובת סודית בפורמט iCal" – מעתיקים אותה לכאן. הכתובת נשמרת רק במחשב הזה.', rows: [
-      cv('toggle', 'gshow', 'הצגת אירועי גוגל בלוח', '', { get: () => calSet().gshow !== false }),
-      { kind: 'html', t: '', d: '', wideRow: true, kw: 'גוגל לוח ical',
-        html: () => `<div class="calg">${(calSet().gcals || []).map((c, i) => `<div class="calgrow"><span class="calgdot" style="background:${esc(c.color || CAL_GCOLORS[i % CAL_GCOLORS.length])}"></span><b>${esc(c.name || 'לוח')}</b><span class="calgurl" dir="ltr">${esc(c.url.replace(/(private-)[^/]+/, '$1…'))}</span><button class="setbtn" data-gx="${i}">הסרה</button></div>`).join('')}
-          <div class="calgrow add"><input id="calGn" placeholder="שם הלוח" style="width:140px"><input id="calGu" dir="ltr" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" style="flex:1"><button class="setbtn pri" id="calGa">הוספה</button></div></div>`,
-        wire: el => {
-          $$('[data-gx]', el).forEach(b => b.onclick = () => { const l = (calSet().gcals || []).slice(); l.splice(+b.dataset.gx, 1); calSet().gcals = l; calAfter(); setRedraw(); });
-          $('#calGa', el).onclick = async () => {
-            const url = $('#calGu', el).value.trim(); if (!url) return;
-            const b = $('#calGa', el); b.disabled = true; b.textContent = 'בודק…';
-            try {
-              const t = calToday(); const r = await DESK.call('cal_ics', { url, from: t, to: calAdd(t, 30), force: true });
-              if (r.error && !(r.events || []).length && !r.fetched) throw new Error(r.error);
-              const l = (calSet().gcals || []).slice(); l.push({ name: $('#calGn', el).value.trim() || r.name || 'לוח גוגל', url, color: CAL_GCOLORS[l.length % CAL_GCOLORS.length] });
-              calSet().gcals = l; calAfter(); setRedraw();
-            } catch(e) { b.disabled = false; b.textContent = 'הוספה'; toast('הלוח לא נקרא: ' + (e.message || e), 4200); }
-          };
-        } },
-    ] },
     { name: 'שורת המשימות', rows: [
       cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'סמל קטן ליד השעון עם היום בחודש; מעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע, ולחיצה פותחת את לוח השנה', { get: () => calSet().tray !== false }),
       cv('toggle', 'traySunset', 'התאריך מתחלף בשקיעה', 'לפי המקום שנבחר למעלה (בלי מקום התאריך מתחלף בחצות)', { get: () => !!calSet().traySunset }),
@@ -556,7 +480,6 @@ if (DESK) {
 #calRoot .calbody{flex:1;display:flex;min-height:0}
 #calRoot .calmain{flex:1;overflow:auto;padding:12px 16px}
 #calRoot .calside{width:340px;flex:none;overflow:auto;border-inline-start:1px solid var(--line);padding:14px 16px;background:var(--paper,var(--bg))}
-.calwarn{font-size:13px;color:#b3261e;margin-bottom:6px}
 .calgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .calhd{text-align:center;font:600 13px var(--ui);color:var(--muted);padding:2px 0 4px}
 .calday{display:flex;flex-direction:column;align-items:stretch;gap:3px;min-height:104px;padding:6px 7px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);cursor:pointer;text-align:start;font:inherit;overflow:hidden}
@@ -576,8 +499,6 @@ if (DESK) {
 .calchip.k-shabbat,.calchip.k-par{color:var(--brand);background:none;padding-inline:2px;font-weight:600}
 .calchip.k-erev{color:var(--muted);background:none;padding-inline:2px}
 .calchip.k-ev{background:rgba(142,68,173,.14)}
-.calchip.k-g{background:none;border-inline-start:3px solid var(--c);border-radius:0;padding-inline:5px}
-.calchip.k-g i{font-style:normal;color:var(--muted)}
 .calmore{font-size:11.5px;color:var(--muted)}
 .calyear{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .calmini h4{margin:0 0 6px;font:700 16px var(--ui);color:var(--brand);cursor:pointer}
@@ -604,7 +525,6 @@ if (DESK) {
 .cdz b{font-variant-numeric:tabular-nums}.cdz.hi b{color:var(--brand)}
 .cdnote{font-size:11.5px;color:var(--muted);margin-top:6px}
 .cdlink{border:0;background:none;color:var(--brand);font:inherit;font-size:12.5px;text-decoration:underline;cursor:pointer;padding:0}
-.cdg{border-inline-start:3px solid var(--c);padding:2px 8px;margin-bottom:4px;font-size:13.5px}.cdg i{font-style:normal;color:var(--muted);margin-inline-end:6px}.cdg small{display:block;color:var(--muted)}
 .cdmine{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:14px;padding:2px 0}.cdmine small{color:var(--muted);width:100%}
 .cdadd{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--line);border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:13px;padding:5px 10px;cursor:pointer;margin-top:4px}
 .cdadd:hover{color:var(--brand);border-color:var(--brand)}.cdadd svg{width:14px;height:14px}
@@ -628,9 +548,6 @@ if (DESK) {
 .calchecks label{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:14px}
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}
 .calplace input{font:14px var(--ui);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
-.calg{display:flex;flex-direction:column;gap:6px;width:100%}
-.calgrow{display:flex;align-items:center;gap:8px}.calgrow input{font:14px var(--ui);padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink)}
-.calgdot{width:12px;height:12px;border-radius:50%;flex:none}.calgurl{flex:1;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}}`;
   document.head.appendChild(st);
 
@@ -656,7 +573,7 @@ if (DESK) {
       return dt.apply(this, arguments);
     };
   }
-  TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, ימים אישיים ולוח גוגל', open: () => calOpen(), settings: calSettings });
+  TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(), settings: calSettings });
   // the date in the taskbar: once the page is up, and whenever the tool is turned on or off
   setTimeout(calTraySync, 1500);
   { const ts = TOOLS.set; TOOLS.set = function(id, on){ const r = ts.call(this, id, on); if (id === 'cal') calTraySync(); return r; }; }

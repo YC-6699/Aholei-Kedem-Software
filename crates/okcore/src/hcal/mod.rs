@@ -8,12 +8,10 @@
 //! - `parasha.rs`   – the weekly portion (14 kinds of year, Israel and the diaspora)
 //! - `learn.rs`     – daily learning: Daf Yomi, Yerushalmi, Mishna, Rambam, Nach, Tehillim, Kitzur, Avot
 //! - `zmanim.rs`    – the times of the day by the opinions, for a place
-//! - `ics.rs`       – calendars from outside (a Google calendar's iCal address) and the export of ours
 //! - `icon.rs`      – the picture of today's date for the taskbar
 
 pub mod holidays;
 pub mod icon;
-pub mod ics;
 pub mod learn;
 pub mod parasha;
 mod partable;
@@ -497,7 +495,7 @@ pub fn day_info(rd: i64, o: &Opts, yc: &mut holidays::YearCache) -> Value {
     out
 }
 
-pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
+pub fn call(_data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
     let rd_of = |k: &str| -> Result<i64> {
         a.get(k).and_then(|v| v.as_str()).and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין"))
     };
@@ -559,8 +557,6 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
         }
         "cal_zmanim" => zmanim::day(a)?,
         "cal_places" => zmanim::places(),
-        "cal_ics" => ics::fetch(data_dir, a)?,
-        "cal_export" => ics::export(a)?,
         _ => return Err(anyhow!("unknown command {cmd}")),
     })
 }

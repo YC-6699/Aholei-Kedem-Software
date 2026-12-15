@@ -20,6 +20,9 @@ export function appInfo() {
   a.formerNamesEn = (a.formerNamesEn || []).filter(n => n !== a.nameEn);
   for (const n of a.formerNamesEn) if (!/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/.test(n)) throw new Error('app.json: a former name may hold only English letters, digits, spaces, dots and hyphens: ' + n);
   a.slug = a.nameEn.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  // the program's file is <slug>.exe; the files it had before (formerBinaries) are replaced by it on update
+  a.formerBinaries = (a.formerBinaries || []).filter(n => n.toLowerCase() !== a.slug + '.exe');
+  for (const n of a.formerBinaries) if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.exe$/.test(n)) throw new Error('app.json: a former program file must be a plain name ending in .exe: ' + n);
   return a;
 }
 /** fills the name into a text of the user interface */
@@ -51,8 +54,38 @@ function installerHooks(a) {
     ${D}{EndIf}
     !insertmacro OK_REMOVE_FORMER "${D}R0" "${q(n)}"
   ${D}{EndIf}`;
+  // shortcuts (desktop, Start menu, pinned to the taskbar or to Start) that open a file which is no longer there
+  const retarget = b => `
+  !insertmacro OK_RETARGET "${D}INSTDIR\\${b}"`;
+  const fb = a.formerBinaries;
+  // a copy under a former name kept its file in its own folder ($R2 of OK_REMOVE_FORMER)
+  const retargetFormer = fb.map(b => `
+    !insertmacro OK_RETARGET "${D}R2\\${b}"`).join('');
   return `; Written by scripts/apply-name.mjs from app.json – do not edit by hand.
 ; After installing: remove a copy of the program that was installed under a former name.
+
+; Every shortcut in the places a user keeps them whose target is OLD is pointed at the program's file instead.
+; Tauri itself moves only the shortcuts it made (by the product name); this covers our Start menu entry,
+; shortcuts the user made, and pins on the taskbar and on Start (Windows keeps those as .lnk files too).
+!macro OK_RETARGET_DIR DIR OLD
+  FindFirst ${D}R4 ${D}R5 "${D}{DIR}\\*.lnk"
+  ${D}{DoWhile} ${D}R5 != ""
+    !insertmacro IsShortcutTarget "${D}{DIR}\\${D}R5" "${D}{OLD}"
+    Pop ${D}R3
+    ${D}{If} ${D}R3 = 1
+      !insertmacro SetShortcutTarget "${D}{DIR}\\${D}R5" "${D}INSTDIR\\${D}{MAINBINARYNAME}.exe"
+      DetailPrint "קיצור הדרך ${D}R5 מפנה עכשיו אל ${D}{MAINBINARYNAME}.exe"
+    ${D}{EndIf}
+    FindNext ${D}R4 ${D}R5
+  ${D}{Loop}
+  FindClose ${D}R4
+!macroend
+!macro OK_RETARGET OLD
+  !insertmacro OK_RETARGET_DIR "${D}DESKTOP" "${D}{OLD}"
+  !insertmacro OK_RETARGET_DIR "${D}SMPROGRAMS" "${D}{OLD}"
+  !insertmacro OK_RETARGET_DIR "${D}APPDATA\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar" "${D}{OLD}"
+  !insertmacro OK_RETARGET_DIR "${D}APPDATA\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\StartMenu" "${D}{OLD}"
+!macroend
 
 !macro OK_REMOVE_FORMER DIR NAME
   ; the location is written with quotes in the registry
@@ -70,11 +103,21 @@ function installerHooks(a) {
     ExecWait '"${D}R2\\uninstall.exe" /S _?=${D}R2'
     Delete "${D}R2\\uninstall.exe"
     RMDir "${D}R2"
+    ; its shortcuts and pins opened the file in that folder${retargetFormer}
   ${D}{EndIf}
+!macroend
+
+; Before installing: a program file of a former name (the same folder, an update) may still be open.
+; Tauri checks only the new file, so the old one is closed here in the same way (asked, or closed by itself
+; in an update), else Tauri could not delete it.
+!macro NSIS_HOOK_PREINSTALL${fb.map(b => `
+  !insertmacro CheckIfAppIsRunning "${D}INSTDIR\\${b}" "${D}{PRODUCTNAME}"`).join('')}
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   StrCpy ${D}R6 0${a.formerNamesEn.map(one).join('')}
+  ; the program's file had another name (Tauri deleted it): shortcuts and pins that opened it open the new one${fb.map(b => `
+  Delete "${D}INSTDIR\\${b}"`).join('')}${fb.map(retarget).join('')}
   ; the Start menu entry holds the Hebrew and the English name, so that a search in Windows finds the
   ; program in either language (Windows searches the names of the Start menu's shortcuts)
   ${D}{If} ${D}{FileExists} "${D}SMPROGRAMS\\${D}{PRODUCTNAME}.lnk"
@@ -212,6 +255,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const p = join(root, 'src-tauri/tauri.conf.json');
   const c = JSON.parse(readFileSync(p, 'utf8'));
   c.productName = a.nameEn;
+  c.mainBinaryName = a.slug;
   c.app.windows[0].title = a.name;
   c.bundle.publisher = a.makerEn || a.nameEn;
   c.bundle.copyright = a.makerEn || a.nameEn;

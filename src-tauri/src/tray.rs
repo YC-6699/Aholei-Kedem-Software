@@ -1,12 +1,13 @@
 // Today's Hebrew date in the taskbar's notification area (the tool "לוח שנה", reader/src/73-calendar.js), shown
 // ALSO when the program is closed (the owner's choice, Dec 2026): the program's own file started with `--tray` is a
 // small helper of its own — no window, no web view, no engine — that starts with Windows and keeps the picture of the
-// day (okcore::hcal::icon: the day of the month), with the full date, the day's festival and the portion as its tip; a
-// click opens the calendar in the program (`--calendar`, passed to a running copy by the single-instance plugin).
+// day (okcore::hcal::icon: the day of the month), with the full date, the day's festival and the portion as its tip,
+// and/or two lines of text beside the clock (taskbar_text.rs, Windows' own drawing; the setting `style`); a click opens
+// the calendar in the program (`--calendar`, passed to a running copy by the single-instance plugin).
 //
 // The program and the helper share only files in `<data>/calendar`:
 //   tray.json – the setting, written by the program (`cal_tray`, sent by the window's calTraySync): {on, israel,
-//               sunset, lat, lon, elev}; `off_by_user` when the helper's menu hid the date (the window then turns its
+//               sunset, lat, lon, elev, style: icon|text|both, pos: bar|above}; `off_by_user` when the helper's menu hid the date (the window then turns its
 //               own setting off)
 //   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
 //   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
@@ -36,6 +37,10 @@ pub struct Cfg {
     pub israel: bool,
     pub sunset: bool,
     pub place: Option<(f64, f64, f64)>,
+    /// how: "icon" (the day in a picture, in the notification area), "text" (two lines beside the clock) or "both"
+    pub style: String,
+    /// where the text stands: "bar" (inside the taskbar, beside the notification area) or "above" (above the clock)
+    pub pos: String,
 }
 
 impl Cfg {
@@ -49,14 +54,30 @@ impl Cfg {
                 (Some(a), Some(b)) => Some((a, b, f("elev").unwrap_or(0.0))),
                 _ => None,
             },
+            style: match v.get("style").and_then(|x| x.as_str()) {
+                Some(s @ ("text" | "both")) => s.to_string(),
+                _ => "icon".to_string(),
+            },
+            pos: match v.get("pos").and_then(|x| x.as_str()) {
+                Some("above") => "above".to_string(),
+                _ => "bar".to_string(),
+            },
         }
+    }
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn icon(&self) -> bool {
+        self.style != "text"
+    }
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn text(&self) -> bool {
+        self.style != "icon"
     }
     fn to_json(&self) -> Value {
         let (lat, lon, elev) = match self.place {
             Some((a, b, c)) => (Some(a), Some(b), Some(c)),
             None => (None, None, None),
         };
-        json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev })
+        json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos })
     }
 }
 
@@ -67,7 +88,8 @@ fn cfg_path(data: &Path) -> PathBuf {
     dir(data).join("tray.json")
 }
 fn read_json(data: &Path) -> Value {
-    std::fs::read(cfg_path(data)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+    // a file written by hand (Notepad, PowerShell) may begin with a byte-order mark
+    std::fs::read(cfg_path(data)).ok().and_then(|b| serde_json::from_slice(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&b)).ok()).unwrap_or(Value::Null)
 }
 fn write_json(data: &Path, v: &Value) {
     let _ = std::fs::create_dir_all(dir(data));
@@ -117,6 +139,17 @@ fn tip(rd: i64, israel: bool) -> String {
         s.push_str(&format!("\nפרשת {p}"));
     }
     s
+}
+
+/// The text beside the clock: the weekday with the day's festival (or the week's portion), and the date
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lines(rd: i64, israel: bool) -> [String; 2] {
+    let o = hcal::Opts { israel, ashkenaz: true, learn: vec![], events: vec![] };
+    let mut yc = hcal::holidays::YearCache::default();
+    let day = yc.items(rd, &o).into_iter().find(|(_, k)| *k != "info").map(|(t, _)| t);
+    let what = day.or_else(|| hcal::parasha::of_week(rd, israel).map(|p| format!("פרשת {p}")));
+    let wd = format!("יום {}", hcal::DAY_NAMES[hcal::dow(rd) as usize]);
+    [what.map(|w| format!("{wd} · {w}")).unwrap_or(wd), hcal::hebrew_text(rd)]
 }
 
 fn picture(rd: i64) -> Option<tauri::image::Image<'static>> {
@@ -223,8 +256,36 @@ struct Helper {
     cfg: Mutex<(Cfg, Option<SystemTime>)>,
 }
 
-fn show(app: &AppHandle, rd: i64, israel: bool) {
-    let text = tip(rd, israel);
+/// The helper's menu hid the date: kept for the program, which turns its own setting off when its window next asks
+fn hide_by_user(app: &AppHandle) {
+    let h = app.state::<Helper>();
+    let mut v = read_json(&h.data);
+    if !v.is_object() {
+        v = json!({});
+    }
+    v["on"] = json!(false);
+    v["off_by_user"] = json!(true);
+    write_json(&h.data, &v);
+    autorun(false);
+    app.exit(0);
+}
+
+/// The day as the setting wants it: the picture in the notification area, the text beside the clock, or both
+fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
+    #[cfg(windows)]
+    {
+        if cfg.text() {
+            let pos = if cfg.pos == "above" { crate::taskbar_text::Pos::Above } else { crate::taskbar_text::Pos::Bar };
+            crate::taskbar_text::show(lines(rd, cfg.israel), pos);
+        } else {
+            crate::taskbar_text::hide();
+        }
+        if !cfg.icon() {
+            let _ = app.remove_tray_by_id(ID);
+            return;
+        }
+    }
+    let text = tip(rd, cfg.israel);
     if let Some(t) = app.tray_by_id(ID) {
         let _ = t.set_icon(picture(rd));
         let _ = t.set_tooltip(Some(&text));
@@ -244,19 +305,7 @@ fn show(app: &AppHandle, rd: i64, israel: bool) {
             "cal-open" => {
                 spawn_self(ARG_CAL);
             }
-            "cal-hide" => {
-                // kept for the program, which turns its own setting off when its window next asks
-                let h = app.state::<Helper>();
-                let mut v = read_json(&h.data);
-                if !v.is_object() {
-                    v = json!({});
-                }
-                v["on"] = json!(false);
-                v["off_by_user"] = json!(true);
-                write_json(&h.data, &v);
-                autorun(false);
-                app.exit(0);
-            }
+            "cal-hide" => hide_by_user(app),
             _ => {}
         })
         .on_tray_icon_event(|_tray, ev| {
@@ -294,6 +343,17 @@ pub fn helper_main() {
             }
             app.manage(h);
             let handle = app.handle().clone();
+            #[cfg(windows)]
+            {
+                // the text's clicks come on the main thread (its window's messages)
+                let a = handle.clone();
+                crate::taskbar_text::on_act(move |act| match act {
+                    crate::taskbar_text::Act::Open => {
+                        spawn_self(ARG_CAL);
+                    }
+                    crate::taskbar_text::Act::Hide => hide_by_user(&a),
+                });
+            }
             // one thread, asleep almost always: it wakes when the day turns, and every 20 s to see whether the setting changed
             std::thread::spawn(move || {
                 let mut shown: Option<(i64, Cfg)> = None;
@@ -306,8 +366,8 @@ pub fn helper_main() {
                     let (rd, to_sunset) = today(&cfg);
                     if shown.as_ref() != Some(&(rd, cfg.clone())) {
                         let a = handle.clone();
-                        let israel = cfg.israel;
-                        let _ = handle.run_on_main_thread(move || show(&a, rd, israel));
+                        let c = cfg.clone();
+                        let _ = handle.run_on_main_thread(move || show(&a, rd, &c));
                         shown = Some((rd, cfg.clone()));
                     }
                     let now = chrono::Local::now();

@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, traySunset}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, trayStyle, trayPos, traySunset}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
    on and told the place by calTraySync(); off unless the user turns it on.
    ===================================================================== */
@@ -416,7 +416,8 @@ function calTraySync(){
   if (!DESK || !DESK.T) return;
   const c = calSet(), p = calPlace();
   const on = c.tray === true && TOOLS.on('cal');
-  DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null } }).then(r => {
+  DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
+    style: c.trayStyle || 'icon', pos: c.trayPos || 'bar' } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray === true) { c.tray = false; save(); }
@@ -470,7 +471,13 @@ function calSettings(){
         html: () => meta ? checks(meta.learn, calLearn(), 'learn') : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'learn', CAL_LEARN_DEF) },
     ] },
     { name: 'שורת המשימות', rows: [
-      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'סמל קטן ליד השעון עם היום בחודש, גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); מעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע, ולחיצה פותחת את לוח השנה', { get: () => calSet().tray === true }),
+      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); לחיצה פותחת את לוח השנה', { get: () => calSet().tray === true, after: () => { calAfter(); setRedraw(); } }),
+      ...(calSet().tray === true ? [
+        cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון, ומעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע. טקסט: שתי שורות ליד השעון – היום בשבוע עם החג או הפרשה, והתאריך המלא', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
+        ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
+          cv('seg', 'trayPos', 'מקום הטקסט', '', { opts: [['bar', 'בתוך שורת המשימות'], ['above', 'מעל השעון']], get: () => calSet().trayPos || 'bar' }),
+        ] : []),
+      ] : []),
       cv('toggle', 'traySunset', 'התאריך מתחלף בשקיעה', 'לפי המקום שנבחר למעלה (בלי מקום התאריך מתחלף בחצות)', { get: () => !!calSet().traySunset }),
     ] },
   ];

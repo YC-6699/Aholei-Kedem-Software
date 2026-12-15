@@ -5,6 +5,8 @@
 use std::sync::Arc;
 use tauri::Manager;
 
+#[cfg(windows)]
+mod taskbar_text;
 mod tray;
 
 struct AppState(Arc<okcore::Engine>);

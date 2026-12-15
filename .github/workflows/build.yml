@@ -76,6 +76,18 @@ jobs:
       - name: Test the installer (replaces a copy installed under a former name, keeps the settings)
         run: powershell -ExecutionPolicy Bypass -File scripts/test-installer.ps1
 
+      # the Hebrew date beside the clock, in each of its forms, photographed on this Windows (for a look)
+      - name: Photograph the date in the taskbar
+        continue-on-error: true
+        run: powershell -ExecutionPolicy Bypass -File scripts/shot-taskbar.ps1
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: taskbar-shots
+          path: target/taskbar-shots
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: installer-for-testing

@@ -12,6 +12,7 @@
     "ohalei-kedem-search.exe"
   ],
   "packsIndex": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/index.json",
+  "mikdashManifest": "https://github.com/YC-6699/Eshkolot/releases/download/model-mikdash/manifest.json",
   "feedbackRepo": "YC-6699/Eshkolot-Feedback",
   "repoMoves": {
     "YC-6699/Aholei-Kedem-Software": "YC-6699/Eshkolot",

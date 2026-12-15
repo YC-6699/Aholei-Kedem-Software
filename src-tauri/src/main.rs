@@ -23,6 +23,10 @@ fn allow_roots(app: &tauri::AppHandle, eng: &okcore::Engine) {
     let media = okcore::yk::root(&eng.data_dir).join("user");
     let _ = std::fs::create_dir_all(&media);
     let _ = scope.allow_directory(&media, true);
+    // the Temple model (okcore `mikdash.rs`), a page shown in its own tab
+    let model = okcore::mikdash::root(&eng.data_dir);
+    let _ = std::fs::create_dir_all(&model);
+    let _ = scope.allow_directory(&model, true);
 }
 
 #[tauri::command(async)]

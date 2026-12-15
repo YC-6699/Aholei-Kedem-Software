@@ -6,7 +6,7 @@
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
-   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, learn, tray, traySunset}.
+   Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, traySunset}.
    The taskbar's date (src-tauri/src/tray.rs) is turned on and told the place by calTraySync().
    ===================================================================== */
 const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), zm: new Map(), draw: 0 };
@@ -22,6 +22,8 @@ function calSet(){
   return S.cal;
 }
 const calIsrael = () => calSet().israel !== false;
+const CAL_SHAB_DEF = ['tzeit85', 'rt72'];
+const calShabEnd = () => Array.isArray(calSet().shabEnd) ? calSet().shabEnd : CAL_SHAB_DEF;
 const calZm = () => Array.isArray(calSet().zm) ? calSet().zm : CAL_ZM_DEF;
 const calLearn = () => Array.isArray(calSet().learn) ? calSet().learn : CAL_LEARN_DEF;
 const calEvents = () => Array.isArray(S.calEvents) ? S.calEvents : [];
@@ -268,7 +270,8 @@ async function calDrawDay(){
     const shk = by('shkia');
     if (erev && shk != null) rows.unshift(`<div class="cdz hi"><span>הדלקת נרות (${calSet().candles || place.candles || 18} דקות לפני השקיעה)</span><b>${calTime(shk - (calSet().candles || place.candles || 18) * 60000, tz)}</b></div>`);
     const last = (d.dow === 6 || yt) && !(nextDay && (nextDay.items || []).some(x => x.k === 'yt') && d.dow !== 6) && !(d.dow === 6 && nextDay && (nextDay.items || []).some(x => x.k === 'yt'));
-    if (last) rows.push(`<div class="cdz hi"><span>צאת ${d.dow === 6 && !yt ? 'השבת' : 'השבת / החג'} (8.5°)</span><b>${calTime(by('tzeit85'), tz)}</b></div>`, `<div class="cdz hi"><span>צאת ${d.dow === 6 && !yt ? 'השבת' : 'השבת / החג'} לרבנו תם</span><b>${calTime(by('rt72'), tz)}</b></div>`);
+    if (last) { const w = d.dow === 6 && !yt ? 'השבת' : 'השבת / החג';
+      for (const id of calShabEnd()) { const x = zm.times.find(t => t.id === id); if (x && x.t != null) rows.push(`<div class="cdz hi"><span>צאת ${w} – ${esc(x.name.replace(/^צאת הכוכבים ?/, '').replace(/^\((.*)\)$/, '$1'))}</span><b>${calTime(x.t, tz)}</b></div>`); } }
     h += `<section><h5>זמני היום – ${esc(place.name || 'מיקום אישי')}<button class="cdlink" id="cdPlace">שינוי</button></h5>${rows.join('')}<div class="cdnote">הזמנים מחושבים לפי מיקום המקום וגובהו; לשימוש להלכה יש להשוות ללוח המקומי.</div></section>`;
   } else {
     h += `<section><h5>זמני היום</h5><div class="cdit muted">כדי לראות את זמני היום בחרו מקום בהגדרות.</div><button class="cdlink" id="cdPlace">בחירת מקום</button></section>`;
@@ -423,10 +426,15 @@ function calSettings(){
   const meta = CAL.meta;
   if (!meta) calMeta().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); });
   const checks = (list, cur, key) => `<div class="calchecks">${list.map(x => `<label><input type="checkbox" data-k="${key}" data-id="${esc(x.id)}" ${cur.includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>`;
+  // the times by their groups (עלות השחר, משיכיר, …), each group a small heading over its opinions
+  const zmChecks = (key, cur, only) => (meta.zgroups || []).filter(g => !only || only.includes(g.id)).map(g => {
+    const list = meta.zmanim.filter(x => x.g === g.id); if (!list.length) return '';
+    return `<div class="calzg"><h6>${esc(g.name)}</h6>${checks(list, cur, key)}</div>`;
+  }).join('');
   const wireChecks = (el, key, def) => $$('input', el).forEach(i => i.onchange = () => {
     const cur = new Set(Array.isArray(calSet()[key]) ? calSet()[key] : def);
     i.checked ? cur.add(i.dataset.id) : cur.delete(i.dataset.id);
-    const order = (key === 'zm' ? meta.zmanim : meta.learn).map(x => x.id);
+    const order = (key === 'learn' ? meta.learn : meta.zmanim).map(x => x.id);
     calSet()[key] = order.filter(id => cur.has(id)); calAfter();
   });
   const placeOpts = () => [['', calIsrael() ? 'ירושלים (עד שתבחרו)' : 'לא נבחר']].concat((meta ? meta.places : []).map(p => [p.name, p.name])).concat([['@', 'מיקום אחר (לפי קווי רוחב ואורך)']]);
@@ -447,7 +455,9 @@ function calSettings(){
         wire: el => $$('input', el).forEach(i => i.onchange = () => { const p = calSet().place; p[i.dataset.p] = i.dataset.p === 'tz' ? i.value.trim() : +i.value; calAfter(); }) }] : []),
       cv('num', 'candles', 'הדלקת נרות', 'כמה דקות לפני השקיעה', { min: 0, max: 60, get: () => calSet().candles || (calPlace() || {}).candles || 18 }),
       { kind: 'html', t: 'הזמנים שיוצגו', d: '', wideRow: true, kw: 'זמנים עלות השחר הנץ קריאת שמע שקיעה צאת הכוכבים רבנו תם',
-        html: () => meta ? checks(meta.zmanim, calZm(), 'zm') : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'zm', CAL_ZM_DEF) },
+        html: () => meta ? zmChecks('zm', calZm()) : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'zm', CAL_ZM_DEF) },
+      { kind: 'html', t: 'צאת השבת והחג לפי', d: 'הזמנים שיוצגו במוצאי שבת ויום טוב', wideRow: true, kw: 'מוצאי שבת צאת השבת רבנו תם',
+        html: () => meta ? zmChecks('shabEnd', calShabEnd(), ['tzeit', 'rt']) : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'shabEnd', CAL_SHAB_DEF) },
     ] },
     { name: 'לימוד יומי', rows: [
       { kind: 'html', t: 'המסלולים שיוצגו בכל יום', d: 'לחיצה על מסלול בלוח פותחת את המקום בספרייה', wideRow: true, kw: 'דף יומי משנה יומית רמב"ם תהלים',
@@ -544,6 +554,7 @@ if (DESK) {
 .mylist{display:flex;flex-direction:column}
 .myrow{display:grid;grid-template-columns:1fr 150px 150px;gap:10px;padding:7px 6px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
 .myrow:hover{background:var(--hov)}.myrow span{color:var(--muted);font-size:13px}
+.calzg{width:100%;margin-bottom:8px}.calzg h6{margin:6px 0 4px;font:600 13px var(--ui);color:var(--brand)}
 .calchecks{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:4px 16px;width:100%}
 .calchecks label{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:14px}
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}

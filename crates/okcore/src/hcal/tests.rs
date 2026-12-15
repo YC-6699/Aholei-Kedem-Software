@@ -178,7 +178,7 @@ fn zmanim_against_hebcal() {
         let d = &r["date"];
         let rd = fixed_from_greg(n(&d[0]), n(&d[1]), n(&d[2]));
         let t = zmanim::times(rd, &p);
-        let ms = |id: &str| t.iter().find(|x| x.0 == id).unwrap().2.map(|m| ((rd - 719163) as f64 * 86400000.0 + m * 60000.0) as i64).unwrap();
+        let ms = |id: &str| t.iter().find(|x| x.0 == id).unwrap().3.map(|m| ((rd - 719163) as f64 * 86400000.0 + m * 60000.0) as i64).unwrap();
         // hebcal's sunrise/sunset with "useElevation" are the visible ones; within a minute
         for (mine, theirs) in [("netz", "netz"), ("shkia", "shkia"), ("alot72", "alot72"), ("chatzot", "chatzot"), ("tzeit85", "tzeit85"), ("misheyakir115", "mish115")] {
             let diff = (ms(mine) - n(&r[theirs])).abs();
@@ -217,4 +217,24 @@ fn omer_words() {
     assert_eq!(holidays::omer_text(23, true), "היום שלושה ועשרים יום, שהם שלושה שבועות ושני ימים, לעומר");
     assert_eq!(holidays::omer_text(33, false), "היום שלושה ושלושים יום, שהם ארבעה שבועות וחמישה ימים, בעומר");
     assert_eq!(holidays::omer_text(49, true), "היום תשעה וארבעים יום, שהם שבעה שבועות, לעומר");
+}
+
+#[test]
+fn zmanim_opinions_against_hebcal() {
+    // the opinions' times at sea level (hebcal without elevation), every 9 days of a year, within a minute
+    let p = zmanim::Place { lat: 31.778, lon: 35.2354, elev: 0.0 };
+    let mut n_checked = 0;
+    for r in fx()["zm2"].as_array().unwrap() {
+        let d = &r["date"];
+        let rd = fixed_from_greg(n(&d[0]), n(&d[1]), n(&d[2]));
+        let t = zmanim::times(rd, &p);
+        for (k, v) in r.as_object().unwrap() {
+            let Some(theirs) = v.as_i64() else { continue };
+            let Some(z) = t.iter().find(|x| x.0 == k) else { continue };
+            let mine = ((rd - 719163) as f64 * 86400000.0 + z.3.unwrap() * 60000.0) as i64;
+            assert!((mine - theirs).abs() <= 60000, "{k} on {d}: {} s apart", (mine - theirs) / 1000);
+            n_checked += 1;
+        }
+    }
+    assert!(n_checked > 700, "{n_checked}");
 }

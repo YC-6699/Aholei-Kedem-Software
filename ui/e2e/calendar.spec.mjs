@@ -42,6 +42,11 @@ test('the calendar opens from כלים in one tab: a Hebrew month, festivals, th
   // in Israel Jerusalem is the place until another is chosen: the times of the day are there
   await expect(page.locator('#calSide')).toContainText('זמני היום – ירושלים');
   await expect(page.locator('#calSide .cdz').first()).toContainText(/\d\d:\d\d/);
+  // the end of Shabbat by the opinions the user chose
+  await expect(page.locator('#calSide .cdz.hi')).toHaveText([/צאת השבת – 8\.5°/, /צאת השבת – רבנו תם \(72 דקות\)/]);
+  await page.evaluate(() => { S.cal.shabEnd = ['tzeit645', 'rt90']; calAfter(); });
+  await expect(page.locator('#calSide .cdz.hi')).toHaveText([/6\.45°/, /רבנו תם \(90 דקות\)/]);
+  await page.evaluate(() => { delete S.cal.shabEnd; calAfter(); });
   // the diaspora keeps a second festival day
   await page.evaluate(() => { S.cal.israel = false; calAfter(); });
   await expect(page.locator('.calday[data-d="2026-09-27"]')).toContainText('סוכות (יום ב׳)');
@@ -59,7 +64,7 @@ test('the calendar opens from כלים in one tab: a Hebrew month, festivals, th
   expect(await page.evaluate(() => S.tabs.filter(t => t.params && t.params.cal).length)).toBe(1);
 });
 
-test('the converter, the user\'s own days and the export', async ({ page }) => {
+test('the converter and the user\'s own days', async ({ page }) => {
   await openLibrary(page);
   await page.evaluate(() => { S.cal = { israel: true }; S.calEvents = []; save(); calOpen(); });
   await expect(page.locator('#calRoot .calgrid')).toBeVisible();

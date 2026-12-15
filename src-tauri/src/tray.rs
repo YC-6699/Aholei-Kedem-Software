@@ -37,7 +37,7 @@ fn today(cfg: &Cfg) -> (i64, Option<i64>) {
         let p = hcal::zmanim::Place { lat, lon, elev };
         let utc_ms = now.timestamp_millis();
         let set = |rd: i64| -> Option<i64> {
-            hcal::zmanim::times(rd, &p).into_iter().find(|x| x.0 == "shkia").and_then(|x| x.2).map(|m| ((rd - 719163) as f64 * 86400000.0 + m * 60000.0) as i64)
+            hcal::zmanim::times(rd, &p).into_iter().find(|x| x.0 == "shkia").and_then(|x| x.3).map(|m| ((rd - 719163) as f64 * 86400000.0 + m * 60000.0) as i64)
         };
         if let Some(s) = set(rd) {
             if utc_ms >= s {

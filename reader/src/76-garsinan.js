@@ -95,7 +95,13 @@ const GR_BOOKW = { bavli: 'מסכת', rambam: 'ספר', mishnah: 'מסכת', tos
 .grmsg{flex:1;display:flex;align-items:center;justify-content:center}
 .grmsg>div{max-width:460px;text-align:center;display:grid;gap:14px;justify-items:center}
 .grmsg b{font-size:20px;color:var(--brand)}.grmsg p{margin:0;color:var(--muted);line-height:1.6}
-.grmsg .pkbar{width:280px}
+.grdl{width:300px;display:grid;gap:6px}
+.grdlt{height:6px;border-radius:3px;background:var(--line);overflow:hidden;position:relative}
+.grdlf{position:absolute;inset:0 0 0 auto;width:0;background:var(--brand);border-radius:3px;transition:width .4s linear}
+.grdl.wait .grdlf{width:30%;animation:grdlw 1.2s ease-in-out infinite alternate}
+@keyframes grdlw{from{right:0}to{right:70%}}
+.grdln{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mkinfo .grdl{margin-top:6px;width:260px}
 .grempty{color:var(--muted);text-align:center;padding:30px}
 .grbase{margin-bottom:10px}
 .grbase sup{font:600 10px var(--ui);color:var(--brand);margin-inline-start:1px;cursor:pointer}
@@ -146,11 +152,38 @@ body.dark,body.slate,body.navy,body.brown{--grD:#ff8a80;--grA:#7fd49a;--grM:#d8c
 const grCall = (cmd, a) => DESK.call(cmd, a || {});
 async function grStatus(){ try { GR.st = await grCall('garsinan_status'); } catch(e) { GR.st = { error: String(e.message || e) }; } return GR.st; }
 const grReady = () => !!(GR.st && GR.st.installed);
+// the download's line: a bar that fills (right to left) and, under it, the size and the percent,
+// each in a place of its own so nothing moves while the numbers change; updated in place (grDlTick)
+function grDlParts(b){
+  const t = b && b.total, d = (b && b.done) || 0;
+  // megabytes in Hebrew letters: "13 MB" beside Hebrew words is turned round by the right-to-left order
+  const mb = n => Math.round(n / 1048576) + ' מ״ב';
+  if (!t) return { wait: true, w: 0, l: d ? mb(d) : 'מתחבר…', r: '' };
+  const pc = Math.min(100, Math.floor(100 * d / t));
+  return { wait: false, w: pc, l: Math.round(d / 1048576) + ' מתוך ' + mb(t), r: pc + '%' };
+}
+function grDlHtml(b){
+  const p = grDlParts(b);
+  return `<div class="grdl${p.wait ? ' wait' : ''}"><div class="grdlt"><div class="grdlf" style="${p.wait ? '' : 'width:' + p.w + '%'}"></div></div><div class="grdln"><span class="grdll">${esc(p.l)}</span><span class="grdlr">${p.r}</span></div></div>`;
+}
+// true when every line on the screen was brought up to date
+function grDlTick(b){
+  const els = document.querySelectorAll('.grdl'); if (!els.length || !b) return false;
+  const p = grDlParts(b);
+  els.forEach(el => {
+    el.classList.toggle('wait', p.wait);
+    el.querySelector('.grdlf').style.width = p.wait ? '' : p.w + '%';
+    el.querySelector('.grdll').textContent = p.l;
+    el.querySelector('.grdlr').textContent = p.r;
+  });
+  return true;
+}
 function grWatch(){
   if (GR.poll) return;
   const step = async () => {
     const s = await grStatus();
-    GR.poll = s.busy ? setTimeout(step, 1000) : 0;
+    GR.poll = s.busy ? setTimeout(step, 500) : 0;
+    if (s.busy && grDlTick(s.busy)) return;
     if (!s.busy) { GR.toc = null; GR.cache.clear(); }
     grRedraw();
     if (document.body.classList.contains('set-open') && SETW.cur === 'tool-garsinan') setRedraw();
@@ -651,9 +684,10 @@ async function grRedraw(){
   const s = GR.st || {};
   if (!s.installed) {
     const busy = s.busy;
+    if (busy && box.querySelector('.grdl') && grDlTick(busy)) return;
     box.innerHTML = `<div class="grmsg"><div>${ICON('versions')}<b>${GR_NAME}</b>`
-      + (busy ? `<p>מוריד את נוסחאות הבבלי והרמב"ם…</p><div class="pkbar"><div class="pkfill" style="width:${busy.total ? Math.round(100 * busy.done / busy.total) : 0}%"></div><span>${busy.total ? Math.floor(100 * busy.done / busy.total) + '%' : fmtSize(busy.done)}</span></div>`
-        : `<p>נוסחאות התלמוד הבבלי והרמב"ם בכתבי היד, בדפוסים הראשונים ובקטעי הגניזה, מתוך פרויקט "הכי גרסינן" של קרן פרידברג.${s.error ? '<br>ההורדה האחרונה נכשלה: ' + esc(s.error) : ''}</p><button class="setbtn pri" id="grGet">הורדת הנתונים (כ־40MB)</button>`)
+      + (busy ? `<p>מוריד את נוסחאות הבבלי והרמב"ם. זה נעשה פעם אחת בלבד.</p>${grDlHtml(busy)}`
+        : `<p>נוסחאות התלמוד הבבלי והרמב"ם בכתבי היד, בדפוסים הראשונים ובקטעי הגניזה, מתוך פרויקט "הכי גרסינן" של קרן פרידברג.${s.error ? '<br>ההורדה האחרונה נכשלה: ' + esc(s.error) : ''}</p><button class="setbtn pri" id="grGet">הורדת הנתונים (כ־40 מ״ב)</button>`)
       + '</div></div>';
     const g = $('#grGet', box); if (g) g.onclick = () => grCheck(true);
     // the first opening downloads at once: the user opened the tool to use it
@@ -744,14 +778,14 @@ function grSettings(){
     html: () => {
       if (!GR.st) { grStatus().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); }); return '<span class="setmuted">בודק…</span>'; }
       const s = GR.st, i = s.installed;
-      const busy = s.busy ? `<small>מוריד… ${s.busy.total ? Math.floor(100 * s.busy.done / s.busy.total) + '%' : fmtSize(s.busy.done)}</small>` : '';
+      const busy = s.busy ? grDlHtml(s.busy) : '';
       const err = s.error ? `<small>הבדיקה האחרונה נכשלה: ${esc(s.error)}</small>` : '';
       if (!i) return `<div class="mkinfo"><span>${s.busy ? 'מוריד את הנתונים' : 'הנתונים עוד לא הורדו'}</span>${busy}${err}</div>`;
       return `<div class="mkinfo"><span>${i.version != null ? 'גרסה ' + esc(String(i.version)) : 'מותקן'}${i.date ? ' · ' + esc(String(i.date)) : ''}${i.size ? ' · ' + fmtSize(i.size) : ''}</span>${i.notes ? `<small>${esc(String(i.notes))}</small>` : ''}${busy}${err}</div>`;
     } };
   return [
     { name: 'תצוגה', rows: [
-      sel('grView', 'התצוגה', 'איך הנוסחאות מוצגות כשהכלי נפתח', [['text', 'נוסח וחילופים'], ['wit', 'כל עד לעצמו'], ['table', 'מילה מול מילה']], { get: () => S.grView || 'text' }),
+      sel('grView', 'התצוגה', 'איך הנוסחאות מוצגות כשהכלי נפתח', [['text', 'נוסח וחילופים'], ['app', 'נוסח ואפרט'], ['wit', 'כל עד לעצמו'], ['table', 'מילה מול מילה']], { get: () => S.grView || 'text' }),
       { kind: 'toggle', k: 'grMinor', t: 'בלי הבדלי כתיב וקיצורים', d: 'כתיב מלא וחסר, קיצור בגרש (אמ\' / אמר) וראשי תיבות (א"ל / אמר ליה) אינם מסומנים כחילוף', on: () => S.grMinor !== false, set: v => { S.grMinor = v; } },
       act('העדים המוצגים', 'עדים שהוסתרו בכפתור "עדים" שבראש הכלי', 'הצגת כולם', () => { S.grOff = []; save(); toast('כל העדים מוצגים'); grRedraw(); }),
       act('סדר העדים', 'הסדר שנקבע בחיצים שבכפתור "עדים"', 'חזרה לסדר הרגיל', () => { S.grOrder = {}; save(); toast('העדים בסדרם הרגיל'); grRedraw(); }),

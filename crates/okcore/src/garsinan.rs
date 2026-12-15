@@ -1062,7 +1062,11 @@ fn status(data_dir: &Path) -> Result<Value> {
     if let Some(p) = g.as_ref() {
         let st = packget::status(&json!({ "job": p.job }))?;
         match st["state"].as_str().unwrap_or("") {
-            "running" => busy = json!({ "done": st["done"], "total": st["total"] }),
+            // the manifest gives the size when the server does not: the window always has a whole to fill
+            "running" => {
+                let total = st["total"].as_u64().filter(|t| *t > 0).or_else(|| p.manifest["file"]["size"].as_u64()).unwrap_or(0);
+                busy = json!({ "done": st["done"], "total": total })
+            }
             "ok" => {
                 let p = g.take().unwrap();
                 let f = root(data_dir).join(&p.name);

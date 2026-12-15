@@ -8,245 +8,189 @@
 <meta property="og:title" content="אשכולות – תוכנה ללימוד ולמחקר תורני">
 <meta property="og:description" content="ספרייה תורנית, מקראות גדולות, מפרשים וקישורים, חיפוש מהיר וכלים ללימוד ולמחקר. בקרוב.">
 <meta property="og:image" content="/assets/eshkolot.webp">
-<meta name="theme-color" content="#005873">
+<meta name="theme-color" content="#0a1518">
 <link rel="icon" href="/assets/favicon.png">
+<link rel="preload" href="/assets/fonts/eft-pnina-regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="progress" id="progress"></div>
-<header class="top">
-  <div class="wrap row">
-    <a class="brand" href="#"><img src="/assets/logo-mark.png" alt=""><span>אשכולות</span></a>
-    <nav>
-      <a href="#how">כך לומדים</a>
-      <a href="#features">יכולות</a>
-      <a href="#tools">כלים</a>
-      <a href="#library">הספרייה</a>
-      <a href="#faq">שאלות</a>
-      <a class="btn small dl" href="/download">הורדה</a>
-    </nav>
-  </div>
-</header>
+
+<!-- fixed: the download button (top left) and the section rail (right) -->
+<a class="dl-fixed dl" href="/download">הורדה</a>
+<nav class="rail" aria-label="ניווט">
+  <a href="#top" title="ראשי"><img src="/assets/logo-mark.png" alt=""></a>
+  <a href="#learn" title="כך לומדים"><svg viewBox="0 0 24 24"><path d="M4 5h7v14H4zM13 5h7v14h-7z"/></svg></a>
+  <a href="#window" title="החלון"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg></a>
+  <a href="#features" title="יכולות"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg></a>
+  <a href="#tools" title="כלים"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg></a>
+  <a href="#library" title="הספרייה"><svg viewBox="0 0 24 24"><path d="M5 4v16M9 4v16M13 5l4 15M19 4v16"/></svg></a>
+  <a href="#faq" title="שאלות"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></a>
+</nav>
 
 <main>
-<!-- ============ HERO ============ -->
-<section class="hero">
-  <div class="glow g1"></div><div class="glow g2"></div>
-  <div class="wrap hero-grid">
-    <div class="hero-text">
-      <img class="logo" src="/assets/eshkolot.webp" alt="אשכולות" width="450" height="301">
-      <h1><span class="w">תוכנה</span> <span class="w">ללימוד</span> <span class="w">ולמחקר</span> <span class="w">תורני</span></h1>
-      <p class="lead">ספרייה תורנית רחבה, מקראות גדולות עם מפרשים, קישורים בין ספרים, חיפוש מהיר, וכלים ללימוד ולמחקר – בחלון אחד, נקי ושקט.</p>
-      <a class="btn big dl" href="/download">הורדה ל-Windows</a>
+<!-- ============ HERO: the logo in the dark, then the light comes up ============ -->
+<section class="hero" id="top">
+  <div class="hero-pin">
+    <canvas id="dust" aria-hidden="true"></canvas>
+    <div class="hero-light" aria-hidden="true"></div>
+    <div class="hero-in">
+      <img class="hero-logo" src="/assets/eshkolot.webp" alt="אשכולות" width="450" height="301">
+      <p class="hero-tag">לימוד. מחקר. בחלון אחד.</p>
+      <p class="hero-by">מבית מכון אהלי קדם</p>
+    </div>
+    <div class="hero-two">
+      <h1>תוכנה ללימוד<br>ולמחקר תורני.</h1>
+      <p>ספרייה תורנית רחבה, מקראות גדולות עם מפרשים, קישורים בין ספרים, חיפוש מהיר וכלים ללימוד – בחלון אחד, נקי ושקט.</p>
+      <a class="btn gold dl" href="/download">הורדה ל-Windows</a>
       <p class="ver" id="ver">גרסה ראשונה תשוחרר בימים הקרובים</p>
     </div>
-
-    <!-- a drawing of the program's window, made of text and shapes (no pictures) -->
-    <div class="mock hero-mock" aria-hidden="true">
-      <div class="m-top">
-        <img src="/assets/logo-mark.png" alt="">
-        <span class="m-btn on">ספרייה</span><span class="m-btn">חיפוש</span><span class="m-btn">ספרי יסוד</span><span class="m-btn">כלים</span>
-        <span class="m-win"><i></i><i></i><i></i></span>
-      </div>
-      <div class="m-tabs"><span class="m-tab on">בראשית א</span><span class="m-tab">ברכות ב.</span><span class="m-tab">+</span></div>
-      <div class="m-body">
-        <div class="m-side">
-          <div class="t t1">תורה שבכתב</div>
-          <div class="t t2 sub">תורה</div>
-          <div class="t t3 sub2 on">בראשית</div>
-          <div class="t t4 sub2">שמות</div>
-          <div class="t t5 sub">נביאים</div>
-          <div class="t t6">משנה</div>
-          <div class="t t7">תלמוד בבלי</div>
-          <div class="t t8">הלכה</div>
-        </div>
-        <div class="m-page">
-          <div class="m-crumb">תורה › בראשית › פרק א</div>
-          <div class="m-verse"><b>א</b> <span class="hl">בְּרֵאשִׁית</span> בָּרָא אֱלֹקִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ:</div>
-          <div class="m-coms">
-            <div class="m-com c1"><h5>אונקלוס</h5><p>בְּקַדְמִין בְּרָא ה' יָת שְׁמַיָּא וְיָת אַרְעָא:</p></div>
-            <div class="m-com c2"><h5>רש"י</h5><p><b>בראשית.</b> אמר רבי יצחק: לא היה צריך להתחיל את התורה אלא מהחודש הזה לכם...</p></div>
-            <div class="m-com c3"><h5>רמב"ן</h5><p><b>בראשית ברא.</b> ...</p></div>
-          </div>
-          <div class="m-verse v2"><b>ב</b> וְהָאָרֶץ הָיְתָה תֹהוּ וָבֹהוּ וְחֹשֶׁךְ עַל פְּנֵי תְהוֹם...</div>
-        </div>
-      </div>
-      <div class="m-cursor"></div>
-    </div>
+    <div class="scroll-hint" aria-hidden="true"><span></span></div>
   </div>
-  <a class="scroll-hint" href="#how" aria-label="למטה"><span></span></a>
 </section>
 
-<!-- ============ HOW (scroll story) ============ -->
-<section id="how" class="how">
-  <div class="wrap">
-    <h2 class="rv">כך לומדים באשכולות</h2>
-    <div class="story">
-      <div class="steps">
-        <div class="step" data-s="1">
-          <span class="num">1</span>
-          <h3>בוחרים ספר</h3>
-          <p>הספרייה מסודרת כמו ארון ספרים: מקרא, משנה, תלמוד, הלכה, מדרש, מחשבה – וכל אחד לפי סדר הדורות. או פותחים מ"ספרי יסוד": פרק, דף או סימן בלחיצה אחת, מלוח מספרים.</p>
-        </div>
-        <div class="step" data-s="2">
-          <span class="num">2</span>
-          <h3>המפרשים סביב</h3>
-          <p>הפסוק, המשנה או הדף באמצע, והמפרשים סביבו כמו במקראות גדולות. כל מפרש צמוד לשורה שהוא מפרש, וגולל יחד איתה.</p>
-        </div>
-        <div class="step" data-s="3">
-          <span class="num">3</span>
-          <h3>כל מקור הוא קישור</h3>
-          <p>מקור שמצוטט בספר, כמו (בראשית א, א) או (ברכות ב.), נפתח בלחיצה. ולכל מקום רואים גם איפה הוא מצוטט בספרים אחרים.</p>
-        </div>
-        <div class="step" data-s="4">
-          <span class="num">4</span>
-          <h3>מחפשים בכל הספרייה</h3>
-          <p>חיפוש בכל הספרים בתוך רגע, מותאם לעברית: בלי תלות בניקוד ובכתיב, עם אותיות השימוש, ביטויים ומילים קרובות. בוחרים בדיוק איפה לחפש – עד ספר בודד.</p>
-        </div>
+<!-- ============ HOW ONE LEARNS: a pinned story over the program's real screens ============ -->
+<section class="learn" id="learn">
+  <div class="learn-pin">
+    <div class="learn-text">
+      <h2 class="big">כך נפתח הלימוד.</h2>
+      <div class="caps">
+        <div class="cap" data-i="0"><h3>הספרייה כולה לפניכם</h3><p>מקרא, משנה, תלמוד, הלכה, מדרש ומחשבה – מסודרים כמו ארון ספרים, לפי סדר הדורות.</p></div>
+        <div class="cap" data-i="1"><h3>הספר, והמפרשים סביבו</h3><p>הפסוק למעלה, והמפרשים מתחתיו כמו במקראות גדולות. כל מפרש צמוד לשורה שהוא מפרש.</p></div>
+        <div class="cap" data-i="2"><h3>כל דף, בלחיצה אחת</h3><p>ספרי יסוד: פרק, דף או סימן מלוח מספרים – ונפתח.</p></div>
+        <div class="cap" data-i="3"><h3>חיפוש בכל הספרייה</h3><p>בתוך רגע, בלי תלות בניקוד ובכתיב, עם אותיות השימוש וביטויים – והתוצאות בהקשרן.</p></div>
       </div>
-
-      <div class="stage-wrap">
-        <div class="mock stage" id="stage" data-step="1" aria-hidden="true">
-          <div class="m-top"><img src="/assets/logo-mark.png" alt=""><span class="m-btn s1on">ספרייה</span><span class="m-btn s4on">חיפוש</span><span class="m-btn">ספרי יסוד</span><span class="m-win"><i></i><i></i><i></i></span></div>
-          <div class="st-body">
-            <!-- 1: the library -->
-            <div class="layer l1">
-              <div class="shelf">
-                <div class="cat"><span>מקרא</span><i></i></div>
-                <div class="cat"><span>משנה</span><i></i></div>
-                <div class="cat open"><span>תלמוד בבלי</span><i></i>
-                  <div class="kids"><span>ברכות</span><span>שבת</span><span>עירובין</span><span>פסחים</span></div>
-                </div>
-                <div class="cat"><span>הלכה</span><i></i></div>
-                <div class="cat"><span>מדרש</span><i></i></div>
-              </div>
-              <div class="grid-nums"><b>ברכות</b><div>
-                <span>ב</span><span>ג</span><span>ד</span><span>ה</span><span>ו</span><span>ז</span><span>ח</span><span>ט</span><span>י</span><span>יא</span><span>יב</span><span>יג</span><span>יד</span><span>טו</span><span>טז</span></div></div>
-            </div>
-            <!-- 2: the commentaries -->
-            <div class="layer l2">
-              <div class="mg">
-                <div class="mg-c r"><h5>רש"י</h5><p class="ln"></p><p class="ln s"></p><p class="ln"></p><p class="ln m"></p><p class="ln"></p></div>
-                <div class="mg-mid"><div class="mg-v"><span class="cur">בְּרֵאשִׁית בָּרָא אֱלֹקִים אֵת הַשָּׁמַיִם וְאֵת הָאָרֶץ:</span></div><div class="mg-o">בְּקַדְמִין בְּרָא ה' יָת שְׁמַיָּא וְיָת אַרְעָא:</div><div class="mg-v dim">וְהָאָרֶץ הָיְתָה תֹהוּ וָבֹהוּ...</div></div>
-                <div class="mg-c l"><h5>אבן עזרא</h5><p class="ln m"></p><p class="ln"></p><p class="ln s"></p><p class="ln"></p></div>
-              </div>
-            </div>
-            <!-- 3: links -->
-            <div class="layer l3">
-              <p class="txt">...וכן אמרו חז"ל <a class="ref">(ברכות ב.)</a> מאימתי קורין את שמע בערבית, משעה שהכהנים נכנסים לאכול בתרומתן...</p>
-              <div class="pop"><b>ברכות ב.</b><span>מֵאֵימָתַי קוֹרִין אֶת שְׁמַע בְּעַרְבִית? מִשָּׁעָה שֶׁהַכֹּהֲנִים נִכְנָסִים לֶאֱכוֹל בִּתְרוּמָתָן...</span></div>
-              <div class="cited"><b>מצוטט ב…</b><span>תוספות</span><span>רי"ף</span><span>רא"ש</span><span>טור</span><span>משנה ברורה</span></div>
-            </div>
-            <!-- 4: search -->
-            <div class="layer l4">
-              <div class="sbox"><span class="typed" data-text="מאימתי קורין"></span><i class="caret"></i></div>
-              <div class="res">
-                <div class="r"><b>משנה ברכות א, א</b><span><em>מאימתי קורין</em> את שמע בערבית...</span></div>
-                <div class="r"><b>ברכות ב.</b><span><em>מאימתי קורין</em> את שמע בערבית, משעה...</span></div>
-                <div class="r"><b>ירושלמי ברכות א, א</b><span><em>מאימתי קורין</em> את שמע בערבית...</span></div>
-                <div class="r"><b>רמב"ם קריאת שמע א</b><span>זמן קריאת שמע בלילה...</span></div>
-              </div>
-            </div>
-          </div>
-          <div class="dots"><i data-d="1"></i><i data-d="2"></i><i data-d="3"></i><i data-d="4"></i></div>
-        </div>
-      </div>
+      <div class="steps-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="learn-shot">
+      <svg class="frame" viewBox="0 0 1280 800" preserveAspectRatio="none" aria-hidden="true">
+        <rect x="3" y="3" width="1274" height="794" rx="16" pathLength="1"/>
+        <path d="M3 62H1277" pathLength="1"/>
+        <path d="M1012 62V797" pathLength="1"/>
+      </svg>
+      <img data-i="0" src="/assets/screens/libx.webp" alt="הספרייה בתוכנה" width="1280" height="800">
+      <img data-i="1" src="/assets/screens/book.webp" alt="ספר עם מפרשים" width="1280" height="800">
+      <img data-i="2" src="/assets/screens/base-bavli.webp" alt="ספרי יסוד: דפי מסכת ברכות" width="920" height="494" class="small">
+      <img data-i="3" src="/assets/screens/search-books.webp" alt="חיפוש בספרים" width="1280" height="800">
     </div>
   </div>
 </section>
 
-<!-- ============ FEATURES ============ -->
-<section id="features" class="band">
-  <div class="wrap">
-    <h2 class="rv">מה עוד יש בתוכנה</h2>
-    <div class="grid feats">
-      <article class="rv"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/><path d="M15 3v3h3"/><path d="M9 12h6M9 15h6M9 18h4"/></svg><h3>מציג PDF מהיר</h3><p>ספרי PDF נפתחים ומתגלגלים מיד, גם הגדולים ביותר: תצוגת עמוד או שניים, תמונות עמודים ותוכן עניינים, הגדלה חדה, חיפוש בתוך הספר, וצבעי עמוד נוחים לעין.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/><path d="M8 10.5h5"/></svg><h3>חיפוש בקבצים שלכם</h3><p>חיפוש מלא בתוך קובצי Word, ‏PDF, ‏RTF וטקסט שבמחשב, עם תצוגה מקדימה, פתיחה ב-Word, ייצוא ל-Excel, וזיהוי טקסט בסריקות.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4M13 5v4"/></svg><h3>שולחנות עבודה</h3><p>לכל נושא שולחן משלו, עם הלשוניות והספרים הפתוחים בו, שנשמרים כמו שהשארתם. שולחן אפשר לפתוח גם בחלון נוסף.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><path d="M8 4h10v13H8z"/><path d="M5 7v13h10"/><path d="M11 9h4M11 12h4"/></svg><h3>העתקה עם מקור</h3><p>מסמנים קטע ומעתיקים אותו עם ציון המקור, בצורה שבחרתם, מוכן להדבקה במאמר או בשיעור. הדגשות בצבעים, סימניות ומחברת.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><path d="M4 19V5h6a4 4 0 0 1 0 8H4"/><path d="M14 19l6-6"/></svg><h3>כתב נוח לקריאה</h3><p>גופנים יפים לספרים ולמפרשים, טעמי המקרא בכתב מתאים, גודל אותיות לכל ספר, ואפשר לבחור כל גופן עברי שבמחשב.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" class="fill"/></svg><h3>ערכות צבעים</h3><p>בהיר, קלף, ספיה, כהה ועוד – בחרו את המראה שנוח לכם ללמוד בו, ביום ובלילה.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="2"/><path d="M7 11h1M11 11h1M15 11h1M8 14h8"/></svg><h3>קיצורי מקשים</h3><p>כל פעולה אפשר לקשר למקש שתבחרו, גם מקש בודד, כך שהלימוד זורם כמעט בלי עכבר.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 19h14"/></svg><h3>גיבוי והעברה</h3><p>ההגדרות, ההדגשות, הסימניות והמחברת נשמרים, ואפשר לגבות אותם ולהעביר למחשב אחר.</p></article>
-      <article class="rv"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><h3>מתעדכנת לבד</h3><p>התוכנה והספרייה מתעדכנות ברקע. ספרים חדשים ותיקונים מגיעים בלי לעשות כלום, והעדכון מותקן כשסוגרים את התוכנה.</p></article>
+<!-- ============ THE WINDOW: tilts into place, light / dark ============ -->
+<section class="window dark" id="window">
+  <h2 class="big rv">כל כלי הלימוד, בחלון אחד.</h2>
+  <p class="sub rv">לשוניות, שולחנות עבודה, ספרייה וחיפוש בצד, וערכות צבעים לכל שעה.</p>
+  <div class="toggle rv" role="group" aria-label="מראה"><button type="button" data-t="light" class="on">בהיר</button><button type="button" data-t="dark">כהה</button></div>
+  <div class="tilt-wrap"><div class="tilt" id="tilt">
+    <img class="t-light" src="/assets/screens/window.webp" alt="חלון התוכנה" width="1280" height="800" loading="lazy">
+    <img class="t-dark" src="/assets/screens/theme-dark.webp" alt="חלון התוכנה במראה כהה" width="1280" height="800" loading="lazy">
+  </div></div>
+</section>
+
+<!-- ============ FEATURES: panels with the program's real screens ============ -->
+<section class="features dark" id="features">
+  <div class="panel rv">
+    <div class="p-text"><span class="kicker">ספרי PDF</span><h3>נפתח מיד. גם ספר של אלף עמודים.</h3><p>עמוד אחד או שניים, תמונות עמודים ותוכן עניינים, הגדלה חדה, חיפוש בתוך הספר וצבעי עמוד נוחים לעין.</p></div>
+    <div class="p-shot"><img src="/assets/screens/pdf.webp" alt="מציג PDF" width="1280" height="800" loading="lazy"></div>
+  </div>
+  <div class="panel rv">
+    <div class="p-text"><span class="kicker">שני ספרים</span><h3>זה לצד זה.</h3><p>מקור ופירוש, או שתי מהדורות, בחלון מפוצל – וכל אחד נגלל לבד.</p></div>
+    <div class="p-shot"><img src="/assets/screens/mode-double.webp" alt="שני ספרים זה לצד זה" width="1280" height="800" loading="lazy"></div>
+  </div>
+  <div class="panel rv">
+    <div class="p-text"><span class="kicker">הקבצים שלכם</span><h3>כל מה שכתבתם, נמצא.</h3><p>חיפוש מלא בתוך קובצי Word, ‏PDF, ‏RTF וטקסט שבמחשב, עם תצוגה מקדימה, פתיחה ב-Word, ייצוא ל-Excel וזיהוי טקסט בסריקות.</p></div>
+    <div class="p-shot"><img src="/assets/screens/search-files.webp" alt="חיפוש בקבצים" width="1280" height="800" loading="lazy"></div>
+  </div>
+  <div class="duo">
+    <div class="panel tall rv">
+      <div class="p-text"><span class="kicker">איפה לחפש</span><h3>עד ספר בודד.</h3><p>כל הספרייה, מדור אחד או ספר אחד – ומאגרים אישיים משלכם.</p></div>
+      <div class="p-shot fit"><img src="/assets/screens/search-pick.webp" alt="בחירת מקום החיפוש" width="780" height="692" loading="lazy"></div>
+    </div>
+    <div class="panel tall rv">
+      <div class="p-text"><span class="kicker">סימון</span><h3>מעתיקים עם מקור.</h3><p>העתקה עם ציון המקור, הדגשה בצבעים, סימנייה, הערה ומחברת – מסימון אחד.</p></div>
+      <div class="p-shot fit"><img src="/assets/screens/select-menu.webp" alt="תפריט הסימון" width="440" height="403" loading="lazy"></div>
     </div>
   </div>
+  <div class="duo">
+    <div class="panel tall rv">
+      <div class="p-text"><span class="kicker">מחברת מחקר</span><h3>אוספים, מסדרים, מייצאים.</h3><p>קטעים מכמה ספרים עם המקורות שלהם, הערות משלכם – ויצוא ל-Word.</p></div>
+      <div class="p-shot fit"><img src="/assets/screens/notebook.webp" alt="מחברת מחקר" width="780" height="549" loading="lazy"></div>
+    </div>
+    <div class="panel tall rv">
+      <div class="p-text"><span class="kicker">שולחנות עבודה</span><h3>כל נושא, והספרים שלו.</h3><p>לכל נושא שולחן משלו, עם הלשוניות הפתוחות בו, שנשמר כמו שהשארתם.</p></div>
+      <div class="p-shot fit"><img src="/assets/screens/desks.webp" alt="שולחנות עבודה" width="300" height="178" loading="lazy"></div>
+    </div>
+  </div>
+  <ul class="chips rv">
+    <li>קישורים בין ספרים</li><li>"מצוטט ב…"</li><li>גופנים עם טעמים</li><li>גודל אותיות לכל ספר</li><li>קיצורי מקשים לבחירתכם</li><li>גיבוי והעברה</li><li>מתעדכנת לבד</li><li>עובדת בלי אינטרנט</li>
+  </ul>
 </section>
 
 <!-- ============ TOOLS ============ -->
-<section id="tools" class="tools">
-  <div class="wrap">
-    <h2 class="rv">כלים</h2>
-    <p class="sub-lead rv">בכפתור "כלים" שבשורה העליונה, כל כלי בלשונית משלו. מדליקים רק את מה שצריך.</p>
-    <div class="tgrid">
-      <article class="tool rv">
-        <div class="ticon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/><path d="M7 8h10M7 11h6"/></svg></div>
-        <h3>ירוץ קורא</h3>
-        <p>שיעור גמרא על מסך גדול: הדף באותיות גדולות וברורות, ביאורי מילים עם תמונות וסרטונים, תרגום בשני טורים, הסתרת ניקוד, מסמן, וחיפוש בכל הש"ס.</p>
-      </article>
-      <article class="tool rv">
-        <div class="ticon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M12 14h2M16 14h0M8 17h2M12 17h2"/></svg></div>
-        <h3>לוח שנה</h3>
-        <p>חודש עברי ולועזי ושנה שלמה; חגים, פרשת השבוע, ספירת העומר, לימוד יומי, זמני היום לפי השיטות, הדלקת נרות וצאת השבת, ימי זיכרון ושמחות משלכם, וממיר תאריכים.</p>
-        <div class="tray" aria-hidden="true"><span class="hd" id="hdate">תאריך עברי</span><span class="clk" id="clk">20:40</span></div>
-        <p class="small">ואפשר להציג את התאריך העברי ליד השעון של Windows.</p>
-      </article>
-      <article class="tool rv">
-        <div class="ticon"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 14h2M12 14h2M8 17h2M12 17h4"/></svg></div>
-        <h3>חשבון ושיעורים</h3>
-        <p>מעבר בין הלוח העברי, הלועזי, היוליאני וההג'רי; מניין השנים לבריאה, לשטרות ולחורבן; גימטריה בשמונה שיטות ומציאת פסוקים ומילים באותו ערך; ומידות ושיעורים לפי השיטות.</p>
-        <div class="gem" aria-hidden="true"><span>תורה</span><b class="count" data-to="611">0</b></div>
-      </article>
-      <article class="tool rv">
-        <div class="ticon"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/><path d="M9 6v12M15 6v12" class="dash"/></svg></div>
-        <h3>הכי גרסינן</h3>
-        <p>נוסחאות התלמוד הבבלי והרמב"ם בכל עדי הנוסח – דפוסים, כתבי יד וקטעי גניזה – מתוך הסינופסיס של מכון פרידברג. רואים מיד איפה הנוסח שונה, מעתיקים ל-Word ומחפשים בכל העדים.</p>
-        <div class="wits" aria-hidden="true">
-          <div><i>וילנא</i><span>אמר</span><span>רבי</span><span>יוחנן</span></div>
-          <div><i>מינכן</i><span>אמר</span><span class="d">ר'</span><span>יוחנן</span></div>
-          <div><i>פירנצה</i><span>אמר</span><span>רבי</span><span class="x">יונתן</span></div>
-        </div>
-      </article>
-      <article class="tool rv">
-        <div class="ticon"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 20V10l7-5 7 5v10"/><path d="M10 20v-5h4v5"/><path d="M12 5V2"/></svg></div>
-        <h3>מודל בית המקדש</h3>
-        <p>מודלים תלת-ממדיים של בית המקדש: מודל מפורט של המזבח, ההיכל ובית המוקד, ומודל מלא של הבית. מסתובבים, מתקרבים ולומדים את מבנה הבית וסדר העבודה.</p>
-        <div class="cube" aria-hidden="true"><div class="cu"><i class="f1"></i><i class="f2"></i><i class="f3"></i><i class="f4"></i><i class="f5"></i><i class="f6"></i></div></div>
-      </article>
-      <article class="tool rv">
-        <div class="ticon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/><path d="M5 8h4M5 11h4M15 8h4M15 11h2"/></svg></div>
-        <h3>השוואת מהדורות</h3>
-        <p>שתי מהדורות של אותו ספר זו מול זו, מילה מול מילה, עם ההבדלים מסומנים; ומציאת ספרים כפולים בספרייה.</p>
-      </article>
+<section class="tools dark" id="tools">
+  <div class="tools-head">
+    <div>
+      <h2 class="big rv">כלים.</h2>
+      <p class="sub rv">בכפתור "כלים" שבשורה העליונה. כל כלי בלשונית משלו, ומדליקים רק את מה שצריך.</p>
     </div>
+    <img class="tools-menu rv" src="/assets/screens/tools.webp" alt="תפריט הכלים בתוכנה" width="280" height="318" loading="lazy">
+  </div>
+  <div class="tgrid">
+    <article class="tool rv">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M7 8h10M7 11h6"/></svg>
+      <h3>ירוץ קורא</h3>
+      <p>שיעור גמרא על מסך גדול: הדף באותיות גדולות, ביאורי מילים עם תמונות וסרטונים, תרגום בשני טורים, הסתרת ניקוד, מסמן וחיפוש בכל הש"ס.</p>
+    </article>
+    <article class="tool rv">
+      <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h2M12 14h2M8 17h2"/></svg>
+      <h3>לוח שנה</h3>
+      <p>חודש עברי ולועזי ושנה שלמה; חגים, פרשה, ספירת העומר, לימוד יומי, זמני היום לפי השיטות, ימים משלכם וממיר תאריכים – והתאריך העברי ליד השעון.</p>
+      <div class="tray" aria-hidden="true"><span class="hd" id="hdate"></span><span class="clk" id="clk"></span></div>
+    </article>
+    <article class="tool rv">
+      <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 14h2M12 14h2M8 17h2M12 17h4"/></svg>
+      <h3>חשבון ושיעורים</h3>
+      <p>מעבר בין הלוחות, מניין השנים, גימטריה בשמונה שיטות ומציאת פסוקים באותו ערך, ומידות ושיעורים לפי השיטות.</p>
+      <div class="gem" aria-hidden="true"><span>תורה</span><b class="count" data-to="611">0</b></div>
+    </article>
+    <article class="tool rv">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/><path d="M9 6v12M15 6v12" stroke-dasharray="2 2"/></svg>
+      <h3>הכי גרסינן</h3>
+      <p>נוסחאות התלמוד הבבלי והרמב"ם בכל עדי הנוסח – דפוסים, כתבי יד וגניזה – מתוך הסינופסיס של מכון פרידברג.</p>
+    </article>
+    <article class="tool rv">
+      <svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V10l7-5 7 5v10M10 20v-5h4v5M12 5V2"/></svg>
+      <h3>מודל בית המקדש</h3>
+      <p>מודלים תלת-ממדיים של בית המקדש: מסתובבים, מתקרבים ולומדים את מבנה הבית וסדר העבודה.</p>
+    </article>
+    <article class="tool rv">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/><path d="M5 8h4M5 11h4M15 8h4M15 11h2"/></svg>
+      <h3>השוואת מהדורות</h3>
+      <p>שתי מהדורות של אותו ספר, מילה מול מילה, עם ההבדלים מסומנים; ומציאת ספרים כפולים.</p>
+    </article>
   </div>
 </section>
 
 <!-- ============ LIBRARY ============ -->
-<section id="library" class="band">
-  <div class="wrap lib">
+<section class="library" id="library">
+  <div class="lib-grid">
     <div>
-      <h2 class="rv">הספרייה</h2>
-      <p class="rv">בהתקנה הראשונה בוחרים אילו מאגרים להוסיף. התוכנה עובדת עם:</p>
+      <h2 class="big rv">הספרייה.</h2>
+      <p class="rv">בפתיחה הראשונה בוחרים מה להוסיף:</p>
       <ul class="list rv">
-        <li><b>ספריית אוצריא</b> – אלפי ספרים, עם הקישורים בין הספרים, באישור מפתחי אוצריא.</li>
+        <li><b>ספריית אוצריא</b> – אלפי ספרים, עם הקישורים ביניהם, באישור מפתחי אוצריא.</li>
         <li><b>ספריית ההשלמה</b> – ספרים נוספים שאספנו וסידרנו.</li>
-        <li><b>הספרים שלכם</b> – תיקיות עם קובצי Word, ‏PDF וטקסט מהמחשב שלכם, משולבות בספרייה ובחיפוש.</li>
-        <li><b>ספריות פרטיות</b> – ספרייה שקיבלתם כקובץ נוספת בלחיצה, עם החיפוש שלה מוכן.</li>
+        <li><b>הספרים שלכם</b> – תיקיות עם קובצי Word, ‏PDF וטקסט מהמחשב, בתוך הספרייה והחיפוש.</li>
+        <li><b>ספריות פרטיות</b> – ספרייה שקיבלתם כקובץ, נוספת בלחיצה ומוכנה לחיפוש.</li>
       </ul>
       <p class="note rv">התוכנה רק קוראת את הקבצים שלכם. היא לעולם לא משנה, מזיזה או מוחקת אותם.</p>
     </div>
-    <div class="shelves rv" aria-hidden="true">
-      <div class="sh"><i style="--h:88%"></i><i style="--h:72%"></i><i style="--h:95%"></i><i style="--h:80%"></i><i style="--h:66%"></i><i style="--h:90%"></i><i style="--h:76%"></i><i style="--h:84%"></i><i style="--h:70%"></i></div>
-      <div class="sh"><i style="--h:78%"></i><i style="--h:92%"></i><i style="--h:68%"></i><i style="--h:86%"></i><i style="--h:74%"></i><i style="--h:96%"></i><i style="--h:82%"></i><i style="--h:70%"></i><i style="--h:88%"></i></div>
-      <div class="sh"><i style="--h:84%"></i><i style="--h:70%"></i><i style="--h:90%"></i><i style="--h:76%"></i><i style="--h:94%"></i><i style="--h:68%"></i><i style="--h:86%"></i><i style="--h:80%"></i><i style="--h:74%"></i></div>
-    </div>
+    <div class="lib-shot rv"><img src="/assets/screens/welcome.webp" alt="מסך הפתיחה של התוכנה" width="728" height="574" loading="lazy"></div>
   </div>
 </section>
 
 <!-- ============ FAQ ============ -->
-<section id="faq" class="wrap">
-  <h2 class="rv">שאלות</h2>
+<section class="faq" id="faq">
+  <h2 class="big rv">שאלות.</h2>
   <details class="rv"><summary>מתי אפשר להוריד?</summary><p>התוכנה בשלבי הקמה אחרונים. גרסה תשוחרר בימים הקרובים, ותוכלו להוריד אותה מכאן.</p></details>
   <details class="rv"><summary>כמה זה עולה?</summary><p>כלום. התוכנה והספרייה חינם.</p></details>
   <details class="rv"><summary>על אילו מחשבים היא עובדת?</summary><p>Windows 10 או 11, ‏64 ביט. אין צורך בהרשאות מנהל להתקנה.</p></details>
@@ -255,18 +199,15 @@
   <details class="rv"><summary>מצאתי טעות או שיש לי הצעה</summary><p>בתוכנה יש כפתור "כתבו לנו" בשורה העליונה. נשמח לשמוע.</p></details>
 </section>
 
-<section class="cta">
-  <div class="wrap rv">
-    <h2 class="c">בקרוב אצלכם</h2>
-    <a class="btn big dl" href="/download">הורדת אשכולות</a>
-  </div>
+<!-- ============ END ============ -->
+<section class="end dark">
+  <h2 class="huge rv">מהספרייה<br>אל הלימוד.</h2>
+  <a class="btn gold dl rv" href="/download">הורדת אשכולות</a>
 </section>
 </main>
 
 <footer>
-  <div class="wrap row">
-    <div class="maker"><img src="/assets/aholei-kedem.webp" alt="" width="48" height="48"><span>אשכולות – מבית מכון אהלי קדם</span></div>
-  </div>
+  <div class="maker"><img src="/assets/aholei-kedem.webp" alt="" width="44" height="44"><span>אשכולות – מבית מכון אהלי קדם</span></div>
 </footer>
 
 <!-- the notice shown instead of a download while the program is being set up -->
@@ -275,7 +216,7 @@
     <img src="/assets/logo-mark.png" alt="">
     <h3 id="soonT">התוכנה בהקמה</h3>
     <p>אנחנו משלימים את ההכנות האחרונות.<br>גרסה תשוחרר בימים הקרובים.</p>
-    <button class="btn" id="soonX" type="button">בסדר</button>
+    <button class="btn gold" id="soonX" type="button">בסדר</button>
   </div>
 </div>
 

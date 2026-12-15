@@ -39,6 +39,7 @@ pub mod snippet;
 pub mod store;
 pub mod synopsis;
 pub mod measures;
+pub mod calc;
 pub mod yk;
 pub mod ykbackup;
 

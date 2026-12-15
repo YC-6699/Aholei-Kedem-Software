@@ -1,8 +1,9 @@
-// The site's motion and the download button. No libraries: plain browser code.
+// The site's motion and the download button. Plain browser code, no libraries.
 (() => {
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (x) => Math.max(0, Math.min(1, x));
 
   // ---- download: open, or the "being set up" notice ----
   const soon = $('#soon');
@@ -15,84 +16,108 @@
   $$('a.dl').forEach((a) => a.addEventListener('click', (e) => {
     if (open) return;
     e.preventDefault();
-    // still counted, apart, as interest ("closed"); never waits for it
-    try { fetch('/download?src=' + (a.closest('.hero') ? 'hero' : a.closest('.top') ? 'top' : 'cta'), { redirect: 'manual', keepalive: true }); } catch {}
+    // still counted, apart, as interest ("closed"); never waited for
+    try { fetch('/download?src=' + (a.classList.contains('dl-fixed') ? 'top' : a.closest('.hero') ? 'hero' : 'end'), { redirect: 'manual', keepalive: true }); } catch {}
     showSoon();
   }));
   if (/[?&]soon=1/.test(location.search)) { showSoon(); history.replaceState(null, '', location.pathname + location.hash); }
   fetch('/api/version', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
     if (!j || !j.open || !j.version) return;
     open = true;
-    const d = new Date(j.date);
-    $('#ver').textContent = 'גרסה ' + j.version + ' · ' + d.toLocaleDateString('he-IL') + ' · Windows 10 ו-11 · חינם';
+    $('#ver').textContent = 'גרסה ' + j.version + ' · ' + new Date(j.date).toLocaleDateString('he-IL') + ' · Windows 10 ו-11 · חינם';
   }).catch(() => {});
 
-  // ---- header: progress bar, shadow, current section ----
-  const bar = $('#progress'), top = $('.top');
-  const links = $$('nav a[href^="#"]');
-  const onScroll = () => {
-    const h = document.documentElement;
-    bar.style.width = (h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)) * 100 + '%';
-    top.classList.toggle('scrolled', h.scrollTop > 10);
-    let cur = null;
-    for (const a of links) { const s = $(a.getAttribute('href')); if (s && s.getBoundingClientRect().top < 140) cur = a; }
-    links.forEach((a) => a.classList.toggle('act', a === cur));
-  };
-  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  // ---- scroll-driven scenes ----
+  const hero = $('.hero'), learn = $('.learn'), tilt = $('#tilt'), heroTwo = $('.hero-two');
+  const caps = $$('.cap'), shots = $$('.learn-shot img'), dots = $$('.steps-dots i'), frame = $('.learn-shot');
+  const rail = $$('.rail a'), lights = $$('.learn, .library, .faq');
+  const prog = (el) => { const r = el.getBoundingClientRect(); return clamp(-r.top / Math.max(1, r.height - innerHeight)); };
+  let step = -1;
+  function frameTick() {
+    // hero: the logo in the dark, then the light comes up and the words come in
+    const p = prog(hero);
+    hero.style.setProperty('--p', p.toFixed(3));
+    hero.style.setProperty('--light', clamp((p - .3) * 2.6).toFixed(3));
+    heroTwo.classList.toggle('live', p > .6);
+    // the story: the frame is drawn, then the screens follow the step
+    const q = prog(learn);
+    frame.style.setProperty('--draw', clamp(q * 14).toFixed(3));
+    const s = q < .04 ? -1 : Math.min(3, Math.floor((q - .04) / .24));
+    if (s !== step) {
+      step = s;
+      caps.forEach((c, i) => c.classList.toggle('on', i === Math.max(0, s)));
+      shots.forEach((c, i) => c.classList.toggle('on', i === s));
+      dots.forEach((c, i) => c.classList.toggle('on', i === Math.max(0, s)));
+    }
+    // the window lies back and rises into place
+    const r = tilt.getBoundingClientRect();
+    tilt.style.setProperty('--tilt', clamp((r.top - innerHeight * .12) / (innerHeight * .75)).toFixed(3));
+    // the rail: which section, and on light or dark
+    let cur = rail[0];
+    for (const a of rail) { const sec = $(a.getAttribute('href')); if (sec && sec.getBoundingClientRect().top < innerHeight * .45) cur = a; }
+    rail.forEach((a) => a.classList.toggle('act', a === cur));
+    const mid = innerHeight / 2;
+    document.body.classList.toggle('on-light', p > .55 && hero.getBoundingClientRect().bottom > mid || lights.some((l) => { const b = l.getBoundingClientRect(); return b.top < mid && b.bottom > mid; }));
+  }
+  let ticking = false;
+  const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; frameTick(); }); } };
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', onScroll);
+  frameTick();
+  if (still || matchMedia('(max-width:900px)').matches) shots.forEach((c) => c.classList.add('on'));
 
-  // ---- reveal on scroll, a little one after another ----
+  // ---- light / dark window ----
+  $$('.toggle button').forEach((b) => b.addEventListener('click', () => {
+    $$('.toggle button').forEach((x) => x.classList.toggle('on', x === b));
+    tilt.classList.toggle('darkmode', b.dataset.t === 'dark');
+  }));
+
+  // ---- reveal on scroll, one after another ----
   const io = new IntersectionObserver((es) => es.forEach((e) => {
     if (!e.isIntersecting) return;
     const el = e.target, sibs = [...el.parentElement.children].filter((x) => x.classList.contains('rv'));
-    el.style.transitionDelay = still ? '0s' : Math.min(sibs.indexOf(el), 8) * 0.07 + 's';
+    el.style.transitionDelay = still ? '0s' : Math.min(sibs.indexOf(el), 6) * 0.08 + 's';
     el.classList.add('in'); io.unobserve(el);
-    if (el.classList.contains('tool')) $$('.count', el).forEach(countUp);
-  }), { threshold: 0.15 });
+    $$('.count', el).forEach(countUp);
+  }), { threshold: 0.12 });
   $$('.rv').forEach((el) => io.observe(el));
-
   function countUp(el) {
-    const to = +el.dataset.to, t0 = performance.now(), dur = still ? 0 : 1400;
+    const to = +el.dataset.to, t0 = performance.now(), dur = still ? 0 : 1500;
     const f = (t) => { const k = dur ? Math.min(1, (t - t0) / dur) : 1; el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); };
     requestAnimationFrame(f);
   }
 
-  // ---- the story: the drawing follows the step being read ----
-  const stage = $('#stage');
-  $$('.grid-nums span').forEach((s, i) => s.style.setProperty('--i', i));
-  let typing = 0;
-  function setStep(n) {
-    if (stage.dataset.step === String(n)) return;
-    stage.dataset.step = n;
-    $$('.step').forEach((s) => s.classList.toggle('on', s.dataset.s === String(n)));
-    const l4 = $('.l4'), t = $('.typed');
-    l4.classList.remove('shown'); clearTimeout(typing); t.textContent = '';
-    if (n === 4) {
-      const txt = t.dataset.text; let i = 0;
-      const tick = () => { t.textContent = txt.slice(0, ++i); if (i < txt.length) typing = setTimeout(tick, still ? 0 : 110); else typing = setTimeout(() => l4.classList.add('shown'), 250); };
-      typing = setTimeout(tick, 300);
+  // ---- gold dust around the logo (only while the hero is on the screen) ----
+  const cv = $('#dust'), cx = cv.getContext('2d');
+  let W = 0, H = 0, motes = [], seen = true;
+  const size = () => { const d = Math.min(2, devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); };
+  size(); addEventListener('resize', size);
+  for (let i = 0; i < 90; i++) motes.push({ x: Math.random(), y: Math.random(), r: .4 + Math.random() * 1.6, v: .00015 + Math.random() * .0005, ph: Math.random() * 6.28 });
+  new IntersectionObserver((es) => { seen = es[0].isIntersecting; if (seen) requestAnimationFrame(draw); }).observe(cv);
+  function draw(t) {
+    if (!seen) return;
+    cx.clearRect(0, 0, W, H);
+    const fade = 1 - clamp((parseFloat(hero.style.getPropertyValue('--p')) || 0) * 2.2);
+    for (const m of motes) {
+      if (!still) { m.y -= m.v; if (m.y < -.02) { m.y = 1.02; m.x = Math.random(); } }
+      const tw = .5 + .5 * Math.sin(t / 900 + m.ph);
+      cx.globalAlpha = (.25 + .6 * tw) * fade;
+      cx.fillStyle = '#e8c27e';
+      cx.beginPath(); cx.arc(m.x * W + Math.sin(t / 3000 + m.ph) * 12, m.y * H, m.r, 0, 6.29); cx.fill();
     }
+    if (!still) requestAnimationFrame(draw);
   }
-  const so = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) setStep(+e.target.dataset.s); }), { rootMargin: '-45% 0px -45% 0px' });
-  $$('.step').forEach((s) => so.observe(s));
-  $('.step').classList.add('on');
-
-  // ---- the library's shelves fill up ----
-  const sh = $('.shelves');
-  new IntersectionObserver((es, o) => es.forEach((e) => { if (e.isIntersecting) { sh.classList.add('in'); $$('.sh i', sh).forEach((b, i) => (b.style.transitionDelay = (still ? 0 : i * 0.03) + 's')); o.disconnect(); } }), { threshold: 0.3 }).observe(sh);
+  requestAnimationFrame(draw);
 
   // ---- the taskbar date: today's Hebrew date, live ----
   try {
     const now = new Date();
-    const hd = new Intl.DateTimeFormat('he-u-ca-hebrew', { day: 'numeric', month: 'long' }).format(now);
-    $('#hdate').textContent = hebDay(hd);
+    $('#hdate').textContent = new Intl.DateTimeFormat('he-u-ca-hebrew', { day: 'numeric', month: 'long' }).format(now).replace(/^(\d+)/, (m) => heb(+m));
     $('#clk').textContent = now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
   } catch {}
-  // "6 בטבת" → "ו׳ בטבת" (the day of the month in letters, as in the program)
-  function hebDay(s) {
-    return s.replace(/^(\d+)/, (m) => {
-      const n = +m, ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], tens = ['', 'י', 'כ', 'ל'];
-      let r = n === 15 ? 'טו' : n === 16 ? 'טז' : tens[Math.floor(n / 10)] + ones[n % 10];
-      return r.length > 1 ? r.slice(0, -1) + '״' + r.slice(-1) : r + '׳';
-    });
+  function heb(n) {
+    const ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'], tens = ['', 'י', 'כ', 'ל'];
+    const r = n === 15 ? 'טו' : n === 16 ? 'טז' : tens[Math.floor(n / 10)] + ones[n % 10];
+    return r.length > 1 ? r.slice(0, -1) + '״' + r.slice(-1) : r + '׳';
   }
 })();

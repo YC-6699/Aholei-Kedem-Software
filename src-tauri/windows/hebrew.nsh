@@ -1,4 +1,4 @@
-﻿; Written by scripts/apply-name.mjs from app.json – do not edit by hand.
+; Written by scripts/apply-name.mjs from app.json – do not edit by hand.
 ; The installer in Hebrew (tauri.conf.json → bundle.windows.nsis.customLanguageFiles.Hebrew).
 Name "אשכולות"
 BrandingText "אשכולות"

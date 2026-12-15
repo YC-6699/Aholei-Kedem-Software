@@ -267,6 +267,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   writeFileSync(p, JSON.stringify(c, null, 2) + '\n');
   // with a byte order mark: NSIS reads the file as UTF-8 only so (the Hebrew name of the shortcut)
   writeFileSync(join(root, 'src-tauri/windows/installer-hooks.nsh'), '\ufeff' + installerHooks(a));
-  writeFileSync(join(root, 'src-tauri/windows/hebrew.nsh'), '\ufeff' + installerHebrew(a));
+  // without a byte order mark: Tauri copies a language file and puts one in front itself (two would break it)
+  writeFileSync(join(root, 'src-tauri/windows/hebrew.nsh'), installerHebrew(a));
   console.log(`name: ${a.name} / ${a.nameEn} (installer file: ${a.slug}_<version>_x64-setup.exe)`);
 }

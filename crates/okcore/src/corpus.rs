@@ -32,6 +32,7 @@ use tantivy::columnar::Column;
 use tantivy::query::{BooleanQuery, Occur, Query, RegexQuery, TermQuery};
 use tantivy::schema::{Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions, Value as _, FAST, INDEXED, STORED};
 use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
+use tantivy::indexer::NoMergePolicy;
 use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, Searcher, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 /// Raise when the way lines are indexed changes: every book is indexed again.
@@ -255,6 +256,10 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
     let index = Index::create_in_dir(&dir, sch)?;
     index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
     let mut w = index.writer_with_num_threads(threads.max(1), heap.max(20_000_000) * threads.max(1))?;
+    // no merges of its own: the segments are joined into one at the end, and a merge the writer started by itself
+    // after the commit took segments from under that one ("The segments that were merged could not be found in
+    // the SegmentManager", seen on a big private pack built in the program)
+    w.set_merge_policy(Box::new(NoMergePolicy));
     let db = Connection::open(out.join("pack.sqlite"))?;
     db.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);

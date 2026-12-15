@@ -2939,6 +2939,7 @@ dependencies = [
 name = "ohalei-kedem-search"
 version = "2.0.0"
 dependencies = [
+ "chrono",
  "okcore",
  "serde_json",
  "tauri",

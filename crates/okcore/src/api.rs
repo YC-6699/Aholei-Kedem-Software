@@ -253,6 +253,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
         // corrections, explanations, translations and media, kept in <data>/yk
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
+        // the tool "לוח שנה" (crate::hcal): the Hebrew calendar, the times of the day, calendars from outside
+        c if c.starts_with("cal_") => crate::hcal::call(&e.data_dir, c, a)?,
         "measures" => crate::measures::measures(),
         "measure" => {
             let st = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("");

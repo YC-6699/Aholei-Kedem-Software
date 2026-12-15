@@ -10,7 +10,8 @@ serde_json = "1"
 
 [dependencies]
 okcore = { path = "../crates/okcore" }
-tauri = { version = "2.13", features = ["protocol-asset", "devtools"] }
+tauri = { version = "2.13", features = ["protocol-asset", "devtools", "tray-icon"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tauri-plugin-dialog = "2.9"
 
 serde_json = "1"

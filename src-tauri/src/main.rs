@@ -5,6 +5,8 @@
 use std::sync::Arc;
 use tauri::Manager;
 
+mod tray;
+
 struct AppState(Arc<okcore::Engine>);
 
 /// A new version downloaded in the background (its signature already checked), installed when the program closes.
@@ -149,6 +151,7 @@ fn main() {
             allow_roots(app.handle(), &eng);
             app.manage(AppState(eng));
             app.manage(PendingUpdate::default());
+            app.manage(tray::Tray::default());
             // the window starts hidden (and opens maximized) and the page shows it once the opening screen is drawn (no white
             // flash); if the page could not, it is shown anyway after a few seconds
             if let Some(w) = app.get_webview_window("main") {
@@ -163,7 +166,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop])
+        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, tray::cal_tray])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

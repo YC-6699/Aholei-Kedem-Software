@@ -326,7 +326,7 @@ if (DESK) {
 
   // a word beside a library whose books we know nothing about (the owner's wording, Dec 2026)
   function pksAboutHtml(v){
-    return v && v.id === 'extra' ? '<div class="lbnote pkabout">אין לנו מידע על הספרים שבמאגר זה, והשימוש בו על אחריות המשתמש בלבד.</div>' : '';
+    return v && v.id === 'extra' ? '<div class="lbnote pkabout">אין לנו מידע על הספרים שיש כאן, והשימוש במאגר זה הוא על אחריות המשתמש בלבד.</div>' : '';
   }
 
   // after an update the library is read again (the reader reopens a changed pack by itself)
@@ -404,7 +404,7 @@ if (DESK) {
       + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');
     const otzItems = FIXED.filter(s => FX.handles[s.key]).map(s => item(s.kind === 'file' ? 'database' : 'folder', esc(s.label), `<bdi dir="ltr">${esc(fxWhere(FX.handles[s.key]))}</bdi>`, iconBtn('close', 'הסרה', `data-fxoff="${s.key}"`))).join('');
     const offerItems = offer.map(p => item('download', esc(p.name), p.size ? fmtSize(p.size) : '',
-      `<button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)))).join('');
+      `<button class="lbget" data-pkget="${esc(p.id)}" title="${esc(p.about || '')}" ${job(p.id) ? 'disabled' : ''}>${job(p.id) ? 'מוריד…' : 'הורדה'}</button>`, 'offer', bar(p.id, job(p.id)) + pksAboutHtml(p))).join('');
     const noOffer = !offer.length && !PACKS.list.length;
     const has = PACKS.list.length || PACKS.gone.length || FX.dirs.length || (FX.gone || []).length || otzItems;
     // on the first start the main view; later, inside the settings (61-settings-moved.js)

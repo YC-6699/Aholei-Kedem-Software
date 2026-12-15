@@ -78,7 +78,8 @@ foreach ($light in 0, 1) {
     $c = $base.Clone(); $c.style = $f[0]; $c.pos = $f[1]
     [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
     $p = Start-Process $exe -ArgumentList '--tray' -PassThru
-    Start-Sleep 5
+    # Windows 11 lists a new icon a few seconds after it appears, and only then can the helper bring it out of the overflow
+    Start-Sleep $(if ($f[0] -eq 'text') { 5 } else { 12 })
     if ($p.HasExited) { $bad += "the helper closed by itself ($($f -join ' '), exit $($p.ExitCode))" }
     Shot ("{0}-{1}-{2}" -f ($(if ($light) { 'light' } else { 'dark' })), $f[0], $f[1])
   }

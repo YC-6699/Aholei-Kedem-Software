@@ -4,12 +4,17 @@
 // colour of the taskbar's theme (light or dark), smoothed by its own alpha so it sits on the taskbar's colour or
 // picture. A timer every 1.5 s keeps it beside the clock (the taskbar moved, the screen or its scale changed, the
 // theme changed) and hides it while the taskbar is hidden or a program fills the whole screen (a video, a
-// presentation). A left click opens the calendar, a right click its menu.
+// presentation). Inside the taskbar the text takes only free room: a thread of its own asks Windows (UI Automation)
+// where the taskbar's own buttons end (`ROOM`), and when the text does not fit between them and the notification
+// area it stands above the clock instead, never over a button. Above the clock it sits on the desktop's picture, so
+// its letters get a soft halo in the opposite colour, readable on any wallpaper. A left click opens the calendar, a
+// right click its menu.
 // Everything here runs on the helper's main thread, whose message loop (Tauri's) serves this window too.
 #![cfg(windows)]
 
 use std::cell::RefCell;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -38,8 +43,8 @@ pub fn on_act(f: impl Fn(Act) + Send + Sync + 'static) {
     let _ = ON_ACT.set(Box::new(f));
 }
 
-/// (x, y, w, h, dpi, dark, lines, pos)
-type Drawn = (i32, i32, i32, i32, u32, bool, [String; 2], Pos);
+/// (x, y, w, h, dpi, dark, lines, halo)
+type Drawn = (i32, i32, i32, i32, u32, bool, [String; 2], bool);
 
 struct State {
     hwnd: HWND,
@@ -61,6 +66,91 @@ const TIMER: usize = 1;
 const TIMER_SOON: usize = 2;
 const CMD_OPEN: usize = 1;
 const CMD_HIDE: usize = 2;
+
+/// Where the taskbar's own buttons end, on the side of the text: (state, edge); state 0 = not looked yet, 1 = known
+/// (`EDGE`: the right end of the buttons before the notification area, or their left start when it is on the left,
+/// as in a right-to-left Windows), 2 = Windows did not say (then the text stands above the clock)
+static ROOM: AtomicU8 = AtomicU8::new(0);
+static EDGE: AtomicI32 = AtomicI32::new(0);
+/// the thread looks only while the text is shown inside the taskbar
+static ROOM_WANT: AtomicBool = AtomicBool::new(false);
+static ROOM_THREAD: OnceLock<()> = OnceLock::new();
+
+fn room_thread() {
+    ROOM_THREAD.get_or_init(|| {
+        let _ = std::thread::Builder::new().name("taskbar-room".into()).spawn(|| {
+            let ua = room::Ua::new();
+            loop {
+                if ROOM_WANT.load(Ordering::Relaxed) {
+                    match ua.as_ref().and_then(|u| u.edge()) {
+                        Some(e) => {
+                            EDGE.store(e, Ordering::Relaxed);
+                            ROOM.store(1, Ordering::Relaxed);
+                        }
+                        None => ROOM.store(2, Ordering::Relaxed),
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+            }
+        });
+    });
+}
+
+/// UI Automation: the taskbar's buttons (Start, search, the programs…) as Windows reports them, Windows 10 and 11 alike
+mod room {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId};
+
+    pub struct Ua(IUIAutomation);
+
+    impl Ua {
+        pub fn new() -> Option<Ua> {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok().map(Ua)
+            }
+        }
+        /// The edge of the buttons on the text's side of the notification area
+        pub fn edge(&self) -> Option<i32> {
+            let (bar, t, n) = super::bar_rects()?;
+            let notify_right = (n.left + n.right) / 2 > (t.left + t.right) / 2;
+            unsafe {
+                let el = self.0.ElementFromHandle(HWND(bar as _)).ok()?;
+                let cond = self.0.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0)).ok()?;
+                let all = el.FindAll(TreeScope_Descendants, &cond).ok()?;
+                let mut edge = if notify_right { t.left } else { t.right };
+                for i in 0..all.Length().ok()? {
+                    let Ok(e) = all.GetElement(i) else { continue };
+                    let Ok(r) = e.CurrentBoundingRectangle() else { continue };
+                    if r.right - r.left < 2 || r.bottom - r.top < 2 || r.bottom <= t.top || r.top >= t.bottom {
+                        continue;
+                    }
+                    if notify_right && r.right <= n.left {
+                        edge = edge.max(r.right);
+                    } else if !notify_right && r.left >= n.right {
+                        edge = edge.min(r.left);
+                    }
+                }
+                Some(edge)
+            }
+        }
+    }
+}
+
+/// The taskbar, its rectangle and the notification area's
+fn bar_rects() -> Option<(HWND, RECT, RECT)> {
+    unsafe {
+        let tray_cls = w("Shell_TrayWnd");
+        let bar = FindWindowW(tray_cls.as_ptr(), null_mut());
+        let t = rect(bar)?;
+        let notify_cls = w("TrayNotifyWnd");
+        let notify = FindWindowExW(bar, null_mut(), notify_cls.as_ptr(), null_mut());
+        let n = rect(notify).unwrap_or(RECT { left: t.right - 1, top: t.top, right: t.right, bottom: t.bottom });
+        Some((bar, t, n))
+    }
+}
 
 fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -191,15 +281,10 @@ fn fullscreen_app(taskbar: HWND) -> bool {
 fn refresh() {
     let Some((hwnd, lines, pos, drawn, hidden)) = ST.with(|s| s.borrow().as_ref().map(|st| (st.hwnd, st.lines.clone(), st.pos, st.drawn.clone(), st.hidden))) else { return };
     unsafe {
-        let tray_cls = w("Shell_TrayWnd");
-        let bar = FindWindowW(tray_cls.as_ptr(), null_mut());
-        let Some(t) = rect(bar) else {
+        let Some((bar, t, n)) = bar_rects() else {
             set_hidden(hwnd, true, hidden);
             return;
         };
-        let notify_cls = w("TrayNotifyWnd");
-        let notify = FindWindowExW(bar, null_mut(), notify_cls.as_ptr(), null_mut());
-        let n = rect(notify).unwrap_or(RECT { left: t.right - 1, top: t.top, right: t.right, bottom: t.bottom });
         // the taskbar is hidden (auto-hide) when almost all of it is off its screen
         let mon = MonitorFromWindow(bar, MONITOR_DEFAULTTOPRIMARY);
         let mut mi: MONITORINFO = std::mem::zeroed();
@@ -221,11 +306,31 @@ fn refresh() {
         let gap = (4 * dpi / 96) as i32;
         let (mut wdt, mut hgt) = (tw + 2 * pad, th + pad);
         let notify_right = (n.left + n.right) / 2 > (t.left + t.right) / 2;
-        let (x, y);
-        if horizontal && pos == Pos::Bar {
+        let (mut x, mut y);
+        // inside the taskbar only where it is free of buttons; else above the clock
+        let mut halo = true;
+        let mut inside = horizontal && pos == Pos::Bar;
+        ROOM_WANT.store(inside, Ordering::Relaxed);
+        if inside {
+            room_thread();
+            match ROOM.load(Ordering::Relaxed) {
+                0 => {
+                    // the first look takes a moment: nothing is drawn over a button meanwhile
+                    set_hidden(hwnd, true, hidden);
+                    return;
+                }
+                1 => {
+                    let edge = EDGE.load(Ordering::Relaxed);
+                    inside = if notify_right { n.left - gap - wdt >= edge + gap } else { n.right + gap + wdt <= edge - gap };
+                }
+                _ => inside = false,
+            }
+        }
+        if inside {
             hgt = t.bottom - t.top;
             x = if notify_right { n.left - wdt - gap } else { n.right + gap };
             y = t.top;
+            halo = false;
         } else if horizontal {
             // above the clock (below it, for a taskbar at the top of the screen)
             x = if notify_right { n.right - wdt } else { n.left };
@@ -236,8 +341,11 @@ fn refresh() {
             x = t.left;
             y = n.top - hgt - gap;
         }
-        let key = (x, y, wdt, hgt, dpi, dark, lines.clone(), pos);
-        if drawn.as_ref() != Some(&key) && paint(hwnd, x, y, wdt, hgt, dpi, dark, &lines) {
+        // never past the screen's edge
+        x = x.clamp(m.left, (m.right - wdt).max(m.left));
+        y = y.clamp(m.top, (m.bottom - hgt).max(m.top));
+        let key = (x, y, wdt, hgt, dpi, dark, lines.clone(), halo);
+        if drawn.as_ref() != Some(&key) && paint(hwnd, x, y, wdt, hgt, dpi, dark, halo, &lines) {
             ST.with(|s| {
                 if let Some(st) = s.borrow_mut().as_mut() {
                     st.drawn = Some(key);
@@ -315,7 +423,7 @@ fn measure(lines: &[String; 2], dpi: u32) -> (i32, i32) {
 /// Draw the lines into the window: white letters on black give each pixel's cover, which becomes the alpha of the
 /// theme's colour (grey smoothing, which keeps its edges right on any background)
 #[allow(clippy::too_many_arguments)]
-fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, lines: &[String; 2]) -> bool {
+fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, halo: bool, lines: &[String; 2]) -> bool {
     if wdt <= 0 || hgt <= 0 {
         return false;
     }
@@ -358,11 +466,20 @@ fn paint(hwnd: HWND, x: i32, y: i32, wdt: i32, hgt: i32, dpi: u32, dark: bool, l
         // white letters on black → the cover of each pixel → the letters' colour with that alpha (premultiplied);
         // the rest alpha 1, so a click anywhere on the text's box reaches the window
         let (cr, cg, cb) = if dark { (255u32, 255u32, 255u32) } else { (28u32, 28u32, 28u32) };
+        let (hr, hg, hb) = if dark { (0u32, 0u32, 0u32) } else { (255u32, 255u32, 255u32) };
         let px = std::slice::from_raw_parts_mut(bits as *mut u32, (wdt * hgt) as usize);
-        for p in px.iter_mut() {
-            let cov = ((*p >> 8) & 0xFF).max((*p >> 16) & 0xFF).max(*p & 0xFF);
-            let a = cov.max(1);
-            *p = (a << 24) | ((cr * cov / 255) << 16) | ((cg * cov / 255) << 8) | (cb * cov / 255);
+        let cov: Vec<u32> = px.iter().map(|p| ((p >> 8) & 0xFF).max((p >> 16) & 0xFF).max(p & 0xFF)).collect();
+        // the halo: the letters' cover spread by about a pixel and a half (at the screen's scale) and softened
+        let hal = if halo { spread(&cov, wdt as usize, hgt as usize, ((dpi as f32 / 96.0) * 1.5).round().max(1.0) as usize) } else { vec![] };
+        for (i, p) in px.iter_mut().enumerate() {
+            let c = cov[i];
+            // letters over the halo, premultiplied: the halo at most 60% opaque, and only where the letters are not
+            let h = if halo { hal[i] * 60 / 100 * (255 - c) / 255 } else { 0 };
+            let a = (c + h).clamp(1, 255);
+            let r = (cr * c + hr * h) / 255;
+            let g = (cg * c + hg * h) / 255;
+            let b = (cb * c + hb * h) / 255;
+            *p = (a << 24) | (r.min(a) << 16) | (g.min(a) << 8) | b.min(a);
         }
         let dst = POINT { x, y };
         let size = SIZE { cx: wdt, cy: hgt };
@@ -383,6 +500,29 @@ unsafe extern "system" fn front(_h: HWINEVENTHOOK, _ev: u32, _w: HWND, _obj: i32
     if let Some(hwnd) = ST.with(|s| s.borrow().as_ref().map(|st| st.hwnd)) {
         SetTimer(hwnd, TIMER_SOON, 120, None);
     }
+}
+
+/// The cover spread by r pixels (the largest around), then averaged over the same square: a soft edge
+fn spread(cov: &[u32], w: usize, h: usize, r: usize) -> Vec<u32> {
+    let pass = |src: &[u32], max: bool, horiz: bool| -> Vec<u32> {
+        let mut out = vec![0u32; src.len()];
+        for y in 0..h {
+            for x in 0..w {
+                let (lo, hi, at, step) = if horiz { (x.saturating_sub(r), (x + r).min(w - 1), y * w, 1) } else { (y.saturating_sub(r), (y + r).min(h - 1), x, w) };
+                let mut acc = 0u32;
+                for k in lo..=hi {
+                    let v = src[at + k * step];
+                    acc = if max { acc.max(v) } else { acc + v };
+                }
+                out[y * w + x] = if max { acc } else { acc / (hi - lo + 1) as u32 };
+            }
+        }
+        out
+    };
+    let a = pass(cov, true, true);
+    let b = pass(&a, true, false);
+    let c = pass(&b, false, true);
+    pass(&c, false, false)
 }
 
 fn act(a: Act) {

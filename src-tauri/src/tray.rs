@@ -270,6 +270,36 @@ fn hide_by_user(app: &AppHandle) {
     app.exit(0);
 }
 
+/// Windows 11 puts a new icon of the notification area in its hidden overflow (under the arrow); the user who turned
+/// the date on wants to see it, so once Windows has listed our icon (`HKCU\Control Panel\NotifyIconSettings\<n>`,
+/// a few seconds after it first appears) it is shown — unless the user already chose for it (`IsPromoted` is there:
+/// moved into the overflow by hand, it stays there).
+#[cfg(windows)]
+fn promote_icon() {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Some(name) = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase())) else { return };
+        std::thread::spawn(move || {
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_secs(3));
+                let Ok(root) = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Control Panel\NotifyIconSettings") else { continue };
+                for sub in root.enum_keys().flatten() {
+                    let Ok(k) = root.open_subkey_with_flags(&sub, KEY_READ | KEY_SET_VALUE) else { continue };
+                    let path: String = k.get_value("ExecutablePath").unwrap_or_default();
+                    let path = path.to_lowercase();
+                    if path.ends_with(&format!("\\{name}")) {
+                        if k.get_raw_value("IsPromoted").is_err() {
+                            let _ = k.set_value("IsPromoted", &1u32);
+                        }
+                        return;
+                    }
+                }
+            }
+        });
+    });
+}
+
 /// The day as the setting wants it: the picture in the notification area, the text beside the clock, or both
 fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
     #[cfg(windows)]
@@ -314,6 +344,8 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
             }
         })
         .build(app);
+    #[cfg(windows)]
+    promote_icon();
 }
 
 /// tray.json again, if it changed since it was last read

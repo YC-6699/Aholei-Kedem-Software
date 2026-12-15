@@ -11,7 +11,7 @@
    S.yk = the tool's settings, S.ykFont / S.ykHFont / S.ykNFont = its fonts.
    The keys of the tool work inside its page only (as the PDF viewer's do), so they are not in KEYS.
    ===================================================================== */
-const YK = { frame: null, place: '', imp: 0 };
+const YK = { frame: null, place: '', imp: 0, full: false };
 const YK_NAME = 'ירוץ קורא';
 const YK_DEF = { openMode: 'last', awakeOnFull: true, niqqud: false, punct: false, paras: false, hideMnum: false, ribi: false,
   size: 40, width: 1100, dark: false, nav: false, notew: '', notescale: 1, wake: false, markerHint: false, modelBtn: true };
@@ -56,21 +56,30 @@ if (DESK) {
       const r = await DESK.T.invoke('plugin:dialog|open', { options: { directory: false, multiple: true, title: 'תמונות וסרטונים', filters: [{ name: 'תמונות וסרטונים', extensions: exts }] } });
       return !r ? null : Array.isArray(r) ? r : [r];
     },
-    // full screen is the whole window's, with only the tool shown: the program's dialogs and settings stay reachable
-    async fullscreen(on){
-      try { if (on) await document.documentElement.requestFullscreen(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch(e) {}
-      const full = !!document.fullscreenElement;
-      document.body.classList.toggle('ykfull', full && !!parseHash().yk);
-      return full;
-    },
+    // full screen is the whole window's, with only the tool shown (not even the program's top row): the
+    // program's dialogs and settings stay reachable. In the program the window itself goes full screen
+    // (Windows' own, over the task bar); in a browser, the page's full screen.
+    fullscreen: on => ykFullscreen(on),
     title(t){
       YK.place = t || '';
       const i = ykTabIdx(); if (i < 0) return;
       const want = ykTitle(); if (S.tabs[i].title !== want) { S.tabs[i].title = want; save(); drawTabs(); }
     },
   };
+  async function ykFullscreen(on){
+    on = !!on;
+    if (typeof DESK !== 'undefined' && DESK && DESK.T) {
+      try { await DESK.T.invoke('plugin:window|set_fullscreen', { label: WIN.label, value: on }); YK.full = on; }
+      catch(e) { console.warn('fullscreen', e); }
+    } else {
+      try { if (on) await document.documentElement.requestFullscreen(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch(e) {}
+      YK.full = !!document.fullscreenElement;
+    }
+    document.body.classList.toggle('ykfull', !!YK.full && !!parseHash().yk);
+    return !!YK.full;
+  }
   document.addEventListener('fullscreenchange', () => {
-    const full = !!document.fullscreenElement;
+    const full = !!document.fullscreenElement; YK.full = full;
     document.body.classList.toggle('ykfull', full && !!parseHash().yk);
     const w = ykWin(); if (w && w.ykFull) w.ykFull(full);
   });
@@ -79,7 +88,7 @@ if (DESK) {
   const st = document.createElement('style');
   st.textContent = `body.yk #main{position:relative;overflow:hidden}body.yk #view{display:none}
 #ykFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
-body.ykfull #ykFrame{position:fixed;z-index:800}
+body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}body.ykfull #okSet{inset:0}
 .ykkeys{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;width:100%}.ykkeys h4{grid-column:1/-1;margin:10px 0 2px;color:var(--brand);font-size:inherit}.ykkeys kbd{font:inherit;border:1px solid var(--line);border-radius:5px;padding:0 6px}
 `;
   document.head.appendChild(st);
@@ -111,7 +120,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
   function ykSync(){
     const on = !!parseHash().yk;
     document.body.classList.toggle('yk', on);
-    if (!on) document.body.classList.remove('ykfull');
+    if (!on) { document.body.classList.remove('ykfull'); if (YK.full) { ykFullscreen(false); const w = ykWin(); if (w && w.ykFull) w.ykFull(false); } }
     if (!YK.frame) return;
     YK.frame.style.display = on ? '' : 'none';
     if (on) { try { YK.frame.contentWindow.focus(); } catch(e) {} return; }
@@ -229,7 +238,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
       ] },
       { name: 'תצוגת הטקסט', rows: [
         { kind: 'font', k: 'ykFont', t: 'כתב הגמרא', d: 'מהגופנים של התוכנה או מהגופנים המותקנים במחשב', after: ykPush },
-        { kind: 'font', k: 'ykHFont', t: 'כתב הכותרות והתוויות', d: 'שמות הפרקים, "מתניתין" ו"גמרא", והמילה שבראש הביאור', after: ykPush },
+        { kind: 'font', k: 'ykHFont', t: 'כתב הכותרות והתוויות', d: 'שמות הפרקים, מילות הפתיחה של פרק ומשנה, "מתניתין" ו"גמרא", והמילה שבראש הביאור', after: ykPush },
         { kind: 'font', k: 'ykNFont', t: 'כתב הביאורים והתרגום', d: '', after: ykPush },
         yv('range', 'size', 'גודל האותיות', 'גם בכפתורים שבסרגל הכלי, ובמקשים + ו־−', { min: 14, max: 200, step: 2 }),
         ysw('niqqud', 'הסתרת הניקוד', ''),

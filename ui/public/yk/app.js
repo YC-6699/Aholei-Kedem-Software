@@ -13,7 +13,7 @@ const stripMarks = s => s.replace(MARKS_RE, '');
 /* ======================= settings & state ======================= */
 const DEFAULTS = {
   openMode: 'last', awakeOnFull: true, niqqud: false, punct: false, paras: false,
-  size: 40, width: 1100, dark: false, nav: false, notew: '', notescale: 1, wake: false, hideMnum: false, ribi: false
+  size: 40, width: 1100, dark: false, nav: false, notew: '', notescale: 1, wake: false, hideMnum: false, ribi: false, modelBtn: true
 };
 let settings = { ...DEFAULTS };
 let state = { last: null, pos: {} };
@@ -33,6 +33,16 @@ function saveState(now) {
 
 /* ======================= size, width, dark ======================= */
 const range = $('range'), sizeLabel = $('sizeLabel');
+// the widest line the window can show now (beside the open panels): wider than that changes nothing, so the
+// width buttons never step through widths that do not exist
+function widthMax() {
+  const p = textEl.parentElement, cs = getComputedStyle(p);
+  return Math.max(400, Math.floor(p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)));
+}
+function widthButtons() {
+  const w = Math.min(settings.width, widthMax());
+  $('wide').disabled = w >= widthMax(); $('narrow').disabled = w <= 400;
+}
 function applyLook(keepPlace = true) {
   const anchor = keepPlace && cur ? anchorNow() : null;
   window.markerClear?.(); // frames would no longer sit on the same words
@@ -45,6 +55,7 @@ function applyLook(keepPlace = true) {
   if (settings.notew) root.style.setProperty('--notew', settings.notew);
   Host.look(root, body.classList.contains('dark'));
   root.style.setProperty('--notescale', settings.notescale);
+  widthButtons();
   if (cur && typeof Trans !== 'undefined') Trans.relayout(); // translation lines follow the new text size
   if (anchor) restorePlace(anchor);
   saveSettings();
@@ -52,8 +63,11 @@ function applyLook(keepPlace = true) {
 $('plus').onclick = () => { settings.size += 4; applyLook(); };
 $('minus').onclick = () => { settings.size -= 4; applyLook(); };
 range.oninput = () => { settings.size = +range.value; applyLook(); };
-$('wide').onclick = () => { settings.width += 150; applyLook(); };
-$('narrow').onclick = () => { settings.width -= 150; applyLook(); };
+$('wide').onclick = () => { settings.width = Math.min(Math.min(settings.width, widthMax()) + 150, widthMax()); applyLook(); };
+$('narrow').onclick = () => { settings.width = Math.min(settings.width, widthMax()) - 150; applyLook(); };
+// the panels open and close with a short transition, and the window changes size: the buttons follow
+addEventListener('resize', widthButtons);
+body.addEventListener('transitionend', e => { if (e.target === body) widthButtons(); });
 $('dark').onclick = () => { settings.dark = !settings.dark; applyLook(false); };
 
 /* keep the line you are reading in the same place on the screen while the layout changes */
@@ -721,14 +735,15 @@ $('addNoteBtn').onclick = () => {
 
 /* ======================= 3D model =======================
    Shown in the left panel, in place of an explanation (each one replaces the other).
-   The pages are those of the tool's models folder (added in the settings); with several, a list chooses. */
+   The pages are those of the tool's models folder (brought by the import); with several, a list chooses.
+   The settings only say whether its button is shown (modelBtn). */
 const Model = (() => {
   const win = $('modelWin'), frame = $('modelFrame'), pick = $('modelPick');
   frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
   let loaded = false, list = [], name = '';
   const title = n => n.replace(/\.html?$/i, '').replace(/[_-]+/g, ' ');
   function setList(l) {
-    list = l || []; body.classList.toggle('no-model', !list.length);
+    list = l || []; body.classList.toggle('no-model', !list.length || settings.modelBtn === false);
     if (!list.includes(name)) { name = list[0] || ''; loaded = false; }
     pick.hidden = list.length < 2;
     pick.innerHTML = list.map(n => `<option value="${esc(n)}" ${n === name ? 'selected' : ''}>${esc(title(n))}</option>`).join('');
@@ -1197,6 +1212,7 @@ window.ykSettings = async s => {
   applyLook(); body.classList.toggle('no-mnum', !!settings.hideMnum);
   if (cur && (was.niqqud !== settings.niqqud || was.punct !== settings.punct || was.paras !== settings.paras || was.hideMnum !== settings.hideMnum)) applyFilters();
   applyWake();
+  if (was.modelBtn !== settings.modelBtn) { Model.setList(index && index.models); if (settings.modelBtn === false) Model.close(); }
   if (!!was.ribi !== !!settings.ribi && cur && !editedSet.has(cur.id) && !textDirty) { const id = cur.id, a = currentAnchor(), i = a ? [...textEl.children].indexOf(a.el) : -1; cur = null; await openMasechet(id, () => { const el = textEl.children[i]; if (el) restoreAnchor({ el, frac: a.frac }); }); }
 };
 // the library, the user's files or the models changed (an import, a model added)

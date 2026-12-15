@@ -104,7 +104,27 @@ test('the search is the engine\'s, the measures tool opens over the page; a sett
   await page.locator('.setrow', { hasText: 'רִבִּי במקום' }).locator('.setsw').click();
   await expect.poll(() => F.evaluate(() => document.querySelector('#text').textContent.includes('רִבִּי'))).toBe(true);
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/yk-settings.png' });
+  // the width is the bar's alone, the model's button is a switch, the headings and labels have a font of their own
+  expect(await page.locator('.setrow', { hasText: 'רוחב השורה' }).count()).toBe(0);
+  await expect(page.locator('.setrow', { hasText: 'כתב הכותרות והתוויות' })).toHaveCount(1);
+  await page.locator('.setrow', { hasText: 'כפתור המודל בסרגל' }).locator('.setsw').click();
+  expect(await page.evaluate(() => S.yk.modelBtn)).toBe(false);
   await page.keyboard.press('Escape');
+  expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text h2.perek')).fontFamily)).toMatch(/Noto Sans Hebrew/);
+  expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text p')).fontFamily)).toMatch(/Frank Ruehl/);
+  // a width wider than the window shows: one press of "narrower" narrows at once, and "wider" stops at what fits
+  const w = await F.evaluate(() => {
+    const t = document.getElementById('text'), out = {};
+    settings.width = 4000; applyLook(false);
+    const full = t.getBoundingClientRect().width;
+    document.getElementById('narrow').click();
+    out.narrowed = full - t.getBoundingClientRect().width;
+    for (let i = 0; i < 40; i++) document.getElementById('wide').click();
+    out.wideOff = document.getElementById('wide').disabled;
+    out.fits = settings.width <= widthMax();
+    return out;
+  });
+  expect(w).toEqual({ narrowed: 150, wideOff: true, fits: true });
   await cleanUp(page);
 });
 

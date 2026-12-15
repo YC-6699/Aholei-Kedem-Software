@@ -11,10 +11,10 @@
    S.yk = the tool's settings, S.ykFont / S.ykNFont = its fonts, S.ykImported = the one-time import was done.
    The keys of the tool work inside its page only (as the PDF viewer's do), so they are not in KEYS.
    ===================================================================== */
-const YK = { frame: null, place: '', models: null, imp: 0 };
+const YK = { frame: null, place: '', imp: 0 };
 const YK_NAME = 'ירוץ קורא';
 const YK_DEF = { openMode: 'last', awakeOnFull: true, niqqud: false, punct: false, paras: false, hideMnum: false, ribi: false,
-  size: 40, width: 1100, dark: false, nav: false, notew: '', notescale: 1, wake: false, markerHint: false };
+  size: 40, width: 1100, dark: false, nav: false, notew: '', notescale: 1, wake: false, markerHint: false, modelBtn: true };
 function ykSet(){ if (!S.yk || typeof S.yk !== 'object' || Array.isArray(S.yk)) S.yk = {}; return S.yk; }
 const ykGet = () => Object.assign({}, YK_DEF, ykSet());
 const ykWin = () => { try { return YK.frame && YK.frame.contentWindow; } catch(e) { return null; } };
@@ -24,7 +24,7 @@ function ykRefresh(){ const w = ykWin(); if (w && w.ykRefresh) w.ykRefresh(); }
 const ykDarkTheme = () => getComputedStyle(document.body).colorScheme === 'dark';
 
 if (DESK) {
-  SET_FONT_DEF.ykFont = 'Frank Ruehl CLM'; SET_FONT_DEF.ykNFont = 'Noto Sans Hebrew';
+  SET_FONT_DEF.ykFont = 'Frank Ruehl CLM'; SET_FONT_DEF.ykNFont = 'Noto Sans Hebrew'; SET_FONT_DEF.ykHFont = 'Noto Sans Hebrew';
 
   /* ---------- the bridge: what the tool's page may ask of the program ---------- */
   window.YKHOST = {
@@ -43,6 +43,7 @@ if (DESK) {
       const cs = getComputedStyle(document.body), q = f => '"' + String(f).replace(/["\\]/g, '') + '"';
       root.style.setProperty('--tfont', q(S.ykFont || SET_FONT_DEF.ykFont) + ', "Frank Ruehl CLM"');
       root.style.setProperty('--nfont', q(S.ykNFont || SET_FONT_DEF.ykNFont) + ', "Noto Sans Hebrew"');
+      root.style.setProperty('--hfont', q(S.ykHFont || SET_FONT_DEF.ykHFont) + ', "Noto Sans Hebrew"');
       for (const [mine, theirs] of [['--bg', '--bg'], ['--fg', '--ink'], ['--accent', '--brand'], ['--panel', '--paper'], ['--line', '--line']]) {
         const v = cs.getPropertyValue(theirs).trim();
         if (dark || !v) root.style.removeProperty(mine); else root.style.setProperty(mine, v);
@@ -80,7 +81,7 @@ if (DESK) {
 #ykFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
 body.ykfull #ykFrame{position:fixed;z-index:800}
 .ykkeys{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;width:100%}.ykkeys h4{grid-column:1/-1;margin:10px 0 2px;color:var(--brand);font-size:inherit}.ykkeys kbd{font:inherit;border:1px solid var(--line);border-radius:5px;padding:0 6px}
-.ykmodels{display:grid;gap:6px;width:100%}.ykmodels div{display:flex;gap:10px;align-items:center}.ykmodels span{flex:1}`;
+`;
   document.head.appendChild(st);
 
   function ykTabIdx(){ return (S.tabs || []).findIndex(t => t && t.params && t.params.yk); }
@@ -162,26 +163,6 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
     ['F', 'מסך מלא'], ['+ / −', 'הגדלת הטקסט והקטנתו (וגם Ctrl+גלגלת)'], ['0', 'גודל ורוחב רגילים'], ['N', 'סרגל הניווט'], ['E', 'מצב עריכה'], ['H', 'הסתרת סרגל הכלים'], ['W', 'מסך דולק'], ['Home', 'רשימת המסכתות'],
     ['Ctrl+F', 'חיפוש בש"ס'], ['Ctrl+S', 'שמירה'], ['Esc', 'סגירת מה שפתוח, ואחר כך יציאה ממסך מלא'],
   ];
-  async function ykModels(){ try { return (await DESK.call('yk_index', {})).models || []; } catch(e) { return []; } }
-  function ykModelsRow(){
-    return { kind: 'html', t: '', d: '', wideRow: true,
-      html: () => {
-        if (!YK.models) { ykModels().then(l => { YK.models = l; if (document.body.classList.contains('set-open')) setRedraw(); }); return '<span class="setmuted">טוען…</span>'; }
-        return YK.models.length ? `<div class="ykmodels">${YK.models.map((m, i) => `<div><span>${esc(m.replace(/\.html?$/i, ''))}</span><button class="setbtn" data-m="${i}">הסרה</button></div>`).join('')}</div>`
-          : '<span class="setmuted">עדיין אין מודלים. מודל הוא דף HTML אחד (למשל מודל תלת־ממדי של המזבח), והוא מוצג בחלונית שבצד הגמרא.</span>';
-      },
-      wire: el => $$('[data-m]', el).forEach(b => b.onclick = async () => {
-        const name = YK.models[+b.dataset.m];
-        if (!(await okConfirm('להסיר את המודל "' + name.replace(/\.html?$/i, '') + '" מהכלי? הקובץ המקורי שלך נשאר במקומו.', { ok: 'הסרה', danger: true }))) return;
-        await DESK.call('yk_remove_model', { name }).catch(() => {});
-        YK.models = null; setRedraw(); ykRefresh();
-      }) };
-  }
-  async function ykAddModel(){
-    const p = await DESK.pick(false, 'קובץ המודל (HTML)', ['html', 'htm']); if (!p) return;
-    try { await DESK.call('yk_add_model', { path: p }); toast('המודל נוסף'); } catch(e) { toast('המודל לא נוסף: ' + (e.message || e), 5000); }
-    YK.models = null; setRedraw(); ykRefresh();
-  }
   // the one-time import of the old tool's folder: copied in the background, the old folder is only read
   // `copy`: a folder made by "העתקת כל הנתונים לתיקייה" is loaded back (its files replace those here)
   async function ykImport(copy){
@@ -207,7 +188,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
         if (old.opinionsOff && typeof old.opinionsOff === 'object') S.measOff = old.opinionsOff; // the opinions shown by the measures tool
         S.ykImported = true; save();
       }
-      YK.models = null; ykPush(); ykRefresh();
+      ykPush(); ykRefresh();
       if (document.body.classList.contains('set-open')) setRedraw();
       toast(`${copy ? 'הטעינה הסתיימה' : 'הייבוא הסתיים'}: ${s.files || 0} קבצים`, 5000);
     };
@@ -260,9 +241,9 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
       ] },
       { name: 'תצוגת הטקסט', rows: [
         { kind: 'font', k: 'ykFont', t: 'כתב הגמרא', d: 'מהגופנים של התוכנה או מהגופנים המותקנים במחשב', after: ykPush },
+        { kind: 'font', k: 'ykHFont', t: 'כתב הכותרות והתוויות', d: 'שמות הפרקים, "מתניתין" ו"גמרא", והמילה שבראש הביאור', after: ykPush },
         { kind: 'font', k: 'ykNFont', t: 'כתב הביאורים והתרגום', d: '', after: ykPush },
         yv('range', 'size', 'גודל האותיות', 'גם בכפתורים שבסרגל הכלי, ובמקשים + ו־−', { min: 14, max: 200, step: 2 }),
-        yv('range', 'width', 'רוחב השורה', '', { min: 400, max: 4000, step: 50 }),
         ysw('niqqud', 'הסתרת הניקוד', ''),
         ysw('punct', 'הסתרת הפיסוק', ''),
         ysw('paras', 'טקסט רציף', 'בלי חלוקה לפסקאות'),
@@ -273,7 +254,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
       { name: 'מסך', rows: [
         ysw('awakeOnFull', 'במסך מלא המסך לא נכבה', 'כשהאפשרות כבויה מופיע בסרגל הכלי הכפתור "מסך דולק", ואפשר להשאיר את המסך דולק גם שלא במסך מלא'),
       ] },
-      { name: 'מודלים', rows: [ykModelsRow(), act('הוספת מודל', 'הקובץ מועתק אל הכלי; הקובץ שלך נשאר במקומו', 'בחירת קובץ', ykAddModel)] },
+      { name: 'מודל תלת־ממדי', rows: [ysw('modelBtn', 'כפתור המודל בסרגל', 'לחיצה עליו פותחת את המודל בחלונית שבצד')] },
     ];
     if (!S.ykImported) groups.push({ name: 'ייבוא מהתוכנה הישנה', rows: [
       act('ייבוא חד־פעמי', 'למי שהשתמש בתוכנה "ירוץ קורא" הנפרדת: התיקונים בטקסט, הביאורים, התרגומים, התמונות, הסרטונים, המודלים וההגדרות מועתקים לכאן. התיקייה הישנה נשארת כמו שהיא', 'בחירת התיקייה', ykImport, { pri: true }),

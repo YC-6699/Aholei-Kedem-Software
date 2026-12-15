@@ -112,7 +112,7 @@ body.editing .imgs .rm, body.editing .imgs .ord { display: inline-block; }
 #text p { margin: 0 0 0.6em; }
 body.editing #text { padding-bottom: 60vh; outline: 2px dashed var(--muted); outline-offset: -14px; caret-color: var(--accent); }
 body.editing #text:focus { outline-style: solid; }
-h2.perek { font-weight: 700; text-align: center; color: var(--accent); font-size: 1.15em; margin: 1.2em 0 0.5em; scroll-margin-top: 20px; }
+h2.perek { font-family: var(--hfont), var(--tfont), serif; font-weight: 700; text-align: center; color: var(--accent); font-size: 1.15em; margin: 1.2em 0 0.5em; scroll-margin-top: 20px; }
 h2.perek span { display: block; font-weight: normal; font-size: 0.55em; color: var(--muted); font-family: var(--nfont), var(--ui); letter-spacing: 1px; }
 h2.perek:first-child { margin-top: 0; }
 .open { color: var(--accent); font-size: 1.12em; font-weight: 700; }

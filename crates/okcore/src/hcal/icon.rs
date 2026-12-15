@@ -1,13 +1,14 @@
 //! The picture of today's Hebrew date for the taskbar (the notification area): the day of the month in Hebrew
-//! letters, white on the brand's blue-green with a thin gold line on top. The letters are the program's own font,
+//! letters, white on a tile of the brand's blue-green, a little lighter than the brand itself so it stands out on a
+//! dark taskbar too (the owner's wish: no gold line, as clear as possible). The shade was chosen by measure: white on it
+//! keeps a contrast of 5.6 (above 4.5), and it differs from a dark taskbar by 3.0 and from a light one by 5.1. The letters are the program's own font,
 //! Noto Sans Hebrew Bold (as the whole program; the owner's wish), kept here as a small subset of the Hebrew letters
 //! and the geresh marks (`NotoSansHebrew-Bold-sub.ttf`, made from `ui/public/fonts/noto-sans-hebrew-hebrew-700-normal.woff2`;
 //! SIL OFL, `LICENSE-Noto-OFL.txt`), drawn here from its outlines; a bold Hebrew font of the computer only if a
 //! letter is missing from it.
 use std::sync::OnceLock;
 
-const BRAND: [u8; 3] = [0x00, 0x58, 0x73];
-const GOLD: [u8; 3] = [0xb2, 0x83, 0x4b];
+const TILE: [u8; 3] = [0x13, 0x70, 0x8c];
 
 const NOTO: &[u8] = include_bytes!("NotoSansHebrew-Bold-sub.ttf");
 
@@ -151,13 +152,17 @@ fn raster(segs: &[((f32, f32), (f32, f32))], w: usize, h: usize) -> Vec<f32> {
 
 /// RGBA pixels of the icon, size×size, for the day text (כ״ד → "כד"); None when the computer has no Hebrew font
 pub fn day_icon(text: &str, size: usize) -> Option<Vec<u8>> {
+    day_icon_on(text, size, TILE)
+}
+
+/// The same on a tile of another colour (to compare shades).
+pub fn day_icon_on(text: &str, size: usize, tile: [u8; 3]) -> Option<Vec<u8>> {
     let letters: String = text.chars().filter(|c| ('א'..='ת').contains(c)).collect();
     let (segs, (x0, y0, x1, y1)) = outline(&letters)?;
     let s = size as f32;
     let mut px = vec![0u8; size * size * 4];
     // the tile: a square with rounded corners
     let r = s * 0.16;
-    let gold_h = (s * 0.11).max(2.0);
     for yy in 0..size {
         for xx in 0..size {
             let (fx, fy) = (xx as f32 + 0.5, yy as f32 + 0.5);
@@ -165,19 +170,18 @@ pub fn day_icon(text: &str, size: usize) -> Option<Vec<u8>> {
             let cy = fy.clamp(r, s - r);
             let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
             let a = (r + 0.5 - d).clamp(0.0, 1.0);
-            let col = if fy < gold_h { GOLD } else { BRAND };
             let i = (yy * size + xx) * 4;
-            px[i..i + 3].copy_from_slice(&col);
+            px[i..i + 3].copy_from_slice(&tile);
             px[i + 3] = (a * 255.0) as u8;
         }
     }
-    // the letters, as large as the tile under the gold line allows
+    // the letters, as large as the tile allows
     let (tw, th) = (x1 - x0, y1 - y0);
     let box_w = s * 0.86;
-    let box_h = (s - gold_h) * 0.70;
+    let box_h = s * 0.70;
     let k = (box_w / tw).min(box_h / th);
     let ox = (s - tw * k) / 2.0;
-    let oy = gold_h + (s - gold_h - th * k) / 2.0;
+    let oy = (s - th * k) / 2.0;
     let placed: Vec<_> = segs.iter().map(|&((ax, ay), (bx, by))| ((ox + (ax - x0) * k, oy + (y1 - ay) * k), (ox + (bx - x0) * k, oy + (y1 - by) * k))).collect();
     let cov = raster(&placed, size, size);
     for (i, c) in cov.iter().enumerate() {

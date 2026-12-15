@@ -23,8 +23,8 @@
 @font-face{font-family:"Noto Rashi Hebrew";font-weight:700;font-display:swap;src:url(../fonts/noto-rashi-hebrew-hebrew-700-normal.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
 @font-face{font-family:"Noto Rashi Hebrew";font-weight:700;font-display:swap;src:url(../fonts/noto-rashi-hebrew-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 :root { --ui: "Noto Sans Hebrew", "Segoe UI", system-ui, Arial, sans-serif; --tfont: "Frank Ruehl CLM"; --nfont: "Noto Sans Hebrew"; --hfont: var(--tfont); --size: 40px; --width: 1100px; --nav: 270px; --notew: 40vw;
-  --bg: #fbf8f1; --fg: #1a1a1a; --accent: #7a2e12; --muted: #8a6d3b; --panel: #f3eee2; --line: #e2dccd; --notec: #2f6f8f; }
-body.dark { --bg: #1b1b1b; --fg: #e9e4d8; --accent: #e0a070; --muted: #b89a62; --panel: #242424; --line: #3a3a3a; --notec: #7fc0e0; }
+  --bg: #fbf8f1; --fg: #1a1a1a; --accent: #7a2e12; --muted: #8a6d3b; --panel: #f3eee2; --line: #e2dccd; --notec: #2f6f8f; --openc: #7a2e12; }
+body.dark { --bg: #1b1b1b; --fg: #e9e4d8; --accent: #e0a070; --muted: #b89a62; --panel: #242424; --line: #3a3a3a; --notec: #7fc0e0; --openc: #e0a070; }
 * { box-sizing: border-box; }
 ::selection { background: rgba(255, 226, 110, .55); color: inherit; }
 body.dark ::selection { background: rgba(255, 214, 90, .32); }
@@ -115,7 +115,7 @@ body.editing #text:focus { outline-style: solid; }
 h2.perek { font-family: var(--hfont), var(--tfont), serif; font-weight: 700; text-align: center; color: var(--accent); font-size: 1.15em; margin: 1.2em 0 0.5em; scroll-margin-top: 20px; }
 h2.perek span { display: block; font-weight: normal; font-size: 0.55em; color: var(--muted); font-family: var(--nfont), var(--ui); letter-spacing: 1px; }
 h2.perek:first-child { margin-top: 0; }
-.open { font-family: var(--hfont), var(--tfont), serif; color: var(--accent); font-size: 1.12em; font-weight: 700; }
+.open { font-family: var(--hfont), var(--tfont), serif; color: var(--openc); font-size: 1.12em; font-weight: 700; }
 .lbl { color: var(--accent); font-weight: 700; }
 .mnum { display: inline-block; font-size: .55em; min-width: 1.5em; text-align: center; border: 1px solid var(--muted); color: var(--muted); border-radius: 50%; margin-left: .35em; vertical-align: middle; line-height: 1.45; font-family: var(--nfont), var(--ui); }
 .daf { display: inline-block; font-size: 0.5em; color: #fff; background: var(--muted); border-radius: 6px; padding: 0 0.5em; margin: 0 0.3em; vertical-align: middle; line-height: 1.6; font-family: var(--nfont), var(--ui); scroll-margin-top: 30vh; }
@@ -362,6 +362,8 @@ body.reading #noteEditTools { font-size: 16px; }
 
 /* "מתניתין" / "גמרא" at the opening of the mishna and the gemara */
 #text .lbl, .trview .lbl { display: inline-block; font-family: var(--hfont), var(--tfont), serif; font-weight: 700; font-size: 1.15em; line-height: 1.2; color: #1f5f6b; border: 2px solid currentColor; border-radius: 8px; padding: .02em .3em .1em; margin-left: .25em; vertical-align: baseline; } /* its letters sit on the line of the text, whatever the font */
+/* the box hugs the letters themselves (from the top of the letters to the line), the same space above and below, in any font */
+@supports (text-box: trim-both cap alphabetic) { #text .lbl, .trview .lbl { line-height: 1; text-box: trim-both cap alphabetic; padding: .24em .3em; } }
 body.dark #text .lbl, body.dark .trview .lbl { color: #7cc6d2; }
 
 /* marker (right click in lesson mode) */

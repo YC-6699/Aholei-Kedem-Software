@@ -412,12 +412,19 @@ async function calMineList(){
 }
 
 /* ---------- the date in the taskbar ---------- */
+// the side of the taskbar for the text: left or right (the owner's choice, Dec 2026); until the user chooses, the
+// clock's side — on the left in a right-to-left Windows (Hebrew, Arabic), else on the right
+function calTrayPos(){
+  const p = calSet().trayPos;
+  if (p === 'left' || p === 'right') return p;
+  return /^(he|iw|ar|fa|ur|yi)\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'left' : 'right';
+}
 function calTraySync(){
   if (!DESK || !DESK.T) return;
   const c = calSet(), p = calPlace();
   const on = c.tray === true && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: c.trayPos || 'bar' } }).then(r => {
+    style: c.trayStyle || 'icon', pos: calTrayPos() } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray === true) { c.tray = false; save(); }
@@ -475,7 +482,7 @@ function calSettings(){
       ...(calSet().tray === true ? [
         cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון, ומעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע. טקסט: שתי שורות ליד השעון – היום בשבוע עם החג או הפרשה, והתאריך המלא', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
-          cv('seg', 'trayPos', 'מקום הטקסט', '', { opts: [['bar', 'בתוך שורת המשימות'], ['above', 'מעל השעון']], get: () => calSet().trayPos || 'bar' }),
+          cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),
         ] : []),
       ] : []),
       cv('toggle', 'traySunset', 'התאריך מתחלף בשקיעה', 'לפי המקום שנבחר למעלה (בלי מקום התאריך מתחלף בחצות)', { get: () => !!calSet().traySunset }),

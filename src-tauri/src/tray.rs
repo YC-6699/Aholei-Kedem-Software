@@ -7,7 +7,7 @@
 //
 // The program and the helper share only files in `<data>/calendar`:
 //   tray.json – the setting, written by the program (`cal_tray`, sent by the window's calTraySync): {on, israel,
-//               sunset, lat, lon, elev, style: icon|text|both, pos: bar|above}; `off_by_user` when the helper's menu hid the date (the window then turns its
+//               sunset, lat, lon, elev, style: icon|text|both, pos: clock|left|right}; `off_by_user` when the helper's menu hid the date (the window then turns its
 //               own setting off)
 //   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
 //   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
@@ -39,7 +39,7 @@ pub struct Cfg {
     pub place: Option<(f64, f64, f64)>,
     /// how: "icon" (the day in a picture, in the notification area), "text" (two lines beside the clock) or "both"
     pub style: String,
-    /// where the text stands: "bar" (inside the taskbar, beside the notification area) or "above" (above the clock)
+    /// where the text stands: "clock" (beside the notification area), "left" or "right" (that side of the taskbar)
     pub pos: String,
 }
 
@@ -58,9 +58,10 @@ impl Cfg {
                 Some(s @ ("text" | "both")) => s.to_string(),
                 _ => "icon".to_string(),
             },
+            // the side of the taskbar; anything else (also "bar" / "above" of the first version) = the clock's side
             pos: match v.get("pos").and_then(|x| x.as_str()) {
-                Some("above") => "above".to_string(),
-                _ => "bar".to_string(),
+                Some(s @ ("left" | "right")) => s.to_string(),
+                _ => "clock".to_string(),
             },
         }
     }
@@ -305,7 +306,11 @@ fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
     #[cfg(windows)]
     {
         if cfg.text() {
-            let pos = if cfg.pos == "above" { crate::taskbar_text::Pos::Above } else { crate::taskbar_text::Pos::Bar };
+            let pos = match cfg.pos.as_str() {
+                "left" => crate::taskbar_text::Pos::Left,
+                "right" => crate::taskbar_text::Pos::Right,
+                _ => crate::taskbar_text::Pos::Clock,
+            };
             crate::taskbar_text::show(lines(rd, cfg.israel), pos);
         } else {
             crate::taskbar_text::hide();

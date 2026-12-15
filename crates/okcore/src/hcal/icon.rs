@@ -1,10 +1,21 @@
 //! The picture of today's Hebrew date for the taskbar (the notification area): the day of the month in Hebrew
-//! letters, white on the brand's blue-green with a thin gold line on top. The letters are a bold Hebrew font of
-//! the computer (Segoe UI, Arial, Tahoma …), drawn here from its outlines: no picture files, no font shipped.
+//! letters, white on the brand's blue-green with a thin gold line on top. The letters are the program's own font,
+//! Noto Sans Hebrew Bold (as the whole program; the owner's wish), kept here as a small subset of the Hebrew letters
+//! and the geresh marks (`NotoSansHebrew-Bold-sub.ttf`, made from `ui/public/fonts/noto-sans-hebrew-hebrew-700-normal.woff2`;
+//! SIL OFL, `LICENSE-Noto-OFL.txt`), drawn here from its outlines; a bold Hebrew font of the computer only if a
+//! letter is missing from it.
 use std::sync::OnceLock;
 
 const BRAND: [u8; 3] = [0x00, 0x58, 0x73];
 const GOLD: [u8; 3] = [0xb2, 0x83, 0x4b];
+
+const NOTO: &[u8] = include_bytes!("NotoSansHebrew-Bold-sub.ttf");
+
+/// The program's font, when it has every letter of the text
+fn noto_for(text: &str) -> Option<(&'static [u8], u32)> {
+    let f = ttf_parser::Face::parse(NOTO, 0).ok()?;
+    text.chars().filter(|c| !c.is_whitespace()).all(|c| f.glyph_index(c).is_some()).then_some((NOTO, 0))
+}
 
 fn font() -> Option<&'static (Vec<u8>, u32)> {
     static F: OnceLock<Option<(Vec<u8>, u32)>> = OnceLock::new();
@@ -73,8 +84,11 @@ impl ttf_parser::OutlineBuilder for Path {
 
 /// The text's outline, right to left (the letters are laid from the right), in font units, with its box
 fn outline(text: &str) -> Option<(Vec<((f32, f32), (f32, f32))>, (f32, f32, f32, f32))> {
-    let (data, idx) = font()?;
-    let face = ttf_parser::Face::parse(data, *idx).ok()?;
+    let (data, idx): (&[u8], u32) = match noto_for(text) {
+        Some(f) => f,
+        None => font().map(|(d, i)| (d.as_slice(), *i))?,
+    };
+    let face = ttf_parser::Face::parse(data, idx).ok()?;
     let mut p = Path { segs: vec![], start: (0.0, 0.0), last: (0.0, 0.0) };
     let mut x = 0.0f32;
     // Hebrew is drawn from the right: the first letter at the right end

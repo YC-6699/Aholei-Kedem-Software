@@ -203,11 +203,12 @@ fn personal_days() {
 
 #[test]
 fn the_icon() {
-    // only where the computer has a Hebrew font
-    if let Some(px) = icon::day_icon("כ״ד", 32) {
+    // in the program's own font (Noto Sans Hebrew Bold, kept in the engine): every day of the month, on any computer
+    for d in 1..=30 {
+        let px = icon::day_icon(&day_label(d), 32).unwrap_or_else(|| panic!("day {d}"));
         assert_eq!(px.len(), 32 * 32 * 4);
         let white = px.chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[3] > 200).count();
-        assert!(white > 40, "{white}");
+        assert!(white > 40, "day {d}: {white}");
     }
 }
 

@@ -27,8 +27,7 @@
       "credit": "יוני מאיר. בית שני נבנה על יסוד התוסף המקורי של הרב יוסי כהן והרב shalomke",
       "license": "https://github.com/yoniny/beit-hamikdash/blob/main/LICENSE.md",
       "site": "https://github.com/yoniny/beit-hamikdash",
-      "versionTxt": "https://raw.githubusercontent.com/yoniny/beit-hamikdash/html/version.txt",
-      "file": "https://raw.githubusercontent.com/yoniny/beit-hamikdash/html/beit-hamikdash.html"
+      "manifest": "https://github.com/YC-6699/Eshkolot/releases/download/model-yoni/manifest.json"
     }
   ],
   "feedbackRepo": "YC-6699/Eshkolot-Feedback",

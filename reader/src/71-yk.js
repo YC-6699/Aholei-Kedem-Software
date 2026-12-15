@@ -38,7 +38,8 @@ if (DESK) {
     confirm: (msg, ok) => okConfirm(msg, { ok: ok || 'אישור', danger: true }),
     started(){ ykLookSoon(); },
     darkTheme: ykDarkTheme,
-    // the fonts chosen in the settings, and the colours of the program's theme (the tool's night colours are its own)
+    // the fonts chosen in the settings; the tool's own colours (as in the old separate tool), or by the setting the colours of the
+    // program's theme (the tool's night colours are always its own)
     look(root, dark){
       const cs = getComputedStyle(document.body), q = f => '"' + String(f).replace(/["\\]/g, '') + '"';
       root.style.setProperty('--tfont', q(S.ykFont || SET_FONT_DEF.ykFont) + ', "Frank Ruehl CLM"');
@@ -46,7 +47,7 @@ if (DESK) {
       root.style.setProperty('--hfont', q(S.ykHFont || SET_FONT_DEF.ykHFont) + ', "Noto Sans Hebrew"');
       for (const [mine, theirs] of [['--bg', '--bg'], ['--fg', '--ink'], ['--accent', '--brand'], ['--panel', '--paper'], ['--line', '--line']]) {
         const v = cs.getPropertyValue(theirs).trim();
-        if (dark || !v) root.style.removeProperty(mine); else root.style.setProperty(mine, v);
+        if (dark || !v || !ykGet().themeColors) root.style.removeProperty(mine); else root.style.setProperty(mine, v);
       }
     },
     fileUrl: p => DESK.T ? DESK.T.convertFileSrc(p) : '/file?path=' + encodeURIComponent(p),
@@ -238,7 +239,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}bo
       ] },
       { name: 'תצוגת הטקסט', rows: [
         { kind: 'font', k: 'ykFont', t: 'כתב הגמרא', d: 'מהגופנים של התוכנה או מהגופנים המותקנים במחשב', after: ykPush },
-        { kind: 'font', k: 'ykHFont', t: 'כתב הכותרות והתוויות', d: 'שמות הפרקים, מילות הפתיחה של פרק ומשנה, "מתניתין" ו"גמרא", והמילה שבראש הביאור', after: ykPush },
+        { kind: 'font', k: 'ykHFont', t: 'כתב התוויות', d: '"מתניתין" ו"גמרא", והמילה שבראש הביאור. שמות הפרקים ומילות הפתיחה הם בכתב הגמרא, מודגשים', after: ykPush },
         { kind: 'font', k: 'ykNFont', t: 'כתב הביאורים והתרגום', d: '', after: ykPush },
         yv('range', 'size', 'גודל האותיות', 'גם בכפתורים שבסרגל הכלי, ובמקשים + ו־−', { min: 14, max: 200, step: 2 }),
         ysw('niqqud', 'הסתרת הניקוד', ''),
@@ -246,6 +247,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}bo
         ysw('paras', 'טקסט רציף', 'בלי חלוקה לפסקאות'),
         ysw('hideMnum', 'הסתרת מספרי המשניות', 'האותיות שבעיגול בתחילת כל משנה'),
         ysw('ribi', 'רִבִּי במקום רַבִּי', 'ניקוד השם בכל הש"ס. במסכת שתיקנתם בה את הטקסט נשאר הטקסט שלכם'),
+        ysw('themeColors', 'צבעי ערכת הצבעים של התוכנה', 'כשהאפשרות כבויה הכלי בצבעים שלו, כמו בירוץ קורא הישן'),
         ysw('dark', 'מצב כהה', 'צבעי לילה בכלי, גם כשהתוכנה בערכת צבעים בהירה'),
       ] },
       { name: 'מסך', rows: [

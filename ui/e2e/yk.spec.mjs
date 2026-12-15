@@ -109,12 +109,17 @@ test('the search is the engine\'s, the measures tool opens over the page; a sett
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/yk-settings.png' });
   // the width is the bar's alone, the model's button is a switch, the headings and labels have a font of their own
   expect(await page.locator('.setrow', { hasText: 'רוחב השורה' }).count()).toBe(0);
-  await expect(page.locator('.setrow', { hasText: 'כתב הכותרות והתוויות' })).toHaveCount(1);
+  await expect(page.locator('.setrow', { hasText: 'כתב התוויות' })).toHaveCount(1);
+  await expect(page.locator('.setrow', { hasText: 'צבעי ערכת הצבעים של התוכנה' })).toHaveCount(1);
   await page.locator('.setrow', { hasText: 'כפתור המודל בסרגל' }).locator('.setsw').click();
   expect(await page.evaluate(() => S.yk.modelBtn)).toBe(false);
   await page.keyboard.press('Escape');
-  expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text h2.perek')).fontFamily)).toMatch(/Noto Sans Hebrew/);
-  expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text .open')).fontFamily)).toMatch(/Noto Sans Hebrew/);
+  // as in the old tool: the chapter names and the opening words in the text's own font (bold), the labels in theirs,
+  // and the tool's own colours (the old brown headings), not the program theme's
+  expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text h2.perek')).fontFamily)).toMatch(/^"?Frank Ruehl/);
+  expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text .open')).fontFamily)).toMatch(/^"?Frank Ruehl/);
+  expect(await F.evaluate(() => { const l = document.querySelector('#text .lbl'); return !l || /Noto Sans Hebrew/.test(getComputedStyle(l).fontFamily); })).toBe(true);
+  expect(await F.evaluate(() => document.body.classList.contains('dark') || getComputedStyle(document.querySelector('#text h2.perek')).color === 'rgb(122, 46, 18)')).toBe(true);
   // the opening words keep the old tool's own colour (not the labels' blue-green); a label's box hugs its letters on the text's line
   expect(await F.evaluate(() => document.body.classList.contains('dark') || getComputedStyle(document.querySelector('#text .open')).color === 'rgb(122, 46, 18)')).toBe(true);
   expect(await F.evaluate(() => { const l = document.querySelector('#text .lbl'); return !l || getComputedStyle(l).textBoxTrim === 'trim-both'; })).toBe(true);

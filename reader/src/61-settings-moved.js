@@ -487,6 +487,14 @@ button.luexp:hover{background:var(--hover,rgba(0,0,0,.06));color:var(--ink)}
 .luic{display:inline-flex;color:var(--muted)} .luic .ic{width:16px;height:16px}
 #fxHost #welcome.lb{max-width:none;margin:0;padding:0;min-height:0;background:none;border:0;box-shadow:none}
 #fxHost #welcome .lbhead{display:none!important}
+/* מקומות הספרייה inside the settings: no card around the screen's own cards, and its labels like the settings' group names */
+.setcard:has(#fxHost){background:none;border:0;overflow:visible}
+.setrow.wide:has(#fxHost){padding:0}
+#fxHost #welcome.lb .lblabel{font-size:14px;font-weight:600;color:var(--ink);margin:22px 4px 8px}
+#fxHost #welcome.lb .lblabel:first-child{margin-top:4px}
+#fxHost #welcome.lb .lbtile{height:auto;min-height:72px;flex-direction:row;justify-content:flex-start;gap:14px;padding:14px 18px;text-align:start}
+#fxHost #welcome.lb .lbtile span{align-items:flex-start}
+#fxHost #welcome.lb .lbtile .ic{flex:none;box-sizing:border-box;width:40px;height:40px;padding:9px;border-radius:9px;background:var(--box);border:1px solid var(--line)}
 .sethost{width:100%}
 .sethost h4{margin:4px 0 8px}
 .sethost .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}

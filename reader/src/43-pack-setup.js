@@ -367,6 +367,13 @@ if (DESK) {
 
   // ---- the welcome screen, and later "מקומות הספרייה"
   const fxSetupOld = fxSetup;
+  // a short word in a pack's update button ("מעודכן"), for a few seconds; the button then is itself again
+  function pksUpdSaid(path, text){
+    const i = PACKS.list.findIndex(h => h.path === path); const b = i >= 0 && $(`[data-pkupd="${i}"]`); if (!b) return;
+    const back = b.innerHTML, title = b.title;
+    b.classList.add('said'); b.innerHTML = ICON('check') + `<span>${esc(text)}</span>`; b.title = text; b.setAttribute('aria-label', text);
+    clearTimeout(b._said); b._said = setTimeout(() => { if (!b.isConnected) return; b.classList.remove('said'); b.innerHTML = back; b.title = title; b.setAttribute('aria-label', title); }, 2800);
+  }
   fxSetup = async function(){
     const first = !LIB.ready;
     if (PKS.index == null) { await pksLoadIndex(); }
@@ -398,13 +405,13 @@ if (DESK) {
     // on the first start the main view; later, inside the settings (61-settings-moved.js)
     const host = typeof fxHostEl === 'function' ? fxHostEl() : $('#view'); if (!host) return;
     host.innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
-     ${has ? `<div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
+     ${has ? `<div class="lblabel">בספרייה</div><div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
      ${offerItems ? `<div class="lblabel">להורדה</div><div class="lblist" id="pkOffer">${offerItems}</div>` : ''}
      ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon" title="${esc(PKS.indexErr)}">אין כרגע חיבור לרשימת הספריות</div>` : ''}
      <div class="lblabel">הוספה</div>
      <div class="lbtiles">
-       <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.okpack)‎ שקיבלתם, או קובץ עדכון ‎(.okdelta)‎ לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה</span></button>
-       <button class="lbtile" id="fxAdd" title="Word, PDF וטקסט מהמחשב. התוכנה רק קוראת, ולא משנה שום קובץ.">${ICON('folder')}<span>תיקייה מהמחשב</span></button>
+       <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.okpack)‎ שקיבלתם, או קובץ עדכון ‎(.okdelta)‎ לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה<small>ספרייה או עדכון שקיבלתם</small></span></button>
+       <button class="lbtile" id="fxAdd" title="Word, PDF וטקסט מהמחשב. התוכנה רק קוראת, ולא משנה שום קובץ.">${ICON('folder')}<span>תיקייה מהמחשב<small>Word, PDF וטקסט</small></span></button>
      </div>
      ${bar('import', job('import'))}
      ${first ? `<button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button>` : ''}</div>`;
@@ -418,17 +425,20 @@ if (DESK) {
       fxRedraw();
     });
     $$('[data-pkupd]').forEach(b => b.onclick = async () => {
-      const h = PACKS.list[+b.dataset.pkupd]; b.disabled = true; b.textContent = 'בודק…';
+      const i = +b.dataset.pkupd, h = PACKS.list[i]; b.disabled = true; b.classList.add('busy'); b.title = 'בודק…';
+      let said = null;
       try {
         const v = PKS.info.get(h.path) || {};
         const r = await pksUpdate(h, { ask: true, onTick: tickOf(v.id || h.path) });
         pksNote(h, r.state === 'pending' ? { pending: r.version } : null);
-        if (r.state === 'current') toast('הספרייה מעודכנת');
-        else if (r.state === 'pending') toast('העדכון הורד, ויושלם בהפעלה הבאה של התוכנה', 6000);
-        else if (r.state === 'updated') { toast('הספרייה עודכנה לגרסה ' + r.version, 5000); if (LIB.ready) await pksReload(); }
+        // up to date: said in the button itself, quietly (the owner's wish), not in a notice
+        if (r.state === 'current') said = 'מעודכן';
+        else if (r.state === 'pending') { said = 'הורד'; toast('העדכון הורד, ויושלם בהפעלה הבאה של התוכנה', 6000); }
+        else if (r.state === 'updated') { said = 'עודכן'; toast('הספרייה עודכנה לגרסה ' + r.version, 5000); if (LIB.ready) await pksReload(); }
         else if (r.state === 'token') toast(r.error || 'בלי מפתח גישה אי אפשר לקבל עדכונים לספרייה הזו', 6000);
       } catch(e) { pksNote(h, { err: String(e.message || e) }); toast('העדכון נכשל: ' + (e.message || e), 8000); }
-      fxRedraw();
+      await fxRedraw();
+      if (said) pksUpdSaid(h.path, said);
     });
     $('#pkAddFile').onclick = async () => {
       const p = await DESK.pick(false, 'ייבוא קובץ ספרייה או קובץ עדכון', ['okpack', 'okdelta']); if (!p) return;

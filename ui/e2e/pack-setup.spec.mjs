@@ -65,6 +65,13 @@ test('the open library is downloaded from the welcome screen, opened, and update
   // only the changes were downloaded, not the whole library
   expect(asked.map(p => basename(p))).toContain('dl-1-2.okdelta');
   expect(asked.map(p => basename(p))).not.toContain('dl-2.okpack');
+  // checked again with nothing new: the button itself says so for a moment, then is a button again
+  await page.evaluate(() => fxSetup());
+  await page.locator('[data-pkupd="0"]').click();
+  await expect(page.locator('[data-pkupd="0"]')).toHaveText('מעודכן', { timeout: 30_000 });
+  await expect(page.locator('[data-pkupd="0"]')).toHaveClass(/said/);
+  await expect(page.locator('[data-pkupd="0"]')).toHaveText('', { timeout: 6_000 });
+  await expect(page.locator('[data-pkupd="0"]')).toHaveAttribute('aria-label', 'בדיקת עדכון');
 });
 
 const sha = f => createHash('sha256').update(readFileSync(f)).digest('hex');

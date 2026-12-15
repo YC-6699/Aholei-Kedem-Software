@@ -433,7 +433,7 @@ impl Engine {
                     on_disk.insert(e.path().to_string_lossy().to_string(), (r.path.clone(), mtime_of(&m), m.len()));
                 }
                 let n = on_disk.len();
-                if n % 500 == 0 {
+                if n.is_multiple_of(500) {
                     self.progress.lock().current = format!("נמצאו {n} קבצים");
                 }
             }
@@ -458,7 +458,7 @@ impl Engine {
         // small files first: the index becomes useful sooner
         todo.sort_by_key(|(p, _)| on_disk.get(p).map(|x| x.2).unwrap_or(0));
         if !gone.is_empty() {
-            let mut w = self.writer.lock();
+            let w = self.writer.lock();
             let db = self.db.lock();
             for p in &gone {
                 w.delete_term(Term::from_field_text(self.f.path, p));
@@ -813,7 +813,7 @@ impl Engine {
             let get_i = |d: &TantivyDocument, f| d.get_first(f).and_then(|v| v.as_i64()).unwrap_or(0);
             if !rel {
                 match o.sort.as_str() {
-                    "name" => docs.sort_by(|a, b| get_s(&a.1, self.f.name).cmp(&get_s(&b.1, self.f.name))),
+                    "name" => docs.sort_by_key(|a| get_s(&a.1, self.f.name)),
                     "date_asc" => docs.sort_by_key(|d| get_i(&d.1, self.f.mtime)),
                     _ => docs.sort_by_key(|d| -get_i(&d.1, self.f.mtime)),
                 }

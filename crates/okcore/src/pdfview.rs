@@ -277,7 +277,10 @@ unsafe extern "C" fn get_block(param: *mut c_void, pos: c_ulong, buf: *mut u8, s
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let src = &mut *(param as *mut Src);
         let out = std::slice::from_raw_parts_mut(buf, size as usize);
-        src.read(pos as u64, out).is_ok()
+        // c_ulong is 32 bits on Windows and 64 elsewhere: the casts are needed there
+        #[allow(clippy::unnecessary_cast)]
+        let pos = pos as u64;
+        src.read(pos, out).is_ok()
     }));
     matches!(r, Ok(true)) as c_int
 }
@@ -448,7 +451,10 @@ impl Worker {
             self.close(d);
         }
         let (src, sig) = Src::open(path)?;
-        if src.len > c_ulong::MAX as u64 {
+        // a PDFium offset is a c_ulong: 32 bits on Windows, so a file over 4 GB cannot be opened there
+        #[allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
+        let too_big = src.len > c_ulong::MAX as u64;
+        if too_big {
             bail!("המסמך גדול מדי");
         }
         let mut src = Box::new(src);
@@ -809,7 +815,7 @@ impl Worker {
         while !b.is_null() && *left > 0 && seen.insert(b as usize) {
             *left -= 1;
             let len = unsafe { (api.FPDFBookmark_GetTitle)(b, std::ptr::null_mut(), 0) } as usize;
-            let title = if len >= 2 && len < 65536 {
+            let title = if (2..65536).contains(&len) {
                 let mut buf = vec![0u8; len];
                 unsafe { (api.FPDFBookmark_GetTitle)(b, buf.as_mut_ptr() as *mut c_void, len as c_ulong) };
                 utf16(&buf)
@@ -954,11 +960,11 @@ mod pix {
                             i += 1 + c;
                         }
                         128..=254 => {
-                            out.extend(std::iter::repeat([d[i + 1]; 3]).take(c - 125));
+                            out.extend(std::iter::repeat_n([d[i + 1]; 3], c - 125));
                             i += 2;
                         }
                         255 => {
-                            out.extend(std::iter::repeat([d[i + 1]; 3]).take(u32::from_le_bytes(d[i + 2..i + 6].try_into().unwrap()) as usize));
+                            out.extend(std::iter::repeat_n([d[i + 1]; 3], u32::from_le_bytes(d[i + 2..i + 6].try_into().unwrap()) as usize));
                             i += 6;
                         }
                         _ => panic!("a zero where a count should be"),
@@ -1170,15 +1176,15 @@ mod tests {
     fn grey_pixels_in_runs_and_as_they_are() {
         // every kind of stretch: long runs (over 129, over 255), short ones, single bytes, different bytes
         let mut g = vec![0u8; pix::HEAD];
-        g.extend(std::iter::repeat(255).take(5000));
+        g.extend(std::iter::repeat_n(255, 5000));
         g.extend((0..300).map(|x| (x % 256) as u8));
         g.extend((0..700).map(|x: usize| if x % 7 < 3 { 9 } else { (x * 31 % 251) as u8 }));
-        g.extend(std::iter::repeat(0).take(129));
-        g.extend(std::iter::repeat(1).take(130));
+        g.extend(std::iter::repeat_n(0, 129));
+        g.extend(std::iter::repeat_n(1, 130));
         g.extend([5, 5, 6, 6, 6, 7, 8, 8]);
-        g.extend(std::iter::repeat(200).take(3));
+        g.extend(std::iter::repeat_n(200, 3));
         g.extend((0..127).map(|x| x as u8));
-        g.extend(std::iter::repeat(255).take(70_000));
+        g.extend(std::iter::repeat_n(255, 70_000));
         g.push(3);
         let n = g.len() - pix::HEAD;
         let want: Vec<[u8; 3]> = g[pix::HEAD..].iter().map(|&v| [v; 3]).collect();

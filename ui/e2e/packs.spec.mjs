@@ -53,7 +53,9 @@ test('the library\'s own order: a book may come before a folder, and a folder ma
   // the old fixed list of sections shows nowhere beside it: not in the sections manager (only the user's own folders'
   // sections are arranged there), not in the search form's count, and a choice saved with old names searches everything
   await page.evaluate(() => openCatManager());
-  expect(await page.locator('#panel table.links tr').count()).toBe(0);
+  await expect(page.locator('#okSet .setmain')).toBeVisible();
+  expect(await page.locator('#okSet .setmain').textContent()).not.toContain('קבלה וחסידות');
+  await page.evaluate(() => setClose());
   expect(await page.evaluate(() => { SRCH.q = { mode: 'basic', terms: [{ text: 'א' }], cats: ['קבלה וחסידות'] }; return searchViewHtml(); })).toContain('איפה לחפש: כל הספרייה');
 });
 

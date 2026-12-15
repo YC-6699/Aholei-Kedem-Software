@@ -105,7 +105,7 @@ pub fn strip_markup(t: &str) -> String {
     while let Some(i) = rest.find('<') {
         out.push_str(&rest[..i]);
         let tail = &rest[i..];
-        match tail[1..].find(|c| c == '>' || c == '<' || c == '\n') {
+        match tail[1..].find(['>', '<', '\n']) {
             Some(j) if tail.as_bytes()[j + 1] == b'>' && j < 300 => {
                 let tag = tail[1..j + 1].trim_start_matches('/').to_ascii_lowercase();
                 let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
@@ -177,7 +177,7 @@ fn xml_text(xml: &str, para: &[&str], text: &str, tab: &[&str], brk: &[&str], sp
                     out.push('\n');
                 } else if Some(n) == space {
                     let c = e.try_get_attribute("text:c").ok().flatten().and_then(|a| a.value.parse::<usize>().ok()).unwrap_or(1);
-                    out.extend(std::iter::repeat(' ').take(c.min(50)));
+                    out.extend(std::iter::repeat_n(' ', c.min(50)));
                 }
             }
             Ok(Event::Text(t)) => {
@@ -293,7 +293,7 @@ fn odt_walk(xml: &str) -> String {
                     "text:line-break" | "text:p" | "text:h" => out.push('\n'),
                     "text:s" => {
                         let c = e.try_get_attribute("text:c").ok().flatten().and_then(|a| a.value.parse::<usize>().ok()).unwrap_or(1);
-                        out.extend(std::iter::repeat(' ').take(c.min(50)));
+                        out.extend(std::iter::repeat_n(' ', c.min(50)));
                     }
                     _ => {}
                 }
@@ -543,11 +543,7 @@ pub fn rtf_text(b: &[u8]) -> String {
                             out.push('\n')
                         }
                     }
-                    "tab" | "cell" => {
-                        if !skip {
-                            out.push('\t')
-                        }
-                    }
+                    "tab" | "cell" if !skip => out.push('\t'),
                     _ => {}
                 }
             }
@@ -647,7 +643,7 @@ impl pdf_extract::OutputDev for Collector {
         Ok(())
     }
     fn output_character(&mut self, trm: &pdf_extract::Transform, width: f64, _spacing: f64, font_size: f64, ch: &str) -> Result<(), pdf_extract::OutputError> {
-        if self.glyphs.len() % 4096 == 0 && Instant::now() > self.deadline {
+        if self.glyphs.len().is_multiple_of(4096) && Instant::now() > self.deadline {
             return Err(pdf_extract::OutputError::FormatError(std::fmt::Error));
         }
         let scale = (trm.m11 * trm.m11 + trm.m12 * trm.m12).sqrt().max(1e-6);

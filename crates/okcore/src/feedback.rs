@@ -61,7 +61,7 @@ pub fn flush(data: &Path) -> Result<Value> {
     let mut sent = 0;
     let mut left = 0;
     if let Ok(rd) = std::fs::read_dir(&dir) {
-        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().map_or(false, |x| x == "json")).collect();
+        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
         files.sort();
         for f in files {
             let Ok(rep) = std::fs::read(&f).map_err(anyhow::Error::from).and_then(|b| Ok(serde_json::from_slice::<Value>(&b)?)) else { let _ = std::fs::remove_file(&f); continue; };
@@ -76,7 +76,7 @@ pub fn flush(data: &Path) -> Result<Value> {
 
 /// How many reports wait to be sent.
 pub fn pending(data: &Path) -> Value {
-    let n = std::fs::read_dir(outbox(data)).map(|rd| rd.flatten().filter(|e| e.path().extension().map_or(false, |x| x == "json")).count()).unwrap_or(0);
+    let n = std::fs::read_dir(outbox(data)).map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()).unwrap_or(0);
     json!({ "pending": n })
 }
 

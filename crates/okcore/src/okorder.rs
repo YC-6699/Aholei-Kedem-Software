@@ -85,7 +85,7 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     let mut map_path = |p: &[String]| -> Vec<String> {
         let mut best: Option<usize> = None;
         for (i, (f, _)) in moves.iter().enumerate() {
-            if f.len() <= p.len() && p[..f.len()] == f[..] && best.map_or(true, |b| moves[b].0.len() < f.len()) {
+            if f.len() <= p.len() && p[..f.len()] == f[..] && best.is_none_or(|b| moves[b].0.len() < f.len()) {
                 best = Some(i);
             }
         }

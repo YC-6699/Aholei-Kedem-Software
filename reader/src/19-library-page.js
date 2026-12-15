@@ -61,6 +61,6 @@ function renderFind(){
   ['fT', 'fA', 'fY1', 'fY2'].forEach(id => $('#' + id).oninput = () => { clearTimeout(run._t); run._t = setTimeout(run, 180); });
   $('#fC').onchange = run; $('#fT').focus(); run();
 }
-let drawRail; // set in 34-clean-look.js
+let drawRail; // set in 50-frame.js
 function markRail(){ const p = parseHash(); const k = p.libpage ? 'lib' : p.find ? 'find' : p.search ? 'search' : p.editor ? 'ed' : p.guide ? 'guide' : p.p ? 'read' : 'home'; $$('#rail a').forEach(a => a.classList.toggle('on', a.dataset.r === k)); }
 

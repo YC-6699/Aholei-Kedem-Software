@@ -162,7 +162,7 @@ fn gc(data: &Path, keep: &HashSet<String>, spare: Duration) {
         if used.contains(&name) {
             continue;
         }
-        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| SystemTime::now().duration_since(t).ok()).map_or(true, |d| d >= spare);
+        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| SystemTime::now().duration_since(t).ok()).is_none_or(|d| d >= spare);
         if old && (key_ok(&name) || name.ends_with(".part")) {
             let _ = std::fs::remove_file(e.path());
         }

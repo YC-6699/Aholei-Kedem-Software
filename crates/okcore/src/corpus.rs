@@ -1450,7 +1450,7 @@ impl Corpus {
             let end = hits[i..].iter().position(|h| h.book != ord).map(|p| i + p).unwrap_or(hits.len());
             let job = { let bs = self.books.read(); bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state))) };
             if let Some((k, src, sig, st)) = job {
-                if !skip.contains(&k) && only.as_ref().map_or(true, |o| o.contains(&k)) {
+                if !skip.contains(&k) && only.as_ref().is_none_or(|o| o.contains(&k)) {
                     match if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st).ok() } else { None } {
                         None => stale.push(k),
                         Some(mut text) => {

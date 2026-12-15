@@ -818,7 +818,7 @@ pub fn book_links(path: &str, id: i64) -> Result<Value> {
         if !has_table(&p.conn, "main", "link_pair")? {
             return Ok(json!({ "from": [], "to": [] }));
         }
-        let mut read = |sql: &str| -> Result<Vec<Value>> {
+        let read = |sql: &str| -> Result<Vec<Value>> {
             let mut st = p.conn.prepare_cached(sql)?;
             let mut rows = st.query(params![id])?;
             let mut out = vec![];
@@ -1296,7 +1296,7 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
     let at = |v: &Value| v.as_i64().and_then(|i| a.map.get(i as usize).copied().flatten()).map(|i| json!(i));
     let zip = |v: &Value| -> Result<(String, Vec<u8>)> {
         let t = v.to_string();
-        Ok((fingerprint(&[t.clone()]), zstd::bulk::compress(t.as_bytes(), LINK_LEVEL)?))
+        Ok((fingerprint(std::slice::from_ref(&t)), zstd::bulk::compress(t.as_bytes(), LINK_LEVEL)?))
     };
     // link pairs: [from_line, from_end, to_line, to_end, extra]; this book's side follows its lines
     if has_table(&tx, "main", "link_pair")? {
@@ -1725,7 +1725,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 pub fn version_info(path: &Path) -> Result<Value> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").map_or(false, |c| !c.trim().is_empty()) }))
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").is_some_and(|c| !c.trim().is_empty()) }))
 }
 
 /// The pack's credits (meta `credits`, Markdown), for the About page; empty when it has none.
@@ -2225,7 +2225,7 @@ fn otz_links(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Resu
     let mut rows = st.query([])?;
     let mut cur: Option<(i64, i64, String)> = None;
     let mut acc: Vec<Value> = vec![];
-    let mut flush = |w: &mut Writer, cur: &Option<(i64, i64, String)>, acc: &mut Vec<Value>| -> Result<()> {
+    let flush = |w: &mut Writer, cur: &Option<(i64, i64, String)>, acc: &mut Vec<Value>| -> Result<()> {
         if let Some((a, b, k)) = cur {
             if let (Some(pa), Some(pb)) = (ids.get(a), ids.get(b)) {
                 if !acc.is_empty() {
@@ -2445,7 +2445,7 @@ mod tests {
         let id = info["books"][0]["id"].as_i64().unwrap();
         assert_eq!(book_text(&p, id).unwrap(), "<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא");
         assert_eq!(sections(&p, id).unwrap()[2], json!([0, "פרק א, 1"]));
-        let cat = catalog(&[p.clone()]).unwrap();
+        let cat = catalog(std::slice::from_ref(&p)).unwrap();
         let tanakh = cat["cats"].as_array().unwrap().iter().find(|c| c["path"] == json!(["תנך"])).unwrap();
         assert_eq!(tanakh["ord"], 1);
         assert_eq!(cat["books"][0]["path"], json!(["תנך", "תורה"]));
@@ -2685,7 +2685,7 @@ mod tests {
         assert_eq!(n, 2);
         assert_eq!(skipped.len(), 1);
         let o = out.to_string_lossy().to_string();
-        let cat = catalog(&[o.clone()]).unwrap();
+        let cat = catalog(std::slice::from_ref(&o)).unwrap();
         let ord = |p: Value| cat["cats"].as_array().unwrap().iter().find(|c| c["path"] == p).unwrap()["ord"].as_i64().unwrap();
         assert!(ord(json!(["משנה"])) < ord(json!(["תנך"])));
         let b = cat["books"].as_array().unwrap().iter().find(|b| b["title"] == "בראשית").unwrap().clone();
@@ -2867,7 +2867,7 @@ mod tests {
         let r = crate::fixes::apply_dir(&out, &rm).unwrap();
         assert_eq!((r["removed"].as_i64(), r["failed"].as_array().unwrap().len()), (Some(1), 1));
         assert!(book_by_work(&p, "x:הלכה/ספר").unwrap().is_none());
-        assert!(h.len() > 0);
+        assert!(!h.is_empty());
         let info = open(&p).unwrap();
         assert_eq!(info["books"].as_array().unwrap().len(), 1);
         assert_eq!(book_links(&p, id("פירוש על ספר")).unwrap()["from"].as_array().map_or(0, |a| a.len()), 0);

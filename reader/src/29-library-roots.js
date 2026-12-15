@@ -110,13 +110,6 @@ async function fxOpenLibrary(){
 // the buttons of "תיקיות הספרייה" (add a folder, add an Otzaria db, remove) work on the same list
 addRoot = async function(){ if (await fxAddDir()) { CACHE.clear(); await fxOpenLibrary(); } };
 addDbRoot = async function(){ if (await fxPick(FIXED.find(s => s.key === 'otzdb'))) { CACHE.clear(); await fxOpenLibrary(); } };
-async function removeRoot(r){
-  if (!r) return;
-  if (r.key) FX.handles[r.key] = null;
-  else if (r.extra) { const i = FX.dirs.indexOf(r.handle); if (i >= 0) await fxRemoveDir(i); }
-  else { LIB.roots = LIB.roots.filter(x => x !== r); CACHE.clear(); await scanLibrary(); afterScan(); return; } // a folder loaded for this session only
-  await fxSave(); CACHE.clear(); await fxOpenLibrary();
-}
 // --- inbox: new files are picked up by themselves ---
 async function fxInboxHandle(){
   for (const r of LIB.roots) {

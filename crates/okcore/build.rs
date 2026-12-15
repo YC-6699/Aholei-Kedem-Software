@@ -8,8 +8,8 @@ fn main() {
     // renamed repositories: "old=new;old=new"
     let moves = app["repoMoves"].as_object().map(|m| m.iter().filter_map(|(k, v)| v.as_str().map(|v| format!("{k}={v}"))).collect::<Vec<_>>().join(";")).unwrap_or_default();
     println!("cargo:rustc-env=OK_REPO_MOVES={moves}");
-    // where the newest version of the Temple model is announced (the tool "מודל בית המקדש", mikdash.rs)
-    println!("cargo:rustc-env=OK_MIKDASH_MANIFEST={}", app["mikdashManifest"].as_str().unwrap_or(""));
+    // the Temple models and where each one's newest version is announced (the tool "מודל בית המקדש", mikdash.rs)
+    println!("cargo:rustc-env=OK_MIKDASH_MODELS={}", serde_json::to_string(&app["mikdashModels"]).unwrap_or_default());
     // where the newest version of the readings' data is announced (the tool "הכי גרסינן", garsinan.rs)
     println!("cargo:rustc-env=OK_GARSINAN_MANIFEST={}", app["garsinanManifest"].as_str().unwrap_or(""));
     let tok = std::env::var("FEEDBACK_TOKEN").unwrap_or_default();

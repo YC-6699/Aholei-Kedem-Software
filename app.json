@@ -12,8 +12,25 @@
     "ohalei-kedem-search.exe"
   ],
   "packsIndex": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/index.json",
-  "mikdashManifest": "https://github.com/YC-6699/Eshkolot/releases/download/model-mikdash/manifest.json",
   "garsinanManifest": "https://github.com/YC-6699/Eshkolot/releases/download/data-garsinan/manifest.json",
+  "mikdashModels": [
+    {
+      "id": "eshkolot",
+      "name": "מודל בית המקדש חלקי",
+      "about": "מודל תלת־ממדי של המזבח, ההיכל ובית המוקד",
+      "manifest": "https://github.com/YC-6699/Eshkolot/releases/download/model-mikdash/manifest.json"
+    },
+    {
+      "id": "yoni",
+      "name": "מודל בית המקדש מלא",
+      "about": "שני בתי המקדש: בית ראשון כפירוש רש\"י, ובית שני לפי מסכת מידות והרמב\"ם. סיור, שיטות ומחלוקות, מצגות ומקורות",
+      "credit": "יוני מאיר. בית שני נבנה על יסוד התוסף המקורי של הרב יוסי כהן והרב shalomke",
+      "license": "https://github.com/yoniny/beit-hamikdash/blob/main/LICENSE.md",
+      "site": "https://github.com/yoniny/beit-hamikdash",
+      "versionTxt": "https://raw.githubusercontent.com/yoniny/beit-hamikdash/html/version.txt",
+      "file": "https://raw.githubusercontent.com/yoniny/beit-hamikdash/html/beit-hamikdash.html"
+    }
+  ],
   "feedbackRepo": "YC-6699/Eshkolot-Feedback",
   "repoMoves": {
     "YC-6699/Aholei-Kedem-Software": "YC-6699/Eshkolot",

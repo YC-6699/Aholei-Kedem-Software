@@ -1,5 +1,6 @@
-// The tool "מודל בית המקדש" (reader/src/73-mikdash.js, the engine's mikdash.rs): off at first, downloaded only when
-// it is turned on, shown in a tab of its own, and updated apart from the program from its own manifest.
+// The tool "מודל בית המקדש" (reader/src/73-mikdash.js, the engine's mikdash.rs): off at first, its models downloaded
+// only when it is turned on, shown in a tab of its own with a row choosing the model, and each updated apart from
+// the program: ours from its manifest, the other from its authors' version.txt.
 import { test, expect } from '@playwright/test';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -18,6 +19,14 @@ function publish(v) {
   writeFileSync(f, body);
   writeFileSync(MAN, JSON.stringify({ version: v, date: '2026-12-15', notes: `שינוי ${v}`, file: { url: url(f), size: Buffer.byteLength(body), sha256: createHash('sha256').update(body).digest('hex') } }));
 }
+// the other model, as its authors publish it: the page and version.txt (version, size, sha256)
+const VT = join(dir, 'version.txt'), YONI = join(dir, 'yoni.html');
+{
+  const body = '<!DOCTYPE html><html><body><h1 id="v">המודל של יוני</h1></body></html>';
+  writeFileSync(YONI, body);
+  writeFileSync(VT, `6.0.2\n${Buffer.byteLength(body)}\n${createHash('sha256').update(body).digest('hex')}\n`);
+}
+const SOURCES = { eshkolot: { manifest: url(MAN) }, yoni: { versionTxt: url(VT), file: url(YONI) } };
 
 test.describe.configure({ mode: 'serial' });
 
@@ -26,30 +35,41 @@ test('off at first; turned on it is downloaded, opens in its own tab, and a new 
   const answers = [lib.bavliPack];
   page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
   await page.goto('/search.html');
-  await page.evaluate(m => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-mikdashManifest', m); }, url(MAN));
+  await page.evaluate(m => { localStorage.clear(); localStorage.setItem('ok-desk-places2', 'true'); localStorage.setItem('ok-desk-mikdashSource', JSON.stringify(m)); }, SOURCES);
   await page.goto(READER);
   await page.locator('#pkAddFile').click();
   await expect(page.locator('#pkHave .lbitem')).toHaveCount(1);
   await page.locator('#fxGo').click();
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
-  await page.evaluate(() => DESK.call('mikdash_remove', {}));
+  await page.evaluate(async () => { for (const id of ['eshkolot', 'yoni']) await DESK.call('mikdash_remove', { id }); });
+  const inst = id => page.evaluate(async id => { const m = (await DESK.call('mikdash_status', {})).models.find(m => m.id === id); return m && m.installed && m.installed.version; }, id);
 
   // not in the tools menu, and nothing downloaded
   await page.locator('#tbTools').click();
   await expect(page.locator('#toolsPop [data-t="mikdash"]')).toHaveCount(0);
   await page.locator('#tbTools').click();
-  expect(await page.evaluate(async () => (await DESK.call('mikdash_status', {})).installed)).toBeNull();
+  expect(await inst('eshkolot')).toBeFalsy();
+  expect(await inst('yoni')).toBeFalsy();
 
-  // turned on: the model is downloaded
+  // turned on: both models are downloaded
   await page.evaluate(() => TOOLS.set('mikdash', true));
-  await expect.poll(() => page.evaluate(async () => { const s = await DESK.call('mikdash_status', {}); return s.installed && s.installed.version; }), { timeout: 20_000 }).toBe(1);
+  await expect.poll(() => inst('eshkolot'), { timeout: 20_000 }).toBe(1);
+  await expect.poll(() => inst('yoni'), { timeout: 20_000 }).toBe('6.0.2');
 
   // the tab
   await page.locator('#tbTools').click();
   await page.locator('#toolsPop [data-t="mikdash"]').click();
   const fr = page.frameLocator('#mkFrame');
+  await page.locator('#mkBar [data-m="eshkolot"]').click();
   await expect(fr.locator('#v')).toHaveText('מודל גרסה 1');
   expect(await page.evaluate(() => S.tabs[S.tabIdx].title)).toBe('מודל בית המקדש');
+
+  // the row at the top chooses the other model, with its authors' names
+  await page.locator('#mkBar [data-m="yoni"]').click();
+  await expect(fr.locator('#v')).toHaveText('המודל של יוני');
+  await expect(page.locator('#mkBar small')).toContainText('יוני מאיר');
+  await page.locator('#mkBar [data-m="eshkolot"]').click();
+  await expect(fr.locator('#v')).toHaveText('מודל גרסה 1');
 
   // a new version: downloaded at the user's word, shown when asked, the old one shown until then
   publish(2);
@@ -68,9 +88,11 @@ test('off at first; turned on it is downloaded, opens in its own tab, and a new 
 
   // the settings: its version, and removing it from the computer
   await page.evaluate(() => openSettings(['tools', 'tool-mikdash']));
-  await expect(page.locator('.mkinfo')).toContainText('גרסה 2');
-  await page.evaluate(() => DESK.call('mikdash_remove', {}));
-  expect(await page.evaluate(async () => (await DESK.call('mikdash_status', {})).installed)).toBeNull();
+  await expect(page.locator('.mkinfo').first()).toContainText('גרסה 2');
+  await expect(page.locator('.mkinfo').nth(1)).toContainText('גרסה 6.0.2');
+  await expect(page.locator('.mklic')).toHaveCount(1);
+  await page.evaluate(async () => { for (const id of ['eshkolot', 'yoni']) await DESK.call('mikdash_remove', { id }); });
+  expect(await inst('eshkolot')).toBeFalsy();
 
   await page.evaluate(async () => { for (const h of PACKS.list) await DESK.call('pack_remove', { path: h.path }); localStorage.clear(); });
 });

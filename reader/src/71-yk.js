@@ -34,7 +34,7 @@ if (DESK) {
     // the keyboard leaves the frame with it, so Esc closes the settings
     openSettings: () => { if (YK.frame) YK.frame.blur(); window.focus(); openSettings(['tools', 'tool-yk']); },
     openLibrary: () => openSettings(['lib', 'places']),
-    openMeasures: () => measOpen(),   // the measures tool (72-measures.js), over the page
+    openMeasures: () => measOpen(),   // the measures: the tab of חשבון ושיעורים (73-calc.js)
     confirm: (msg, ok) => okConfirm(msg, { ok: ok || 'אישור', danger: true }),
     started(){ ykLookSoon(); },
     darkTheme: ykDarkTheme,

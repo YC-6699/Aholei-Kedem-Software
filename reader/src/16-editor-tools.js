@@ -1,6 +1,5 @@
 /* =====================================================================
-   כלים למהדיר: ערבית־יהודית באותיות ערביות, מחברת מחקר, ציטוט עם עמוד,
-   ממיר תאריכים, גימטריה
+   כלים למהדיר: ערבית־יהודית באותיות ערביות, מחברת מחקר, ציטוט עם עמוד
    ===================================================================== */
 const JA_MAP = { 'א':'ا','ב':'ب','ג':'غ','ד':'د','ה':'ه','ו':'و','ז':'ز','ח':'ح','ט':'ط','י':'ي','כ':'ك','ך':'ك','ל':'ل','מ':'م','ם':'م','נ':'ن','ן':'ن','ס':'س','ע':'ع','פ':'ف','ף':'ف','צ':'ص','ץ':'ص','ק':'ق','ר':'ر','ש':'ش','ת':'ت' };
 const JA_DOT = { 'ג':'ج','ד':'ذ','ט':'ظ','כ':'خ','ך':'خ','צ':'ض','ץ':'ض','ת':'ث','ע':'غ','ה':'ة','ס':'ش' };
@@ -51,27 +50,6 @@ function openNotebook(){
     downloadBlob(html, nb.cur + '.doc', 'application/msword');
   };
 }
-/* calendar & gematria tools */
-function hebYearToCE(am){ return am - 3760; }
-function hijriToCE(h){ return Math.round(h * 0.970229 + 621.5643); }
-function ceToHijri(ce){ return Math.round((ce - 621.5643) / 0.970229); }
-function openTools(){
-  const body = openPanel('כלים', `<h4>המרת שנים</h4>
-   <div class="row"><label>שנה לבריאה</label><input id="tAM" type="number" placeholder="4750" style="width:90px"><label>או באותיות</label><input id="tAMh" placeholder='ד"תשנ' style="width:90px"></div>
-   <div class="row"><label>שנה לספירה</label><input id="tCE" type="number" style="width:90px"></div>
-   <div class="row"><label>שטרות (לסלבקוס)</label><input id="tSel" type="number" style="width:90px"></div>
-   <div class="row"><label>שנת ההג׳רה</label><input id="tHij" type="number" style="width:90px"></div>
-   <div class="notice" style="font-size:12px">השנה העברית מתחילה בסתיו, ולכן כל שנה עברית חופפת לשתי שנים לועזיות; שנות השטרות מתחילות בתשרי (לפי מנהג הגאונים); המרת ההג׳רה משוערת (שנת ירח) – הדיוק ±1.</div>
-   <div id="tOut" class="notice"></div>
-   <h4>גימטריה</h4><div class="row"><input id="tG" placeholder="מילה או מספר" style="flex:1"><span id="tGo" style="font-weight:bold"></span></div>
-   <h4>ערבית־יהודית ← ערבית</h4><textarea id="tJA" style="width:100%;height:70px" placeholder="הדביקו טקסט בערבית־יהודית"></textarea><div id="tAR" class="notice" dir="rtl" style="font-size:18px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif"></div>`);
-  const show = (am) => { if (!(am > 0)) { $('#tOut').textContent = ''; return; } const ce = hebYearToCE(am); $('#tOut').innerHTML = `שנת <b>${heb(am % 1000 || 1000)}</b> (${am}) לבריאה = <b>${ce - 1}/${ce}</b> לספירה · <b>${am - 3449}</b> לשטרות · כ־<b>${ceToHijri(ce - 1)}/${ceToHijri(ce)}</b> להג׳רה`; };
-  $('#tAM').oninput = e => show(+e.target.value);
-  $('#tAMh').oninput = e => { const t = e.target.value.replace(/["'׳״\s]/g, ''); let k = 0, s = t; if (/^[א-ט]/.test(t) && t.length >= 3 && gem(t.slice(1)) > 0) { k = gem(t[0]) * 1000; s = t.slice(1); } const g = gem(s); if (g > 0) show((k || 5000) + g); };
-  $('#tCE').oninput = e => { const ce = +e.target.value; if (ce) show(ce + 3760); };
-  $('#tSel').oninput = e => { const s = +e.target.value; if (s) show(s + 3449); };
-  $('#tHij').oninput = e => { const h = +e.target.value; if (h) show(hijriToCE(h) + 3760); };
-  $('#tG').oninput = e => { const v = e.target.value.trim(); if (/^\d+$/.test(v)) $('#tGo').textContent = heb(+v); else { let sum = 0; for (const ch of v) sum += HV[ch] || 0; $('#tGo').textContent = sum || ''; } };
-  $('#tJA').oninput = e => { $('#tAR').textContent = ja2ar(e.target.value); };
-}
+/* the dates and gematria (once a window here) are the tool חישובים, a tab of its own */
+let openTools; // set in 73-calc.js
 

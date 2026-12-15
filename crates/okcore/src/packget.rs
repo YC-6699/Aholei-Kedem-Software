@@ -95,6 +95,12 @@ pub fn get_json(a: &Value) -> Result<Value> {
     serde_json::from_str(&text).map_err(|_| anyhow!("התשובה מהשרת אינה קובץ עדכונים תקין"))
 }
 
+/// A short text file (a model's `version.txt`, mikdash.rs), at most 1 MB.
+pub fn get_text(url: &str) -> Result<String> {
+    let mut res = request(url, None, "text/plain")?;
+    Ok(res.body_mut().with_config().limit(1024 * 1024).read_to_string()?)
+}
+
 pub(crate) struct Job {
     done: AtomicU64,
     total: AtomicU64,

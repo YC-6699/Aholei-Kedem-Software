@@ -257,6 +257,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         c if c.starts_with("garsinan_") => crate::garsinan::call(&e.data_dir, c, a)?,
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
         "measures" => crate::measures::measures(),
+        // the tool "חישובים" (crate::calc): dates, the counts of years, gematria
+        c if c.starts_with("cal_") || c.starts_with("gem") => crate::calc::call(&e.data_dir, c, a)?,
         "measure" => {
             let st = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("");
             let off: Vec<String> = a.get("off").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();

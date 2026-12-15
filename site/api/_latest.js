@@ -2,6 +2,11 @@
 // Shared by /download and /api/version, so the page always names the very
 // version that the button downloads. Kept for 5 minutes per server instance.
 const REPO = 'YC-6699/Eshkolot';
+
+// Is the program offered for download now? While false (the owner's decision,
+// Dec 2026: the program is still being set up), /download gives no installer
+// and the page says a version will be released in the coming days.
+export const DOWNLOAD_OPEN = false;
 export const FALLBACK = `https://github.com/${REPO}/releases/latest`;
 
 let cache = { rel: null, at: 0 };

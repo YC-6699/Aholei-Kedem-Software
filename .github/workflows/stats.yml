@@ -44,7 +44,7 @@ jobs:
       - name: Record the site's /download counts
         continue-on-error: true   # until the site is up, and if it is down one night
         env:
-          SITE_URL: ${{ vars.SITE_URL || 'https://eshkolot-site.vercel.app' }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://eshkolot.vercel.app' }}
           SITE_STATS_KEY: ${{ secrets.SITE_STATS_KEY }}
         run: node src/scripts/stats-snapshot.mjs data --site
       - name: Commit

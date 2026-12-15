@@ -8,6 +8,9 @@
     "Ohalei Kedem Search",
     "Aholei Kedem"
   ],
+  "formerBinaries": [
+    "ohalei-kedem-search.exe"
+  ],
   "packsIndex": "https://raw.githubusercontent.com/YC-6699/Eshkolot/library/index.json",
   "feedbackRepo": "YC-6699/Eshkolot-Feedback",
   "repoMoves": {

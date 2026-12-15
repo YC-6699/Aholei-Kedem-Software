@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Eshkolot",
-  "mainBinaryName": "ohalei-kedem-search",
+  "mainBinaryName": "eshkolot",
   "version": "2.0.0",
   "identifier": "org.aholeikedem.search",
   "build": {
@@ -56,7 +56,13 @@
       "nsis": {
         "installMode": "currentUser",
         "displayLanguageSelector": false,
-        "installerHooks": "./windows/installer-hooks.nsh"
+        "installerHooks": "./windows/installer-hooks.nsh",
+        "languages": [
+          "Hebrew"
+        ],
+        "customLanguageFiles": {
+          "Hebrew": "./windows/hebrew.nsh"
+        }
       }
     },
     "createUpdaterArtifacts": true

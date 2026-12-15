@@ -23,6 +23,8 @@ async function openWithBavli(page) {
 async function cleanUp(page) {
   await page.evaluate(async () => {
     for (const rel of ['user/notes/36.json', 'user/text/36.html', 'user/trans/36.json', 'user/state.json']) await DESK.call('yk_remove', { rel }).catch(() => {});
+    // pictures last: one an explanation still shows is not removed
+    for (const m of await DESK.call('yk_list', { rel: 'user/media' })) await DESK.call('yk_remove_media', { rel: 'user/media/' + m }).catch(() => {});
     for (const m of (await DESK.call('yk_index', {})).models || []) await DESK.call('yk_remove_model', { name: m });
     for (const h of PACKS.list) await DESK.call('pack_remove', { path: h.path });
     localStorage.clear();
@@ -128,7 +130,7 @@ test('the search is the engine\'s, the measures tool opens over the page; a sett
   await cleanUp(page);
 });
 
-test('an explanation is kept by the engine; the old tool\'s folder is imported once and left as it was', async ({ page }) => {
+test('an explanation is kept by the engine; a copy of the tool\'s files is loaded from a folder', async ({ page }) => {
   await openWithBavli(page);
   await page.evaluate(() => { S.yk = { openMode: 'home' }; save(); TOOLS.list.find(t => t.id === 'yk').open(); });
   const fr = page.frameLocator('#ykFrame');
@@ -149,26 +151,25 @@ test('an explanation is kept by the engine; the old tool\'s folder is imported o
   await expect.poll(async () => await page.evaluate(() => DESK.call('yk_read', { rel: 'user/notes/36.json' }))).toContain('ביאור לבדיקה');
   expect(await page.evaluate(() => DESK.call('yk_read', { rel: 'user/text/36.html' }))).toContain('class="note"');
   expect((await page.evaluate(() => DESK.call('yk_index', {}))).edited).toEqual(['36']);
-  // the one-time import, from the tool's settings page: existing files stay, the rest is copied, the old settings come along
+  // loading a folder of the tool's files (a copy made by "העתקת כל הנתונים לתיקייה"), from the tool's settings page:
+  // after the user agrees, its files replace those here; nothing else of the settings changes
   await page.evaluate(() => openSettings(['tools', 'tool-yk']));
+  await expect(page.locator('.setrow', { hasText: 'ייבוא חד־פעמי' })).toHaveCount(0);
   const answers = [lib.ykOld];
   page.removeAllListeners('dialog');
   page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
-  await page.locator('.setrow', { hasText: 'ייבוא חד־פעמי' }).locator('.setbtn').click();
-  await expect.poll(() => page.evaluate(() => S.ykImported), { timeout: 20000 }).toBe(true);
-  expect(await page.evaluate(() => [S.yk.size, S.yk.hideMnum, S.yk.ribi, S.measOff['אורך'][0]])).toEqual([76, true, true, 'רמב"ם']);
-  await expect(page.locator('.setrow', { hasText: 'ייבוא חד־פעמי' })).toHaveCount(0);
+  await page.locator('.setrow', { hasText: 'טעינת נתונים מתיקייה' }).locator('.setbtn').click();
+  await page.locator('.okdlg-ok').click();
+  await expect.poll(() => page.evaluate(() => DESK.call('yk_read', { rel: 'user/notes/36.json' })), { timeout: 20000 }).toContain('ביאור שיובא');
+  expect(await page.evaluate(() => !!S.yk.ribi)).toBe(false);
   const ix = await page.evaluate(() => DESK.call('yk_index', {}));
   expect(ix.models).toEqual(['model.html']);
   expect(await page.evaluate(() => DESK.call('yk_list', { rel: 'user/media' }))).toEqual(['pic.png']);
-  // the explanation written here was not replaced by the old folder's file
-  expect(await page.evaluate(() => DESK.call('yk_read', { rel: 'user/notes/36.json' }))).toContain('ביאור לבדיקה');
   // the model's button appears in the open tool, and the picture is served from the tool's folder
   await page.keyboard.press('Escape');
   await expect.poll(() => F.evaluate(() => document.body.classList.contains('no-model'))).toBe(false);
   const url = await F.evaluate(() => Host.url('user/media/pic.png'));
   expect((await page.request.get(url)).status()).toBe(200);
-  await page.evaluate(async () => { await DESK.call('yk_remove_media', { rel: 'user/media/pic.png' }); });
   await cleanUp(page);
 });
 

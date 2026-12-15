@@ -8,7 +8,7 @@
    Everything that is data is the engine's (crates/okcore/src/yk.rs): the masechtot are made
    from the library's books, and the user's own files are kept in <data>/yk/user. This file is the tab, the
    bridge the frame talks through (window.YKHOST) and the tool's settings (הגדרות ← כלים ← ירוץ קורא):
-   S.yk = the tool's settings, S.ykFont / S.ykNFont = its fonts, S.ykImported = the one-time import was done.
+   S.yk = the tool's settings, S.ykFont / S.ykHFont / S.ykNFont = its fonts.
    The keys of the tool work inside its page only (as the PDF viewer's do), so they are not in KEYS.
    ===================================================================== */
 const YK = { frame: null, place: '', imp: 0 };
@@ -163,34 +163,22 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
     ['F', 'מסך מלא'], ['+ / −', 'הגדלת הטקסט והקטנתו (וגם Ctrl+גלגלת)'], ['0', 'גודל ורוחב רגילים'], ['N', 'סרגל הניווט'], ['E', 'מצב עריכה'], ['H', 'הסתרת סרגל הכלים'], ['W', 'מסך דולק'], ['Home', 'רשימת המסכתות'],
     ['Ctrl+F', 'חיפוש בש"ס'], ['Ctrl+S', 'שמירה'], ['Esc', 'סגירת מה שפתוח, ואחר כך יציאה ממסך מלא'],
   ];
-  // the one-time import of the old tool's folder: copied in the background, the old folder is only read
-  // `copy`: a folder made by "העתקת כל הנתונים לתיקייה" is loaded back (its files replace those here)
-  async function ykImport(copy){
-    copy = copy === true;
+  // a folder made by "העתקת כל הנתונים לתיקייה" is loaded back (its files replace those here), in the background
+  async function ykLoad(){
     if (YK.imp) return;
-    const dir = await DESK.pick(true, copy ? 'תיקיית העותק של נתוני ירוץ קורא' : 'התיקייה של "ירוץ קורא" הישנה'); if (!dir) return;
-    if (copy) {
-      if (!(await okConfirm('לטעון את הנתונים מהתיקייה הזאת?\nקובץ שיש גם כאן (ביאורים, תרגום או תיקוני טקסט של מסכת) יוחלף בזה שבתיקייה. לפני כן נשמר גיבוי.', { ok: 'טעינה' }))) return;
-      await ykFlushNow();
-      try { if (typeof bkKeep === 'function') await bkKeep('לפני טעינת נתוני ירוץ קורא', true); } catch(e) {}
-    }
-    try { await DESK.call('yk_import', { dir, replace: copy }); } catch(e) { toast(e.message || String(e), 6000); return; }
+    const dir = await DESK.pick(true, 'תיקיית העותק של נתוני ' + YK_NAME); if (!dir) return;
+    if (!(await okConfirm('לטעון את הנתונים מהתיקייה הזאת?\nקובץ שיש גם כאן (ביאורים, תרגום או תיקוני טקסט של מסכת) יוחלף בזה שבתיקייה. לפני כן נשמר גיבוי.', { ok: 'טעינה' }))) return;
+    await ykFlushNow();
+    try { if (typeof bkKeep === 'function') await bkKeep('לפני טעינת נתוני ' + YK_NAME, true); } catch(e) {}
+    try { await DESK.call('yk_import', { dir, replace: true }); } catch(e) { toast(e.message || String(e), 6000); return; }
     const step = async () => {
       let s; try { s = await DESK.call('yk_import_status', {}); } catch(e) { s = { error: String(e) }; }
-      if (s.running) { toast(`מייבא… ${s.files || 0} מתוך ${s.total || 0} קבצים`, 2500); YK.imp = setTimeout(step, 800); return; }
+      if (s.running) { toast(`טוען… ${s.files || 0} מתוך ${s.total || 0} קבצים`, 2500); YK.imp = setTimeout(step, 800); return; }
       YK.imp = 0;
-      if (s.error) { toast('הייבוא נכשל: ' + s.error, 8000); return; }
-      // the old tool's own settings come along; its text had רִבִּי, so that stays as it was
-      if (!copy) {
-        const o = ykSet(), old = s.settings && typeof s.settings === 'object' ? s.settings : {};
-        for (const k of Object.keys(YK_DEF)) if (k in old) o[k] = old[k];
-        o.ribi = true;
-        if (old.opinionsOff && typeof old.opinionsOff === 'object') S.measOff = old.opinionsOff; // the opinions shown by the measures tool
-        S.ykImported = true; save();
-      }
+      if (s.error) { toast('הטעינה נכשלה: ' + s.error, 8000); return; }
       ykPush(); ykRefresh();
       if (document.body.classList.contains('set-open')) setRedraw();
-      toast(`${copy ? 'הטעינה הסתיימה' : 'הייבוא הסתיים'}: ${s.files || 0} קבצים`, 5000);
+      toast(`הטעינה הסתיימה: ${s.files || 0} קבצים`, 5000);
     };
     YK.imp = setTimeout(step, 400);
   }
@@ -256,14 +244,10 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
       ] },
       { name: 'מודל תלת־ממדי', rows: [ysw('modelBtn', 'כפתור המודל בסרגל', 'לחיצה עליו פותחת את המודל בחלונית שבצד')] },
     ];
-    if (!S.ykImported) groups.push({ name: 'ייבוא מהתוכנה הישנה', rows: [
-      act('ייבוא חד־פעמי', 'למי שהשתמש בתוכנה "ירוץ קורא" הנפרדת: התיקונים בטקסט, הביאורים, התרגומים, התמונות, הסרטונים, המודלים וההגדרות מועתקים לכאן. התיקייה הישנה נשארת כמו שהיא', 'בחירת התיקייה', ykImport, { pri: true }),
-      act('אין לי תוכנה ישנה', 'האפשרות הזאת לא תוצג עוד', 'הסתרה', () => { S.ykImported = 'hidden'; save(); setRedraw(); }),
-    ] });
     groups.push({ name: 'גיבוי והעברה', rows: [
       act('גיבוי', 'הנתונים של הכלי נכללים בגיבוי של התוכנה: פעם ביום, ולפני כל טעינה או איפוס', 'אל הגיבויים', () => openSettings(['backup']), { kw: 'שחזור' }),
       act('העתקת כל הנתונים לתיקייה', 'הביאורים, התרגומים, תיקוני הטקסט, התמונות, הסרטונים והמודלים מועתקים לתיקייה חדשה בתוך התיקייה שתבחרו. למחשב אחר או לגיבוי חיצוני', 'בחירת תיקייה', ykExport, { kw: 'ייצוא' }),
-      act('טעינת נתונים מתיקייה', 'מתוך תיקייה שנוצרה ב"העתקת כל הנתונים לתיקייה"', 'בחירת התיקייה', () => ykImport(true), { kw: 'ייבוא שחזור' }),
+      act('טעינת נתונים מתיקייה', 'מתוך תיקייה שנוצרה ב"העתקת כל הנתונים לתיקייה"', 'בחירת התיקייה', ykLoad, { kw: 'ייבוא שחזור' }),
     ] });
     groups.push({ name: 'עכבר ומקלדת', rows: [{ kind: 'html', t: '', d: '', wideRow: true, kw: 'קיצורי מקשים סימון מסגרת',
       html: () => `<div class="ykkeys">${YK_KEYS.map(r => r.length === 1 ? `<h4>${esc(r[0])}</h4>` : `<span><kbd>${esc(r[0])}</kbd></span><span>${esc(r[1])}</span>`).join('')}</div>` }] });

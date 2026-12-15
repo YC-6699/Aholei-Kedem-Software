@@ -465,7 +465,7 @@ function renderBar(f, b, hasMG){
     <button class="bt" id="bComms" title="בחירת מפרשים">מפרשים (${f.children.length + f.versions.length})</button>
     <button class="bt" id="bAll" title="הצג את כל המפרשים בלחיצה אחת">כל המפרשים</button>` : ''}
     <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
-    ${synInfoFor(f, b, b.units[ST.unit]) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
+    ${synInfoFor(f, b, b.units[ST.unit]) || (typeof grBookOk === 'function' && grBookOk(f, b)) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא</button>
     <button class="bt" id="bNav" title="ניווט מהיר: ספר ← פרק ← פסוק (G)">${ICON('compass')}</button>

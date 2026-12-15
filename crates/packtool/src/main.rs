@@ -20,6 +20,7 @@
 //!   packtool catalog <pack.okpack>...   the packs joined as the program shows them (JSON)
 //!   packtool order <pack.okpack> <order.json>   the library's own order (okcore::okorder), applied in place
 //!   packtool text <pack.okpack> <book id>
+//!   packtool garsinan <synopses folder | dump.jsonl> <out.sqlite> [--version V]   the data of the tool "הכי גרסינן"
 
 use anyhow::{anyhow, bail, Result};
 use okcore::okpack::{self, OtzariaSource, PackMeta};
@@ -251,6 +252,16 @@ fn main() -> Result<()> {
                 let size = std::fs::metadata(f)?.len();
                 r["okindex"] = serde_json::json!({ "size": size, "sha256": okcore::okpack::sha256_file(std::path::Path::new(f))? });
             }
+            println!("{}", serde_json::to_string(&r)?);
+        }
+        Some("garsinan") => {
+            // the data of the tool "הכי גרסינן" (okcore::garsinan): the Friedberg synopses → one SQLite file
+            let input = args.get(1).ok_or_else(|| anyhow!("missing the synopses (folder or .jsonl)"))?;
+            let out = args.get(2).ok_or_else(|| anyhow!("missing the output file"))?;
+            let t = std::time::Instant::now();
+            let mut r = okcore::garsinan::build(std::path::Path::new(input), std::path::Path::new(out), &flag(&args, "--version").unwrap_or_else(|| "1".into()))?;
+            r["seconds"] = serde_json::json!(t.elapsed().as_secs());
+            r["sha256"] = serde_json::json!(okcore::okpack::sha256_file(std::path::Path::new(out))?);
             println!("{}", serde_json::to_string(&r)?);
         }
         Some("text") => {

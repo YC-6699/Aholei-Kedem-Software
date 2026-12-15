@@ -212,7 +212,9 @@ jobs:
           jq --arg id "$ID" --argjson s "$size" '(.packs[] | select(.id == $id) | .size) = $s' books/index.json > i.json && mv i.json books/index.json
           cd books
           git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add $ID/manifest.json index.json && git commit -m "$ID $VER"
+          # Vercel builds every branch from site/; this data branch has no site, so tell it not to
+          mkdir -p site && printf '{ "git": { "deploymentEnabled": false } }\n' > site/vercel.json
+          git add $ID/manifest.json index.json site/vercel.json && git commit -m "$ID $VER"
           for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep $((i*5)); done
           # keep the releases page tidy: only this pack's two newest versions stay (the newest, and the one the
           # delta is made from, for whoever is still updating from it)

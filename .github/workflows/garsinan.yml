@@ -1,0 +1,78 @@
+# Publishes the data of the tool "הכי גרסינן" (crates/okcore/src/garsinan.rs) APART from the program, so new
+# data reach the users at once, without a new version of the program.
+#   - the source is the synopses as one dump, kept on the branch `garsinan` as synopses.jsonl.xz (lines
+#     {p: path, s: [{n: sheet, r: rows}]} or {p, d: [docx paragraphs]}; that branch holds only the source and
+#     is never merged); the data file is built from it here with this repository's own packtool
+#     (`packtool garsinan`), so a better builder needs no new source;
+#   - it is published in the release "data-garsinan" (never marked latest: the program's own updater reads
+#     releases/latest), as garsinan-<version>.sqlite beside manifest.json, the file the program reads
+#     (app.json → garsinanManifest): {version, date, notes, file: {url, size, sha256}};
+#   - the three newest data files stay in the release; older ones are removed.
+# Started by hand (or by Claude through the API): Actions → garsinan → Run workflow.
+name: garsinan
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "What changed in the data (shown in the tool's settings)"
+        default: ""
+        required: false
+      ref:
+        description: "The branch holding the source"
+        default: "garsinan"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: garsinan
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: data-garsinan
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          path: source
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the data
+        run: |
+          set -euo pipefail
+          test -s source/synopses.jsonl.xz
+          xz -dc source/synopses.jsonl.xz > synopses.jsonl
+          prev=$(gh release download "$TAG" -R "$REPO" -p manifest.json -O - 2>/dev/null | jq -r '.version // 0' || echo 0)
+          echo "VER=$((prev + 1))" >> "$GITHUB_ENV"
+          cargo run --release -p packtool -- garsinan synopses.jsonl "garsinan-$((prev + 1)).sqlite" --version "$((prev + 1))"
+      - name: Publish
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$REPO" --title "נתוני הכלי הכי גרסינן (לכלי בתוכנה, אינם גרסה של התוכנה)" \
+              --notes "נוסחאות התלמוד הבבלי והרמב\"ם מתוך הסינופסיסים של פרויקט פרידברג (FJMS), ברשות. התוכנה קוראת את manifest.json ומורידה את הקובץ שהוא מציין." --latest=false
+          fi
+          name="garsinan-$VER.sqlite"
+          size=$(stat -c %s "$name")
+          sha=$(sha256sum "$name" | cut -d' ' -f1)
+          gh release upload "$TAG" -R "$REPO" "$name" --clobber
+          url="https://github.com/$REPO/releases/download/$TAG/$name"
+          jq -n --argjson v "$VER" --arg d "$(TZ=Asia/Jerusalem date +%Y-%m-%d)" --arg n "$NOTES" --arg u "$url" --argjson s "$size" --arg h "$sha" \
+            '{version: $v, date: $d, notes: $n, file: {url: $u, size: $s, sha256: $h}}' > manifest.json
+          cat manifest.json
+          # the manifest last, so it never names a file that is not there yet
+          gh release upload "$TAG" -R "$REPO" manifest.json --clobber
+          # keep the three newest data files
+          gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' | grep -E '^garsinan-[0-9]+\.sqlite$' \
+            | sed -E 's/^garsinan-([0-9]+)\.sqlite$/\1\t&/' | sort -rn | tail -n +4 | cut -f2 \
+            | while read a; do echo "removing $a"; gh release delete-asset "$TAG" "$a" -R "$REPO" --yes; done

@@ -10,6 +10,8 @@ fn main() {
     println!("cargo:rustc-env=OK_REPO_MOVES={moves}");
     // the Temple models and where each one's newest version is announced (the tool "מודל בית המקדש", mikdash.rs)
     println!("cargo:rustc-env=OK_MIKDASH_MODELS={}", serde_json::to_string(&app["mikdashModels"]).unwrap_or_default());
+    // where the newest version of the readings' data is announced (the tool "הכי גרסינן", garsinan.rs)
+    println!("cargo:rustc-env=OK_GARSINAN_MANIFEST={}", app["garsinanManifest"].as_str().unwrap_or(""));
     let tok = std::env::var("FEEDBACK_TOKEN").unwrap_or_default();
     let x: String = tok.trim().bytes().enumerate().map(|(i, c)| format!("{:02x}", c ^ (0x5a ^ (i as u8).wrapping_mul(31)))).collect();
     println!("cargo:rustc-env=OK_FEEDBACK_KEY={x}");

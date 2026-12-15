@@ -81,10 +81,10 @@ test('the search is the engine\'s, the measures tool opens over the page; a sett
   await expect(fr.locator('#searchResults li mark')).toHaveText('מנא הני מילי');
   await fr.locator('#searchResults li').click();
   await expect(fr.locator('#searchOv')).not.toHaveClass(/show/);
-  // the measures are a tool of their own (כלים), opened from the lesson tool's bar over it:
+  // the measures are a part of the tool חשבון ושיעורים (a tab of its own), opened from the lesson tool's bar:
   // between Chazal's units one answer, to today's units an answer for each opinion left on in its settings
   await F.evaluate(() => document.getElementById('convertBtn').click());
-  const mw = page.locator('#measWin');
+  const mw = page.locator('.measbox');
   await expect(mw.locator('.mop')).toHaveCount(6);
   await expect(mw.locator('.mop').nth(1)).toContainText('8');
   await page.evaluate(() => { S.measOff = { 'אורך': ['רמב"ם', 'חתם סופר'] }; save(); measDraw(); });
@@ -92,9 +92,10 @@ test('the search is the engine\'s, the measures tool opens over the page; a sett
   await mw.locator('.mto [data-to="אמות"]').click();
   await expect(mw.locator('.mbig')).toContainText('0.1667');
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/measures.png' });
-  await page.keyboard.press('Escape');
-  await expect(mw).toHaveCount(0);
-  expect(await page.evaluate(() => TOOLS.list.some(t => t.id === 'measures') && !!TOOLS.list.find(t => t.id === 'measures').settings)).toBe(true);
+  await page.evaluate(() => { S.measOff = {}; save(); });
+  expect(await page.evaluate(() => !!TOOLS.list.find(t => t.id === 'calc').settings)).toBe(true);
+  // back to the lesson's tab
+  await page.evaluate(() => TOOLS.list.find(t => t.id === 'yk').open());
   // the settings of the tool are a page of the program's settings
   await F.evaluate(() => document.getElementById('settingsBtn').click());
   await expect(page.locator('body')).toHaveClass(/set-open/);

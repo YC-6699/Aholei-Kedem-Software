@@ -1,28 +1,37 @@
 /* =====================================================================
-   מודל בית המקדש – a tool of כלים: a 3D model of the Temple (the altar, the heichal, the beit hamoked…),
-   ONE self-contained page (the model, three.js and its own controls), shown in a tab of its own (#mikdash=1)
-   inside a frame that stays alive while its tab exists.
-   The model is not part of the program: it is downloaded only when the user turns the tool on (it is off
-   at first), and it is published APART from the program (app.json → mikdashManifest), so a new version of
-   the model comes at once, without a new version of the program: it is checked whenever the tool is opened,
-   at the start of the program, and by the button "בדיקת עדכון". The download, the check of the file and
-   keeping the version are the engine's (crates/okcore/src/mikdash.rs); the old model stays in use until
-   the new one is downloaded and checked.
-   S.mikdashSeen = the tool was offered once (it starts off); S.mikdashAuto === false = no automatic checks.
+   מודל בית המקדש – a tool of כלים: 3D models of the Temple, each ONE self-contained page (the model,
+   three.js and its own controls), shown in a tab of its own (#mikdash=1) inside a frame that stays alive
+   while its tab exists. The models are listed in app.json → mikdashModels: the program's own (the altar,
+   the heichal, the beit hamoked) and Yoni Meir's (both Temples, downloaded from its authors' own place,
+   exactly as they publish it). With more than one model in use, a row at the top of the tab chooses.
+   No model is part of the program: one is downloaded only when the tool is on and that model is in use
+   (S.mikdashOff = the models not in use), and each is published APART from the program, so a new version
+   comes at once, without a new version of the program: it is checked whenever the tool is opened, at the
+   start of the program, and by the button "בדיקה עכשיו". The download, the check of the file and keeping
+   the version are the engine's (crates/okcore/src/mikdash.rs); the old model stays in use until the new
+   one is downloaded and checked.
+   S.mikdashSeen = the tool was offered once (it starts off); S.mikdashAuto === false = no automatic checks;
+   S.mikdashCur = the model the tab shows. localStorage['ok-desk-mikdashSource'] = {id: another source}, for tests.
    ===================================================================== */
-const MK = { frame: null, st: null, poll: 0, shown: '', checking: false };
+const MK = { frame: null, st: null, poll: 0, shown: null, checking: false };
 const MK_NAME = 'מודל בית המקדש';
 ICONS.cube = '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>';
 
 if (DESK) {
   // off until the user turns it on: nothing is downloaded before that
   if (!S.mikdashSeen) { S.mikdashSeen = 1; if (!S.toolsOff.includes('mikdash')) S.toolsOff.push('mikdash'); save(); }
+  if (!Array.isArray(S.mikdashOff)) S.mikdashOff = [];
 
   const st = document.createElement('style');
   st.textContent = `body.mikdash #main{position:relative;overflow:hidden}body.mikdash #view{display:none}
-#mkFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#d9cfc0}
-#mkMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg)}
-#mkMsg>div{max-width:440px;text-align:center;display:grid;gap:14px;justify-items:center;color:var(--ink)}
+body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
+#mkBar{position:absolute;top:0;inset-inline:0;height:40px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--top);border-bottom:1px solid var(--line);font-size:13.5px}
+#mkBar button{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:5px 12px;cursor:pointer;font:inherit}
+#mkBar button.on{background:var(--brandSoft);border-color:var(--brand);color:var(--brand);font-weight:600}
+#mkBar small{margin-inline-start:auto;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mkFrame{position:absolute;inset:var(--mkTop) 0 0 0;width:100%;height:calc(100% - var(--mkTop));border:0;background:#d9cfc0}
+#mkMsg{position:absolute;inset:var(--mkTop) 0 0 0;display:flex;align-items:center;justify-content:center;background:var(--bg)}
+#mkMsg>div{max-width:460px;text-align:center;display:grid;gap:14px;justify-items:center;color:var(--ink)}
 #mkMsg b{font-size:20px;color:var(--brand)}#mkMsg p{margin:0;color:var(--muted);line-height:1.6}
 #mkMsg .pkbar{width:280px}
 #mkNew{position:absolute;bottom:14px;left:14px;display:flex;gap:10px;align-items:center;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 12px;box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:13.5px}
@@ -32,26 +41,44 @@ if (DESK) {
 
   const mkPct = b => b && b.total ? Math.floor(100 * b.done / b.total) + '%' : (b ? fmtSize(b.done) : '');
   const mkUrl = p => DESK.T ? DESK.T.convertFileSrc(p) : '/file?path=' + encodeURIComponent(p);
-  async function mkStatus(){ try { MK.st = await DESK.call('mikdash_status', {}); } catch(e) { MK.st = { error: String(e.message || e) }; } return MK.st; }
+  const mkModels = () => (MK.st && MK.st.models) || [];
+  const mkModel = id => mkModels().find(m => m.id === id);
+  // the models in use: those of the program the user did not turn off
+  const mkInUse = () => mkModels().filter(m => m.known && !S.mikdashOff.includes(m.id));
+  const mkCur = () => { const u = mkInUse(); return u.find(m => m.id === S.mikdashCur) || u.find(m => m.installed) || u[0] || null; };
+  async function mkStatus(){ try { MK.st = await DESK.call('mikdash_status', {}); } catch(e) { MK.st = { models: [], error: String(e.message || e) }; } return MK.st; }
 
   // a download under way is watched (only then: no timer while nothing waits)
   function mkWatch(){
     if (MK.poll) return;
     const step = async () => {
       const s = await mkStatus();
-      MK.poll = s.busy ? setTimeout(step, 1000) : 0;
+      const busy = s.models.some(m => m.busy);
+      MK.poll = busy ? setTimeout(step, 1000) : 0;
       mkDraw();
-      if (!s.busy) MK.checking = false;
+      if (!busy) MK.checking = false;
     };
     MK.poll = setTimeout(step, 600);
   }
-  // reads the manifest and downloads a newer model; `loud`: the user asked, so the answer is said
-  async function mkCheck(loud){
-    let r;
-    try { r = MK.st = await DESK.call('mikdash_check', { url: localStorage['ok-desk-mikdashManifest'] || '' }); }
-    catch(e) { await mkStatus(); mkDraw(); if (loud) toast('בדיקת העדכון נכשלה: ' + (e.message || e), 6000); return; }
-    if (r.busy) { MK.checking = true; mkWatch(); if (loud) toast('מוריד את הגרסה החדשה של המודל…', 3000); }
-    else if (loud) toast(r.installed ? 'המודל מעודכן' + (r.installed.version != null ? ` (גרסה ${r.installed.version})` : '') : 'המודל לא הורד');
+  // reads each model's announcement and downloads a newer one (`ids`: those models only, else all in use);
+  // `loud`: the user asked, so the answer is said
+  async function mkCheck(loud, ids){
+    if (!MK.st) await mkStatus();
+    let src = {}; try { src = JSON.parse(localStorage['ok-desk-mikdashSource'] || '{}'); } catch(e) {}
+    const list = ids || mkInUse().map(m => m.id);
+    const said = [];
+    let busy = false;
+    for (const id of list) {
+      const m = mkModel(id), name = m ? m.name : id;
+      try {
+        const r = await DESK.call('mikdash_check', src[id] ? { id, source: src[id] } : { id });
+        if (r.busy) { busy = true; said.push('מוריד את ' + name); }
+        else said.push(name + ': ' + (r.installed ? 'מעודכן' + (r.installed.version != null ? ` (גרסה ${r.installed.version})` : '') : 'לא הורד'));
+      } catch(e) { said.push(name + ': הבדיקה נכשלה – ' + (e.message || e)); }
+    }
+    await mkStatus();
+    if (busy) { MK.checking = true; mkWatch(); }
+    if (loud && said.length) toast(said.join(' · '), 6000);
     mkDraw();
   }
 
@@ -71,51 +98,79 @@ if (DESK) {
     mkSync();
     setTimeout(syncTab, 0);
   }
-  // what the tab shows: the model, or why it is not there yet
+  function mkFrameShow(m){
+    if (!MK.frame) {
+      const f = document.createElement('iframe');
+      f.id = 'mkFrame'; f.title = MK_NAME;
+      // the model keeps its own settings (its last place, the notes it showed): its own origin, the asset
+      // protocol's, which is not the program's, so it reaches nothing of the program
+      f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-pointer-lock');
+      f.setAttribute('allow', 'fullscreen');
+      $('#main').appendChild(f); MK.frame = f;
+    }
+    MK.frame.title = m.name;
+    MK.frame.src = mkUrl(m.installed.path);
+    MK.shown = { id: m.id, path: m.installed.path };
+  }
+  // the row that chooses the model, when more than one is in use
+  function mkBarDraw(cur){
+    const use = mkInUse();
+    let bar = $('#mkBar');
+    const on = use.length > 1;
+    document.body.classList.toggle('mkbar', on);
+    if (!on) { if (bar) bar.remove(); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'mkBar'; $('#main').appendChild(bar); }
+    bar.innerHTML = use.map(m => `<button data-m="${esc(m.id)}" class="${cur && m.id === cur.id ? 'on' : ''}">${esc(m.name)}</button>`).join('')
+      + (cur && cur.credit ? `<small title="${esc(cur.credit)}">${esc(cur.credit)}</small>` : '');
+    for (const b of bar.querySelectorAll('button')) b.onclick = () => { S.mikdashCur = b.dataset.m; save(); mkDraw(); };
+  }
+  // what the tab shows: the chosen model, or why it is not there yet
   function mkDraw(){
     if (document.body.classList.contains('set-open') && SETW.cur === 'tool-mikdash') setRedraw();
     if (!parseHash().mikdash && !MK.frame) return;
-    const s = MK.st || {}, inst = s.installed;
+    const cur = mkCur(), inst = cur && cur.installed;
+    const here = !!parseHash().mikdash;
+    if (here) mkBarDraw(cur);
     let msg = $('#mkMsg');
     if (inst && inst.path) {
       if (msg) msg.remove();
-      if (!MK.frame) {
-        const f = document.createElement('iframe');
-        f.id = 'mkFrame'; f.title = MK_NAME;
-        f.setAttribute('sandbox', 'allow-scripts allow-downloads allow-pointer-lock');
-        f.setAttribute('allow', 'fullscreen');
-        $('#main').appendChild(f); MK.frame = f;
-      }
-      if (!MK.shown) { MK.frame.src = mkUrl(inst.path); MK.shown = inst.path; }
+      if (!MK.shown || MK.shown.id !== cur.id || !MK.frame) mkFrameShow(cur);
       // a newer version arrived while the model is shown: it replaces it only when the user says
       let n = $('#mkNew');
-      if (MK.shown !== inst.path) {
+      if (MK.shown.path !== inst.path) {
         if (!n) { n = document.createElement('div'); n.id = 'mkNew'; $('#main').appendChild(n); }
         n.hidden = false;
         n.innerHTML = `<span>גרסה חדשה של המודל הורדה${inst.version != null ? ` (גרסה ${esc(String(inst.version))})` : ''}</span><button class="setbtn pri" id="mkLoad">הצגה</button>`;
-        $('#mkLoad', n).onclick = () => { MK.shown = inst.path; MK.frame.src = mkUrl(inst.path); n.hidden = true; };
+        $('#mkLoad', n).onclick = () => { mkFrameShow(cur); n.hidden = true; };
       } else if (n) n.hidden = true;
+      if (MK.frame) MK.frame.style.display = here ? '' : 'none';
       mkSync();
       return;
     }
-    if (!parseHash().mikdash) return;
+    if (!here) return;
+    // the chosen model is not downloaded: its frame (another model's) is hidden meanwhile
+    if (MK.frame) MK.frame.style.display = 'none';
     if (!msg) { msg = document.createElement('div'); msg.id = 'mkMsg'; $('#main').appendChild(msg); }
-    const busy = s.busy;
-    msg.innerHTML = `<div>${ICON('cube')}<b>${MK_NAME}</b>`
-      + (busy ? `<p>מוריד את המודל…</p><div class="pkbar"><div class="pkfill" style="width:${busy.total ? Math.round(100 * busy.done / busy.total) : 0}%"></div><span>${mkPct(busy)}</span></div>`
-        : `<p>${s.error ? 'המודל לא הורד: ' + esc(s.error) : 'המודל עוד לא הורד למחשב.'}</p><button class="setbtn pri" id="mkGet">הורדת המודל</button>`)
+    const busy = cur && cur.busy;
+    msg.innerHTML = `<div>${ICON('cube')}<b>${esc(cur ? cur.name : MK_NAME)}</b>`
+      + (!cur ? `<p>${mkModels().length ? 'אין מודל בשימוש. בהגדרות של הכלי בוחרים אילו מודלים להוריד.' : (MK.st && MK.st.error ? esc(MK.st.error) : 'טוען…')}</p>${mkModels().length ? '<button class="setbtn pri" id="mkSet">ההגדרות של הכלי</button>' : ''}`
+        : busy ? `<p>מוריד את המודל…</p><div class="pkbar"><div class="pkfill" style="width:${busy.total ? Math.round(100 * busy.done / busy.total) : 0}%"></div><span>${mkPct(busy)}</span></div>`
+        : `${cur.about ? `<p>${esc(cur.about)}</p>` : ''}<p>${cur.error ? 'המודל לא הורד: ' + esc(cur.error) : 'המודל עוד לא הורד למחשב.'}</p><button class="setbtn pri" id="mkGet">הורדת המודל</button>`)
       + '</div>';
-    const g = $('#mkGet', msg); if (g) g.onclick = () => mkCheck(true);
+    const g = $('#mkGet', msg); if (g) g.onclick = () => mkCheck(true, [cur.id]);
+    const so = $('#mkSet', msg); if (so) so.onclick = () => openSettings(['tools', 'tool-mikdash']);
   }
   // the frame is shown only in its own tab; when that tab is closed, it goes
   function mkSync(){
     const on = !!parseHash().mikdash;
     document.body.classList.toggle('mikdash', on);
-    for (const id of ['#mkMsg', '#mkNew']) { const el = $(id); if (el && !on) el.remove(); }
+    for (const id of ['#mkMsg', '#mkNew', '#mkBar']) { const el = $(id); if (el && !on) el.remove(); }
+    if (!on) document.body.classList.remove('mkbar');
     if (!MK.frame) return;
-    MK.frame.style.display = on ? '' : 'none';
+    const cur = on && mkCur();
+    MK.frame.style.display = on && (!cur || !MK.shown || cur.id === MK.shown.id) ? '' : 'none';
     if (on) { try { MK.frame.contentWindow.focus(); } catch(e) {} return; }
-    if (mkTabIdx() < 0) { MK.frame.remove(); MK.frame = null; MK.shown = ''; }
+    if (mkTabIdx() < 0) { MK.frame.remove(); MK.frame = null; MK.shown = null; }
   }
   {
     const rh = renderHome;
@@ -149,43 +204,61 @@ if (DESK) {
     const ts = TOOLS.set.bind(TOOLS);
     TOOLS.set = function(id, on){
       ts(id, on);
-      if (id === 'mikdash' && on) mkStatus().then(s => { if (!s.installed && !s.busy) mkCheck(false); });
+      if (id === 'mikdash' && on) mkStatus().then(() => { const ids = mkInUse().filter(m => !m.installed && !m.busy).map(m => m.id); if (ids.length) mkCheck(false, ids); });
     };
   }
   // at the start of the program, when the tool is on: a newer model is downloaded quietly
   setTimeout(() => { if (TOOLS.on('mikdash') && S.mikdashAuto !== false) mkCheck(false); }, 20000);
 
   /* ---------- the settings (הגדרות ← כלים ← מודל בית המקדש) ---------- */
-  async function mkRemove(){
-    if (!(await okConfirm('להסיר את המודל מהמחשב? אפשר להוריד אותו שוב בכל עת.', { ok: 'הסרה', danger: true }))) return;
-    if (MK.frame) { MK.frame.remove(); MK.frame = null; MK.shown = ''; }
-    await DESK.call('mikdash_remove', {}).catch(() => {});
+  async function mkRemove(m){
+    if (!(await okConfirm(`להסיר את המודל "${m.name}" מהמחשב? אפשר להוריד אותו שוב בכל עת.`, { ok: 'הסרה', danger: true }))) return;
+    if (MK.frame && MK.shown && MK.shown.id === m.id) { MK.frame.remove(); MK.frame = null; MK.shown = null; }
+    await DESK.call('mikdash_remove', { id: m.id }).catch(() => {});
     await mkStatus(); mkDraw(); setRedraw(); toast('המודל הוסר מהמחשב');
   }
-  function mkInfoRow(){
-    return { kind: 'html', t: 'המודל במחשב', d: '', kw: 'גרסה עדכון',
+  function mkInfoRow(id){
+    return { kind: 'html', t: 'במחשב', d: '', kw: 'גרסה עדכון',
       html: () => {
-        if (!MK.st) { mkStatus().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); }); return '<span class="setmuted">בודק…</span>'; }
-        const s = MK.st, i = s.installed;
-        const busy = s.busy ? `<small>מוריד גרסה חדשה… ${mkPct(s.busy)}</small>` : '';
+        const s = mkModel(id);
+        if (!s) return '<span class="setmuted">בודק…</span>';
+        const i = s.installed;
+        const busy = s.busy ? `<small>מוריד${i ? ' גרסה חדשה' : ''}… ${mkPct(s.busy)}</small>` : '';
         const err = s.error ? `<small>הבדיקה האחרונה נכשלה: ${esc(s.error)}</small>` : '';
         if (!i) return `<div class="mkinfo"><span>${s.busy ? 'מוריד את המודל' : 'המודל עוד לא הורד'}</span>${busy}${err}</div>`;
         return `<div class="mkinfo"><span>${i.version != null ? 'גרסה ' + esc(String(i.version)) : 'מותקן'}${i.date ? ' · ' + esc(String(i.date)) : ''}${i.size ? ' · ' + fmtSize(i.size) : ''}</span>`
           + (i.notes ? `<small>${esc(String(i.notes))}</small>` : '') + busy + err + '</div>';
       } };
   }
+  function mkModelGroup(m){
+    const rows = [
+      { kind: 'toggle', k: 'mikdash:' + m.id, t: 'בשימוש', d: m.about || '', kw: 'מודל',
+        on: () => !S.mikdashOff.includes(m.id),
+        set: v => {
+          S.mikdashOff = S.mikdashOff.filter(x => x !== m.id).concat(v ? [] : [m.id]);
+          if (v && TOOLS.on('mikdash') && !m.installed) mkCheck(false, [m.id]);
+          setTimeout(mkDraw, 0);
+        } },
+      mkInfoRow(m.id),
+    ];
+    if (m.installed) rows.push(act('הסרת המודל מהמחשב', 'הקובץ נמחק מהמחשב. אפשר להוריד אותו שוב בכל עת', 'הסרה', () => mkRemove(m)));
+    if (m.credit || m.license) rows.push({ kind: 'html', t: '', d: '', wideRow: true,
+      html: () => `<span class="setmuted">${m.credit ? 'מאת ' + esc(m.credit) + '. ' : ''}המודל מוצג כפי שבעליו מפרסמים אותו, בלי שום שינוי, ומתעדכן מהמקום שלהם.${m.license ? ' <a href="#" class="mklic">רישיון ותנאי שימוש</a>' : ''}</span>`,
+      wire: el => { const l = el.querySelector('.mklic'); if (l) l.onclick = e => { e.preventDefault(); okOpenUrl(m.license); }; } });
+    return { name: m.name, rows };
+  }
   function mkSettingsGroups(){
+    if (!MK.st) mkStatus().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); });
     return [
-      { name: 'המודל', rows: [
-        mkInfoRow(),
-        act('בדיקת עדכון', 'המודל מתעדכן בנפרד מהתוכנה: גרסה חדשה שלו מורדת מיד, בלי לחכות לגרסה חדשה של התוכנה', 'בדיקה עכשיו', () => mkCheck(true), { pri: true }),
+      ...mkModels().filter(m => m.known).map(mkModelGroup),
+      { name: 'עדכונים', rows: [
+        act('בדיקת עדכון', 'כל מודל מתעדכן בנפרד מהתוכנה: גרסה חדשה שלו מורדת מיד, בלי לחכות לגרסה חדשה של התוכנה', 'בדיקה עכשיו', () => mkCheck(true), { pri: true }),
         { kind: 'toggle', k: 'mikdashAuto', t: 'בדיקת עדכון אוטומטית', d: 'בפתיחת התוכנה ובכל פתיחה של הכלי', on: () => S.mikdashAuto !== false, set: v => { S.mikdashAuto = v; } },
-        act('הסרת המודל מהמחשב', 'הקובץ נמחק מהמחשב. אפשר להוריד אותו שוב בכל עת', 'הסרה', mkRemove),
       ] },
       { name: 'אודות', rows: [{ kind: 'html', t: '', d: '', wideRow: true,
-        html: () => '<span class="setmuted">מודל תלת־ממדי של בית המקדש להמחשה בשיעור: המזבח, ההיכל ובית המוקד, לפי הרמב"ם בהלכות בית הבחירה. סיבוב בגרירה, קירוב בגלגלת, הזזה בגרירה בלחצן הימני. הלוח שבצד בוחר מבטים, ומציג או מסתיר חלקים.</span>' }] },
+        html: () => '<span class="setmuted">מודלים תלת־ממדיים של בית המקדש להמחשה בשיעור. כשיותר ממודל אחד בשימוש, בוחרים ביניהם בשורה שבראש הלשונית. בכל מודל הלוח שלו בוחר מבטים, ומציג או מסתיר חלקים.</span>' }] },
     ];
   }
 
-  TOOLS.add({ id: 'mikdash', icon: 'cube', name: MK_NAME, about: 'מודל תלת־ממדי: המזבח, ההיכל ובית המוקד', open: mkOpen, settings: mkSettingsGroups });
+  TOOLS.add({ id: 'mikdash', icon: 'cube', name: MK_NAME, about: 'מודלים תלת־ממדיים של בית המקדש, מתעדכנים בנפרד מהתוכנה', open: mkOpen, settings: mkSettingsGroups });
 }

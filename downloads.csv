@@ -72,7 +72,7 @@ date,tag,published,kind,file,count
 2026-12-14,v2.0.0,2026-12-10,update_check,latest.json,4
 2026-12-14,v2.0.0,2026-12-10,installer,ohalei-kedem_2.0.0_x64-setup.exe,171
 2026-12-15,v5.6.0,2026-12-15,installer,eshkolot_5.6.0_x64-setup.exe,12
-2026-12-15,v5.6.0,2026-12-15,update_check,latest.json,7
+2026-12-15,v5.6.0,2026-12-15,update_check,latest.json,8
 2026-12-15,v5.5.0,2026-12-15,installer,eshkolot_5.5.0_x64-setup.exe,9
 2026-12-15,v5.5.0,2026-12-15,update_check,latest.json,7
 2026-12-15,v5.4.0,2026-12-15,installer,eshkolot_5.4.0_x64-setup.exe,18

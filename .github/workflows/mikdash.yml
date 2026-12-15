@@ -1,0 +1,70 @@
+# Publishes the Temple model of the tool "מודל בית המקדש" (crates/okcore/src/mikdash.rs) APART from the program,
+# so a new version of the model reaches the users at once, without a new version of the program.
+#   - the model is one self-contained page, kept on the branch `mikdash` as beit_hamikdash_3d.html (that branch
+#     holds only the model; it is never merged);
+#   - it is published in the release "model-mikdash" (never marked latest: the program's own updater reads
+#     releases/latest), as beit_hamikdash_3d-<version>.html beside manifest.json, the file the program reads
+#     (app.json → mikdashManifest): {version, date, notes, file: {url, size, sha256}};
+#   - the three newest model files stay in the release; older ones are removed.
+# Started by hand (or by Claude through the API): Actions → mikdash → Run workflow.
+name: mikdash
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "What changed in the model (shown in the tool's settings)"
+        default: ""
+        required: false
+      ref:
+        description: "The branch holding the model"
+        default: "mikdash"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mikdash
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: model-mikdash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Publish
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          f=beit_hamikdash_3d.html
+          test -s "$f"
+          if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$REPO" --title "מודל בית המקדש (לכלי בתוכנה, אינו גרסה של התוכנה)" \
+              --notes "המודל של הכלי 'מודל בית המקדש'. התוכנה קוראת את manifest.json ומורידה את הקובץ שהוא מציין." --latest=false
+          fi
+          # the next version: one more than the manifest published now
+          prev=$(gh release download "$TAG" -R "$REPO" -p manifest.json -O - 2>/dev/null | jq -r '.version // 0' || echo 0)
+          ver=$((prev + 1))
+          name="beit_hamikdash_3d-$ver.html"
+          cp "$f" "$name"
+          size=$(stat -c %s "$name")
+          sha=$(sha256sum "$name" | cut -d' ' -f1)
+          gh release upload "$TAG" -R "$REPO" "$name" --clobber
+          url="https://github.com/$REPO/releases/download/$TAG/$name"
+          jq -n --argjson v "$ver" --arg d "$(TZ=Asia/Jerusalem date +%Y-%m-%d)" --arg n "$NOTES" --arg u "$url" --argjson s "$size" --arg h "$sha" \
+            '{version: $v, date: $d, notes: $n, file: {url: $u, size: $s, sha256: $h}}' > manifest.json
+          cat manifest.json
+          # the manifest last, so it never names a file that is not there yet
+          gh release upload "$TAG" -R "$REPO" manifest.json --clobber
+          # keep the three newest model files
+          gh release view "$TAG" -R "$REPO" --json assets --jq '.assets[].name' | grep -E '^beit_hamikdash_3d-[0-9]+\.html$' \
+            | sed -E 's/^beit_hamikdash_3d-([0-9]+)\.html$/\1\t&/' | sort -rn | tail -n +4 | cut -f2 \
+            | while read a; do echo "removing $a"; gh release delete-asset "$TAG" "$a" -R "$REPO" --yes; done

@@ -95,7 +95,7 @@ pub fn get_json(a: &Value) -> Result<Value> {
     serde_json::from_str(&text).map_err(|_| anyhow!("התשובה מהשרת אינה קובץ עדכונים תקין"))
 }
 
-struct Job {
+pub(crate) struct Job {
     done: AtomicU64,
     total: AtomicU64,
     stop: AtomicBool,
@@ -162,7 +162,7 @@ pub fn start_index(data_dir: &Path, a: &Value) -> Result<Value> {
 }
 
 /// Runs a job in a background thread below normal priority; its number is returned at once.
-fn spawn(out: PathBuf, total: u64, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
+pub(crate) fn spawn(out: PathBuf, total: u64, work: impl FnOnce(&Job) -> Result<()> + Send + 'static) -> Result<u64> {
     let job = Arc::new(Job { done: 0.into(), total: total.into(), stop: false.into(), state: Mutex::new(("running".into(), None)), out, deferred: false.into() });
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     jobs().lock().insert(id, job.clone());
@@ -202,7 +202,7 @@ fn pump(job: &Job, from: &mut dyn Read, f: &mut std::fs::File, h: &mut Sha256) -
     }
 }
 
-fn download(job: &Job, parts: &[(String, u64)], token: Option<&str>, sha: &str, out: &Path, swap: bool) -> Result<()> {
+pub(crate) fn download(job: &Job, parts: &[(String, u64)], token: Option<&str>, sha: &str, out: &Path, swap: bool) -> Result<()> {
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d)?;
     }

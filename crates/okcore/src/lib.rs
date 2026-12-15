@@ -40,6 +40,7 @@ pub mod store;
 pub mod synopsis;
 pub mod measures;
 pub mod calc;
+pub mod mikdash;
 pub mod yk;
 pub mod ykbackup;
 

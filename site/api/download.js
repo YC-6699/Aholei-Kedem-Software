@@ -2,7 +2,7 @@
 // and counts the visit (no cookies, no address kept: only a daily hash of it,
 // to count different people). Counting never holds up or breaks the download.
 import { createHash } from 'node:crypto';
-import { latest, FALLBACK } from './_latest.js';
+import { latest, FALLBACK, DOWNLOAD_OPEN } from './_latest.js';
 
 const BOTS = /bot|crawl|spider|slurp|preview|fetch|curl|wget|python|httpclient|headless|monitor|scan|facebookexternalhit|whatsapp|telegram/i;
 
@@ -28,7 +28,7 @@ async function count(req) {
   // request (NetFree checks every page and file first), a link preview, a
   // prefetch or a bot carries no such mark, and is kept apart as "skipped".
   const prefetch = /prefetch|prerender/i.test(`${h['sec-purpose'] || ''} ${h['purpose'] || ''} ${h['x-purpose'] || ''}`);
-  const why = req.method === 'HEAD' ? 'head' : !ua || BOTS.test(ua) ? 'bot' : prefetch ? 'prefetch'
+  const why = !DOWNLOAD_OPEN ? 'closed' : req.method === 'HEAD' ? 'head' : !ua || BOTS.test(ua) ? 'bot' : prefetch ? 'prefetch'
     : h['sec-fetch-mode'] !== 'navigate' ? 'not-browser' : '';
   if (why) {
     await fetch(`${db.url}/pipeline`, {
@@ -75,8 +75,15 @@ async function count(req) {
 }
 
 export default async function handler(req, res) {
-  const [url] = await Promise.all([installerUrl(), count(req).catch(() => {})]);
   res.setHeader('Cache-Control', 'no-store');
+  if (!DOWNLOAD_OPEN) {
+    // Not offered yet: the page explains (the click is kept apart as "closed").
+    await count(req).catch(() => {});
+    res.writeHead(302, { Location: '/?soon=1' });
+    res.end();
+    return;
+  }
+  const [url] = await Promise.all([installerUrl(), count(req).catch(() => {})]);
   res.writeHead(302, { Location: url });
   res.end();
 }

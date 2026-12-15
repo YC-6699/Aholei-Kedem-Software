@@ -1,0 +1,424 @@
+// Today's Hebrew date in the taskbar's notification area (the tool "לוח שנה", reader/src/73-calendar.js), shown
+// ALSO when the program is closed (the owner's choice, Dec 2026): the program's own file started with `--tray` is a
+// small helper of its own — no window, no web view, no engine — that starts with Windows and keeps the picture of the
+// day (okcore::hcal::icon: the day of the month), with the full date, the day's festival and the portion as its tip,
+// and/or two lines of text beside the clock (taskbar_text.rs, Windows' own drawing; the setting `style`); a click opens
+// the calendar in the program (`--calendar`, passed to a running copy by the single-instance plugin).
+//
+// The program and the helper share only files in `<data>/calendar`:
+//   tray.json – the setting, written by the program (`cal_tray`, sent by the window's calTraySync): {on, israel,
+//               sunset, lat, lon, elev, style: icon|text|both, pos: bar|above}; `off_by_user` when the helper's menu hid the date (the window then turns its
+//               own setting off)
+//   tray.lock – held by the running helper (one helper at a time; the program starts one when none holds it)
+//   tray.pid  – the helper's process, closed by the installer before it installs (NSIS_HOOK_PREINSTALL, apply-name.mjs)
+// The helper reads tray.json again when it changes (it looks every 20 s) and quits when the date was turned off.
+// Starting with Windows is the value AUTORUN of HKCU\…\Run, set and removed by the program with the setting, and
+// removed by the uninstaller.
+use okcore::hcal;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager};
+
+pub const ARG_TRAY: &str = "--tray";
+pub const ARG_CAL: &str = "--calendar";
+/// The value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run (the uninstaller removes the same name)
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const AUTORUN: &str = "EshkolotHebrewDate";
+const ID: &str = "hebrew-date";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cfg {
+    pub on: bool,
+    pub israel: bool,
+    pub sunset: bool,
+    pub place: Option<(f64, f64, f64)>,
+    /// how: "icon" (the day in a picture, in the notification area), "text" (two lines beside the clock) or "both"
+    pub style: String,
+    /// where the text stands: "bar" (inside the taskbar, beside the notification area) or "above" (above the clock)
+    pub pos: String,
+}
+
+impl Cfg {
+    fn from_json(v: &Value) -> Cfg {
+        let f = |k: &str| v.get(k).and_then(|x| x.as_f64());
+        Cfg {
+            on: v.get("on").and_then(|x| x.as_bool()).unwrap_or(false),
+            israel: v.get("israel").and_then(|x| x.as_bool()).unwrap_or(true),
+            sunset: v.get("sunset").and_then(|x| x.as_bool()).unwrap_or(false),
+            place: match (f("lat"), f("lon")) {
+                (Some(a), Some(b)) => Some((a, b, f("elev").unwrap_or(0.0))),
+                _ => None,
+            },
+            style: match v.get("style").and_then(|x| x.as_str()) {
+                Some(s @ ("text" | "both")) => s.to_string(),
+                _ => "icon".to_string(),
+            },
+            pos: match v.get("pos").and_then(|x| x.as_str()) {
+                Some("above") => "above".to_string(),
+                _ => "bar".to_string(),
+            },
+        }
+    }
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn icon(&self) -> bool {
+        self.style != "text"
+    }
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn text(&self) -> bool {
+        self.style != "icon"
+    }
+    fn to_json(&self) -> Value {
+        let (lat, lon, elev) = match self.place {
+            Some((a, b, c)) => (Some(a), Some(b), Some(c)),
+            None => (None, None, None),
+        };
+        json!({ "on": self.on, "israel": self.israel, "sunset": self.sunset, "lat": lat, "lon": lon, "elev": elev, "style": self.style, "pos": self.pos })
+    }
+}
+
+fn dir(data: &Path) -> PathBuf {
+    data.join("calendar")
+}
+fn cfg_path(data: &Path) -> PathBuf {
+    dir(data).join("tray.json")
+}
+fn read_json(data: &Path) -> Value {
+    // a file written by hand (Notepad, PowerShell) may begin with a byte-order mark
+    std::fs::read(cfg_path(data)).ok().and_then(|b| serde_json::from_slice(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&b)).ok()).unwrap_or(Value::Null)
+}
+fn write_json(data: &Path, v: &Value) {
+    let _ = std::fs::create_dir_all(dir(data));
+    let tmp = dir(data).join("tray.json.tmp");
+    if std::fs::write(&tmp, v.to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, cfg_path(data));
+    }
+}
+
+/// The Hebrew day shown now: the civil date of the computer, or the next day after sunset; and the ms until sunset
+fn today(cfg: &Cfg) -> (i64, Option<i64>) {
+    let now = chrono::Local::now();
+    let d = now.date_naive();
+    use chrono::Datelike;
+    let mut rd = hcal::fixed_from_greg(d.year() as i64, d.month() as i64, d.day() as i64);
+    let mut next_sunset = None;
+    if let (true, Some((lat, lon, elev))) = (cfg.sunset, cfg.place) {
+        let p = hcal::zmanim::Place { lat, lon, elev };
+        let utc_ms = now.timestamp_millis();
+        let set = |rd: i64| -> Option<i64> {
+            hcal::zmanim::times(rd, &p).into_iter().find(|x| x.0 == "shkia").and_then(|x| x.3).map(|m| ((rd - 719163) as f64 * 86400000.0 + m * 60000.0) as i64)
+        };
+        if let Some(s) = set(rd) {
+            if utc_ms >= s {
+                rd += 1;
+                next_sunset = set(rd).map(|x| x - utc_ms);
+            } else {
+                next_sunset = Some(s - utc_ms);
+            }
+        }
+    }
+    (rd, next_sunset)
+}
+
+fn tip(rd: i64, israel: bool) -> String {
+    let (y, m, d) = hcal::hebrew_from_fixed(rd);
+    let mut s = format!("יום {}, {} {} {}", hcal::DAY_NAMES[hcal::dow(rd) as usize], hcal::day_label(d), hcal::month_name(y, m), hcal::year_label(y, true));
+    let o = hcal::Opts { israel, ashkenaz: true, learn: vec![], events: vec![] };
+    let mut yc = hcal::holidays::YearCache::default();
+    for (t, k) in yc.items(rd, &o) {
+        if k != "info" {
+            s.push('\n');
+            s.push_str(t.split(" – המולד").next().unwrap_or(&t));
+        }
+    }
+    if let Some(p) = hcal::parasha::of_week(rd, israel) {
+        s.push_str(&format!("\nפרשת {p}"));
+    }
+    s
+}
+
+/// The text beside the clock: the weekday with the day's festival (or the week's portion), and the date
+#[cfg_attr(not(windows), allow(dead_code))]
+fn lines(rd: i64, israel: bool) -> [String; 2] {
+    let o = hcal::Opts { israel, ashkenaz: true, learn: vec![], events: vec![] };
+    let mut yc = hcal::holidays::YearCache::default();
+    let day = yc.items(rd, &o).into_iter().find(|(_, k)| *k != "info").map(|(t, _)| t);
+    let what = day.or_else(|| hcal::parasha::of_week(rd, israel).map(|p| format!("פרשת {p}")));
+    let wd = format!("יום {}", hcal::DAY_NAMES[hcal::dow(rd) as usize]);
+    [what.map(|w| format!("{wd} · {w}")).unwrap_or(wd), hcal::hebrew_text(rd)]
+}
+
+fn picture(rd: i64) -> Option<tauri::image::Image<'static>> {
+    let (_, _, d) = hcal::hebrew_from_fixed(rd);
+    let size = 32;
+    hcal::icon::day_icon(&hcal::day_label(d), size).map(|px| tauri::image::Image::new_owned(px, size as u32, size as u32))
+}
+
+/// The program's own file, started apart (the helper, or the program to open the calendar)
+fn spawn_self(arg: &str) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let mut c = std::process::Command::new(exe);
+    c.arg(arg).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0000_0008 | 0x0000_0200); // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    }
+    c.spawn().is_ok()
+}
+
+/// Start the helper with Windows, or not
+fn autorun(on: bool) {
+    #[cfg(windows)]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        let Ok((key, _)) = winreg::RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run") else { return };
+        if on {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = key.set_value(AUTORUN, &format!("\"{}\" {}", exe.display(), ARG_TRAY));
+            }
+        } else {
+            let _ = key.delete_value(AUTORUN);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+fn open_lock(data: &Path) -> std::io::Result<std::fs::File> {
+    let _ = std::fs::create_dir_all(dir(data));
+    std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir(data).join("tray.lock"))
+}
+
+/// Is a helper running now (it holds tray.lock)?
+fn helper_running(data: &Path) -> bool {
+    let Ok(f) = open_lock(data) else { return false };
+    match f.try_lock() {
+        Ok(()) => {
+            let _ = f.unlock();
+            false
+        }
+        Err(_) => true,
+    }
+}
+
+/* ---------------- in the program ---------------- */
+
+/// The program was started by a click on the date (`--calendar`): the window opens the calendar once it is up
+#[derive(Default)]
+pub struct OpenCal(pub AtomicBool);
+
+/// The window's setting changed, or the page started: {on, israel, sunset, lat?, lon?, elev?}
+/// → {off: the user hid the date from the helper's menu (the window turns its setting off), open: open the calendar}
+#[tauri::command]
+pub fn cal_tray(app: AppHandle, args: Value) -> Value {
+    let open = app.try_state::<OpenCal>().map(|o| o.0.swap(false, Ordering::SeqCst)).unwrap_or(false);
+    let Ok(data) = app.path().app_data_dir() else { return json!({ "open": open }) };
+    let old = read_json(&data);
+    if old.get("off_by_user").and_then(|v| v.as_bool()) == Some(true) {
+        // the helper's menu hid it: that wins over the window's older setting
+        write_json(&data, &Cfg { on: false, ..Cfg::from_json(&args) }.to_json());
+        autorun(false);
+        return json!({ "off": true, "open": open });
+    }
+    let cfg = Cfg::from_json(&args);
+    if old.is_null() || Cfg::from_json(&old) != cfg {
+        write_json(&data, &cfg.to_json());
+    }
+    autorun(cfg.on);
+    if cfg.on && !helper_running(&data) {
+        spawn_self(ARG_TRAY);
+    }
+    json!({ "open": open })
+}
+
+/// Another start of the program (a click on the date, or the user opened it again): the running copy comes forward
+pub fn second_start(app: &AppHandle, argv: &[String]) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        if argv.iter().any(|a| a == ARG_CAL) {
+            let _ = w.eval("window.calOpen && window.calOpen()");
+        }
+    }
+}
+
+/* ---------------- the helper (`--tray`) ---------------- */
+
+struct Helper {
+    data: PathBuf,
+    _lock: std::fs::File,
+    cfg: Mutex<(Cfg, Option<SystemTime>)>,
+}
+
+/// The helper's menu hid the date: kept for the program, which turns its own setting off when its window next asks
+fn hide_by_user(app: &AppHandle) {
+    let h = app.state::<Helper>();
+    let mut v = read_json(&h.data);
+    if !v.is_object() {
+        v = json!({});
+    }
+    v["on"] = json!(false);
+    v["off_by_user"] = json!(true);
+    write_json(&h.data, &v);
+    autorun(false);
+    app.exit(0);
+}
+
+/// Windows 11 puts a new icon of the notification area in its hidden overflow (under the arrow); the user who turned
+/// the date on wants to see it, so once Windows has listed our icon (`HKCU\Control Panel\NotifyIconSettings\<n>`,
+/// a few seconds after it first appears) it is shown — unless the user already chose for it (`IsPromoted` is there:
+/// moved into the overflow by hand, it stays there).
+#[cfg(windows)]
+fn promote_icon() {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Some(name) = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase())) else { return };
+        std::thread::spawn(move || {
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_secs(3));
+                let Ok(root) = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Control Panel\NotifyIconSettings") else { continue };
+                for sub in root.enum_keys().flatten() {
+                    let Ok(k) = root.open_subkey_with_flags(&sub, KEY_READ | KEY_SET_VALUE) else { continue };
+                    let path: String = k.get_value("ExecutablePath").unwrap_or_default();
+                    let path = path.to_lowercase();
+                    if path.ends_with(&format!("\\{name}")) {
+                        if k.get_raw_value("IsPromoted").is_err() {
+                            let _ = k.set_value("IsPromoted", &1u32);
+                        }
+                        return;
+                    }
+                }
+            }
+        });
+    });
+}
+
+/// The day as the setting wants it: the picture in the notification area, the text beside the clock, or both
+fn show(app: &AppHandle, rd: i64, cfg: &Cfg) {
+    #[cfg(windows)]
+    {
+        if cfg.text() {
+            let pos = if cfg.pos == "above" { crate::taskbar_text::Pos::Above } else { crate::taskbar_text::Pos::Bar };
+            crate::taskbar_text::show(lines(rd, cfg.israel), pos);
+        } else {
+            crate::taskbar_text::hide();
+        }
+        if !cfg.icon() {
+            let _ = app.remove_tray_by_id(ID);
+            return;
+        }
+    }
+    let text = tip(rd, cfg.israel);
+    if let Some(t) = app.tray_by_id(ID) {
+        let _ = t.set_icon(picture(rd));
+        let _ = t.set_tooltip(Some(&text));
+        return;
+    }
+    let Some(img) = picture(rd) else { return };
+    let open = MenuItem::with_id(app, "cal-open", "פתיחת לוח השנה", true, None::<&str>);
+    let hide = MenuItem::with_id(app, "cal-hide", "הסתרת התאריך משורת המשימות", true, None::<&str>);
+    let (Ok(open), Ok(hide)) = (open, hide) else { return };
+    let Ok(menu) = Menu::with_items(app, &[&open, &hide]) else { return };
+    let _ = TrayIconBuilder::with_id(ID)
+        .icon(img)
+        .tooltip(&text)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "cal-open" => {
+                spawn_self(ARG_CAL);
+            }
+            "cal-hide" => hide_by_user(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|_tray, ev| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                spawn_self(ARG_CAL);
+            }
+        })
+        .build(app);
+    #[cfg(windows)]
+    promote_icon();
+}
+
+/// tray.json again, if it changed since it was last read
+fn reload(h: &Helper) -> Cfg {
+    let t = std::fs::metadata(cfg_path(&h.data)).and_then(|m| m.modified()).ok();
+    let mut g = h.cfg.lock().unwrap();
+    if t != g.1 {
+        *g = (Cfg::from_json(&read_json(&h.data)), t);
+    }
+    g.0.clone()
+}
+
+/// The helper's whole life: `<program> --tray`
+pub fn helper_main() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let lock = open_lock(&data)?;
+            if lock.try_lock().is_err() {
+                // another helper shows the date already
+                std::process::exit(0);
+            }
+            let _ = std::fs::write(dir(&data).join("tray.pid"), std::process::id().to_string());
+            let h = Helper { data, _lock: lock, cfg: Mutex::new((Cfg::default(), None)) };
+            if !reload(&h).on {
+                std::process::exit(0);
+            }
+            app.manage(h);
+            let handle = app.handle().clone();
+            #[cfg(windows)]
+            {
+                // the text's clicks come on the main thread (its window's messages)
+                let a = handle.clone();
+                crate::taskbar_text::on_act(move |act| match act {
+                    crate::taskbar_text::Act::Open => {
+                        spawn_self(ARG_CAL);
+                    }
+                    crate::taskbar_text::Act::Hide => hide_by_user(&a),
+                });
+            }
+            // one thread, asleep almost always: it wakes when the day turns, and every 20 s to see whether the setting changed
+            std::thread::spawn(move || {
+                let mut shown: Option<(i64, Cfg)> = None;
+                loop {
+                    let cfg = reload(&handle.state::<Helper>());
+                    if !cfg.on {
+                        handle.exit(0);
+                        return;
+                    }
+                    let (rd, to_sunset) = today(&cfg);
+                    if shown.as_ref() != Some(&(rd, cfg.clone())) {
+                        let a = handle.clone();
+                        let c = cfg.clone();
+                        let _ = handle.run_on_main_thread(move || show(&a, rd, &c));
+                        shown = Some((rd, cfg.clone()));
+                    }
+                    let now = chrono::Local::now();
+                    let midnight = (now.date_naive() + chrono::Days::new(1)).and_hms_opt(0, 0, 1).unwrap();
+                    let mut ms = (midnight - now.naive_local()).num_milliseconds().max(1000) as u64;
+                    if let Some(s) = to_sunset {
+                        ms = ms.min(s.max(1000) as u64 + 1000);
+                    }
+                    std::thread::sleep(Duration::from_millis(ms.min(20_000)));
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while starting the date helper");
+    app.run(|_app, ev| {
+        // no window ever opens here: the helper lives until the date is turned off
+        if let tauri::RunEvent::ExitRequested { api, code: None, .. } = ev {
+            api.prevent_exit();
+        }
+    });
+}

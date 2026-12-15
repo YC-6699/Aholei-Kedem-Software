@@ -1,0 +1,101 @@
+# The Hebrew date in the taskbar (src-tauri/src/tray.rs, taskbar_text.rs) on a real Windows: the program's own file
+# started with --tray, as Windows starts it, in each of its forms (icon, text inside the taskbar, text above the
+# clock, both), with a dark and a light taskbar; the corner of the screen is photographed each time, into
+# target/taskbar-shots (uploaded by build.yml for a look; it checks only that the helper lives and draws).
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class W {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, UIntPtr w, string l, uint f, uint t, out UIntPtr r);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+}
+'@
+[W]::SetProcessDPIAware() | Out-Null
+
+$exe = @('target\release\eshkolot.exe', 'target\release\ohalei-kedem-search.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $exe) { throw 'the program was not built' }
+$exe = (Resolve-Path $exe).Path
+$dir = Join-Path $env:APPDATA 'org.aholeikedem.search\calendar'
+New-Item -ItemType Directory -Force $dir | Out-Null
+$out = 'target\taskbar-shots'
+New-Item -ItemType Directory -Force $out | Out-Null
+
+# every icon of the notification area shown (not in the overflow), as most users see the date once they pin it
+$adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer'
+Set-ItemProperty $adv -Name EnableAutoTray -Value 0 -Type DWord
+$pers = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+if (-not (Test-Path $pers)) { New-Item -Force $pers | Out-Null }
+
+function Theme($light) {
+  Set-ItemProperty $pers -Name SystemUsesLightTheme -Value $light -Type DWord
+  Set-ItemProperty $pers -Name AppsUseLightTheme -Value $light -Type DWord
+  $r = [UIntPtr]::Zero
+  [W]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 3000, [ref]$r) | Out-Null
+}
+
+function Restart-Explorer {
+  Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep 2
+  if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+  for ($i = 0; $i -lt 30 -and [W]::FindWindow('Shell_TrayWnd', $null) -eq [IntPtr]::Zero; $i++) { Start-Sleep 1 }
+  Start-Sleep 4
+}
+
+function Stop-Helper {
+  $pidFile = Join-Path $dir 'tray.pid'
+  if (Test-Path $pidFile) { Stop-Process -Id ([int](Get-Content $pidFile)) -Force -ErrorAction SilentlyContinue }
+  Start-Sleep 1
+}
+
+function Shot($name) {
+  $bar = [W]::FindWindow('Shell_TrayWnd', $null)
+  $r = New-Object W+RECT
+  [W]::GetWindowRect($bar, [ref]$r) | Out-Null
+  $w = 760; $h = ($r.Bottom - $r.Top) + 90
+  $x = $r.Right - $w; $y = $r.Bottom - $h
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
+  $bmp.Save((Join-Path $out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  Write-Host "  $name.png"
+}
+
+Restart-Explorer
+# Jerusalem, so the day turns at sunset as in the setting
+$base = @{ on = $true; israel = $true; sunset = $false; lat = 31.778; lon = 35.235; elev = 754 }
+$bad = @()
+foreach ($light in 0, 1) {
+  Theme $light
+  Start-Sleep 3
+  foreach ($f in @(@('icon', 'bar'), @('text', 'bar'), @('text', 'above'), @('both', 'bar'), @('both', 'above'))) {
+    Stop-Helper
+    $c = $base.Clone(); $c.style = $f[0]; $c.pos = $f[1]
+    [IO.File]::WriteAllText((Join-Path $dir 'tray.json'), ($c | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+    $p = Start-Process $exe -ArgumentList '--tray' -PassThru
+    # Windows 11 lists a new icon a few seconds after it appears, and only then can the helper bring it out of the overflow
+    Start-Sleep $(if ($f[0] -eq 'text') { 5 } else { 12 })
+    if ($p.HasExited) { $bad += "the helper closed by itself ($($f -join ' '), exit $($p.ExitCode))" }
+    Shot ("{0}-{1}-{2}" -f ($(if ($light) { 'light' } else { 'dark' })), $f[0], $f[1])
+  }
+}
+Stop-Helper
+# the whole screen once, to see where the corner is
+Add-Type -AssemblyName System.Windows.Forms
+$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+[System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+$bmp.Save((Join-Path $out 'screen.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+Remove-Item (Join-Path $dir 'tray.json') -ErrorAction SilentlyContinue
+# the corner pictures in the log too, in base64 lines (`SHOT <name> <part>`), for a reader that cannot fetch artifacts
+Get-ChildItem $out -Filter '*.png' | Where-Object { $_.Name -ne 'screen.png' } | ForEach-Object {
+  $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+  for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host ("SHOT {0} {1}" -f $_.BaseName, $b.Substring($i, [Math]::Min(4000, $b.Length - $i))) }
+}
+if ($bad.Count) { $bad | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+Write-Host 'the date helper drew every form'

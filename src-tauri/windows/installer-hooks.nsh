@@ -45,10 +45,28 @@
   ${EndIf}
 !macroend
 
+; The Hebrew date in the taskbar (src-tauri/src/tray.rs): the program's own file runs as a small helper (--tray)
+; that starts with Windows. It is closed before the program's file is replaced or removed (it keeps its process
+; number in the program's data folder; only that process, and only when it is this program's file), and started
+; again after an update.
+!macro OK_CLOSE_DATE
+  ClearErrors
+  FileOpen $R7 "$APPDATA\org.aholeikedem.search\calendar\tray.pid" r
+  ${IfNot} ${Errors}
+    FileRead $R7 $R8
+    FileClose $R7
+    ${If} $R8 != ""
+      nsExec::Exec 'taskkill /F /FI "PID eq $R8" /FI "IMAGENAME eq ${MAINBINARYNAME}.exe"'
+      Sleep 400
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 ; Before installing: a program file of a former name (the same folder, an update) may still be open.
 ; Tauri checks only the new file, so the old one is closed here in the same way (asked, or closed by itself
 ; in an update), else Tauri could not delete it.
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro OK_CLOSE_DATE
   !insertmacro CheckIfAppIsRunning "$INSTDIR\ohalei-kedem-search.exe" "${PRODUCTNAME}"
 !macroend
 
@@ -97,11 +115,22 @@
   ; so it is told that icons changed and asked to read them again
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
+  ; the date in the taskbar was on: it starts with Windows from the new file, and again now
+  ReadRegStr $R7 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "EshkolotHebrewDate"
+  ${If} $R7 != ""
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "EshkolotHebrewDate" '"$INSTDIR\${MAINBINARYNAME}.exe" --tray'
+    Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --tray'
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro OK_CLOSE_DATE
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     Delete "$SMPROGRAMS\אשכולות - Eshkolot.lnk"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "EshkolotHebrewDate"
   ${EndIf}
 !macroend

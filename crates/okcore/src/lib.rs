@@ -41,6 +41,7 @@ pub mod synopsis;
 pub mod measures;
 pub mod garsinan;
 pub mod calc;
+pub mod hcal;
 pub mod mikdash;
 pub mod yk;
 pub mod ykbackup;

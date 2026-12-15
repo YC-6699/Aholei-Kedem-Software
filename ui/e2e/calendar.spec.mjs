@@ -1,0 +1,100 @@
+// The tool "לוח שנה" (reader/src/73-calendar.js, the engine's crates/okcore/src/hcal): a tab of its own with the
+// Hebrew month, the chosen day in full, the converter, the user's own days (no Google, no export, for now).
+import { test, expect } from '@playwright/test';
+
+const lib = JSON.parse(process.env.OK_E2E);
+const READER = '/index.html?desk=1';
+
+test.describe.configure({ mode: 'serial' });
+
+async function openLibrary(page) {
+  const answers = [lib.lib];
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.goto('/search.html');
+  await page.evaluate(() => localStorage.setItem('ok-desk-places2', 'true'));
+  await page.goto(READER);
+  await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
+  await page.locator('#fxAdd').click();
+  await page.locator('#fxGo').click();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+}
+
+test('the calendar opens from כלים in one tab: a Hebrew month, festivals, the portion, the day in full', async ({ page }) => {
+  await openLibrary(page);
+  await page.evaluate(() => { S.cal = { israel: true }; save(); });
+  await page.locator('#tbTools').click();
+  await page.locator('#toolsPop [data-t="cal"]').click();
+  await expect(page.locator('#calRoot .calgrid')).toBeVisible();
+  expect(await page.evaluate(() => S.tabs[S.tabIdx].title)).toBe('לוח שנה');
+  // Tishrei 5787: Rosh Hashana on Shabbat 12 September 2026, Yom Kippur, Sukkot
+  await page.evaluate(() => calJump('2026-09-12'));
+  await expect(page.locator('#calTitle')).toContainText('תשרי תשפ״ז');
+  const rh = page.locator('.calday[data-d="2026-09-12"]');
+  await expect(rh).toContainText('ראש השנה');
+  await expect(rh.locator('.calnum b')).toHaveText('א׳');
+  await expect(page.locator('.calday[data-d="2026-09-21"]')).toContainText('יום הכיפורים');
+  await expect(page.locator('.calday[data-d="2026-09-14"]')).toContainText('צום גדליה');
+  // a Shabbat carries its portion; the chosen day is drawn in full beside the month
+  await page.locator('.calday[data-d="2026-10-10"]').click();
+  await expect(page.locator('.calday[data-d="2026-10-10"]')).toContainText('פרשת בראשית');
+  await expect(page.locator('#calSide')).toContainText('יום שבת, כ״ט תשרי ה׳תשפ״ז');
+  await expect(page.locator('#calSide')).toContainText('דף יומי בבלי');
+  // in Israel Jerusalem is the place until another is chosen: the times of the day are there
+  await expect(page.locator('#calSide')).toContainText('זמני היום – ירושלים');
+  await expect(page.locator('#calSide .cdz').first()).toContainText(/\d\d:\d\d/);
+  // the end of Shabbat by the opinions the user chose
+  await expect(page.locator('#calSide .cdz.hi')).toHaveText([/צאת השבת – 8\.5°/, /צאת השבת – רבנו תם \(72 דקות\)/]);
+  await page.evaluate(() => { S.cal.shabEnd = ['tzeit645', 'rt90']; calAfter(); });
+  await expect(page.locator('#calSide .cdz.hi')).toHaveText([/6\.45°/, /רבנו תם \(90 דקות\)/]);
+  await page.evaluate(() => { delete S.cal.shabEnd; calAfter(); });
+  // the diaspora keeps a second festival day
+  await page.evaluate(() => { S.cal.israel = false; calAfter(); });
+  await expect(page.locator('.calday[data-d="2026-09-27"]')).toContainText('סוכות (יום ב׳)');
+  await page.evaluate(() => { S.cal.israel = true; calAfter(); });
+  await expect(page.locator('.calday[data-d="2026-09-27"]')).toContainText('חול המועד');
+  // the year and the list of its days
+  await page.locator('#calViews [data-v="year"]').click();
+  await expect(page.locator('.calmini')).toHaveCount(13); // 5787 is a leap year
+  await page.locator('#calViews [data-v="list"]').click();
+  await expect(page.locator('.callist b', { hasText: /^פורים קטן$/ })).toHaveCount(1);
+  // another tab hides it; opening the tool again goes back to its one tab
+  await page.evaluate(() => openInNewTab({}));
+  await page.evaluate(() => TOOLS.list.find(t => t.id === 'cal').open());
+  await expect(page.locator('#calRoot')).toBeVisible();
+  expect(await page.evaluate(() => S.tabs.filter(t => t.params && t.params.cal).length)).toBe(1);
+});
+
+test('the converter and the user\'s own days', async ({ page }) => {
+  await openLibrary(page);
+  await page.evaluate(() => { S.cal = { israel: true }; S.calEvents = []; save(); calOpen(); });
+  await expect(page.locator('#calRoot .calgrid')).toBeVisible();
+  await page.locator('#calConv').click();
+  await page.locator('#cvT').fill('כ"ד כסלו תשפ"ז');
+  await expect(page.locator('#cvTo')).toContainText('4 בדצמבר 2026');
+  await page.locator('#cvG').fill('2027-04-22');
+  await expect(page.locator('#cvGout')).toContainText('ט״ו ניסן');
+  await page.locator('#cvJump').click();
+  await expect(page.locator('.calday[data-d="2027-04-22"]')).toContainText('פסח');
+  // a yahrzeit kept by its Hebrew date, shown every year
+  await page.evaluate(() => calEventEdit(null, '2027-04-22'));
+  await page.locator('#evN').fill('ר׳ ראובן');
+  await page.locator('#evOk').click();
+  expect(await page.evaluate(() => S.calEvents.map(e => [e.cal, e.m, e.d, e.kind]))).toEqual([['h', 1, 15, 'yahrzeit']]);
+  await expect(page.locator('.calday[data-d="2027-04-22"]')).toContainText('יום פטירת ר׳ ראובן');
+  await page.evaluate(() => calJump('2028-04-11')); // 15 Nisan 5788
+  await expect(page.locator('.calday[data-d="2028-04-11"]')).toContainText('יום פטירת ר׳ ראובן (שנה אחת)');
+  // Google and the export are taken out for now (the owner's wish)
+  await expect(page.locator('#calExp')).toHaveCount(0);
+  // the taskbar's date: off by default; when on, its form (icon / text / both) and, for text, its place
+  await page.evaluate(() => openSettings(['tools', 'tool-cal']));
+  const row = t => page.locator('#okSet .setrow', { hasText: t });
+  await expect(row('הצורה')).toHaveCount(0);
+  await row('התאריך העברי בשורת המשימות').locator('.setsw').click();
+  expect(await page.evaluate(() => S.cal.tray)).toBe(true);
+  await expect(row('מקום הטקסט')).toHaveCount(0);
+  await row('הצורה').locator('.setseg button', { hasText: 'שניהם' }).click();
+  expect(await page.evaluate(() => S.cal.trayStyle)).toBe('both');
+  await row('מקום הטקסט').locator('.setseg button', { hasText: 'מעל השעון' }).click();
+  expect(await page.evaluate(() => S.cal.trayPos)).toBe('above');
+  await page.evaluate(() => { S.calEvents = []; save(); localStorage.clear(); });
+});

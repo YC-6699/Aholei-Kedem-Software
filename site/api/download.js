@@ -2,27 +2,13 @@
 // and counts the visit (no cookies, no address kept: only a daily hash of it,
 // to count different people). Counting never holds up or breaks the download.
 import { createHash } from 'node:crypto';
+import { latest, FALLBACK } from './_latest.js';
 
-const REPO = 'YC-6699/Eshkolot';
-const FALLBACK = `https://github.com/${REPO}/releases/latest`;
 const BOTS = /bot|crawl|spider|slurp|preview|fetch|curl|wget|python|httpclient|headless|monitor|scan|facebookexternalhit|whatsapp|telegram/i;
 
-let cache = { url: null, at: 0 };
-
 async function installerUrl() {
-  if (cache.url && Date.now() - cache.at < 10 * 60 * 1000) return cache.url;
-  try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'eshkolot-site' },
-      signal: AbortSignal.timeout(2500),
-    });
-    if (r.ok) {
-      const j = await r.json();
-      const a = (j.assets || []).find((x) => /-setup\.exe$/i.test(x.name));
-      if (a) { cache = { url: a.browser_download_url, at: Date.now() }; return a.browser_download_url; }
-    }
-  } catch {}
-  return cache.url || FALLBACK;
+  const rel = await latest();
+  return rel ? rel.url : FALLBACK;
 }
 
 function redis() {

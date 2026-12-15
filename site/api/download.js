@@ -41,6 +41,21 @@ async function count(req) {
   }
   const ip = String(h['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
   const who = createHash('sha256').update(`${process.env.STATS_SALT || db.token}|${day}|${ip}|${ua}`).digest('hex').slice(0, 20);
+  // The same person again within two minutes is the same download: NetFree
+  // (and some browsers) send a person's one click twice, both as navigations.
+  const first = await fetch(`${db.url}/set/dl:seen:${who}/1/EX/120/NX`, {
+    headers: { Authorization: `Bearer ${db.token}` },
+    signal: AbortSignal.timeout(1500),
+  }).then((r) => r.json()).catch(() => ({ result: 'OK' }));
+  if (first && first.result === null) {
+    await fetch(`${db.url}/pipeline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${db.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify([['HINCRBY', `dl:${day}:skipped`, 'repeat', 1], ['SADD', 'dl:days', day]]),
+      signal: AbortSignal.timeout(1500),
+    });
+    return;
+  }
   const country = req.headers['x-vercel-ip-country'] || '??';
   const host = String(req.headers['host'] || '').toLowerCase();
   const src = String(req.query?.src || '').slice(0, 20) || '-';

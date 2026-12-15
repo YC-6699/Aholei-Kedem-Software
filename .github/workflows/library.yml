@@ -72,6 +72,10 @@ jobs:
         run: |
           if [ "$ID" = otzaria ]; then
             v=$(gh release view -R Otzaria/SeforimLibrary --json tagName --jq .tagName)
+            # the Bible's text is MAM's newest (okcore mam.rs): a change to MAM's text makes a new version too
+            # (the folders' tree ids, so a change elsewhere in MAM-basics does not)
+            git clone -q --depth 1 --filter=blob:none --no-checkout https://github.com/bdenckla/MAM-basics mam
+            v="$v+mam-$(git -C mam rev-parse HEAD:MAM-simple/json-vtrad-mam HEAD:MAM-simple/json-vtrad-sef | sha256sum | cut -c1-8)"
           else
             v=$(git ls-remote https://github.com/YairDaniel11/Otzarya-Unofficial-Books HEAD | cut -c1-12)
           fi
@@ -111,6 +115,9 @@ jobs:
               mv $(ls seforim*.db.zst | head -1) joined.db.zst
             fi
             zstd -d --rm joined.db.zst -o seforim.db
+            # MAM's text of the Bible (only its JSON)
+            git -C ../mam sparse-checkout set --no-cone /MAM-simple/json-vtrad-mam/ /MAM-simple/json-vtrad-sef/
+            git -C ../mam checkout -q && git -C ../mam log -1 --format='MAM-basics %h %cd'
           else
             git clone --depth 1 https://github.com/YairDaniel11/Otzarya-Unofficial-Books repo
           fi
@@ -133,6 +140,8 @@ jobs:
           fi
           rm -rf src
           $RUNNER_TEMP/packtool verify $ID.okpack
+          # the Bible: MAM's newest text in place of the source's (okcore mam.rs), line for line, so every link stays
+          if [ "$ID" = otzaria ]; then $RUNNER_TEMP/packtool mam $ID.okpack mam/MAM-simple | tee mam.json; rm -rf mam; fi
           # our own corrections of the books (fixes/<id>/, see okcore fixes.rs): applied again at every build; a
           # correction whose lines the source changed is left out and listed in fixes.json (never applied by half)
           if [ -d books/fixes/$ID ]; then $RUNNER_TEMP/packtool fixes $ID.okpack books/fixes/$ID | tee fixes.json; fi
@@ -188,6 +197,7 @@ jobs:
           files=(); for f in $ID.okpack $ID.okpack.part-* $ID.okindex $ID.okindex.part-* *.okdelta; do [ -f "$f" ] && files+=("$f"); done
           [ -f report.json ] && files+=(report.json)
           [ -f fixes.json ] && files+=(fixes.json)
+          [ -f mam.json ] && files+=(mam.json)
           gh release create "$tag" -R "$REPO" --title "ספרייה: $(jq -r .name manifest.json) $VER" --notes "source: ${{ steps.src.outputs.v }}" --latest=false "${files[@]}"
           assets=$(gh api "repos/$REPO/releases/tags/$tag" --jq '[.assets[] | {(.name): .browser_download_url}] | add')
           parts=$(for f in $ID.okpack.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)

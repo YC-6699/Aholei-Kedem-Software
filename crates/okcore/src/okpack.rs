@@ -586,6 +586,15 @@ pub fn open(path: &str) -> Result<Value> {
         } else {
             HashMap::new()
         };
+        // a book whose text the program may serve in place of another pack's book (`replaces`, fixes.rs):
+        // the other book's work id
+        let replaces: HashMap<i64, String> = if has_table(&p.conn, "main", "book_extra")? {
+            let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'replaces'")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter().filter_map(|(b, d)| Some((b, unzip_json(&d).ok()?.as_str()?.to_string()))).collect()
+        } else {
+            HashMap::new()
+        };
         let mut books = vec![];
         let mut st = p.conn.prepare("SELECT id, work, title, authors, category, ord, lines, source, license, hash, meta FROM book ORDER BY id")?;
         for r in st.query_map([], |r| {
@@ -603,6 +612,9 @@ pub fn open(path: &str) -> Result<Value> {
             }
             if let Some((mime, size)) = files.get(&b["id"].as_i64().unwrap_or(0)) {
                 b["file"] = json!({ "mime": mime, "size": size });
+            }
+            if let Some(w) = replaces.get(&b["id"].as_i64().unwrap_or(0)) {
+                b["replaces"] = json!(w);
             }
             Ok(b)
         })? {
@@ -1403,6 +1415,24 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
         }
     }
     tx.commit()?;
+    Ok(true)
+}
+
+/// Sets (or, with null, removes) one extra of a book, by its work id. False: no such book.
+/// Call `refresh_books_hash` after the last one.
+pub fn set_extra(path: &Path, work: &str, key: &str, v: &Value) -> Result<bool> {
+    forget(path);
+    let conn = Connection::open(path)?;
+    let Some(id): Option<i64> = conn.query_row("SELECT id FROM book WHERE work = ?1", params![work], |r| r.get(0)).optional()? else {
+        return Ok(false);
+    };
+    if v.is_null() {
+        conn.execute("DELETE FROM book_extra WHERE book = ?1 AND key = ?2", params![id, key])?;
+        return Ok(true);
+    }
+    let text = v.to_string();
+    let data = zstd::bulk::compress(text.as_bytes(), LINK_LEVEL)?;
+    conn.execute("INSERT OR REPLACE INTO book_extra (book, key, hash, data) VALUES (?1, ?2, ?3, ?4)", params![id, key, fingerprint(&[text]), data])?;
     Ok(true)
 }
 

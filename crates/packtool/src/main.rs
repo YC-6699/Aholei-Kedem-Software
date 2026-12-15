@@ -20,6 +20,7 @@
 //!   packtool catalog <pack.okpack>...   the packs joined as the program shows them (JSON)
 //!   packtool order <pack.okpack> <order.json>   the library's own order (okcore::okorder), applied in place
 //!   packtool text <pack.okpack> <book id>
+//!   packtool mam <pack.okpack> <MAM-simple folder>   the Bible's books get MAM's newest text (okcore::mam), in place
 //!   packtool garsinan <synopses folder | dump.jsonl> <out.sqlite> [--version V] [--extra <plugin>]   the data of the tool "הכי גרסינן"
 
 use anyhow::{anyhow, bail, Result};
@@ -143,6 +144,14 @@ fn main() -> Result<()> {
             let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: fixes <pack> <folder of corrections>") };
             let rep = okcore::fixes::apply_dir(&PathBuf::from(p), &PathBuf::from(d))?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
+        }
+        Some("mam") => {
+            let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: mam <pack> <MAM-simple folder>") };
+            let rep = okcore::mam::apply(&PathBuf::from(p), &PathBuf::from(d))?;
+            println!("{}", serde_json::to_string_pretty(&rep)?);
+            if rep["failed"].as_array().is_some_and(|a| !a.is_empty()) {
+                bail!("some books of the Bible did not get MAM's text");
+            }
         }
         Some("fix-make") => {
             let (Some(p), Some(w), Some(f)) = (args.get(1), args.get(2), args.get(3)) else { bail!("usage: fix-make <pack> <work id> <corrected text file> [note]") };

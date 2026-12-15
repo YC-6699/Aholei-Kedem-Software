@@ -16,6 +16,13 @@
 //! replaces a model that works. Every version gets a file name of its own (`model-<sha256 head>.html`):
 //! the window then never shows an older copy from its cache, and the file the window may still read is
 //! never overwritten; the older files are removed afterwards.
+//!
+//! A manifest may also name `pack: {url, size, sha256}`: the very same page compressed with zstd (smaller,
+//! and passed by the web filters many of our users have, which refuse a big HTML page with 418). The program
+//! then downloads that, opens it, and checks the page against `file.sha256` — the page itself, byte for byte.
+//! Another model's page is published that way by `.github/workflows/mikdash-mirror.yml`, unchanged (its
+//! authors' license allows passing it on as it is, with their names and their license), so the program does
+//! not depend on their path either.
 
 use crate::packget;
 use anyhow::{anyhow, Result};
@@ -71,6 +78,8 @@ struct Pending {
     job: u64,
     rec: Value,
     name: String,
+    /// the file downloaded is the page compressed (zstd): opened into `name` when it is checked
+    packed: Option<String>,
 }
 fn pending() -> &'static Mutex<HashMap<String, Pending>> {
     static P: OnceLock<Mutex<HashMap<String, Pending>>> = OnceLock::new();
@@ -137,13 +146,19 @@ fn status(data_dir: &Path, id: &str) -> Result<Value> {
             "running" => busy = json!({ "done": st["done"], "total": st["total"] }),
             "ok" => {
                 let p = g.remove(id).unwrap();
-                finish(data_dir, id, &p)?;
+                if let Err(e) = finish(data_dir, id, &p) {
+                    errors().lock().insert(id.to_string(), format!("{e:#}"));
+                    let _ = std::fs::remove_file(dir(data_dir, id).join(&p.name));
+                }
+                if let Some(z) = &p.packed {
+                    let _ = std::fs::remove_file(dir(data_dir, id).join(z));
+                }
             }
             _ => {
                 let p = g.remove(id).unwrap();
                 let err = st["error"].as_str().map(str::to_string).unwrap_or_else(|| "ההורדה נעצרה".into());
                 errors().lock().insert(id.to_string(), err);
-                let _ = std::fs::remove_file(dir(data_dir, id).join(&p.name));
+                let _ = std::fs::remove_file(dir(data_dir, id).join(p.packed.as_ref().unwrap_or(&p.name)));
             }
         }
     }
@@ -152,6 +167,20 @@ fn status(data_dir: &Path, id: &str) -> Result<Value> {
 }
 
 fn finish(data_dir: &Path, id: &str, p: &Pending) -> Result<()> {
+    if let Some(z) = &p.packed {
+        // the page, out of its compressed copy, checked byte for byte against the page announced
+        let data = zstd::decode_all(std::fs::File::open(dir(data_dir, id).join(z))?)?;
+        let sha: String = {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(&data).iter().map(|x| format!("{x:02x}")).collect()
+        };
+        if !p.rec["sha256"].as_str().map(|s| s.eq_ignore_ascii_case(&sha)).unwrap_or(false) {
+            return Err(anyhow!("הקובץ שהורד פגום (החתימה אינה תואמת). נסו שוב מאוחר יותר."));
+        }
+        let tmp = dir(data_dir, id).join(format!("{}.part", p.name));
+        std::fs::write(&tmp, &data)?;
+        std::fs::rename(&tmp, dir(data_dir, id).join(&p.name))?;
+    }
     let mut rec = p.rec.clone();
     rec["name"] = json!(p.name);
     let tmp = installed_path(data_dir, id).with_extension("json.part");
@@ -178,7 +207,13 @@ fn announced(src: &Value) -> Result<Value> {
         let f = &m["file"];
         let sha = f["sha256"].as_str().ok_or_else(bad)?.to_lowercase();
         let file = f["url"].as_str().ok_or_else(bad)?;
-        return Ok(json!({ "version": m["version"], "date": m["date"], "notes": m["notes"], "url": file, "sha256": sha, "size": f["size"] }));
+        let mut a = json!({ "version": m["version"], "date": m["date"], "notes": m["notes"], "url": file, "sha256": sha, "size": f["size"] });
+        // the same page compressed
+        let pk = &m["pack"];
+        if let (Some(u), Some(h)) = (pk["url"].as_str(), pk["sha256"].as_str()) {
+            a["pack"] = json!({ "url": u, "sha256": h.to_lowercase(), "size": pk["size"] });
+        }
+        return Ok(a);
     }
     let vt = src.get("versionTxt").and_then(|v| v.as_str()).filter(|u| !u.is_empty());
     let file = src.get("file").and_then(|v| v.as_str()).filter(|u| !u.is_empty());
@@ -222,13 +257,17 @@ fn check(data_dir: &Path, id: &str, a: &Value) -> Result<Value> {
     }
     std::fs::create_dir_all(dir(data_dir, id))?;
     let name = format!("model-{}.html", &sha[..sha.len().min(12)]);
-    let out = dir(data_dir, id).join(&name);
+    let pk = ann.get("pack").filter(|p| p.is_object());
+    let packed = pk.map(|_| format!("model-{}.okmodel", &sha[..sha.len().min(12)]));
+    let out = dir(data_dir, id).join(packed.as_ref().unwrap_or(&name));
     let _ = std::fs::remove_file(&out);
-    let job = packget::start(&json!({ "url": ann["url"], "sha256": sha, "size": ann["size"], "out": out.to_string_lossy() }))?["job"]
-        .as_u64()
-        .unwrap_or(0);
+    let dl = match pk {
+        Some(p) => json!({ "url": p["url"], "sha256": p["sha256"], "size": p["size"], "out": out.to_string_lossy() }),
+        None => json!({ "url": ann["url"], "sha256": sha, "size": ann["size"], "out": out.to_string_lossy() }),
+    };
+    let job = packget::start(&dl)?["job"].as_u64().unwrap_or(0);
     let rec = json!({ "version": ann["version"], "date": ann["date"], "notes": ann["notes"], "sha256": sha, "size": ann["size"] });
-    pending().lock().insert(id.to_string(), Pending { job, rec, name });
+    pending().lock().insert(id.to_string(), Pending { job, rec, name, packed });
     let mut st = status(data_dir, id)?;
     st["update"] = json!(true);
     st["latest"] = ann["version"].clone();
@@ -326,9 +365,32 @@ mod tests {
         assert_eq!(std::fs::read(&p2).unwrap(), v2);
         assert!(!Path::new(&p1).exists());
 
+        // the page compressed: opened and checked against the page itself
+        let v3 = b"<html>model 3</html>".to_vec();
+        let z3 = zstd::encode_all(&v3[..], 19).unwrap();
+        let zbad = zstd::encode_all(&b"<html>other</html>"[..], 19).unwrap();
+        let port3 = serve(vec![("/v3.okmodel", z3.clone()), ("/bad.okmodel", zbad.clone())]);
+        let mp = |file: &str, z: &[u8]| serde_json::to_vec(&json!({ "version": 3, "file": { "url": "http://127.0.0.1:1/blocked.html", "sha256": sha(&v3), "size": v3.len() },
+            "pack": { "url": format!("http://127.0.0.1:{port3}/{file}"), "sha256": sha(z), "size": z.len() } })).unwrap();
+        let port4 = serve(vec![("/m3.json", mp("v3.okmodel", &z3)), ("/m3bad.json", mp("bad.okmodel", &zbad))]);
+        let man4 = |n: &str| json!({ "id": id, "source": { "manifest": format!("http://127.0.0.1:{port4}/{n}") } });
+        call(d.path(), "mikdash_check", &man4("m3bad.json")).unwrap();
+        let st = wait(d.path(), id);
+        assert_eq!(st["installed"]["version"], 2);
+        assert!(st["error"].as_str().unwrap().contains("פגום"));
+        call(d.path(), "mikdash_check", &man4("m3.json")).unwrap();
+        let st = wait(d.path(), id);
+        assert_eq!(st["installed"]["version"], 3, "{st}");
+        assert!(st["error"].is_null());
+        let p3 = st["installed"]["path"].as_str().unwrap().to_string();
+        assert!(p3.ends_with(".html"));
+        assert_eq!(std::fs::read(&p3).unwrap(), v3);
+        assert!(!Path::new(&p2).exists());
+        assert_eq!(std::fs::read_dir(dir(d.path(), id)).unwrap().count(), 2, "only the page and installed.json");
+
         // the list names it, though app.json does not
         let all = call(d.path(), "mikdash_status", &json!({})).unwrap();
-        assert!(all["models"].as_array().unwrap().iter().any(|m| m["id"] == id && m["installed"]["version"] == 2));
+        assert!(all["models"].as_array().unwrap().iter().any(|m| m["id"] == id && m["installed"]["version"] == 3));
 
         call(d.path(), "mikdash_remove", &json!({ "id": id })).unwrap();
         assert!(!dir(d.path(), id).exists());

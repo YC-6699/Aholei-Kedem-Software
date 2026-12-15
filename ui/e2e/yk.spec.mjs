@@ -114,6 +114,7 @@ test('the search is the engine\'s, the measures tool opens over the page; a sett
   expect(await page.evaluate(() => S.yk.modelBtn)).toBe(false);
   await page.keyboard.press('Escape');
   expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text h2.perek')).fontFamily)).toMatch(/Noto Sans Hebrew/);
+  expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text .open')).fontFamily)).toMatch(/Noto Sans Hebrew/);
   expect(await F.evaluate(() => getComputedStyle(document.querySelector('#text p')).fontFamily)).toMatch(/Frank Ruehl/);
   // a width wider than the window shows: one press of "narrower" narrows at once, and "wider" stops at what fits
   const w = await F.evaluate(() => {

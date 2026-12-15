@@ -115,7 +115,7 @@ body.editing #text:focus { outline-style: solid; }
 h2.perek { font-family: var(--hfont), var(--tfont), serif; font-weight: 700; text-align: center; color: var(--accent); font-size: 1.15em; margin: 1.2em 0 0.5em; scroll-margin-top: 20px; }
 h2.perek span { display: block; font-weight: normal; font-size: 0.55em; color: var(--muted); font-family: var(--nfont), var(--ui); letter-spacing: 1px; }
 h2.perek:first-child { margin-top: 0; }
-.open { color: var(--accent); font-size: 1.12em; font-weight: 700; }
+.open { font-family: var(--hfont), var(--tfont), serif; color: var(--accent); font-size: 1.12em; font-weight: 700; }
 .lbl { color: var(--accent); font-weight: 700; }
 .mnum { display: inline-block; font-size: .55em; min-width: 1.5em; text-align: center; border: 1px solid var(--muted); color: var(--muted); border-radius: 50%; margin-left: .35em; vertical-align: middle; line-height: 1.45; font-family: var(--nfont), var(--ui); }
 .daf { display: inline-block; font-size: 0.5em; color: #fff; background: var(--muted); border-radius: 6px; padding: 0 0.5em; margin: 0 0.3em; vertical-align: middle; line-height: 1.6; font-family: var(--nfont), var(--ui); scroll-margin-top: 30vh; }
@@ -361,7 +361,7 @@ body.reading #noteEditTools { font-size: 16px; }
 .oprowset label.opt { margin: 0; font-size: 14px; }
 
 /* "מתניתין" / "גמרא" at the opening of the mishna and the gemara */
-#text .lbl, .trview .lbl { display: inline-block; font-family: var(--hfont), var(--tfont), serif; font-weight: 700; font-size: 1.15em; line-height: 1.2; color: #1f5f6b; border: 2px solid currentColor; border-radius: 8px; padding: 0 .3em .19em; margin-left: .25em; vertical-align: middle; position: relative; top: calc(var(--size) * -0.13); }
+#text .lbl, .trview .lbl { display: inline-block; font-family: var(--hfont), var(--tfont), serif; font-weight: 700; font-size: 1.15em; line-height: 1.2; color: #1f5f6b; border: 2px solid currentColor; border-radius: 8px; padding: .02em .3em .1em; margin-left: .25em; vertical-align: baseline; } /* its letters sit on the line of the text, whatever the font */
 body.dark #text .lbl, body.dark .trview .lbl { color: #7cc6d2; }
 
 /* marker (right click in lesson mode) */

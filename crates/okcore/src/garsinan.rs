@@ -1266,21 +1266,7 @@ pub fn apparatus(rows: &[Vec<Option<String>>], cls: &[Vec<u8>], base: usize) -> 
     let mut at: HashMap<(usize, usize, String), usize> = HashMap::new();
     for j in (0..nw).filter(|&j| j != base) {
         let mut run: Option<(usize, usize, bool, Vec<String>)> = None;
-        for i in 0..=n {
-            let c = if i < n { cls[i].get(j).copied().unwrap_or(6) } else { 0 };
-            // a place neither has a word for (another witness adds there) neither starts nor ends a run
-            if i < n && c == 0 && word(i, base).map(|b| b.is_empty()).unwrap_or(false) {
-                continue;
-            }
-            if i < n && (1..=4).contains(&c) {
-                let r = run.get_or_insert((i, i, true, vec![]));
-                r.1 = i;
-                r.2 &= c == 1;
-                if let Some(w) = word(i, j).filter(|w| !w.is_empty()) {
-                    r.3.push(w);
-                }
-                continue;
-            }
+        let mut flush = |run: &mut Option<(usize, usize, bool, Vec<String>)>| {
             if let Some((from, last, minor, words)) = run.take() {
                 let key = (from, last + 1, words.join(" "));
                 match at.get(&key) {
@@ -1294,6 +1280,26 @@ pub fn apparatus(rows: &[Vec<Option<String>>], cls: &[Vec<u8>], base: usize) -> 
                     }
                 }
             }
+        };
+        for i in 0..=n {
+            let c = if i < n { cls[i].get(j).copied().unwrap_or(6) } else { 0 };
+            // a place neither has a word for (another witness adds there) neither starts nor ends a run
+            if i < n && c == 0 && word(i, base).map(|b| b.is_empty()).unwrap_or(false) {
+                continue;
+            }
+            if i < n && (1..=4).contains(&c) {
+                // spelling apart from real readings, so the spelling alone can be left out
+                if run.as_ref().map(|r| r.2 != (c == 1)).unwrap_or(false) {
+                    flush(&mut run);
+                }
+                let r = run.get_or_insert((i, i, c == 1, vec![]));
+                r.1 = i;
+                if let Some(w) = word(i, j).filter(|w| !w.is_empty()) {
+                    r.3.push(w);
+                }
+                continue;
+            }
+            flush(&mut run);
         }
     }
     let mut by_range: Vec<((usize, usize), Vec<Value>)> = vec![];

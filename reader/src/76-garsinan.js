@@ -8,18 +8,28 @@
    daf of the Bavli or a chapter of the Rambam is open (renderSyn, below).
    The data are not installed with the program: they are downloaded (about 40 MB) the first time the tool
    is opened, and updated apart from the program (app.json → garsinanManifest).
-   Three views (S.grView): 'text' the base's text with its variants marked (a click shows the readings),
+   Four views (S.grView): 'text' the base's text with its variants marked (a click shows the readings),
+   'app' the base's text and under it the apparatus (the readings grouped, as in a critical edition),
    'wit' every witness under the base, its differences marked, 'table' word against word.
+   A search of the witnesses (garsinan_search): in the unit shown (its words marked), or in a whole corpus
+   (a list of the units, read slice by slice). The view can be copied (as a table, for Word), printed, or
+   saved as an Excel file (garsinan_export). S.grOrder = {corpus: [names]} the witnesses' order.
+   The corpora shown are those the data hold (toc.corpora): the Tannaitic ones only when the published data
+   carry them (the owner's rule: not before there is permission).
    S.grMinor === false = differences of spelling and abbreviation are marked too; S.grBase = {bavli, rambam}
    the base witness's name; S.grOff = the witnesses not shown; S.grLast = {bavli, rambam} the last unit;
    S.grCorpus = the last corpus; S.grAuto === false = no automatic update check.
    ===================================================================== */
-const GR = { st: null, toc: null, cache: new Map(), poll: 0, cur: null, unit: null, tok: 0, pop: null };
+const GR = { st: null, toc: null, cache: new Map(), poll: 0, cur: null, unit: null, tok: 0, pop: null, q: '', hits: null, find: null };
 const GR_NAME = 'הכי גרסינן';
 ICONS.versions = '<path d="M4 5h7M4 9h7M4 13h5M13 5h7M13 9h4M13 13h7M4 17h16M4 21h10"/>';
 if (!S.grBase || typeof S.grBase !== 'object') S.grBase = {};
 if (!Array.isArray(S.grOff)) S.grOff = [];
 if (!S.grLast || typeof S.grLast !== 'object') S.grLast = {};
+if (!S.grOrder || typeof S.grOrder !== 'object') S.grOrder = {};
+// the corpora, in this order; a unit of the Bavli is a daf, of the Rambam a chapter of hilchot
+const GR_CORPORA = { bavli: 'בבלי', rambam: 'רמב"ם', mishnah: 'משנה', tosefta: 'תוספתא', mekhilta: 'מכילתא', sifra: 'ספרא', sifrei_bam: 'ספרי במדבר', sifrei_dev: 'ספרי דברים' };
+const GR_BOOKW = { bavli: 'מסכת', rambam: 'ספר', mishnah: 'מסכת', tosefta: 'מסכת', mekhilta: 'מסכתא', sifra: 'דיבורא', sifrei_bam: 'פרשה', sifrei_dev: 'פרשה' };
 
 /* ---------- the look ---------- */
 {
@@ -87,6 +97,46 @@ if (!S.grLast || typeof S.grLast !== 'object') S.grLast = {};
 .grmsg b{font-size:20px;color:var(--brand)}.grmsg p{margin:0;color:var(--muted);line-height:1.6}
 .grmsg .pkbar{width:280px}
 .grempty{color:var(--muted);text-align:center;padding:30px}
+.grbase{margin-bottom:10px}
+.grbase sup{font:600 10px var(--ui);color:var(--brand);margin-inline-start:1px;cursor:pointer}
+.grapp{font-size:14.5px;line-height:1.75;border-top:1px solid var(--line);padding-top:8px;columns:2 320px;column-gap:28px}
+.grae{break-inside:avoid;margin-bottom:3px}
+.grae .n{font:600 11px var(--ui);color:var(--brand);margin-inline-end:4px}
+.gral{font-family:var(--font);font-weight:600}
+.grav{font-family:var(--font)}
+.grav.g{opacity:.55}
+.grav i{font-style:normal;color:var(--muted);font-family:var(--ui);font-size:.88em}
+.gras{font:12px var(--ui);color:var(--muted)}
+.grasep{color:var(--line);margin:0 6px}
+.grhit{background:color-mix(in srgb,var(--brand2) 38%,transparent);border-radius:3px}
+.mdel{text-decoration:line-through}
+.mins{color:var(--brand2)}
+.mout{opacity:.6}
+.mdbt{text-decoration:underline wavy color-mix(in srgb,var(--muted) 70%,transparent);text-underline-offset:4px}
+.grq{display:inline-flex;gap:4px;align-items:center}
+.grq input{font:inherit;padding:3px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);width:150px}
+.grq small{color:var(--muted)}
+.grfind{border-bottom:1px solid var(--line);background:var(--paper);max-height:38vh;display:flex;flex-direction:column}
+.grfind .h{display:flex;gap:10px;align-items:center;padding:6px 14px;font-size:13px;flex-wrap:wrap}
+.grfind .h b{color:var(--brand)}
+.grfind .l{overflow:auto;padding:0 14px 8px}
+.grfind .r{display:grid;grid-template-columns:minmax(120px,max-content) 1fr auto;gap:12px;padding:4px 6px;border-radius:6px;cursor:pointer;align-items:baseline}
+.grfind .r:hover{background:var(--brandSoft)}
+.grfind .r .t{font-weight:600;color:var(--brand);font-size:13px}
+.grfind .r .s{font-family:var(--font);font-size:16px}
+.grfind .r .s mark{background:color-mix(in srgb,var(--brand2) 38%,transparent);color:inherit}
+.grfind .r small{color:var(--muted);font-size:12px;white-space:nowrap}
+.grpop .grwo{display:grid;grid-template-columns:auto 1fr auto auto;gap:2px 6px;align-items:center}
+.grpop .grwo small{color:var(--muted);font-size:11px}
+.grpop .grwo button{border:0;background:transparent;color:var(--muted);cursor:pointer;padding:0 2px;line-height:0}
+.grpop .grwo button:hover{color:var(--brand)}
+.grpop .grwo button svg{width:14px;height:14px;transform:rotate(90deg)}
+.grpop .grwo button.dn svg{transform:rotate(-90deg)}
+.grmenu button{display:flex;width:100%;gap:8px;align-items:center;border:0;background:transparent;color:var(--ink);padding:6px 8px;border-radius:6px;cursor:pointer;font:inherit;text-align:start}
+.grmenu button:hover{background:var(--brandSoft)}
+.grmenu svg{width:16px;height:16px}
+.grsig{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
+.grsig b{font-family:var(--font);font-size:16px;white-space:nowrap;direction:rtl}
 :root{--grD:#b3261e;--grA:#1d7a3a;--grM:#7a6a3a}
 body.dark,body.slate,body.navy,body.brown{--grD:#ff8a80;--grA:#7fd49a;--grM:#d8c58f}`;
   document.head.appendChild(st);
@@ -119,7 +169,7 @@ async function grCheck(loud){
 async function grToc(){ if (!GR.toc) GR.toc = await grCall('garsinan_toc'); return GR.toc; }
 async function grUnit(id){
   // the base chosen for each corpus (the witnesses of the two corpora have names of their own)
-  const bases = [S.grBase.bavli, S.grBase.rambam].filter(Boolean);
+  const bases = Object.values(S.grBase).filter(Boolean);
   const k = id + '|' + bases.join('|');
   if (GR.cache.has(k)) return GR.cache.get(k);
   const u = await grCall('garsinan_unit', { id, bases });
@@ -141,6 +191,33 @@ const grFrag = (u, j) => { const w = u.wits[j]; if (w.fr == null) w.fr = grKind(
 const grShown = (u, j) => j === u.base || !S.grOff.includes(u.wits[j].n);
 // the witnesses that have any text in a passage
 const grHas = (s, j) => s.r.some(r => r[j] != null && r[j] !== '');
+
+// the other witnesses in the user's order (S.grOrder), else the data's
+function grOrd(u){
+  const list = S.grOrder[u.corpus] || [];
+  const pos = j => { const k = list.indexOf(u.wits[j].n); return k < 0 ? 1e6 + j : k; };
+  return u.wits.map((_, j) => j).filter(j => j !== u.base).sort((a, b) => pos(a) - pos(b));
+}
+// the editors' marks of a word (the Friedberg project's rules): its look and what it means
+function grMarkOf(w){
+  if (/^\(.*\)$/.test(w)) return ['mdel', 'נמחק בכתב היד'];
+  if (/^\[\[.*\]\]$/.test(w)) return ['mins', 'נכתב בין השורות'];
+  if (/^\[\|.*\|\]$/.test(w)) return ['mins', 'נוסף אחרי שהושלמה התיבה או השורה'];
+  if (/^\[.*\]$/.test(w)) return ['mins', 'נכתב בשוליים'];
+  if (/^\|.*\|$/.test(w)) return ['mins', 'נוסף בשוליים או בין השורות'];
+  if (/^\*.*\*$/.test(w)) return ['mout', 'אינו מגוף הטקסט (כותרת, פתיחה וכדומה)'];
+  if (/^\+.*\+$/.test(w)) return ['mins', 'נוסח חלופי בכתב היד'];
+  if (/\?\?/.test(w)) return ['mdbt', 'קריאה מסופקת'];
+  if (/\?/.test(w)) return ['mdbt', 'קרוע או מטושטש בחלקו, הקריאה כמעט ודאית'];
+  if (/[()[\]]/.test(w)) return ['', 'יש במילה מחיקה, תוספת או תיקון'];
+  return null;
+}
+// a word of a witness, its class and marks; `hit` = found by the search
+function grWord(w, c, hit){
+  const m = grMarkOf(w), cls = [c ? 'c' + c : '', m ? m[0] : '', hit ? 'grhit' : ''].filter(Boolean).join(' ');
+  return cls || m ? `<span${cls ? ` class="${cls}"` : ''}${m ? ` title="${m[1]}"` : ''}>${esc(w)}</span>` : esc(w);
+}
+const grHit = (si, i, j) => !!(GR.hits && (j == null ? GR.hits.rows.has(si + ':' + i) : GR.hits.cells.has(si + ':' + i + ':' + j)));
 
 /* ---------- drawing ---------- */
 const grHide = () => S.grMinor !== false;
@@ -168,12 +245,13 @@ function grTextHtml(u, s, si){
       if (!frag && (c === 2 || c === 3)) { v = 2; break; }
       if (c === 1 || (frag && c === 2)) v = 1;
     }
-    out.push(v ? `<span class="grw v${v}" data-s="${si}" data-i="${i}">${esc(bw)}</span>` : esc(bw));
+    const h = grHit(si, i) ? ' grhit' : '';
+    out.push(v || h ? `<span class="grw${v ? ' v' + v : ''}${h}" data-s="${si}" data-i="${i}">${esc(bw)}</span>` : esc(bw));
   }
   return `<div class="grtext">${out.join(' ')}</div>`;
 }
 // a witness's words in the view 'wit'
-function grWitHtml(u, s, j){
+function grWitHtml(u, s, j, si){
   const out = []; let gap = false;
   for (let i = 0; i < s.r.length; i++) {
     const w = s.r[i][j], c = grCls(s.c[i][j]);
@@ -181,22 +259,22 @@ function grWitHtml(u, s, j){
     gap = false;
     if (c === 3) { const bw = s.r[i][u.base]; if (bw) out.push(`<span class="c3" title="חסר: ${esc(bw)}">${esc(bw)}</span>`); continue; }
     if (w === '') continue;
-    out.push(c ? `<span class="c${c}">${esc(w)}</span>` : esc(w));
+    out.push(grWord(w, c, grHit(si, i, j)));
   }
   return out.join(' ');
 }
-function grWitsHtml(u, s){
+function grWitsHtml(u, s, si){
   const rows = [];
-  const order = [u.base].concat(u.wits.map((_, j) => j).filter(j => j !== u.base && grShown(u, j)));
+  const order = [u.base].concat(grOrd(u).filter(j => grShown(u, j)));
   for (const j of order) {
     if (!grHas(s, j)) continue;
     const base = j === u.base ? ' grb' : '';
-    rows.push(`<div class="grwn${base}" data-w="${j}" title="${esc(u.wits[j].n)}">${esc(u.wits[j].n)}</div><div class="grwt${base}">${grWitHtml(u, s, j)}</div>`);
+    rows.push(`<div class="grwn${base}" data-w="${j}" title="${esc(u.wits[j].n)}">${esc(u.wits[j].n)}</div><div class="grwt${base}">${grWitHtml(u, s, j, si)}</div>`);
   }
   return `<div class="grwits">${rows.join('')}</div>`;
 }
-function grTableHtml(u, s){
-  const cols = [u.base].concat(u.wits.map((_, j) => j).filter(j => j !== u.base && grShown(u, j) && grHas(s, j)));
+function grTableHtml(u, s, si){
+  const cols = [u.base].concat(grOrd(u).filter(j => grShown(u, j) && grHas(s, j)));
   const head = cols.map(j => `<th class="${j === u.base ? 'grb' : ''}" data-w="${j}" title="${esc(u.wits[j].n)}">${esc(u.wits[j].n)}</th>`).join('');
   const body = [];
   for (let i = 0; i < s.r.length; i++) {
@@ -205,24 +283,50 @@ function grTableHtml(u, s){
       const w = s.r[i][j], c = grCls(s.c[i][j]);
       if (w == null) return '<td class="n"></td>';
       if (c === 3) return '<td><span class="c3">—</span></td>';
-      return `<td>${c ? `<span class="c${c}">${esc(w)}</span>` : esc(w)}</td>`;
+      return `<td>${grWord(w, c, grHit(si, i, j))}</td>`;
     }).join('') + '</tr>');
   }
   return `<div class="grtabw"><table class="grtab"><thead><tr>${head}</tr></thead><tbody>${body.join('')}</tbody></table></div>`;
 }
+// the view 'app': the base's text, numbered where the witnesses differ, and the apparatus under it
+function grAppHtml(u, s, si){
+  const b = u.base, ents = [], marks = new Map();
+  for (const [from, to, lemma, vars] of s.a || []) {
+    const vs = vars.map(([t, kind, minor, wits]) => ({ t, kind, minor, wits: wits.filter(j => grShown(u, j)) }))
+      .filter(v => v.wits.length && !(v.minor && grHide()));
+    if (!vs.length) continue;
+    const n = ents.length + 1;
+    // the number goes after the lemma's last word (an addition: after the word before it)
+    let at = to - 1; while (at >= 0 && !s.r[at][b]) at--;
+    if (at >= 0) { if (!marks.has(at)) marks.set(at, []); marks.get(at).push(n); }
+    const ord = grOrd(u);
+    const wn = ws => ws.slice().sort((x, y) => ord.indexOf(x) - ord.indexOf(y)).map(j => esc(u.wits[j].n)).join(', ');
+    const one = v => `<span class="grav${v.wits.every(j => grFrag(u, j)) ? ' g' : ''}">${v.kind === 1 ? '<i>חסר</i>' : v.kind === 2 ? `<i>נוסף אחריו:</i> ${grWord(v.t, 0)}` : grWord(v.t, 0)} <span class="gras">${wn(v.wits)}</span></span>`;
+    // a long lemma (a fragment that lacks a whole passage): its first and last words
+    const lw = lemma.split(' '), lem = !lemma ? 'בראש הקטע' : lw.length > 8 ? lw.slice(0, 3).join(' ') + ' … ' + lw.slice(-2).join(' ') : lemma;
+    ents.push(`<div class="grae" data-n="${n}"><span class="n">${n}</span><span class="gral" title="${esc(lemma)}">${esc(lem)}</span> ] ${vs.map(one).join('<span class="grasep">|</span>')}</div>`);
+  }
+  const words = [];
+  for (let i = 0; i < s.r.length; i++) {
+    const w = s.r[i][b]; if (!w) continue;
+    words.push((grHit(si, i) ? `<span class="grhit">${esc(w)}</span>` : esc(w)) + (marks.has(i) ? marks.get(i).map(n => `<sup data-n="${n}">${n}</sup>`).join('') : ''));
+  }
+  return `<div class="grtext grbase">${words.join(' ')}</div><div class="grapp">${ents.join('') || '<div class="grempty">אין חילופים בעדים המוצגים</div>'}</div>`;
+}
 function grLegend(){
   const it = (cls, t, d) => `<span><span class="${cls}">${t}</span>${d}</span>`;
+  if (S.grView === 'app') return `<div class="grleg"><span>המספרים שבנוסח הבסיס מפנים לחילופים שתחתיו</span><span>אחרי כל חילוף: העדים שגורסים כך</span><span><span class="grav g">חיוור</span> רק בקטעי גניזה</span></div>`;
   if ((S.grView || 'text') === 'text') return `<div class="grleg"><span><span class="grw v2">קו מלא</span> נוסח אחר בכתבי היד או בדפוסים</span><span><span class="grw v1">קו מנוקד</span> ${grHide() ? 'רק בקטעי גניזה' : 'רק בקטעי גניזה, או כתיב וקיצור'}</span><span><span class="grins">+</span> מילים שנוספו בעדים</span><span>לחיצה על מילה: הנוסחאות שלה</span></div>`;
   return `<div class="grleg">${it('c2', 'אדום', ' מילה אחרת')}${it('c4', 'ירוק', ' נוסף')}${it('c3', 'מחוק', ' חסר')}${grHide() ? '' : it('c1', 'קו מנוקד', ' כתיב או קיצור')}${it('c5', 'נטוי', ' פגום')}</div>`;
 }
 function grBodyHtml(u){
   if (!u.segs.length) return '<div class="grempty">אין טקסט ליחידה זו</div>';
   const v = S.grView || 'text';
-  return u.segs.map((s, si) => `<section class="grseg1" data-si="${si}"><div class="grp">${esc(s.p)}</div>${v === 'wit' ? grWitsHtml(u, s) : v === 'table' ? grTableHtml(u, s) : grTextHtml(u, s, si)}</section>`).join('');
+  return u.segs.map((s, si) => `<section class="grseg1" data-si="${si}"><div class="grp">${esc(s.p)}</div>${v === 'wit' ? grWitsHtml(u, s, si) : v === 'table' ? grTableHtml(u, s, si) : v === 'app' ? grAppHtml(u, s, si) : grTextHtml(u, s, si)}</section>`).join('');
 }
 
 /* ---------- the bar ---------- */
-const grUnitName = u => u.corpus === 'bavli' ? `${u.book} ${u.label}` : `${u.sub}, ${u.label}`;
+const grUnitName = u => u.corpus === 'rambam' ? `${u.sub}, ${u.label}` : `${u.book} ${u.label}`;
 async function grBarHtml(u, nav){
   let navh = '';
   if (nav) {
@@ -238,17 +342,23 @@ async function grBarHtml(u, nav){
       subs = `<select id="grSub" aria-label="הלכות">${ss.map((x, i) => `<option value="${i}" ${i === si ? 'selected' : ''}>${esc(x.n)}</option>`).join('')}</select>`;
       units = (ss[si] || { u: [] }).u;
     }
-    navh = `<div class="grgrp grseg" role="tablist"><button data-corp="bavli" class="${corpus === 'bavli' ? 'on' : ''}">בבלי</button><button data-corp="rambam" class="${corpus === 'rambam' ? 'on' : ''}">רמב"ם</button></div>
-      <div class="grgrp"><select id="grBook" aria-label="${corpus === 'bavli' ? 'מסכת' : 'ספר'}">${books.map((b, i) => `<option value="${i}" ${i === bi ? 'selected' : ''}>${esc(b.n)}</option>`).join('')}</select>${subs}
-      <select id="grUnitSel" aria-label="${corpus === 'bavli' ? 'דף' : 'פרק'}">${units.map(([id, l]) => `<option value="${id}" ${u && id === u.id ? 'selected' : ''}>${esc(corpus === 'bavli' ? 'דף ' + l : l)}</option>`).join('')}</select>
+    // the corpora the data hold: two as buttons, more in a list
+    const have = Object.keys(GR_CORPORA).filter(k => (t.corpora || ['bavli', 'rambam']).includes(k));
+    const corp = have.length > 2 ? `<select id="grCorp" aria-label="חיבור">${have.map(k => `<option value="${k}" ${k === corpus ? 'selected' : ''}>${GR_CORPORA[k]}</option>`).join('')}</select>`
+      : `<div class="grseg" role="tablist">${have.map(k => `<button data-corp="${k}" class="${corpus === k ? 'on' : ''}">${GR_CORPORA[k]}</button>`).join('')}</div>`;
+    navh = `<div class="grgrp">${corp}</div>
+      <div class="grgrp"><select id="grBook" aria-label="${GR_BOOKW[corpus] || 'ספר'}">${books.map((b, i) => `<option value="${i}" ${i === bi ? 'selected' : ''}>${esc(b.n)}</option>`).join('')}</select>${subs}
+      <select id="grUnitSel" aria-label="${corpus === 'bavli' ? 'דף' : 'יחידה'}">${units.map(([id, l]) => `<option value="${id}" ${u && id === u.id ? 'selected' : ''}>${esc(corpus === 'bavli' ? 'דף ' + l : l)}</option>`).join('')}</select>
       <button class="grbtn" id="grPrev" title="הקודם" ${u && u.prev ? '' : 'disabled'}>${ICON('prev')}</button><button class="grbtn" id="grNext" title="הבא" ${u && u.next ? '' : 'disabled'}>${ICON('next')}</button></div><span class="grsep"></span>`;
   }
   const v = S.grView || 'text';
-  const views = [['text', 'נוסח וחילופים'], ['wit', 'כל עד לעצמו'], ['table', 'מילה מול מילה']];
+  const views = [['text', 'נוסח וחילופים'], ['app', 'נוסח ואפרט'], ['wit', 'כל עד לעצמו'], ['table', 'מילה מול מילה']];
   const baseSel = u ? `<label class="grgrp">בסיס: <select id="grBase" aria-label="נוסח הבסיס">${u.wits.map((w, j) => grHasAny(u, j) ? `<option value="${j}" ${j === u.base ? 'selected' : ''}>${esc(w.n)}</option>` : '').join('')}</select></label>` : '';
   return `<div class="grbar">${navh}<div class="grseg" role="tablist">${views.map(([k, t]) => `<button data-view="${k}" class="${v === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     ${baseSel}<button class="grbtn" id="grWitBtn" title="בחירת העדים המוצגים">עדים${u ? ` <small>(${u.wits.filter((w, j) => grShown(u, j) && grHasAny(u, j)).length}/${u.wits.filter((w, j) => grHasAny(u, j)).length})</small>` : ''}</button>
     <label class="grchk" title="הבדלי כתיב מלא וחסר, קיצורים בגרש וראשי תיבות"><input type="checkbox" id="grMinor" ${grHide() ? 'checked' : ''}>בלי הבדלי כתיב וקיצורים</label>
+    ${u ? `<span class="grq"><input id="grQ" type="search" placeholder="חיפוש בעדים" value="${esc(GR.q)}" aria-label="חיפוש בעדים"><button class="grbtn" id="grQAll" title="חיפוש בכל ${esc(GR_CORPORA[u.corpus] || '')}">${ICON('search')} בכל ${esc(GR_CORPORA[u.corpus] || '')}</button><small id="grQn"></small></span>` : ''}
+    ${u ? `<button class="grbtn" id="grMore" title="העתקה, הדפסה, ייצוא וסימני ההדרה">עוד</button>` : ''}
     ${!nav && u ? `<button class="grbtn" id="grTab" title="פתיחת הדף בכלי, בלשונית משלו">${ICON('versions')} בלשונית</button>` : ''}<button class="grbtn" id="grSet" title="הגדרות הכלי">${ICON('settings')}</button></div>`;
 }
 const grHasAny = (u, j) => u.segs.some(s => grHas(s, j));
@@ -292,14 +402,118 @@ function grWitInfo(el, u){
   grPopAt(el, `<h4>${esc(w.n)}</h4><div class="grinfo">${row('סוג', i.kind || GR_KINDS[grKind(w)])}${row('מספר', i.shelf)}${row('ספרייה', i.place)}${row('מסורת', i.trad)}${row('זמן', i.date)}${row('הערה', i.note)}</div>`);
 }
 function grWitPicker(el, u, redraw){
-  const avail = u.wits.map((w, j) => j).filter(j => j !== u.base && grHasAny(u, j));
-  const by = {}; for (const j of avail) (by[grKind(u.wits[j])] = by[grKind(u.wits[j])] || []).push(j);
-  const groups = ['p', 'm', 'e', 'g'].filter(k => by[k]).map(k => `<div class="grph">${GR_KINDS[k]}</div>` + by[k].map(j => `<label><input type="checkbox" data-w="${j}" ${grShown(u, j) ? 'checked' : ''}>${esc(u.wits[j].n)}</label>`).join('')).join('');
-  const p = grPopAt(el, `<div class="grrow"><button class="grbtn" data-all="1">כולם</button><button class="grbtn" data-nog="1">בלי קטעי גניזה</button></div>${groups || '<div class="grempty">אין עדים נוספים</div>'}`);
+  const avail = () => grOrd(u).filter(j => grHasAny(u, j));
   const set = (j, on) => { const n = u.wits[j].n; const off = new Set(S.grOff); on ? off.delete(n) : off.add(n); S.grOff = [...off]; };
-  $$('[data-w]', p).forEach(c => c.onchange = () => { set(+c.dataset.w, c.checked); save(); redraw(); });
-  $('[data-all]', p).onclick = () => { for (const j of avail) set(j, true); save(); $$('[data-w]', p).forEach(c => c.checked = true); redraw(); };
-  $('[data-nog]', p).onclick = () => { for (const j of avail) set(j, grKind(u.wits[j]) !== 'g'); save(); $$('[data-w]', p).forEach(c => c.checked = grShown(u, +c.dataset.w)); redraw(); };
+  const draw = () => {
+    const l = avail();
+    const p = grPopAt(el, `<div class="grrow"><button class="grbtn" data-all="1">כולם</button><button class="grbtn" data-nog="1">בלי קטעי גניזה</button></div>
+      <div class="grwo">${l.map((j, k) => `<input type="checkbox" data-w="${j}" ${grShown(u, j) ? 'checked' : ''} aria-label="${esc(u.wits[j].n)}"><span>${esc(u.wits[j].n)} <small>${GR_KINDS[grKind(u.wits[j])]}</small></span><button data-up="${j}" title="למעלה" ${k ? '' : 'disabled'}>${ICON('prev')}</button><button class="dn" data-dn="${j}" title="למטה" ${k < l.length - 1 ? '' : 'disabled'}>${ICON('prev')}</button>`).join('') || '<div class="grempty">אין עדים נוספים</div>'}</div>`);
+    $$('[data-w]', p).forEach(c => c.onchange = () => { set(+c.dataset.w, c.checked); save(); redraw(); });
+    $('[data-all]', p).onclick = () => { for (const j of l) set(j, true); save(); $$('[data-w]', p).forEach(c => c.checked = true); redraw(); };
+    $('[data-nog]', p).onclick = () => { for (const j of l) set(j, grKind(u.wits[j]) !== 'g'); save(); $$('[data-w]', p).forEach(c => c.checked = grShown(u, +c.dataset.w)); redraw(); };
+    // the order: this unit's witnesses, moved; names of other units kept after them
+    const move = (j, d) => {
+      const names = avail().map(x => u.wits[x].n), k = names.indexOf(u.wits[j].n);
+      if (k + d < 0 || k + d >= names.length) return;
+      [names[k], names[k + d]] = [names[k + d], names[k]];
+      S.grOrder[u.corpus] = names.concat((S.grOrder[u.corpus] || []).filter(n => !names.includes(n)));
+      save(); redraw(); draw();
+    };
+    $$('[data-up]', p).forEach(x => x.onclick = () => move(+x.dataset.up, -1));
+    $$('[data-dn]', p).forEach(x => x.onclick = () => move(+x.dataset.dn, 1));
+  };
+  draw();
+}
+// the editors' marks, as the Friedberg project writes them in its synopses
+const GR_SIGNS = [['(א)', 'נמחק בכתב היד'], ['[א]', 'נכתב בשוליים'], ['[[א]]', 'נכתב בין השורות'], ['|א|', 'נוסף בשוליים או בין השורות'], ['[|א|]', 'נוסף אחרי שהושלמה התיבה או השורה'], ['((א)) {ב}', 'תיקון בתוך הטקסט'], ['?א?', 'קרוע או מטושטש בחלקו, הקריאה כמעט ודאית'], ['??א??', 'קריאה מסופקת'], ['??א/ב??', 'שתי קריאות אפשריות'], ['.. ...', 'קרוע או מטושטש ואינו נקרא (נקודה לכל אות)'], ['*א*', 'אינו מגוף הטקסט: כותרת, פתיחה, פיוט'], ['+א+', 'נוסח חלופי'], ['^', 'שתי מילים שחוברו'], ['~', 'מילה שהופרדה'], ['<א>', 'מילוי שורה'], ['\\', 'סוף פסקה']];
+function grSigns(el){
+  grPopAt(el, `<h4>סימני ההדרה</h4><div class="grsig">${GR_SIGNS.map(([a, b]) => `<b>${esc(a)}</b><span>${b}</span>`).join('')}</div><p style="margin:8px 0 0;color:var(--muted);font-size:12px">לפי כללי ההדרה של פרויקט "הכי גרסינן". מילה שיש בה סימן כזה מסומנת בכלי, ומעבר עליה מסביר אותו.</p>`);
+}
+
+/* ---------- the view as a table or a page: copied, printed ---------- */
+const GR_PRINT_CSS = `body{font-family:'SBL BibLit','Noto Serif Hebrew',serif;direction:rtl;color:#111;margin:18px}h1{font:600 18px sans-serif;color:#005873;margin:0 0 10px}.grp{font:600 12px sans-serif;color:#005873;margin:12px 0 4px}.grtext{font-size:17px;line-height:1.9}.grw.v2{border-bottom:2px solid #b3261e}.grw.v1{border-bottom:1px dotted #7a6a3a}.grins{font-size:.62em;vertical-align:super;color:#1d7a3a;font-weight:700}.grwits{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px}.grwn{font:12px sans-serif;color:#666}.grwt{font-size:16px;line-height:1.7}.c2{color:#b3261e;font-weight:600}.c4{color:#1d7a3a;font-weight:600}.c1{text-decoration:underline dotted #7a6a3a}.c5{color:#777;font-style:italic}.c3{color:#999;text-decoration:line-through}.grtab{border-collapse:collapse;font-size:14px}.grtab th{font:600 11px sans-serif;color:#555;border-bottom:1px solid #ccc;padding:3px 5px}.grtab td{padding:2px 6px;border-bottom:1px solid #eee}.grapp{font-size:14px;line-height:1.7;border-top:1px solid #ccc;padding-top:6px}.grae .n{font:600 11px sans-serif;color:#005873;margin-left:4px}.gral{font-weight:600}.gras{font:12px sans-serif;color:#666}.grasep{color:#bbb;margin:0 6px}.grbase sup{font:600 9px sans-serif;color:#005873}.mdel{text-decoration:line-through}.mins{color:#8a6a35}.grhit{background:#f3e2c0}`;
+function grViewHtml(u, host){
+  const b = host.querySelector('.grbody');
+  return `<h1>${esc(GR_NAME)} – ${esc(grUnitName(u))}</h1>${b ? b.innerHTML : ''}`;
+}
+async function grCopy(u, host){
+  const html = `<html dir="rtl"><head><meta charset="utf-8"><style>${GR_PRINT_CSS}</style></head><body>${grViewHtml(u, host)}</body></html>`;
+  const tmp = document.createElement('div'); tmp.innerHTML = grViewHtml(u, host);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([tmp.innerText], { type: 'text/plain' }) })]);
+    toast('התצוגה הועתקה. אפשר להדביק אותה בוורד');
+  } catch(e) { toast('ההעתקה נכשלה: ' + (e.message || e), 5000); }
+}
+function grPrint(u, host){
+  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-10px';
+  document.body.appendChild(f);
+  const d = f.contentDocument;
+  d.open(); d.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>${esc(GR_NAME)}</title><style>${GR_PRINT_CSS}</style></head><body>${grViewHtml(u, host)}</body></html>`); d.close();
+  setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } finally { setTimeout(() => f.remove(), 1500); } }, 150);
+}
+async function grExport(u){
+  const name = (GR_NAME + ' - ' + grUnitName(u)).replace(/[<>:"/\\|?*]/g, '') + '.xlsx';
+  const path = await DESK.saveAs(name); if (!path) return;
+  try {
+    await grCall('garsinan_export', { id: u.id, path, bases: Object.values(S.grBase).filter(Boolean), hidden: S.grOff, order: S.grOrder[u.corpus] || [], minor: grHide() });
+    toast('נשמר: ' + path, 4000);
+  } catch(e) { toast('השמירה נכשלה: ' + (e.message || e), 6000); }
+}
+function grMore(el, u, host){
+  const p = grPopAt(el, `<div class="grmenu"><button data-a="copy">${ICON('clip')} העתקת התצוגה (לוורד)</button><button data-a="print">${ICON('printer')} הדפסה</button><button data-a="xlsx">${ICON('download')} שמירה כקובץ אקסל</button><button data-a="signs">${ICON('help')} סימני ההדרה</button></div>`);
+  $$('[data-a]', p).forEach(b => b.onclick = () => {
+    const a = b.dataset.a;
+    if (a === 'signs') return grSigns(el);
+    grPopClose();
+    if (a === 'copy') grCopy(u, host); else if (a === 'print') grPrint(u, host); else grExport(u);
+  });
+}
+
+/* ---------- the search ---------- */
+// in the unit shown: its places marked
+async function grFindHere(u, host){
+  const n = $('#grQn', host);
+  if (!GR.q.trim()) { GR.hits = null; if (n) n.textContent = ''; return; }
+  let r;
+  try { r = await grCall('garsinan_search', { q: GR.q, id: u.id }); } catch(e) { GR.hits = null; if (n) n.textContent = ''; return; }
+  const rows = new Set(), cells = new Set();
+  for (const [si, i, j] of r.pos) { rows.add(si + ':' + i); cells.add(si + ':' + i + ':' + j); }
+  GR.hits = { rows, cells };
+  if (n) n.textContent = rows.size ? `${rows.size} מקומות` : 'לא נמצא כאן';
+}
+// in a whole corpus: the units, slice by slice
+async function grFindAll(u, host, redrawPanel){
+  const q = GR.q.trim(); if (!q) return;
+  const f = GR.find = { q, corpus: u.corpus, hits: [], next: 0, total: 0, run: true, only: false };
+  redrawPanel();
+  while (f.run && f.next != null && GR.find === f) {
+    let r;
+    try { r = await grCall('garsinan_search', { q, corpus: f.corpus, from: f.next, bases: Object.values(S.grBase).filter(Boolean) }); }
+    catch(e) { f.err = e.message || String(e); break; }
+    f.hits.push(...r.hits); f.next = r.next; f.total = r.total;
+    if (GR.find === f) redrawPanel();
+    await maybeYield();
+  }
+  f.run = false;
+  if (GR.find === f) redrawPanel();
+}
+function grFindPanel(host){
+  const f = GR.find, old = host.querySelector('.grfind');
+  if (!f) { if (old) old.remove(); return; }
+  const done = f.next == null ? f.total : f.next;
+  const list = f.hits.filter(h => !f.only || !h.b);
+  const html = `<div class="h"><b>"${esc(f.q)}" ב${esc(GR_CORPORA[f.corpus] || '')}</b><span>${list.length} יחידות${f.run ? ` · נבדקו ${done} מתוך ${f.total}` : ''}</span>
+    <label class="grchk" title="רק יחידות שבהן הנוסח נמצא בעדים ולא בנוסח הבסיס"><input type="checkbox" id="grFOnly" ${f.only ? 'checked' : ''}>רק בעדים, לא בנוסח הבסיס</label>
+    ${f.run ? '<button class="grbtn" id="grFStop">עצירה</button>' : ''}<button class="grbtn" id="grFClose" title="סגירת התוצאות">${ICON('close')}</button>${f.err ? `<span>${esc(f.err)}</span>` : ''}</div>
+    <div class="l">${list.map(h => `<div class="r" data-id="${h.id}"><span class="t">${esc(h.sub ? h.sub + ', ' + h.label : h.book + ' ' + h.label)}</span><span class="s">${esc(h.s).replace('«', '<mark>').replace('»', '</mark>')}</span><small title="${esc(h.wits.join(', '))}">${h.wits.length} עדים</small></div>`).join('')}${!f.run && !list.length ? '<div class="grempty">לא נמצא</div>' : ''}</div>`;
+  let el = old;
+  const keep = el ? el.querySelector('.l').scrollTop : 0;
+  if (!el) { el = document.createElement('div'); el.className = 'grfind'; const bar = host.querySelector('.grbar'); bar.after(el); }
+  el.innerHTML = html; el.querySelector('.l').scrollTop = keep;
+  const st = $('#grFStop', el); if (st) st.onclick = () => { f.run = false; };
+  $('#grFClose', el).onclick = () => { f.run = false; GR.find = null; el.remove(); };
+  $('#grFOnly', el).onchange = ev => { f.only = ev.target.checked; grFindPanel(host); };
+  $$('.r', el).forEach(r => r.onclick = () => { GR.scrollHit = true; grGo(+r.dataset.id); });
 }
 
 /* ---------- one view: the bar and the body, in a host (the tab, or the reader's page) ---------- */
@@ -327,18 +541,31 @@ async function grDraw(host, id, opt = {}){
   };
   $$('[data-view]', host).forEach(b => b.onclick = () => { S.grView = b.dataset.view; save(); $$('[data-view]', host).forEach(x => x.classList.toggle('on', x === b)); refresh(); body.scrollTop = 0; });
   const mi = $('#grMinor', host); if (mi) mi.onchange = () => { S.grMinor = mi.checked; save(); refresh(); };
+  const qi = $('#grQ', host);
+  if (qi && u) {
+    qi.onkeydown = async ev => {
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault(); GR.q = qi.value; await grFindHere(u, host); refresh(); grFirstHit(host);
+    };
+    qi.onsearch = async () => { if (!qi.value) { GR.q = ''; GR.hits = null; refresh(); const n = $('#grQn', host); if (n) n.textContent = ''; } };
+    $('#grQAll', host).onclick = () => { GR.q = qi.value; if (!GR.q.trim()) return qi.focus(); grFindAll(u, host, () => grFindPanel(host)); grFindHere(u, host).then(refresh); };
+  }
+  const mo = $('#grMore', host); if (mo && u) mo.onclick = () => grMore(mo, u, host);
   const bs = $('#grBase', host); if (bs && u) bs.onchange = () => { S.grBase[u.corpus] = u.wits[+bs.value].n; save(); grDraw(host, id, Object.assign({}, opt, { keepScroll: true })); };
   const wb = $('#grWitBtn', host); if (wb && u) wb.onclick = () => grWitPicker(wb, u, () => { const p = GR.pop; GR.pop = null; refresh(); GR.pop = p; });
   const sb = $('#grSet', host); if (sb) sb.onclick = () => openSettings(['tools', 'tool-garsinan']);
   const tb = $('#grTab', host); if (tb && u) tb.onclick = () => { const i = grTabIdx(); const p = { gars: 1, gid: u.id }; if (i >= 0) { S.tabIdx = i; save(); go(p); } else openInNewTab(p); };
   if (opt.nav) {
     const goId = nid => grGo(nid);
-    $$('[data-corp]', host).forEach(b => b.onclick = async () => {
-      S.grCorpus = b.dataset.corp; save();
-      const t = await grToc(); const last = S.grLast[b.dataset.corp];
-      const first = b.dataset.corp === 'bavli' ? (t.bavli[0] || { u: [] }).u[0] : ((t.rambam[0] || { s: [] }).s[0] || { u: [] }).u[0];
+    const toCorp = async c => {
+      S.grCorpus = c; save();
+      const t = await grToc(); const last = S.grLast[c];
+      const b0 = (t[c] || [])[0];
+      const first = b0 && (b0.u ? b0.u[0] : (b0.s[0] || { u: [] }).u[0]);
       goId(last || (first && first[0]));
-    });
+    };
+    $$('[data-corp]', host).forEach(b => b.onclick = () => toCorp(b.dataset.corp));
+    const cs = $('#grCorp', host); if (cs) cs.onchange = () => toCorp(cs.value);
     const bk = $('#grBook', host), su = $('#grSub', host), un = $('#grUnitSel', host);
     if (bk) bk.onchange = async () => { const t = await grToc(); const b = (t[u ? u.corpus : S.grCorpus || 'bavli'] || [])[+bk.value]; const f = b.u ? b.u[0] : b.s[0].u[0]; if (f) goId(f[0]); };
     if (su) su.onchange = async () => { const t = await grToc(); const b = t.rambam[+bk.value]; const f = b.s[+su.value].u[0]; if (f) goId(f[0]); };
@@ -347,9 +574,13 @@ async function grDraw(host, id, opt = {}){
     if (pv && u && u.prev) pv.onclick = () => goId(u.prev.id);
     if (nx && u && u.next) nx.onclick = () => goId(u.next.id);
   }
+  grFindPanel(host);
+  if (u && GR.q.trim()) { grFindHere(u, host).then(() => { if (GR.tok !== tok) return; refresh(); if (GR.scrollHit) { GR.scrollHit = false; grFirstHit(host); } }); }
+  else GR.hits = null;
   // the body
   if (u) {
     body.onclick = ev => {
+      const sup = ev.target.closest('.grbase sup'); if (sup) { const e = body.querySelector(`.grae[data-n="${sup.dataset.n}"]`); if (e) { e.scrollIntoView({ block: 'center' }); e.classList.add('grhit'); setTimeout(() => e.classList.remove('grhit'), 1500); } return; }
       const w = ev.target.closest('.grw,.grins'); if (w) return grReadings(w, u);
       const n = ev.target.closest('[data-w]'); if (n && (n.classList.contains('grwn') || n.tagName === 'TH')) return grWitInfo(n, u);
     };
@@ -360,6 +591,8 @@ async function grDraw(host, id, opt = {}){
     }
   }
 }
+
+function grFirstHit(host){ const h = host.querySelector('.grbody .grhit'); if (h) h.scrollIntoView({ block: 'center' }); }
 
 /* ---------- the tab ---------- */
 const grTabIdx = () => (S.tabs || []).findIndex(t => t && t.params && t.params.gars);
@@ -521,6 +754,7 @@ function grSettings(){
       sel('grView', 'התצוגה', 'איך הנוסחאות מוצגות כשהכלי נפתח', [['text', 'נוסח וחילופים'], ['wit', 'כל עד לעצמו'], ['table', 'מילה מול מילה']], { get: () => S.grView || 'text' }),
       { kind: 'toggle', k: 'grMinor', t: 'בלי הבדלי כתיב וקיצורים', d: 'כתיב מלא וחסר, קיצור בגרש (אמ\' / אמר) וראשי תיבות (א"ל / אמר ליה) אינם מסומנים כחילוף', on: () => S.grMinor !== false, set: v => { S.grMinor = v; } },
       act('העדים המוצגים', 'עדים שהוסתרו בכפתור "עדים" שבראש הכלי', 'הצגת כולם', () => { S.grOff = []; save(); toast('כל העדים מוצגים'); grRedraw(); }),
+      act('סדר העדים', 'הסדר שנקבע בחיצים שבכפתור "עדים"', 'חזרה לסדר הרגיל', () => { S.grOrder = {}; save(); toast('העדים בסדרם הרגיל'); grRedraw(); }),
     ] },
     { name: 'הנתונים', rows: [
       info,

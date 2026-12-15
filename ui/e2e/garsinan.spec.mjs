@@ -2,7 +2,7 @@
 // Rambam in their witnesses. The data are built by packtool from the synopses, downloaded from their own manifest
 // the first time the tool is opened, shown in a tab of their own, and inside the reader beside a daf of the Bavli.
 import { test, expect } from '@playwright/test';
-import { writeFileSync, readFileSync, mkdtempSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -36,6 +36,13 @@ const jsonl = join(dir, 'synopses.jsonl');
 writeFileSync(jsonl, input.map(x => JSON.stringify(x)).join('\n') + '\n');
 const data = join(dir, 'garsinan.sqlite');
 execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'garsinan', jsonl, data, '--version', '7'], { cwd: resolve('..'), stdio: 'inherit' });
+// the same with a corpus of Otzaria's synopsis plugin (shown only when the data hold it)
+const plug = join(dir, 'plugin');
+mkdirSync(join(plug, 'data', 'n'), { recursive: true });
+writeFileSync(join(plug, 'data', 'n', 'n01.js'), 'window.SYN_DATA(1,' + JSON.stringify([{ book: 'ברכות', chapter: 'פרק א', witnesses: [{ key: 'w1', name: 'קאופמן', fullName: 'כתב יד קאופמן A50' }, { key: 'w2', name: 'פרמה' }],
+  units: [{ ref: 'משנה א', cells: { w1: 'מאמתי קורין את שמע בערבים', w2: 'מאימתי קורין את שמע בלילות' } }] }]) + ');');
+const data2 = join(dir, 'garsinan-extra.sqlite');
+execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'garsinan', jsonl, data2, '--version', '8', '--extra', plug], { cwd: resolve('..'), stdio: 'inherit' });
 const bytes = readFileSync(data);
 const MAN = join(dir, 'manifest.json');
 writeFileSync(MAN, JSON.stringify({ version: 7, date: '2026-12-15', file: { url: url(data), size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } }));
@@ -133,5 +140,71 @@ test('from a daf open in the reader: its readings beside the text, and in the to
   await expect(page.locator('#bGr5')).toHaveText('חזרה לספר');
   await page.locator('#grTab').click();
   await expect(page.locator('#grBox .grtext')).toContainText('בשלשה מקומות');
+  await page.evaluate(() => DESK.call('garsinan_remove', {}));
+});
+
+test('the apparatus, the search in the witnesses, their order, the view copied and saved; another corpus only when the data hold it', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => DESK.call('garsinan_remove', {}));
+  await page.evaluate(p => DESK.call('garsinan_import', { path: p }), data);
+  await page.evaluate(() => { GR.st = null; GR.toc = null; GR.cache.clear(); S.grMinor = true; S.grOrder = {}; S.grOff = []; S.grView = 'app'; save(); grOpen(); });
+  await page.waitForSelector('.grapp');
+  // two corpora: buttons
+  await expect(page.locator('[data-corp]')).toHaveCount(2);
+  await page.locator('[data-corp="bavli"]').click();
+  // the apparatus: numbered places, the witnesses that read so
+  await expect(page.locator('.grbase')).toContainText('בשלשה מקומות הכהנים שומרים');
+  await expect(page.locator('.grae')).toHaveCount(1);
+  await expect(page.locator('.grae').first()).toContainText('שומרים בבית');
+  await expect(page.locator('.grae').first()).toContainText('עומדים בית');
+  await expect(page.locator('.grae').first()).toContainText('מינכן 95');
+  // spelling too: one more place
+  await page.locator('#grMinor').uncheck();
+  await expect(page.locator('.grae')).toHaveCount(2);
+  await expect(page.locator('.grae').first()).toContainText("הכהני'");
+  await page.locator('#grMinor').check();
+
+  // the search: here, and in the whole corpus
+  await page.locator('#grQ').fill('עומדים');
+  await page.locator('#grQ').press('Enter');
+  await expect(page.locator('#grQn')).toHaveText('1 מקומות');
+  await page.locator('[data-view="wit"]').click();
+  await expect(page.locator('.grwt .grhit')).toHaveText('עומדים');
+  await page.locator('#grQAll').click();
+  await expect(page.locator('.grfind .r')).toHaveCount(1);
+  await expect(page.locator('.grfind .r .s mark')).toHaveText('עומדים');
+  // found in a witness, not in the base
+  await page.locator('#grFOnly').check();
+  await expect(page.locator('.grfind .r')).toHaveCount(1);
+  await page.locator('#grFClose').click();
+  await page.locator('#grQ').fill('');
+  await page.locator('#grQ').press('Enter');
+
+  // the witnesses' order
+  await page.locator('#grWitBtn').click();
+  await page.locator('.grwo [data-dn]').first().click();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => S.grOrder.bavli)).toEqual(['CUL: T-S F 1(1).65', 'מינכן 95']);
+  await expect(page.locator('.grwn')).toHaveText(['וילנא', 'CUL: T-S F 1(1).65', 'מינכן 95']);
+
+  // the editors' marks explained; the view saved as an Excel file
+  await page.locator('#grMore').click();
+  await page.locator('[data-a="signs"]').click();
+  await expect(page.locator('.grsig')).toContainText('נמחק בכתב היד');
+  await page.keyboard.press('Escape');
+  const x = join(dir, 'out.xlsx');
+  await page.evaluate(p => { DESK.saveAs = async () => p; }, x);
+  await page.locator('#grMore').click();
+  await page.locator('[data-a="xlsx"]').click();
+  await expect.poll(() => { try { return readFileSync(x).length > 1000; } catch { return false; } }).toBe(true);
+
+  // data with another corpus: it is offered, and its units are shown
+  await page.evaluate(p => DESK.call('garsinan_import', { path: p }), data2);
+  await page.evaluate(() => { GR.toc = null; GR.cache.clear(); grRedraw(); });
+  await expect(page.locator('#grCorp option')).toHaveText(['בבלי', 'רמב"ם', 'משנה']);
+  await page.locator('#grCorp').selectOption('mishnah');
+  await page.locator('[data-view="app"]').click();
+  await expect(page.locator('.grbase')).toContainText('מאמתי קורין את שמע בערבים');
+  await expect(page.locator('.grae')).toContainText('בלילות');
   await page.evaluate(() => DESK.call('garsinan_remove', {}));
 });

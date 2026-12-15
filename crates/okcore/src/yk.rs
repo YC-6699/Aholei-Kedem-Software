@@ -5,7 +5,7 @@
 //! The text is not shipped: a masechet is made from the Bavli of an installed book pack (`convert`), and
 //! kept in `<data>/yk/cache`. Everything the user makes is kept as plain files in `<data>/yk/user`
 //! (`text/NN.html`, `notes/NN.json`, `trans/NN.json`, `media/*`, `models/*`, `state.json`), in the very
-//! form of the stand-alone program this tool came from, so its folder is imported by copying
+//! form of the stand-alone program this tool came from, so a copy of them (`yk_export`) is loaded by copying
 //! (`import_start`; the user's folder is only read). The window names a file by its place in that tree
 //! (`user/notes/36.json`); `app/data/masechtot/NN.html` is the masechet made from the pack.
 
@@ -719,7 +719,7 @@ fn search(data_dir: &Path, a: &Value, ribi: bool) -> Result<Value> {
 }
 
 // ------------------------------------------------------------------------------------------
-// bringing in the folder of the stand-alone program (once)
+// loading a folder of the tool's files: a copy made by `yk_export` (or the old stand-alone program's folder, the same form)
 // ------------------------------------------------------------------------------------------
 
 #[derive(Default, Clone)]
@@ -730,7 +730,6 @@ struct ImportState {
     total: u64,
     bytes: u64,
     error: Option<String>,
-    settings: Option<Value>,
     masechtot: Vec<String>,
 }
 fn import_state() -> &'static Mutex<ImportState> {
@@ -812,11 +811,9 @@ fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
             }
             Ok(())
         })();
-        let settings = std::fs::read_to_string(user.join("settings.json")).ok().and_then(|t| serde_json::from_str::<Value>(t.trim_start_matches('\u{feff}')).ok());
         let mut st = import_state().lock();
         st.running = false;
         st.done = true;
-        st.settings = settings;
         st.error = r.err().map(|e| format!("{e:#}"));
     })?;
     Ok(json!({ "ok": true, "total": total }))
@@ -824,7 +821,7 @@ fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
 
 fn import_status() -> Value {
     let st = import_state().lock().clone();
-    json!({ "running": st.running, "done": st.done, "files": st.files, "total": st.total, "bytes": st.bytes, "error": st.error, "settings": st.settings, "masechtot": st.masechtot })
+    json!({ "running": st.running, "done": st.done, "files": st.files, "total": st.total, "bytes": st.bytes, "error": st.error, "masechtot": st.masechtot })
 }
 
 #[cfg(test)]
@@ -906,7 +903,6 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
         assert_eq!(st["error"], Value::Null);
-        assert_eq!(st["settings"]["size"], 72);
         assert_eq!(st["masechtot"], json!(["36"]));
         let r = |rel: &str| call(data.path(), "yk_read", &json!({ "rel": rel })).unwrap();
         assert_eq!(r("user/text/36.html"), json!("<p>שלום</p>"));

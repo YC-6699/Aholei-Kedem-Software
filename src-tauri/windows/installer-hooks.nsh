@@ -1,6 +1,29 @@
 ﻿; Written by scripts/apply-name.mjs from app.json – do not edit by hand.
 ; After installing: remove a copy of the program that was installed under a former name.
 
+; Every shortcut in the places a user keeps them whose target is OLD is pointed at the program's file instead.
+; Tauri itself moves only the shortcuts it made (by the product name); this covers our Start menu entry,
+; shortcuts the user made, and pins on the taskbar and on Start (Windows keeps those as .lnk files too).
+!macro OK_RETARGET_DIR DIR OLD
+  FindFirst $R4 $R5 "${DIR}\*.lnk"
+  ${DoWhile} $R5 != ""
+    !insertmacro IsShortcutTarget "${DIR}\$R5" "${OLD}"
+    Pop $R3
+    ${If} $R3 = 1
+      !insertmacro SetShortcutTarget "${DIR}\$R5" "$INSTDIR\${MAINBINARYNAME}.exe"
+      DetailPrint "קיצור הדרך $R5 מפנה עכשיו אל ${MAINBINARYNAME}.exe"
+    ${EndIf}
+    FindNext $R4 $R5
+  ${Loop}
+  FindClose $R4
+!macroend
+!macro OK_RETARGET OLD
+  !insertmacro OK_RETARGET_DIR "$DESKTOP" "${OLD}"
+  !insertmacro OK_RETARGET_DIR "$SMPROGRAMS" "${OLD}"
+  !insertmacro OK_RETARGET_DIR "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar" "${OLD}"
+  !insertmacro OK_RETARGET_DIR "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu" "${OLD}"
+!macroend
+
 !macro OK_REMOVE_FORMER DIR NAME
   ; the location is written with quotes in the registry
   StrCpy $R1 ${DIR} 1
@@ -12,12 +35,21 @@
   ; never the folder that was just installed
   ${If} $R2 != $INSTDIR
   ${AndIf} ${FileExists} "$R2\uninstall.exe"
-    DetailPrint "Removing the copy installed as ${NAME}: $R2"
+    DetailPrint "מסיר את העותק שהותקן בשם ${NAME}: $R2"
     ; silent, and waits until it is done (_?= keeps the uninstaller in place); the settings are kept
     ExecWait '"$R2\uninstall.exe" /S _?=$R2'
     Delete "$R2\uninstall.exe"
     RMDir "$R2"
+    ; its shortcuts and pins opened the file in that folder
+    !insertmacro OK_RETARGET "$R2\ohalei-kedem-search.exe"
   ${EndIf}
+!macroend
+
+; Before installing: a program file of a former name (the same folder, an update) may still be open.
+; Tauri checks only the new file, so the old one is closed here in the same way (asked, or closed by itself
+; in an update), else Tauri could not delete it.
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\ohalei-kedem-search.exe" "${PRODUCTNAME}"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -42,6 +74,9 @@
     ${EndIf}
     !insertmacro OK_REMOVE_FORMER "$R0" "Aholei Kedem"
   ${EndIf}
+  ; the program's file had another name (Tauri deleted it): shortcuts and pins that opened it open the new one
+  Delete "$INSTDIR\ohalei-kedem-search.exe"
+  !insertmacro OK_RETARGET "$INSTDIR\ohalei-kedem-search.exe"
   ; the Start menu entry holds the Hebrew and the English name, so that a search in Windows finds the
   ; program in either language (Windows searches the names of the Start menu's shortcuts)
   ${If} ${FileExists} "$SMPROGRAMS\${PRODUCTNAME}.lnk"

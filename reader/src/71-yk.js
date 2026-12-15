@@ -8,13 +8,13 @@
    Everything that is data is the engine's (crates/okcore/src/yk.rs): the masechtot are made
    from the library's books, and the user's own files are kept in <data>/yk/user. This file is the tab, the
    bridge the frame talks through (window.YKHOST) and the tool's settings (הגדרות ← כלים ← ירוץ קורא):
-   S.yk = the tool's settings, S.ykFont / S.ykNFont = its fonts, S.ykImported = the one-time import was done.
+   S.yk = the tool's settings, S.ykFont / S.ykHFont / S.ykNFont = its fonts.
    The keys of the tool work inside its page only (as the PDF viewer's do), so they are not in KEYS.
    ===================================================================== */
-const YK = { frame: null, place: '', models: null, imp: 0 };
+const YK = { frame: null, place: '', imp: 0 };
 const YK_NAME = 'ירוץ קורא';
 const YK_DEF = { openMode: 'last', awakeOnFull: true, niqqud: false, punct: false, paras: false, hideMnum: false, ribi: false,
-  size: 40, width: 1100, dark: false, nav: false, notew: '', notescale: 1, wake: false, markerHint: false };
+  size: 40, width: 1100, dark: false, nav: false, notew: '', notescale: 1, wake: false, markerHint: false, modelBtn: true };
 function ykSet(){ if (!S.yk || typeof S.yk !== 'object' || Array.isArray(S.yk)) S.yk = {}; return S.yk; }
 const ykGet = () => Object.assign({}, YK_DEF, ykSet());
 const ykWin = () => { try { return YK.frame && YK.frame.contentWindow; } catch(e) { return null; } };
@@ -24,7 +24,7 @@ function ykRefresh(){ const w = ykWin(); if (w && w.ykRefresh) w.ykRefresh(); }
 const ykDarkTheme = () => getComputedStyle(document.body).colorScheme === 'dark';
 
 if (DESK) {
-  SET_FONT_DEF.ykFont = 'Frank Ruehl CLM'; SET_FONT_DEF.ykNFont = 'Noto Sans Hebrew';
+  SET_FONT_DEF.ykFont = 'Frank Ruehl CLM'; SET_FONT_DEF.ykNFont = 'Noto Sans Hebrew'; SET_FONT_DEF.ykHFont = 'Noto Sans Hebrew';
 
   /* ---------- the bridge: what the tool's page may ask of the program ---------- */
   window.YKHOST = {
@@ -34,7 +34,7 @@ if (DESK) {
     // the keyboard leaves the frame with it, so Esc closes the settings
     openSettings: () => { if (YK.frame) YK.frame.blur(); window.focus(); openSettings(['tools', 'tool-yk']); },
     openLibrary: () => openSettings(['lib', 'places']),
-    openMeasures: () => measOpen(),   // the measures tool (72-measures.js), over the page
+    openMeasures: () => measOpen(),   // the measures: the tab of חשבון ושיעורים (73-calc.js)
     confirm: (msg, ok) => okConfirm(msg, { ok: ok || 'אישור', danger: true }),
     started(){ ykLookSoon(); },
     darkTheme: ykDarkTheme,
@@ -43,6 +43,7 @@ if (DESK) {
       const cs = getComputedStyle(document.body), q = f => '"' + String(f).replace(/["\\]/g, '') + '"';
       root.style.setProperty('--tfont', q(S.ykFont || SET_FONT_DEF.ykFont) + ', "Frank Ruehl CLM"');
       root.style.setProperty('--nfont', q(S.ykNFont || SET_FONT_DEF.ykNFont) + ', "Noto Sans Hebrew"');
+      root.style.setProperty('--hfont', q(S.ykHFont || SET_FONT_DEF.ykHFont) + ', "Noto Sans Hebrew"');
       for (const [mine, theirs] of [['--bg', '--bg'], ['--fg', '--ink'], ['--accent', '--brand'], ['--panel', '--paper'], ['--line', '--line']]) {
         const v = cs.getPropertyValue(theirs).trim();
         if (dark || !v) root.style.removeProperty(mine); else root.style.setProperty(mine, v);
@@ -80,7 +81,7 @@ if (DESK) {
 #ykFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
 body.ykfull #ykFrame{position:fixed;z-index:800}
 .ykkeys{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;width:100%}.ykkeys h4{grid-column:1/-1;margin:10px 0 2px;color:var(--brand);font-size:inherit}.ykkeys kbd{font:inherit;border:1px solid var(--line);border-radius:5px;padding:0 6px}
-.ykmodels{display:grid;gap:6px;width:100%}.ykmodels div{display:flex;gap:10px;align-items:center}.ykmodels span{flex:1}`;
+`;
   document.head.appendChild(st);
 
   function ykTabIdx(){ return (S.tabs || []).findIndex(t => t && t.params && t.params.yk); }
@@ -162,54 +163,22 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
     ['F', 'מסך מלא'], ['+ / −', 'הגדלת הטקסט והקטנתו (וגם Ctrl+גלגלת)'], ['0', 'גודל ורוחב רגילים'], ['N', 'סרגל הניווט'], ['E', 'מצב עריכה'], ['H', 'הסתרת סרגל הכלים'], ['W', 'מסך דולק'], ['Home', 'רשימת המסכתות'],
     ['Ctrl+F', 'חיפוש בש"ס'], ['Ctrl+S', 'שמירה'], ['Esc', 'סגירת מה שפתוח, ואחר כך יציאה ממסך מלא'],
   ];
-  async function ykModels(){ try { return (await DESK.call('yk_index', {})).models || []; } catch(e) { return []; } }
-  function ykModelsRow(){
-    return { kind: 'html', t: '', d: '', wideRow: true,
-      html: () => {
-        if (!YK.models) { ykModels().then(l => { YK.models = l; if (document.body.classList.contains('set-open')) setRedraw(); }); return '<span class="setmuted">טוען…</span>'; }
-        return YK.models.length ? `<div class="ykmodels">${YK.models.map((m, i) => `<div><span>${esc(m.replace(/\.html?$/i, ''))}</span><button class="setbtn" data-m="${i}">הסרה</button></div>`).join('')}</div>`
-          : '<span class="setmuted">עדיין אין מודלים. מודל הוא דף HTML אחד (למשל מודל תלת־ממדי של המזבח), והוא מוצג בחלונית שבצד הגמרא.</span>';
-      },
-      wire: el => $$('[data-m]', el).forEach(b => b.onclick = async () => {
-        const name = YK.models[+b.dataset.m];
-        if (!(await okConfirm('להסיר את המודל "' + name.replace(/\.html?$/i, '') + '" מהכלי? הקובץ המקורי שלך נשאר במקומו.', { ok: 'הסרה', danger: true }))) return;
-        await DESK.call('yk_remove_model', { name }).catch(() => {});
-        YK.models = null; setRedraw(); ykRefresh();
-      }) };
-  }
-  async function ykAddModel(){
-    const p = await DESK.pick(false, 'קובץ המודל (HTML)', ['html', 'htm']); if (!p) return;
-    try { await DESK.call('yk_add_model', { path: p }); toast('המודל נוסף'); } catch(e) { toast('המודל לא נוסף: ' + (e.message || e), 5000); }
-    YK.models = null; setRedraw(); ykRefresh();
-  }
-  // the one-time import of the old tool's folder: copied in the background, the old folder is only read
-  // `copy`: a folder made by "העתקת כל הנתונים לתיקייה" is loaded back (its files replace those here)
-  async function ykImport(copy){
-    copy = copy === true;
+  // a folder made by "העתקת כל הנתונים לתיקייה" is loaded back (its files replace those here), in the background
+  async function ykLoad(){
     if (YK.imp) return;
-    const dir = await DESK.pick(true, copy ? 'תיקיית העותק של נתוני ירוץ קורא' : 'התיקייה של "ירוץ קורא" הישנה'); if (!dir) return;
-    if (copy) {
-      if (!(await okConfirm('לטעון את הנתונים מהתיקייה הזאת?\nקובץ שיש גם כאן (ביאורים, תרגום או תיקוני טקסט של מסכת) יוחלף בזה שבתיקייה. לפני כן נשמר גיבוי.', { ok: 'טעינה' }))) return;
-      await ykFlushNow();
-      try { if (typeof bkKeep === 'function') await bkKeep('לפני טעינת נתוני ירוץ קורא', true); } catch(e) {}
-    }
-    try { await DESK.call('yk_import', { dir, replace: copy }); } catch(e) { toast(e.message || String(e), 6000); return; }
+    const dir = await DESK.pick(true, 'תיקיית העותק של נתוני ' + YK_NAME); if (!dir) return;
+    if (!(await okConfirm('לטעון את הנתונים מהתיקייה הזאת?\nקובץ שיש גם כאן (ביאורים, תרגום או תיקוני טקסט של מסכת) יוחלף בזה שבתיקייה. לפני כן נשמר גיבוי.', { ok: 'טעינה' }))) return;
+    await ykFlushNow();
+    try { if (typeof bkKeep === 'function') await bkKeep('לפני טעינת נתוני ' + YK_NAME, true); } catch(e) {}
+    try { await DESK.call('yk_import', { dir, replace: true }); } catch(e) { toast(e.message || String(e), 6000); return; }
     const step = async () => {
       let s; try { s = await DESK.call('yk_import_status', {}); } catch(e) { s = { error: String(e) }; }
-      if (s.running) { toast(`מייבא… ${s.files || 0} מתוך ${s.total || 0} קבצים`, 2500); YK.imp = setTimeout(step, 800); return; }
+      if (s.running) { toast(`טוען… ${s.files || 0} מתוך ${s.total || 0} קבצים`, 2500); YK.imp = setTimeout(step, 800); return; }
       YK.imp = 0;
-      if (s.error) { toast('הייבוא נכשל: ' + s.error, 8000); return; }
-      // the old tool's own settings come along; its text had רִבִּי, so that stays as it was
-      if (!copy) {
-        const o = ykSet(), old = s.settings && typeof s.settings === 'object' ? s.settings : {};
-        for (const k of Object.keys(YK_DEF)) if (k in old) o[k] = old[k];
-        o.ribi = true;
-        if (old.opinionsOff && typeof old.opinionsOff === 'object') S.measOff = old.opinionsOff; // the opinions shown by the measures tool
-        S.ykImported = true; save();
-      }
-      YK.models = null; ykPush(); ykRefresh();
+      if (s.error) { toast('הטעינה נכשלה: ' + s.error, 8000); return; }
+      ykPush(); ykRefresh();
       if (document.body.classList.contains('set-open')) setRedraw();
-      toast(`${copy ? 'הטעינה הסתיימה' : 'הייבוא הסתיים'}: ${s.files || 0} קבצים`, 5000);
+      toast(`הטעינה הסתיימה: ${s.files || 0} קבצים`, 5000);
     };
     YK.imp = setTimeout(step, 400);
   }
@@ -260,9 +229,9 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
       ] },
       { name: 'תצוגת הטקסט', rows: [
         { kind: 'font', k: 'ykFont', t: 'כתב הגמרא', d: 'מהגופנים של התוכנה או מהגופנים המותקנים במחשב', after: ykPush },
+        { kind: 'font', k: 'ykHFont', t: 'כתב הכותרות והתוויות', d: 'שמות הפרקים, "מתניתין" ו"גמרא", והמילה שבראש הביאור', after: ykPush },
         { kind: 'font', k: 'ykNFont', t: 'כתב הביאורים והתרגום', d: '', after: ykPush },
         yv('range', 'size', 'גודל האותיות', 'גם בכפתורים שבסרגל הכלי, ובמקשים + ו־−', { min: 14, max: 200, step: 2 }),
-        yv('range', 'width', 'רוחב השורה', '', { min: 400, max: 4000, step: 50 }),
         ysw('niqqud', 'הסתרת הניקוד', ''),
         ysw('punct', 'הסתרת הפיסוק', ''),
         ysw('paras', 'טקסט רציף', 'בלי חלוקה לפסקאות'),
@@ -273,16 +242,12 @@ body.ykfull #ykFrame{position:fixed;z-index:800}
       { name: 'מסך', rows: [
         ysw('awakeOnFull', 'במסך מלא המסך לא נכבה', 'כשהאפשרות כבויה מופיע בסרגל הכלי הכפתור "מסך דולק", ואפשר להשאיר את המסך דולק גם שלא במסך מלא'),
       ] },
-      { name: 'מודלים', rows: [ykModelsRow(), act('הוספת מודל', 'הקובץ מועתק אל הכלי; הקובץ שלך נשאר במקומו', 'בחירת קובץ', ykAddModel)] },
+      { name: 'מודל תלת־ממדי', rows: [ysw('modelBtn', 'כפתור המודל בסרגל', 'לחיצה עליו פותחת את המודל בחלונית שבצד')] },
     ];
-    if (!S.ykImported) groups.push({ name: 'ייבוא מהתוכנה הישנה', rows: [
-      act('ייבוא חד־פעמי', 'למי שהשתמש בתוכנה "ירוץ קורא" הנפרדת: התיקונים בטקסט, הביאורים, התרגומים, התמונות, הסרטונים, המודלים וההגדרות מועתקים לכאן. התיקייה הישנה נשארת כמו שהיא', 'בחירת התיקייה', ykImport, { pri: true }),
-      act('אין לי תוכנה ישנה', 'האפשרות הזאת לא תוצג עוד', 'הסתרה', () => { S.ykImported = 'hidden'; save(); setRedraw(); }),
-    ] });
     groups.push({ name: 'גיבוי והעברה', rows: [
       act('גיבוי', 'הנתונים של הכלי נכללים בגיבוי של התוכנה: פעם ביום, ולפני כל טעינה או איפוס', 'אל הגיבויים', () => openSettings(['backup']), { kw: 'שחזור' }),
       act('העתקת כל הנתונים לתיקייה', 'הביאורים, התרגומים, תיקוני הטקסט, התמונות, הסרטונים והמודלים מועתקים לתיקייה חדשה בתוך התיקייה שתבחרו. למחשב אחר או לגיבוי חיצוני', 'בחירת תיקייה', ykExport, { kw: 'ייצוא' }),
-      act('טעינת נתונים מתיקייה', 'מתוך תיקייה שנוצרה ב"העתקת כל הנתונים לתיקייה"', 'בחירת התיקייה', () => ykImport(true), { kw: 'ייבוא שחזור' }),
+      act('טעינת נתונים מתיקייה', 'מתוך תיקייה שנוצרה ב"העתקת כל הנתונים לתיקייה"', 'בחירת התיקייה', ykLoad, { kw: 'ייבוא שחזור' }),
     ] });
     groups.push({ name: 'עכבר ומקלדת', rows: [{ kind: 'html', t: '', d: '', wideRow: true, kw: 'קיצורי מקשים סימון מסגרת',
       html: () => `<div class="ykkeys">${YK_KEYS.map(r => r.length === 1 ? `<h4>${esc(r[0])}</h4>` : `<span><kbd>${esc(r[0])}</kbd></span><span>${esc(r[1])}</span>`).join('')}</div>` }] });

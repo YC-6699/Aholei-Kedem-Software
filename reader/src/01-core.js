@@ -976,7 +976,7 @@ $('#bFwd').onclick = () => history.forward();
 $('#bSearch').onclick = () => go({ search: 1 });
 $('#bGuide').onclick = () => go({ guide: 1 });
 $('#bNb').onclick = openNotebook;
-$('#bTools').onclick = openTools;
+$('#bTools').onclick = () => openTools();
 $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ספרייה קודם');
 $('#bAdd').onclick = () => openAddBooks();
 $('#bNavTop').onclick = () => LIB.ready ? openNavigator() : toast('יש לפתוח ספרייה קודם');

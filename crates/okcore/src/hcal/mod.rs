@@ -501,7 +501,7 @@ pub fn call(_data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
     };
     Ok(match cmd {
         // days in a row: {from: "YYYY-MM-DD", days: n, israel, minhag, learn: [ids], events: [...]}
-        "cal_days" => {
+        "hcal_days" => {
             let from = rd_of("from")?;
             let n = a.get("days").and_then(|v| v.as_i64()).unwrap_or(1).clamp(1, 400);
             let o = Opts::from(a);
@@ -509,7 +509,7 @@ pub fn call(_data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
             json!((from..from + n).map(|rd| day_info(rd, &o, &mut yc)).collect::<Vec<_>>())
         }
         // a Hebrew month: {y, m} → where it starts, its length, its name, the molad, the months around it
-        "cal_hmonth" => {
+        "hcal_hmonth" => {
             let (y, m) = (a.get("y").and_then(|v| v.as_i64()).unwrap_or(5787), a.get("m").and_then(|v| v.as_i64()).unwrap_or(7));
             let m = if m == 13 && !is_leap(y) { 12 } else { m };
             let start = fixed_from_hebrew(y, m, 1);
@@ -526,7 +526,7 @@ pub fn call(_data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
             })
         }
         // a date in both calendars: {date} or {y, m, d} (Hebrew) or {text} (a Hebrew date in letters)
-        "cal_convert" => {
+        "hcal_convert" => {
             let rd = if let Some(t) = a.get("text").and_then(|v| v.as_str()) {
                 let near = a.get("near").and_then(|v| v.as_i64()).unwrap_or(5787);
                 let (y, m, d) = parse_hebrew(t, near).ok_or_else(|| anyhow!("התאריך העברי לא הובן"))?;
@@ -545,18 +545,18 @@ pub fn call(_data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
             json!({ "rd": rd, "date": iso(rd), "h": [y, m, d], "text": hebrew_text(rd), "full": format!("יום {}, {} {} {}", DAY_NAMES[dow(rd) as usize], day_label(d), month_name(y, m), year_label(y, true)), "dow": dow(rd) })
         }
         // the number of days between two dates
-        "cal_diff" => {
+        "hcal_diff" => {
             let (x, y) = (rd_of("from")?, rd_of("to")?);
             json!({ "days": y - x })
         }
         // everything special in a Hebrew year, for the list of the year: {y, israel, minhag}
-        "cal_year" => {
+        "hcal_year" => {
             let y = a.get("y").and_then(|v| v.as_i64()).unwrap_or(5787);
             let o = Opts::from(a);
             json!({ "y": y, "label": year_label(y, true), "leap": is_leap(y), "days": days_in_year(y), "items": holidays::year_list(y, &o) })
         }
-        "cal_zmanim" => zmanim::day(a)?,
-        "cal_places" => zmanim::places(),
+        "hcal_zmanim" => zmanim::day(a)?,
+        "hcal_places" => zmanim::places(),
         _ => return Err(anyhow!("unknown command {cmd}")),
     })
 }

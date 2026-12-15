@@ -1,6 +1,6 @@
 /* =====================================================================
    לוח שנה – a tool of כלים (the owner's request, Dec 2026): a full Hebrew calendar in ONE tab (#cal=1).
-   Everything that is a calculation is the engine's (crates/okcore/src/hcal: `cal_*` commands): the dates of both
+   Everything that is a calculation is the engine's (crates/okcore/src/hcal: `hcal_*` commands): the dates of both
    calendars, festivals and fasts (Israel or the diaspora), Rosh Chodesh and the molad, the special Shabbatot, the
    portion, the Omer, the tekufot, the daily learning, the times of the day by the opinions, the user's own days
    (yahrzeits, birthdays: S.calEvents). This file only draws. (Google and the .ics export were taken out at the
@@ -51,7 +51,7 @@ function calTime(ms, tz){
 }
 
 /* ---------- the engine ---------- */
-async function calMeta(){ if (!CAL.meta) { try { CAL.meta = await DESK.call('cal_places', {}); } catch(e) { CAL.meta = { places: [], learn: [], zmanim: [] }; } } return CAL.meta; }
+async function calMeta(){ if (!CAL.meta) { try { CAL.meta = await DESK.call('hcal_places', {}); } catch(e) { CAL.meta = { places: [], learn: [], zmanim: [] }; } } return CAL.meta; }
 const calKey = () => JSON.stringify([calIsrael(), calSet().minhag || 'ash', calLearn(), calEvents()]);
 // the days from `from`, n of them, kept while nothing that changes them changed
 async function calDays(from, n){
@@ -60,7 +60,7 @@ async function calDays(from, n){
   let miss = false;
   for (let i = 0; i < n; i++) if (!CAL.days.has(calAdd(from, i))) { miss = true; break; }
   if (miss) {
-    const list = await DESK.call('cal_days', calOpts({ from, days: n }));
+    const list = await DESK.call('hcal_days', calOpts({ from, days: n }));
     for (const d of list) CAL.days.set(d.date, d);
   }
   const out = []; for (let i = 0; i < n; i++) out.push(CAL.days.get(calAdd(from, i)));
@@ -79,7 +79,7 @@ function calOpen(date){
 
 async function calJump(iso){
   CAL.sel = iso;
-  const c = await DESK.call('cal_convert', { date: iso });
+  const c = await DESK.call('hcal_convert', { date: iso });
   CAL.hy = c.h[0]; CAL.hm = c.h[1];
   const [y, m] = iso.split('-').map(Number); CAL.gy = y; CAL.gm = m;
   if (CAL.view === 'year' || CAL.view === 'list') CAL.view = calSet().view === 'gm' ? 'gm' : 'hm';
@@ -94,7 +94,7 @@ async function calShow(){
   if (!CAL.view) CAL.view = calSet().view === 'gm' ? 'gm' : 'hm';
   if (!CAL.sel) CAL.sel = calToday();
   if (!CAL.hy) {
-    const c = await DESK.call('cal_convert', { date: CAL.sel });
+    const c = await DESK.call('hcal_convert', { date: CAL.sel });
     CAL.hy = c.h[0]; CAL.hm = c.h[1];
     const [y, m] = CAL.sel.split('-').map(Number); CAL.gy = y; CAL.gm = m;
   }
@@ -157,7 +157,7 @@ function calChips(d){
 async function calDrawMonth(tok){
   let first, len, title, sub;
   if (CAL.view === 'hm') {
-    const h = await DESK.call('cal_hmonth', { y: CAL.hy, m: CAL.hm });
+    const h = await DESK.call('hcal_hmonth', { y: CAL.hy, m: CAL.hm });
     CAL.hmInfo = h; first = h.start; len = h.len;
     const last = calAdd(first, len - 1);
     const [y1, m1] = first.split('-').map(Number), [y2, m2] = last.split('-').map(Number);
@@ -166,7 +166,7 @@ async function calDrawMonth(tok){
   } else {
     first = `${CAL.gy}-${String(CAL.gm).padStart(2, '0')}-01`;
     len = new Date(CAL.gy, CAL.gm, 0).getDate();
-    const a = await DESK.call('cal_convert', { date: first }), b = await DESK.call('cal_convert', { date: calAdd(first, len - 1) });
+    const a = await DESK.call('hcal_convert', { date: first }), b = await DESK.call('hcal_convert', { date: calAdd(first, len - 1) });
     title = `${CAL_GM[CAL.gm - 1]} ${CAL.gy}`;
     const an = a.text.split(' '), bn = b.text.split(' ');
     sub = an.slice(1).join(' ') === bn.slice(1).join(' ') ? an.slice(1).join(' ') : `${an.slice(1, -1).join(' ')}${an[an.length - 1] !== bn[bn.length - 1] ? ' ' + an[an.length - 1] : ''}–${bn.slice(1).join(' ')}`;
@@ -197,10 +197,10 @@ async function calDrawMonth(tok){
 }
 
 async function calDrawYear(tok){
-  const h0 = await DESK.call('cal_hmonth', { y: CAL.hy, m: 7 });
+  const h0 = await DESK.call('hcal_hmonth', { y: CAL.hy, m: 7 });
   const months = h0.months;
   const infos = [];
-  for (const [m] of months) infos.push(await DESK.call('cal_hmonth', { y: CAL.hy, m }));
+  for (const [m] of months) infos.push(await DESK.call('hcal_hmonth', { y: CAL.hy, m }));
   const from = infos[0].start, total = infos.reduce((a, x) => a + x.len, 0);
   const days = await calDays(from, total);
   if (tok !== CAL.draw) return;
@@ -223,7 +223,7 @@ async function calDrawYear(tok){
 }
 
 async function calDrawList(tok){
-  const r = await DESK.call('cal_year', calOpts({ y: CAL.hy }));
+  const r = await DESK.call('hcal_year', calOpts({ y: CAL.hy }));
   if (tok !== CAL.draw) return;
   $('#calTitle').innerHTML = `מועדי שנת ${esc(r.label)}<small>${calIsrael() ? 'ארץ ישראל' : 'חוץ לארץ'}</small>`;
   let lastM = '';
@@ -246,7 +246,7 @@ async function calDrawDay(){
   if (place) {
     const k = iso + '|' + place.lat + '|' + place.lon + '|' + (place.elev || 0);
     zm = CAL.zm.get(k);
-    if (!zm) { try { zm = await DESK.call('cal_zmanim', { date: iso, lat: place.lat, lon: place.lon, elev: place.elev || 0 }); CAL.zm.set(k, zm); } catch(e) { zm = null; } }
+    if (!zm) { try { zm = await DESK.call('hcal_zmanim', { date: iso, lat: place.lat, lon: place.lon, elev: place.elev || 0 }); CAL.zm.set(k, zm); } catch(e) { zm = null; } }
   }
   if (iso !== (CAL.sel || calToday())) return;
   const items = d.items || [];
@@ -329,7 +329,7 @@ function calDlgClose(){ const w = $('#calDlg'); if (w) w.remove(); }
 // המרת תאריך: civil → Hebrew, Hebrew (in letters or chosen) → civil, and the days between two dates
 async function calConverter(){
   const sel = CAL.sel || calToday();
-  const c = await DESK.call('cal_convert', { date: sel });
+  const c = await DESK.call('hcal_convert', { date: sel });
   const w = calDlg('המרת תאריך', `
     <div class="cvrow"><label>תאריך לועזי</label><input type="date" id="cvG" value="${sel}"><span class="cvout" id="cvGout"></span></div>
     <div class="cvrow"><label>תאריך עברי</label><select id="cvHd">${Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}" ${i + 1 === c.h[2] ? 'selected' : ''}>${esc(heb(i + 1))}</option>`).join('')}</select>
@@ -339,13 +339,13 @@ async function calConverter(){
     <div class="cvrow"><label>מספר הימים</label><input type="date" id="cvA" value="${calToday()}"><span>עד</span><input type="date" id="cvB" value="${sel}"><span class="cvout" id="cvAB"></span></div>
     <div class="cvrow end"><button class="calpill pri" id="cvJump">מעבר לתאריך בלוח</button></div>`);
   let target = sel;
-  const months = async y => { const r = await DESK.call('cal_hmonth', { y, m: 7 }); return r.months; };
+  const months = async y => { const r = await DESK.call('hcal_hmonth', { y, m: 7 }); return r.months; };
   const fillMonths = async (y, keep) => { const ms = await months(y); $('#cvHm', w).innerHTML = ms.map(([m, n]) => `<option value="${m}" ${m === keep ? 'selected' : ''}>${esc(n)}</option>`).join(''); };
   await fillMonths(c.h[0], c.h[1]);
-  const showG = async () => { try { const r = await DESK.call('cal_convert', { date: $('#cvG', w).value }); $('#cvGout', w).textContent = r.full; target = r.date; } catch(e) { $('#cvGout', w).textContent = ''; } };
-  const showH = async () => { try { const r = await DESK.call('cal_convert', { y: +$('#cvHy', w).value, m: +$('#cvHm', w).value, d: +$('#cvHd', w).value }); $('#cvHo', w).textContent = `יום ${CAL_DOW[r.dow]}, ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvHo', w).textContent = String(e.message || e); } };
-  const showT = async () => { const t = $('#cvT', w).value.trim(); if (!t) { $('#cvTo', w).textContent = ''; return; } try { const r = await DESK.call('cal_convert', { text: t, near: c.h[0] }); $('#cvTo', w).textContent = `${r.full} = ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvTo', w).textContent = String(e.message || e); } };
-  const showAB = async () => { try { const r = await DESK.call('cal_diff', { from: $('#cvA', w).value, to: $('#cvB', w).value }); const n = r.days; $('#cvAB', w).textContent = n === 0 ? 'אותו יום' : `${Math.abs(n).toLocaleString('he-IL')} ימים${Math.abs(n) >= 7 ? ` (${Math.floor(Math.abs(n) / 7)} שבועות${Math.abs(n) % 7 ? ' ו־' + Math.abs(n) % 7 + ' ימים' : ''})` : ''}${n < 0 ? ' לפני' : ''}`; } catch(e) { $('#cvAB', w).textContent = ''; } };
+  const showG = async () => { try { const r = await DESK.call('hcal_convert', { date: $('#cvG', w).value }); $('#cvGout', w).textContent = r.full; target = r.date; } catch(e) { $('#cvGout', w).textContent = ''; } };
+  const showH = async () => { try { const r = await DESK.call('hcal_convert', { y: +$('#cvHy', w).value, m: +$('#cvHm', w).value, d: +$('#cvHd', w).value }); $('#cvHo', w).textContent = `יום ${CAL_DOW[r.dow]}, ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvHo', w).textContent = String(e.message || e); } };
+  const showT = async () => { const t = $('#cvT', w).value.trim(); if (!t) { $('#cvTo', w).textContent = ''; return; } try { const r = await DESK.call('hcal_convert', { text: t, near: c.h[0] }); $('#cvTo', w).textContent = `${r.full} = ${calGregText(r.date)}`; target = r.date; } catch(e) { $('#cvTo', w).textContent = String(e.message || e); } };
+  const showAB = async () => { try { const r = await DESK.call('hcal_diff', { from: $('#cvA', w).value, to: $('#cvB', w).value }); const n = r.days; $('#cvAB', w).textContent = n === 0 ? 'אותו יום' : `${Math.abs(n).toLocaleString('he-IL')} ימים${Math.abs(n) >= 7 ? ` (${Math.floor(Math.abs(n) / 7)} שבועות${Math.abs(n) % 7 ? ' ו־' + Math.abs(n) % 7 + ' ימים' : ''})` : ''}${n < 0 ? ' לפני' : ''}`; } catch(e) { $('#cvAB', w).textContent = ''; } };
   $('#cvG', w).oninput = showG;
   $('#cvHd', w).onchange = showH; $('#cvHm', w).onchange = showH;
   $('#cvHy', w).onchange = async () => { await fillMonths(+$('#cvHy', w).value, +$('#cvHm', w).value); showH(); };
@@ -365,7 +365,7 @@ async function calEventEdit(ev, iso){
   if (!isNew) {
     try {
       if (ev.cal === 'g') gdate = `${ev.y || new Date().getFullYear()}-${String(ev.m).padStart(2, '0')}-${String(ev.d).padStart(2, '0')}`;
-      else { const r = await DESK.call('cal_convert', { y: ev.y || (await DESK.call('cal_convert', { date: calToday() })).h[0], m: ev.m, d: ev.d }); gdate = r.date; }
+      else { const r = await DESK.call('hcal_convert', { y: ev.y || (await DESK.call('hcal_convert', { date: calToday() })).h[0], m: ev.m, d: ev.d }); gdate = r.date; }
     } catch(e) {}
   }
   const w = calDlg(isNew ? 'יום אישי חדש' : 'עריכת יום אישי', `
@@ -380,7 +380,7 @@ async function calEventEdit(ev, iso){
   let hd = null;
   const showH = async () => {
     try {
-      const g = $('#evD', w).value; const r = await DESK.call('cal_convert', { date: $('#evS', w).checked ? calAdd(g, 1) : g });
+      const g = $('#evD', w).value; const r = await DESK.call('hcal_convert', { date: $('#evS', w).checked ? calAdd(g, 1) : g });
       hd = r; $('#evH', w).textContent = r.text;
     } catch(e) { hd = null; $('#evH', w).textContent = ''; }
   };
@@ -402,7 +402,7 @@ async function calEventEdit(ev, iso){
 async function calMineList(){
   const list = calEvents().slice().sort((a, b) => (a.cal === b.cal ? 0 : a.cal === 'g' ? 1 : -1) || a.m - b.m || a.d - b.d);
   const months = new Map();
-  for (const e of list) if (e.cal !== 'g' && !months.has(e.y + '|' + e.m)) { try { const r = await DESK.call('cal_hmonth', { y: e.y || 5787, m: e.m }); months.set(e.y + '|' + e.m, r.name); } catch(x) {} }
+  for (const e of list) if (e.cal !== 'g' && !months.has(e.y + '|' + e.m)) { try { const r = await DESK.call('hcal_hmonth', { y: e.y || 5787, m: e.m }); months.set(e.y + '|' + e.m, r.name); } catch(x) {} }
   const when = e => e.cal === 'g' ? `${e.d} ב${CAL_GM[e.m - 1]}${e.once ? ' ' + e.y : ''}` : `${heb(e.d)} ${months.get(e.y + '|' + e.m) || ''}${e.once ? ' (פעם אחת)' : ''}`;
   const w = calDlg('הימים שלי', `${list.length ? `<div class="mylist">${list.map(e => `<button class="myrow" data-id="${esc(String(e.id))}"><b>${esc(e.name)}</b><span>${esc((CAL_EVK.find(k => k[0] === e.kind) || [, ''])[1])}</span><span>${esc(when(e))}</span></button>`).join('')}</div>`
     : '<div class="cdit muted">עוד לא נוספו ימים אישיים. ימי פטירה וימי הולדת מופיעים בלוח בכל שנה, לפי התאריך העברי או הלועזי.</div>'}

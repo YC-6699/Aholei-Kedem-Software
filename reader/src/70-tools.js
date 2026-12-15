@@ -32,7 +32,7 @@ TOOLS.add({ id: 'nb', icon: 'notebook', name: 'מחברת', about: 'קטעים �
 TOOLS.add({ id: 'links', icon: 'link', name: 'קישורים בין ספרים', about: 'מפרשים, תרגומים ומהדורות של כל ספר', open: () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks()) });
 TOOLS.add({ id: 'dups', icon: 'dups', name: 'ספרים כפולים', about: 'אותו ספר ביותר ממקום אחד', open: () => go({ dups: 1 }) });
 TOOLS.add({ id: 'gloss', icon: 'abc', name: 'המילון האישי', about: 'מילים ופירושים שהוספתם', open: () => openGlossary() });
-TOOLS.add({ id: 'calc', icon: 'calc', name: 'חישובים', about: 'המרת שנים, גימטריה, ערבית־יהודית', open: () => openTools() });
+TOOLS.add({ id: 'calc', icon: 'calc', name: 'חשבון ושיעורים', about: 'המרת תאריכים ושנים, גימטריה, מידות ושיעורים', open: () => openTools() }); // its tab and settings: 73-calc.js
 
 // the menu under the button: only the tools turned on, and the way to this list in the settings
 toolsMenu = function(){

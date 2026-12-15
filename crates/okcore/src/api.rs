@@ -254,9 +254,11 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // corrections, explanations, translations and media, kept in <data>/yk
         c if c.starts_with("mikdash_") => crate::mikdash::call(&e.data_dir, c, a)?,
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
-        // the tool "לוח שנה" (crate::hcal): the Hebrew calendar, the times of the day, calendars from outside
-        c if c.starts_with("cal_") => crate::hcal::call(&e.data_dir, c, a)?,
+        // the tool "לוח שנה" (crate::hcal): the Hebrew calendar and the times of the day (`hcal_*`: `cal_*` are calc's)
+        c if c.starts_with("hcal_") => crate::hcal::call(&e.data_dir, c, a)?,
         "measures" => crate::measures::measures(),
+        // the tool "חישובים" (crate::calc): dates, the counts of years, gematria
+        c if c.starts_with("cal_") || c.starts_with("gem") => crate::calc::call(&e.data_dir, c, a)?,
         "measure" => {
             let st = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("");
             let off: Vec<String> = a.get("off").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();

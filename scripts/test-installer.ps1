@@ -17,7 +17,7 @@ $data = Join-Path $env:APPDATA 'org.aholeikedem.search'
 $shell = New-Object -ComObject WScript.Shell
 # Shell.Application reads a shortcut whose name is Hebrew (WScript.Shell's CreateShortcut answers '' for it)
 $shellApp = New-Object -ComObject Shell.Application
-function Target($lnk) { $shellApp.NameSpace((Split-Path -LiteralPath $lnk)).ParseName((Split-Path -Leaf -LiteralPath $lnk)).GetLink.Path }
+function Target($lnk) { $shellApp.NameSpace([IO.Path]::GetDirectoryName($lnk)).ParseName([IO.Path]::GetFileName($lnk)).GetLink.Path }
 
 Write-Host "1. installing 2.0.0 ($oldName)"
 $old = Join-Path $env:RUNNER_TEMP 'old-setup.exe'

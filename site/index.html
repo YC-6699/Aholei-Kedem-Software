@@ -86,10 +86,11 @@
   </div>
 </footer>
 <script>
-fetch('https://api.github.com/repos/YC-6699/Eshkolot/releases/latest').then(r => r.ok ? r.json() : null).then(j => {
-  if (!j || !j.tag_name) return;
-  const d = new Date(j.published_at);
-  document.getElementById('ver').textContent = 'גרסה ' + j.tag_name.replace(/^v/, '') + ' · ' + d.toLocaleDateString('he-IL') + ' · Windows 10 ו-11 · חינם';
+// The version the button downloads now, from our own server (never a stale copy).
+fetch('/api/version', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => {
+  if (!j || !j.version) return;
+  const d = new Date(j.date);
+  document.getElementById('ver').textContent = 'גרסה ' + j.version + ' · ' + d.toLocaleDateString('he-IL') + ' · Windows 10 ו-11 · חינם';
 }).catch(() => {});
 </script>
 </body>

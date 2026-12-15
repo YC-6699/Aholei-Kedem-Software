@@ -73,17 +73,5 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
   };
 }
 
-// the side bar: line icons, settings at the bottom
-{
-  const RAIL_IC = { home: 'home', nav: 'compass', lib: 'library', find: 'find', read: 'book', bm: 'bookmark', nb: 'notebook', ed: 'pen', study: 'calendar', tools: 'tools', guide: 'help', set: 'settings', search: 'search', links: 'link' };
-  const dr0 = drawRail;
-  drawRail = function(){
-    dr0();
-    $$('#rail a').forEach(a => { const s = a.querySelector('span'); if (s) s.innerHTML = ICON(RAIL_IC[a.dataset.r] || 'file'); a.setAttribute('role', 'button'); a.tabIndex = 0; a.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); a.click(); } }; });
-    const set = $('#rail a[data-r="set"]');
-    if (set && !$('#rail .rgrow')) { const g = document.createElement('div'); g.className = 'rgrow'; set.before(g); }
-  };
-}
-
 // the design styles come last, after every style the other parts added
 document.head.appendChild($('#designcss'));

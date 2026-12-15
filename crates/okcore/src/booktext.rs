@@ -823,7 +823,7 @@ fn odt_lines(buf: &[u8]) -> Result<Vec<String>> {
                     match d.nodes[c].local.as_str() {
                         "s" => {
                             let k = d.attr(c, "text:c").and_then(|v| js_trim(v).parse::<usize>().ok()).unwrap_or(1);
-                            s.extend(std::iter::repeat(' ').take(k.min(1000)));
+                            s.extend(std::iter::repeat_n(' ', k.min(1000)));
                         }
                         "tab" | "line-break" => s.push(' '),
                         "note" => {

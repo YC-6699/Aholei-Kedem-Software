@@ -62,22 +62,7 @@ refsFor = function(f, b, e){
 };
 
 /* --- panel --- */
-function openOtzPanel(){
-  const st = OTZ.stat;
-  const packs = typeof PACKS !== 'undefined' && PACKS.list && PACKS.list.length;
-  const body = openPanel('קישורים בין ספרים', `<h4>קישורים בין ספרים</h4>
-   <div class="notice">${packs ? 'בספרים של חבילות הספרים הקישורים כבר מוכנים: איזה פירוש שייך לאיזו שורה, ואיזה ספר מצטט אותה. אין צורך לעשות דבר.' : 'הקישורים מחברים פירוש לשורה המדויקת שהוא מפרש, ומראים אילו ספרים מצטטים שורה ("מצוטט ב…" בתפריט ההקשר).'}</div>
-   <details class="otzdir" ${packs ? '' : 'open'}><summary>ספריית אוצריא שמותקנת במחשב</summary>
-   <div id="otzStat" class="sstat">${st ? `באינדקס: ${st.files.toLocaleString()} קבצים · ${st.links.toLocaleString()} קישורים · ${OTZ.pairs.length.toLocaleString()} זוגות ספרים · ${OTZ.added || 0} פירושים חוברו לספרייה · עודכן ${new Date(st.t).toLocaleDateString('he-IL')}` : 'עדיין לא נטענו קישורים מתיקייה.'}</div>
-   <div class="row"><button class="pbtn pri" id="otzPick">בחירת תיקיית הקישורים</button>${st ? '<button class="pbtn" id="otzRe">עדכון מהתיקייה</button>' : ''}</div>
-   <div class="notice" style="font-size:12px">בוחרים את התיקייה links של אוצריא, או את התיקייה שמעליה, והתוכנה תמצא אותה בעצמה.</div>
-   </details>
-   <label class="chk"><input type="checkbox" id="otzOff" ${S.otzOff ? 'checked' : ''}> השבתת קישורי אוצריא</label>
-   <h4>קישורים ידניים</h4><div class="row"><button class="pbtn" id="otzMan">ניהול קישורים ידני…</button></div>`);
-  $('#otzPick').onclick = otzPick; if ($('#otzRe')) $('#otzRe').onclick = otzRefresh;
-  $('#otzOff').onchange = e => { S.otzOff = e.target.checked; save(); otzApply(); };
-  $('#otzMan').onclick = () => openLinks();
-}
+let openOtzPanel; // set in 61-settings-moved.js
 
 /* ---------------- start ---------------- */
 function afterScan(){ otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else if (S.lastPlace) go(S.lastPlace, false); else renderHome(); }

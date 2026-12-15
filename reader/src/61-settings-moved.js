@@ -19,7 +19,6 @@ function setOpenAt(path){
 }
 
 /* ---------- the windows that held settings now open their place here ---------- */
-const openCatManager0 = openCatManager;
 openCatManager = () => setOpenAt(['lib', 'cats']);
 openOtzPanel = () => setOpenAt(['lib', 'links']);
 const openLinks0 = openLinks;

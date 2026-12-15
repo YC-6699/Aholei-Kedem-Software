@@ -514,57 +514,6 @@ fn otz_candidates(fs: &[F], pairs: &Value) -> Vec<Value> {
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn a_commentary_finds_its_base() {
-        let files = json!({ "files": [
-            { "id": 0, "path": "ספרייה/תנך/בראשית.txt", "title": "בראשית" },
-            { "id": 1, "path": "ספרייה/מפרשי המקרא/רשי/רשי על בראשית.txt", "title": "רש\"י על בראשית" },
-            { "id": 2, "path": "ספרייה/תנך כתר/בראשית.txt", "title": "בראשית" },
-        ] });
-        let r = links(&files, None).unwrap();
-        assert_eq!(r["files"][1][5], 0);
-        assert_eq!(r["files"][1][6], "comm");
-        assert_eq!(r["files"][2][6], "version");
-    }
-    #[test]
-    fn a_tanakh_book_in_another_edition_is_its_version() {
-        let files = json!({ "files": [
-            { "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית" },
-            { "id": 1, "path": "ספרייה/מקרא/כתאב אלתאג'/תורה/בראשית (כתאב אלתאג').txt", "title": "בראשית (כתאב אלתאג')" },
-            { "id": 2, "path": "ספרייה/שו\"ת/שו\"ת הרשב\"א (חלק א).txt", "title": "שו\"ת הרשב\"א (חלק א)" },
-        ] });
-        let r = links(&files, None).unwrap();
-        assert_eq!(r["files"][1][5], 0);
-        assert_eq!(r["files"][1][6], "version");
-        assert_eq!(r["files"][1][7], "כתאב אלתאג'");
-        assert!(r["files"][2][6].is_null());
-        // a commentary in that edition's folder says it is that edition's
-        let files = json!({ "files": [
-            { "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית" },
-            { "id": 1, "path": "ספרייה/מקרא/כתאב אלתאג'/תורה/בראשית (כתאב אלתאג').txt", "title": "בראשית (כתאב אלתאג')" },
-            { "id": 2, "path": "ספרייה/מקרא/ראשונים/רשי/רש\"י על בראשית.txt", "title": "רש\"י על בראשית" },
-            { "id": 3, "path": "ספרייה/מקרא/כתאב אלתאג'/ראשונים/רש״י/רש״י על בראשית.txt", "title": "רש״י על בראשית" },
-        ] });
-        let r = links(&files, None).unwrap();
-        assert_eq!((r["files"][2][5].clone(), r["files"][2][7].clone()), (json!(0), json!("רש\"י")));
-        assert_eq!((r["files"][3][5].clone(), r["files"][3][7].clone()), (json!(0), json!("רש״י (כתאב אלתאג')")));
-    }
-    #[test]
-    fn a_renamed_base_is_found_by_its_old_name() {
-        // the library's order renamed "טור" to "ארבעה טורים"; the pack keeps the old title as an alias
-        let files = json!({ "files": [
-            { "id": 0, "path": "ספרייה/הלכה/טור/ארבעה טורים.txt", "title": "ארבעה טורים", "aliases": ["טור"] },
-            { "id": 1, "path": "ספרייה/הלכה/טור/מפרשים/כפי אהרן על טור אורח חיים.txt", "title": "כפי אהרן על טור אורח חיים" },
-        ] });
-        let r = links(&files, None).unwrap();
-        assert_eq!(r["files"][1][5], 0);
-        assert_eq!(r["files"][1][6], "comm");
-    }
-}
-
 // ---------------------------------------------------------------- quick open (Ctrl+K)
 
 struct Qk {
@@ -666,4 +615,55 @@ pub fn qk_find(a: &Value) -> anyhow::Result<Value> {
     }
     out.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
     Ok(json!(out.iter().take(max).map(|x| x.2.id).collect::<Vec<_>>()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_commentary_finds_its_base() {
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/תנך/בראשית.txt", "title": "בראשית" },
+            { "id": 1, "path": "ספרייה/מפרשי המקרא/רשי/רשי על בראשית.txt", "title": "רש\"י על בראשית" },
+            { "id": 2, "path": "ספרייה/תנך כתר/בראשית.txt", "title": "בראשית" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!(r["files"][1][5], 0);
+        assert_eq!(r["files"][1][6], "comm");
+        assert_eq!(r["files"][2][6], "version");
+    }
+    #[test]
+    fn a_tanakh_book_in_another_edition_is_its_version() {
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית" },
+            { "id": 1, "path": "ספרייה/מקרא/כתאב אלתאג'/תורה/בראשית (כתאב אלתאג').txt", "title": "בראשית (כתאב אלתאג')" },
+            { "id": 2, "path": "ספרייה/שו\"ת/שו\"ת הרשב\"א (חלק א).txt", "title": "שו\"ת הרשב\"א (חלק א)" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!(r["files"][1][5], 0);
+        assert_eq!(r["files"][1][6], "version");
+        assert_eq!(r["files"][1][7], "כתאב אלתאג'");
+        assert!(r["files"][2][6].is_null());
+        // a commentary in that edition's folder says it is that edition's
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/מקרא/תורה/בראשית.txt", "title": "בראשית" },
+            { "id": 1, "path": "ספרייה/מקרא/כתאב אלתאג'/תורה/בראשית (כתאב אלתאג').txt", "title": "בראשית (כתאב אלתאג')" },
+            { "id": 2, "path": "ספרייה/מקרא/ראשונים/רשי/רש\"י על בראשית.txt", "title": "רש\"י על בראשית" },
+            { "id": 3, "path": "ספרייה/מקרא/כתאב אלתאג'/ראשונים/רש״י/רש״י על בראשית.txt", "title": "רש״י על בראשית" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!((r["files"][2][5].clone(), r["files"][2][7].clone()), (json!(0), json!("רש\"י")));
+        assert_eq!((r["files"][3][5].clone(), r["files"][3][7].clone()), (json!(0), json!("רש״י (כתאב אלתאג')")));
+    }
+    #[test]
+    fn a_renamed_base_is_found_by_its_old_name() {
+        // the library's order renamed "טור" to "ארבעה טורים"; the pack keeps the old title as an alias
+        let files = json!({ "files": [
+            { "id": 0, "path": "ספרייה/הלכה/טור/ארבעה טורים.txt", "title": "ארבעה טורים", "aliases": ["טור"] },
+            { "id": 1, "path": "ספרייה/הלכה/טור/מפרשים/כפי אהרן על טור אורח חיים.txt", "title": "כפי אהרן על טור אורח חיים" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!(r["files"][1][5], 0);
+        assert_eq!(r["files"][1][6], "comm");
+    }
 }

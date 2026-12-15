@@ -46,7 +46,7 @@ impl Query {
             for c in t.chars() {
                 if ignore_marks && is_letter(c) {
                     o.push(c);
-                    o.push_str(r"[​֑-ׇ]*");
+                    o.push_str(r"[\u{200B}\u{0591}-\u{05C7}]*");
                 } else if ignore_marks && c == ' ' {
                     o.push_str(r"[\s־]+");
                 } else {

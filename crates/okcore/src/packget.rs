@@ -92,7 +92,7 @@ pub fn get_json(a: &Value) -> Result<Value> {
     };
     let mut res = request(url, token, accept)?;
     let text = res.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string()?;
-    Ok(serde_json::from_str(&text).map_err(|_| anyhow!("התשובה מהשרת אינה קובץ עדכונים תקין"))?)
+    serde_json::from_str(&text).map_err(|_| anyhow!("התשובה מהשרת אינה קובץ עדכונים תקין"))
 }
 
 struct Job {

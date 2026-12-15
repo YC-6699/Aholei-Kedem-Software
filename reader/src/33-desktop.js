@@ -187,11 +187,8 @@ async function deskOpen(f, how){
   const p = deskPathOf(f); if (!p) { toast('הקובץ הזה בא ממאגר אוצריא, אין לו קובץ נפרד בדיסק'); return; }
   try { await DESK.call(how, { path: p }); } catch(e) { toast(String(e.message || e), 6000); }
 }
-// the full-text search window (Word, PDF and every other file in the folders)
-async function deskSearchWindow(){
-  if (DESK.T) { try { await DESK.T.invoke('open_search'); } catch(e) { toast(String(e)); } }
-  else window.open('search.html', 'oksearch');
-}
+// the full-text search (Word, PDF and every other file in the folders): the search panel
+let deskSearchWindow; // set in 57-search-pane.js
 // the search engine looks in the same folders as the library, unless chosen otherwise there
 async function deskSyncSearchRoots(){
   try {
@@ -214,7 +211,7 @@ async function deskSearchRoot(path, on){
 if (DESK) {
   (function(){
     const b = document.createElement('button'); b.className = 'tb'; b.id = 'bFileSearch'; b.title = 'חיפוש מלא בכל קובצי Word ו־PDF שבתיקיות'; b.textContent = 'חיפוש בקבצים';
-    b.onclick = deskSearchWindow; const s = $('#bSearch'); if (s) s.parentNode.insertBefore(b, s.nextSibling);
+    b.onclick = () => deskSearchWindow(); const s = $('#bSearch'); if (s) s.parentNode.insertBefore(b, s.nextSibling);
     // every file in the folder tree opens: books in the reader, the rest with their own program
     $('#tree').addEventListener('click', e => {
       const fl = e.target.closest('[data-file]'); if (!fl) return;

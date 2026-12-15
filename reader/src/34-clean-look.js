@@ -676,11 +676,6 @@ async function wipeLibrary(){
     setTimeout(() => location.reload(), 900);
   };
 }
-drawRail = function(){
-  const items = [['home', '', 'בית', () => go({})], ['nav', '', 'בחירת טקסט', () => openNavigator()], ['lib', '', 'ספרייה', () => go({ libpage: 1 })], ['find', '', 'איתור', () => go({ find: 1 })], ['read', '', 'עיון', () => { const t = S.lastPlace; t && LIB.byPath.get(t.p) ? go(t) : go({ libpage: 1 }); }], ['bm', '', 'סימניות', () => openBookmarks()], ['nb', '', 'מחברת', () => openNotebook()], ['ed', '', 'מהדורה', () => go({ editor: 1 })], ['study', '', 'לימוד', () => openStudy()], ['tools', '', 'כלים', () => openTools()], ['guide', '', 'מדריך', () => go({ guide: 1 })], ['set', '', 'הגדרות', () => openSettings5()]];
-  $('#rail').innerHTML = items.map(([k, ic, t]) => `<a data-r="${k}" title="${t}"><span>${ic}</span>${t}</a>`).join('');
-  $$('#rail a').forEach((a, i) => a.onclick = items[i][3]);
-};
 // one search button (top bar); the files search is offered on the search page
 {
   const rsp0 = renderSearchPage;
@@ -696,5 +691,4 @@ $('#bSearch').textContent = 'חיפוש';
 $('#bNavTop').textContent = 'בחירת טקסט';
 $('#bNavTop').onclick = () => openNavigator();
 window.addEventListener('hashchange', closePops);
-openView = (function(ov){ return function(){ ov(); const sel = $('#panelbody [data-s="fnMode"]'); if (sel && !sel.querySelector('option[value=pane]')) { sel.insertAdjacentHTML('afterbegin', `<option value="pane" ${S.fnMode === 'pane' ? 'selected' : ''}>בתחתית כל טקסט, עם גלילה נפרדת (כמו על התורה)</option>`); if (S.fnMode === 'pane') sel.value = 'pane'; } }; })(openView);
 

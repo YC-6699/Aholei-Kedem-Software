@@ -736,50 +736,10 @@ function addBookmark(){
   if (ST.sel) { const e = b.E.find(x => !x.h && lineKey(b, x) === ST.sel); if (e) label += ':' + heb(e.ord); }
   S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: f.title, label, params: place(), t: Date.now() }); save(); toast('נוספה סימניה');
 }
-function openBookmarks(){
-  const bm = S.bookmarks || [], hi = S.history || [];
-  const body = openPanel('סימניות והיסטוריה', `<h4>סימניות</h4>${bm.length ? bm.map((x, i) => `<div class="res" data-b="${i}"><span class="rt">${esc(x.title)}</span> ${esc(x.label || '')} <button class="pbtn" data-del="${i}" style="float:left;font-size:11px">מחק</button></div>`).join('') : '<div class="empty">אין סימניות עדיין (כפתור בסרגל הספר)</div>'}
-   <h4 style="margin-top:16px">הערות והדגשות אישיות</h4>${Object.entries(S.notes || {}).flatMap(([p, o]) => Object.entries(o).flatMap(([k, arr]) => arr.map(m => ({ p, k, m })))).sort((a, b) => b.m.t - a.m.t).slice(0, 200).map(x => `<div class="res" data-np="${esc(x.p)}" data-nk="${esc(x.k)}"><span class="rt">${esc((LIB.byPath.get(x.p) || { title: x.p }).title)} ${esc(x.k.replace('#', ':'))}</span> ${x.m.note ? '' + esc(x.m.note.slice(0, 120)) : `<mark style="background:${x.m.color}">${esc(x.m.text.slice(0, 80))}</mark>`}</div>`).join('') || '<div class="empty">אין עדיין (סמנו טקסט ולחצו לחיצה ימנית)</div>'}
-   <h4 style="margin-top:16px">היסטוריה</h4>${hi.map((x, i) => `<div class="res" data-h="${i}"><span class="rt">${esc(x.title)}</span> ${esc(x.label || '')}</div>`).join('') || '<div class="empty">ריק</div>'}
-   <div class="row"><button class="pbtn" id="bmExp">ייצוא סימניות</button><button class="pbtn" id="hiClr">ניקוי היסטוריה</button></div>`);
-  $$('[data-b]', body).forEach(d => d.onclick = ev => { if (ev.target.dataset.del) return; go(bm[+d.dataset.b].params); });
-  $$('[data-del]', body).forEach(d => d.onclick = () => { S.bookmarks.splice(+d.dataset.del, 1); save(); openBookmarks(); });
-  $$('[data-h]', body).forEach(d => d.onclick = () => go(hi[+d.dataset.h].params));
-  $$('[data-np]', body).forEach(d => d.onclick = async () => { const f = LIB.byPath.get(d.dataset.np); if (!f) return; const b = await loadBook(f.id); const e = b.E.find(x => !x.h && lineKey(b, x) === d.dataset.nk); go({ p: f.path, u: e ? unitIndexOfEntry(b, b.E.indexOf(e)) : 0, k: d.dataset.nk }); });
-  $('#hiClr').onclick = () => { S.history = []; save(); openBookmarks(); };
-  $('#bmExp').onclick = () => { const blob = new Blob([JSON.stringify({ bookmarks: S.bookmarks, notes: S.notes }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'סימניות @@APP_NAME@@.json'; a.click(); };
-}
+let openBookmarks; // set in 50-frame.js
 
-/* view settings */
-function openView(){
-  const tg = (k, t) => `<label class="chk"><input type="checkbox" data-k="${k}" ${S[k] ? 'checked' : ''}> ${t}</label>`;
-  const body = openPanel('הגדרות תצוגה', `
-   <div class="row"><label>גודל טקסט</label><input type="range" min="14" max="40" data-n="fs" value="${S.fs}"><span>${S.fs}</span></div>
-   <div class="row"><label>גודל מפרשים</label><input type="range" min="12" max="30" data-n="cfs" value="${S.cfs}"><span>${S.cfs}</span></div>
-   <div class="row"><label>מרווח שורות</label><input type="range" min="1.2" max="2.6" step="0.05" data-n="lh" value="${S.lh}"><span>${S.lh}</span></div>
-   <div class="row"><label>גופן</label><select data-s="font"><option value="">ברירת מחדל</option>${['Taamey Frank CLM','SBL Hebrew','Frank Ruehl CLM','FrankRuehl','David','Narkisim','Miriam','Times New Roman','Arial','Segoe UI'].map(x => `<option ${S.font === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-   <div class="row"><label>ערכת צבעים</label><select data-s="theme"><option value="light" ${S.theme==='light'?'selected':''}>קלף</option><option value="sepia" ${S.theme==='sepia'?'selected':''}>ספיה</option><option value="dark" ${S.theme==='dark'?'selected':''}>לילה</option></select></div>
-   <h4>מקראות גדולות – תצוגת פסוק</h4>
-   <div class="row"><label>מספר טורים</label><input type="range" min="1" max="4" data-n="vcols" value="${S.vcols}"><span>${S.vcols}</span></div>
-   <div class="row"><label>גובה תיבת מפרש</label><input type="range" min="15" max="120" step="5" data-n="vboxh" value="${S.vboxh}"><span>${S.vboxh}</span></div>
-   ${tg('showEmpty','הצג גם מפרשים שאין להם פירוש לפסוק')}${tg('boxChapter','בכל תיבה – כל פירושי הפרק, מגולל לפסוק הנוכחי')}
-   <h4>מקראות גדולות – תצוגת פרק</h4>
-   <div class="row"><label>מספר טורים</label><input type="range" min="1" max="6" data-n="mgcols" value="${S.mgcols}"><span>${S.mgcols}</span></div>
-   <div class="row"><label>גובה תיבת פירוש</label><input type="range" min="25" max="150" step="5" data-n="boxh" value="${S.boxh}"><span>${S.boxh}</span></div>
-   <div class="row"><label>פריסה</label><select data-s="layout"><option value="below" ${S.layout==='below'?'selected':''}>הטקסט למעלה, המפרשים מתחת</option><option value="around" ${S.layout==='around'?'selected':''}>הטקסט באמצע, המפרשים מסביב (צורת הדף)</option></select></div>
-   ${tg('sync','סנכרון גלילת המפרשים לפסוק שנבחר')}${tg('flow','טקסט רציף (פסוקים ברצף, כמו בספר)')}${tg('vtools','כפתורי פעולה ליד פסוק מסומן')}
-   <h4>טקסט</h4>
-   ${tg('nikud','ניקוד')}${tg('teamim','טעמי המקרא')}${tg('vn','מספרי פסוקים')}${tg('aliyah','סימוני פרשות ועליות')}${tg('par','פרשיות פתוחות וסתומות {פ} {ס}')}
-   ${tg('shva','הדגשת שווא נע')}${tg('dagesh','הדגשת דגש חזק')}${tg('fn','הערות שוליים (לחיצה על המספר)')}${tg('fninline','הערות שוליים בגוף הטקסט')}
-   ${tg('justify','יישור הטקסט לשני הצדדים')}${tg('hashem','כינוי לשמות השם (ה׳, אלקים)')}${tg('pg','מספרי עמודים של הדפוס (בספרים מפרויקט פרידברג)')}
-   <div class="row"><label>הערות שוליים</label><select data-s="fnMode"><option value="popup" ${S.fnMode!=='bottom'?'selected':''}>בחלון קופץ בלחיצה</option><option value="bottom" ${S.fnMode==='bottom'?'selected':''}>בשולי הפסוק / המפרש</option></select></div>
-   ${tg('dictClick','מילון בלחיצה כפולה על מילה')}${tg('ctxmenu','תפריט פעולות בלחיצה ימנית על טקסט מסומן')}${tg('infinite','גלילה מתמשכת בתצוגת טקסט')}
-   ${tg('abb','פתיחת ראשי תיבות')}${tg('emnm','סימני עין משפט')}${tg('censor','נוסח הצנזורה (במקום הנוסח המקורי)')}
-  `);
-  $$('[data-n]', body).forEach(r => { r.oninput = () => { S[r.dataset.n] = +r.value; r.nextElementSibling.textContent = r.value; applySettings(); save(); }; if (r.dataset.n === 'vcols') r.onchange = rerender; });
-  $$('[data-s]', body).forEach(s => s.onchange = () => { S[s.dataset.s] = s.value; applySettings(); save(); if (s.dataset.s === 'layout' || s.dataset.s === 'fnMode') rerender(); });
-  $$('[data-k]', body).forEach(c => c.onchange = () => { S[c.dataset.k] = c.checked; applySettings(); save(); if (['nikud','teamim','vn','flow','vtools','showEmpty','boxChapter','hashem'].includes(c.dataset.k)) rerender(); });
-}
+
+let openView; // set in 39-settings.js
 function rerender(){ if (ST.bookId != null) showBook(); }
 
 /* library roots */
@@ -790,32 +750,7 @@ $('#dirpick').onchange = async e => {
   LIB.roots = LIB.roots.filter(r => r.name !== name); LIB.roots.push({ name, files });
   await scanLibrary(); afterScan();
 };
-function openLibSettings(){
-  const body = openPanel('תיקיות הספרייה', `
-    <div class="notice">הספרייה נקראת ישירות מהתיקיות במחשב שלך. כדי להוסיף חיבורים: העתיקו קובצי txt (בפורמט אוצריא: &lt;h1&gt; לשם הספר, &lt;h2&gt;/&lt;h3&gt; לפרקים ולפסוקים) לתוך אחת התיקיות ולחצו "סריקה מחדש". קובץ בשם "X על Y", או קובץ בתוך תיקייה ששמה מתחיל ב"מפרשי…"/"פרשני…"/"תרגומים", מתקשר אוטומטית לספר Y.</div>
-    ${LIB.roots.map((r, i) => `<div class="res">${r.handle && r.handle.kind === 'file' || r.dbFile ? '' : ''} ${esc(r.name)} ${r.handle ? '' : '<small>(נטענה באופן זמני)</small>'} <button class="pbtn" data-rm="${i}" style="float:left">הסר</button></div>`).join('') || '<div class="empty">אין תיקיות</div>'}
-    <div class="row"><button class="pbtn pri" id="lsFixed">מקומות הספרייה</button><button class="pbtn" id="lsDups">ניקוי כפולים</button></div>
-    <div class="row"><button class="pbtn" id="lsAdd">הוספת תיקייה נוספת</button><button class="pbtn" id="lsAddDb">הוספת מאגר אוצריא (‎.db‎)</button><button class="pbtn" id="lsRescan">⟳ סריקה מחדש</button></div>
-    <h4>תיקיית קליטה (קליטה אוטומטית)</h4>
-    <div class="notice">סמנו תיקייה אחת או יותר. כל קובץ שיועתק אליהן (טקסט, Word, PDF…) ייקלט לבד, ישויך למאגר ויתווסף לאינדקס – בלי לחיצה נוספת. הבדיקה נעשית כל ${S.watchSec || 20} שניות כשהתוכנה פתוחה. מומלץ ליצור תיקייה קטנה ייעודית (למשל "קליטה") ולהוסיף אותה כתיקייה בספרייה.</div>
-    ${LIB.roots.filter(r => r.handle && r.handle.kind !== 'file').map(r => `<label class="chk"><input type="checkbox" data-watch="${esc(r.name)}" ${(S.watch || []).includes(r.name) ? 'checked' : ''}> ${esc(r.name)}</label>`).join('') || '<div class="empty">אין תיקיות שנבחרו מהמחשב</div>'}
-    <label class="chk"><input type="checkbox" id="lsAutoIdx" ${S.autoIndex ? 'checked' : ''}> לאנדקס אוטומטית כל ספר חדש או שהשתנה</label>
-    <h4>אינדקס חיפוש ומקורות מצטטים</h4>
-    <div class="notice">האינדקס מאיץ מאוד את החיפוש בכל הספרייה ומאפשר לראות ליד כל פסוק <b>"מצוטט ב…"</b> – כל המקומות בספרייה שמפנים אליו. בנייה ראשונה לוקחת כמה דקות (אפשר להמשיך לקרוא בינתיים); אחר כך מתעדכנים רק ספרים חדשים או שהשתנו.<br>מצב: <b>${INDEX.ready ? `מוכן (${INDEX.blooms.size.toLocaleString()} ספרים${INDEX.stale ? `, ${INDEX.stale} ממתינים לעדכון` : ''})` : 'לא נבנה'}</b> <span id="idxProg"></span></div>
-    <div class="row"><button class="pbtn pri" id="lsIdx">${INDEX.building ? 'עצור בנייה' : INDEX.ready ? 'עדכון האינדקס' : 'בניית אינדקס'}</button><button class="pbtn" id="lsIdxRe">בנייה מחדש מאפס</button></div>
-    <h4>הפעלה כאפליקציה</h4>
-    <div class="notice">לפתיחה בחלון נפרד בלי סרגלי דפדפן: הריצו פעם אחת את הקובץ <b>"התקנת @@APP_NAME@@.bat"</b> שנמצא ליד הקובץ הזה. הוא יוצר קיצור דרך בשולחן העבודה ובתפריט התחל, עם סמל משלו.</div>
-    <div class="row"><button class="pbtn" id="lsExport">שמירת הגדרות לקובץ</button><label class="pbtn">טעינת הגדרות<input type="file" id="lsImport" accept=".json" style="display:none"></label></div>`);
-  $('#lsAdd').onclick = addRoot; $('#lsFixed').onclick = () => { closePanel(); fxSetup(); }; $('#lsDups').onclick = () => { closePanel(); go({ dups: 1 }); }; $('#lsAddDb').onclick = () => { closePanel(); addDbRoot(); };
-  $$('[data-watch]', body).forEach(c => c.onchange = () => { S.watch = $$('[data-watch]', body).filter(x => x.checked).map(x => x.dataset.watch); save(); startWatch(); toast(S.watch.length ? 'תיקיית הקליטה פעילה' : 'הקליטה האוטומטית כבויה'); });
-  $('#lsAutoIdx').onchange = e => { S.autoIndex = e.target.checked; save(); if (S.autoIndex) buildIndex(true); };
-  $('#lsIdx').onclick = () => { buildIndex(true); setTimeout(openLibSettings, 300); };
-  $('#lsIdxRe').onclick = async () => { if (INDEX.building) return; await IDB.clear('idx'); await IDB.clear('bloom'); buildIndex(false); setTimeout(openLibSettings, 300); };
-  $('#lsRescan').onclick = async () => { CACHE.clear(); await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); };
-  $$('[data-rm]', body).forEach(b => b.onclick = async () => { await removeRoot(LIB.roots[+b.dataset.rm]); openLibSettings(); });
-  $('#lsExport').onclick = () => { const blob = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'הגדרות @@APP_NAME@@.json'; a.click(); };
-  $('#lsImport').onchange = async e => { try { const o = JSON.parse(await e.target.files[0].text()); Object.assign(S, o); save(); applySettings(); buildLinks(); buildTree(); toast('ההגדרות נטענו'); } catch(err) { toast('קובץ לא תקין'); } };
-}
+let openLibSettings; // set in 39-settings.js
 
 /* link manager */
 function openLinks(){
@@ -1042,10 +977,7 @@ $('#bSearch').onclick = () => go({ search: 1 });
 $('#bGuide').onclick = () => go({ guide: 1 });
 $('#bNb').onclick = openNotebook;
 $('#bTools').onclick = openTools;
-$('#bBm').onclick = openBookmarks;
-$('#bView').onclick = openView;
 $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ספרייה קודם');
-$('#bLibSet').onclick = openLibSettings;
 $('#bAdd').onclick = () => openAddBooks();
 $('#bNavTop').onclick = () => LIB.ready ? openNavigator() : toast('יש לפתוח ספרייה קודם');
 $('#bHelp').onclick = () => openHelp();

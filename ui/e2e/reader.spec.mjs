@@ -94,7 +94,8 @@ test('the next chapter of an open book is drawn at once: no waiting for the engi
 
 test('a folder can be removed, and its books leave the library', async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
-  await page.evaluate(() => removeRoot(LIB.roots.find(r => r.name === 'תיקייה שנייה')));
+  // as the places screen does: the folder leaves the list, and the open library is read again
+  await page.evaluate(async () => { await fxRemoveDir(FX.dirs.indexOf(LIB.roots.find(r => r.name === 'תיקייה שנייה').handle)); CACHE.clear(); await fxOpenLibrary(); });
   await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 2);
   await page.reload();
   await page.waitForFunction(() => LIB.ready && LIB.files.filter(f => f.supported).length === 2);

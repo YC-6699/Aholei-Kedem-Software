@@ -138,10 +138,23 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn main() {
+    let argv: Vec<String> = std::env::args().collect();
+    // `--tray`: only the Hebrew date in the taskbar, with no window (tray.rs)
+    if argv.iter().any(|a| a == tray::ARG_TRAY) {
+        tray::helper_main();
+        return;
+    }
+    let open_cal = argv.iter().any(|a| a == tray::ARG_CAL);
     tauri::Builder::default()
+        // one program: another start (a click on the taskbar's date, or opening the program again) brings this one forward
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| tray::second_start(app, &argv)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
+        .setup(move |app| {
+            // the main window is made here, not by the configuration ("create": false), as the date helper has none
+            if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), cfg)?.build()?;
+            }
             let dir = app.path().app_data_dir()?;
             let _ = std::fs::create_dir_all(&dir);
             okcore::guard::install_panic_log(&dir);
@@ -155,7 +168,7 @@ fn main() {
             allow_roots(app.handle(), &eng);
             app.manage(AppState(eng));
             app.manage(PendingUpdate::default());
-            app.manage(tray::Tray::default());
+            app.manage(tray::OpenCal(std::sync::atomic::AtomicBool::new(open_cal)));
             // the window starts hidden (and opens maximized) and the page shows it once the opening screen is drawn (no white
             // flash); if the page could not, it is shown anyway after a few seconds
             if let Some(w) = app.get_webview_window("main") {

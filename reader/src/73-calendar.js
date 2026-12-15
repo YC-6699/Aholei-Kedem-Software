@@ -7,7 +7,8 @@
    owner's wish, Dec 2026, until the calendar itself is checked; git history keeps them.)
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
    Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, traySunset}.
-   The taskbar's date (src-tauri/src/tray.rs) is turned on and told the place by calTraySync().
+   The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
+   on and told the place by calTraySync(); off unless the user turns it on.
    ===================================================================== */
 const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), zm: new Map(), draw: 0 };
 const CAL_ZM_DEF = ['alot72', 'misheyakir115', 'netz', 'shma_mga', 'shma_gra', 'tfila_gra', 'chatzot', 'mincha_g', 'plag', 'shkia', 'tzeit85', 'rt72'];
@@ -414,10 +415,15 @@ async function calMineList(){
 function calTraySync(){
   if (!DESK || !DESK.T) return;
   const c = calSet(), p = calPlace();
-  const on = c.tray !== false && TOOLS.on('cal');
-  DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null } }).catch(() => {});
+  const on = c.tray === true && TOOLS.on('cal');
+  DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null } }).then(r => {
+    if (!r) return;
+    // the date's own menu hid it while the program was closed: the setting follows
+    if (r.off && c.tray === true) { c.tray = false; save(); }
+    // the program was opened by a click on the date: the calendar, once the library is up
+    if (r.open) { let n = 0; const go = () => { if ((typeof LIB !== 'undefined' && LIB.ready) || n++ > 60) calOpen(); else setTimeout(go, 300); }; go(); }
+  }).catch(() => {});
 }
-window.calTrayOff = () => { calSet().tray = false; save(); calTraySync(); toast('התאריך הוסר משורת המשימות. אפשר להחזיר אותו בהגדרות לוח השנה.', 3600); };
 
 /* ---------- the settings (הגדרות ← כלים ← לוח שנה) ---------- */
 function calAfter(){ save(); CAL.days.clear(); CAL.zm.clear(); calTraySync(); if ($('#calRoot')) calDraw(); }
@@ -464,7 +470,7 @@ function calSettings(){
         html: () => meta ? checks(meta.learn, calLearn(), 'learn') : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'learn', CAL_LEARN_DEF) },
     ] },
     { name: 'שורת המשימות', rows: [
-      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'סמל קטן ליד השעון עם היום בחודש; מעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע, ולחיצה פותחת את לוח השנה', { get: () => calSet().tray !== false }),
+      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'סמל קטן ליד השעון עם היום בחודש, גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); מעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע, ולחיצה פותחת את לוח השנה', { get: () => calSet().tray === true }),
       cv('toggle', 'traySunset', 'התאריך מתחלף בשקיעה', 'לפי המקום שנבחר למעלה (בלי מקום התאריך מתחלף בחצות)', { get: () => !!calSet().traySunset }),
     ] },
   ];

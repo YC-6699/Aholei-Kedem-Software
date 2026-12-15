@@ -39,7 +39,9 @@ export function startMenuName(a) {
  *  A copy installed under a former English name is another program for Windows (its own folder, shortcuts and
  *  entry in "Apps"). Its own uninstaller is run silently; the user's settings and index are kept, because they
  *  live under the identifier, which never changes. */
-function installerHooks(a) {
+// the value of HKCU\\…\\Run that starts the date helper (src-tauri/src/tray.rs → AUTORUN)
+const AUTORUN = 'EshkolotHebrewDate';
+function installerHooks(a, ident) {
   const q = s => s.replace(/["$`\\]/g, '');
   const sc = startMenuName(a);
   const D = '$'; // NSIS variables start with $, which is special in these JS templates
@@ -107,10 +109,28 @@ function installerHooks(a) {
   ${D}{EndIf}
 !macroend
 
+; The Hebrew date in the taskbar (src-tauri/src/tray.rs): the program's own file runs as a small helper (--tray)
+; that starts with Windows. It is closed before the program's file is replaced or removed (it keeps its process
+; number in the program's data folder; only that process, and only when it is this program's file), and started
+; again after an update.
+!macro OK_CLOSE_DATE
+  ClearErrors
+  FileOpen ${D}R7 "${D}APPDATA\\${ident}\\calendar\\tray.pid" r
+  ${D}{IfNot} ${D}{Errors}
+    FileRead ${D}R7 ${D}R8
+    FileClose ${D}R7
+    ${D}{If} ${D}R8 != ""
+      nsExec::Exec 'taskkill /F /FI "PID eq ${D}R8" /FI "IMAGENAME eq ${D}{MAINBINARYNAME}.exe"'
+      Sleep 400
+    ${D}{EndIf}
+  ${D}{EndIf}
+!macroend
+
 ; Before installing: a program file of a former name (the same folder, an update) may still be open.
 ; Tauri checks only the new file, so the old one is closed here in the same way (asked, or closed by itself
 ; in an update), else Tauri could not delete it.
-!macro NSIS_HOOK_PREINSTALL${fb.map(b => `
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro OK_CLOSE_DATE${fb.map(b => `
   !insertmacro CheckIfAppIsRunning "${D}INSTDIR\\${b}" "${D}{PRODUCTNAME}"`).join('')}
 !macroend
 
@@ -138,12 +158,23 @@ function installerHooks(a) {
   ; so it is told that icons changed and asked to read them again
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   nsExec::Exec '"${D}SYSDIR\\ie4uinit.exe" -show'
+  ; the date in the taskbar was on: it starts with Windows from the new file, and again now
+  ReadRegStr ${D}R7 HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${AUTORUN}"
+  ${D}{If} ${D}R7 != ""
+    WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${AUTORUN}" '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" --tray'
+    Exec '"${D}INSTDIR\\${D}{MAINBINARYNAME}.exe" --tray'
+  ${D}{EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro OK_CLOSE_DATE
 !macroend
 
 ; the uninstaller removes the Start menu entry made above (not on an update)
 !macro NSIS_HOOK_POSTUNINSTALL
   ${D}{If} ${D}UpdateMode <> 1
     Delete "${D}SMPROGRAMS\\${sc}.lnk"
+    DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${AUTORUN}"
   ${D}{EndIf}
 !macroend
 `;
@@ -266,7 +297,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   c.bundle.windows.nsis.customLanguageFiles = { Hebrew: './windows/hebrew.nsh' };
   writeFileSync(p, JSON.stringify(c, null, 2) + '\n');
   // with a byte order mark: NSIS reads the file as UTF-8 only so (the Hebrew name of the shortcut)
-  writeFileSync(join(root, 'src-tauri/windows/installer-hooks.nsh'), '\ufeff' + installerHooks(a));
+  writeFileSync(join(root, 'src-tauri/windows/installer-hooks.nsh'), '\ufeff' + installerHooks(a, c.identifier));
   // without a byte order mark: Tauri copies a language file and puts one in front itself (two would break it)
   writeFileSync(join(root, 'src-tauri/windows/hebrew.nsh'), installerHebrew(a));
   console.log(`name: ${a.name} / ${a.nameEn} (installer file: ${a.slug}_<version>_x64-setup.exe)`);

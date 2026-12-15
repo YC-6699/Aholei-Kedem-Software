@@ -82,7 +82,8 @@ fn sig(paths: &[String]) -> String {
 
 fn index(dir: &str) -> Result<Arc<Index>> {
     let paths = paths(dir);
-    let key = sig(&paths);
+    let exact = crate::libscan::exact();
+    let key = format!("{}\n{exact}", sig(&paths));
     if let Some(ix) = &*INDEX.lock() {
         if ix.key == key {
             return Ok(ix.clone());
@@ -105,8 +106,18 @@ fn index(dir: &str) -> Result<Arc<Index>> {
     // a title as a book of a pack is called now, also by its source's old title (okorder's aliases): (pack, title)
     let mut called: HashMap<String, (usize, u32)> = HashMap::new();
     let mut outs: Vec<(usize, i64, u32, Value)> = vec![];
+    // with the setting "more exact texts" (`libscan::EXACT`), a book another pack's book replaces is shown
+    // with that book's text: its own line links count other lines, so they are left out
+    let cats: Vec<Option<Value>> = paths.iter().map(|p| crate::okpack::open(p).ok()).collect();
+    let replaced: HashSet<&str> = if exact {
+        let works: HashSet<&str> = cats.iter().flatten().flat_map(|c| c["books"].as_array().into_iter().flatten()).filter_map(|b| b["work"].as_str()).collect();
+        cats.iter().flatten().flat_map(|c| c["books"].as_array().into_iter().flatten()).filter_map(|b| b["replaces"].as_str()).filter(|w| works.contains(w)).collect()
+    } else {
+        HashSet::new()
+    };
     for (pi, path) in paths.iter().enumerate() {
-        let Ok(cat) = crate::okpack::open(path) else { continue };
+        let Some(cat) = &cats[pi] else { continue };
+        let gone: HashSet<i64> = cat["books"].as_array().into_iter().flatten().filter(|b| b["work"].as_str().is_some_and(|w| replaced.contains(w))).filter_map(|b| b["id"].as_i64()).collect();
         let ids: HashMap<i64, u32> = cat["books"].as_array().into_iter().flatten().filter_map(|b| Some((b["id"].as_i64()?, intern(b["title"].as_str()?)))).collect();
         for b in cat["books"].as_array().into_iter().flatten() {
             let (Some(id), Some(tt)) = (b["id"].as_i64(), b["title"].as_str()) else { continue };
@@ -117,6 +128,9 @@ fn index(dir: &str) -> Result<Arc<Index>> {
             }
         }
         for (from, v) in crate::okpack::links_out(path).unwrap_or_default() {
+            if gone.contains(&from) {
+                continue;
+            }
             if let Some(&src) = ids.get(&from) {
                 outs.push((pi, from, src, v));
             }
@@ -132,6 +146,9 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         let mut here: HashMap<(u32, u32), usize> = HashMap::new();
         for r in crate::okpack::link_pairs(path)?.as_array().into_iter().flatten() {
             let (Some(from), Some(to), Some(kind), Some(n)) = (r[0].as_i64(), r[1].as_i64(), r[2].as_str(), r[3].as_i64()) else { continue };
+            if gone.contains(&from) || gone.contains(&to) {
+                continue;
+            }
             let (Some(&tf), Some(&tt)) = (ids.get(&from), ids.get(&to)) else { continue };
             let c = class(kind);
             let turn = c <= 1

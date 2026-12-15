@@ -14,6 +14,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
+/// The owner's setting "שימוש בטקסטים מדוייקים יותר היכן שקיים" (`exact` of `lib_scan`, on unless the
+/// window says otherwise): a pack book that is a more exact text of another pack's book (its extra
+/// `replaces`, fixes.rs — the extra books' כתאב אלתאג' commentaries for Otzaria's) is served under that
+/// book's name and place, and the other book's line links are not used (`packlinks`), as they count its
+/// own lines. Such a book is never listed itself (where the book it replaces is installed).
+pub static EXACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn exact() -> bool {
+    EXACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// one book (or file) of a scan, as the next steps need it
 pub struct Entry {
     /// the place in the library: "root/folder/name.ext"
@@ -134,11 +145,13 @@ fn pack_key(paths: &[String]) -> String {
 pub fn scan(data_dir: &Path, a: &Value) -> Result<Value> {
     let mut entries: Vec<Entry> = vec![];
     let mut out_roots = vec![];
+    let exact = a["exact"].as_bool().unwrap_or(true);
+    EXACT.store(exact, std::sync::atomic::Ordering::Relaxed);
     for r in a["roots"].as_array().cloned().unwrap_or_default() {
         let name = r["name"].as_str().unwrap_or("").to_string();
         let res = match r["kind"].as_str().unwrap_or("") {
             "dir" => scan_dir(data_dir, &name, r["path"].as_str().unwrap_or(""), &mut entries),
-            "packs" => scan_packs(&name, r["packs"].as_array().cloned().unwrap_or_default(), &mut entries),
+            "packs" => scan_packs(&name, r["packs"].as_array().cloned().unwrap_or_default(), exact, &mut entries),
             _ => Ok(json!({ "g0": entries.len(), "rows": [] })),
         };
         out_roots.push(res.unwrap_or_else(|e| json!({ "error": e.to_string(), "g0": 0, "rows": [] })));
@@ -203,10 +216,10 @@ struct PackRoot {
     errors: Value,
 }
 
-fn pack_root(root: &str, paths: &[String]) -> Result<Arc<PackRoot>> {
+fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<Arc<PackRoot>> {
     static C: OnceLock<Mutex<Option<(String, Arc<PackRoot>)>>> = OnceLock::new();
     let c = C.get_or_init(|| Mutex::new(None));
-    let key = format!("{root}\n{}", pack_key(paths));
+    let key = format!("{root}\n{exact}\n{}", pack_key(paths));
     if let Some((k, v)) = c.lock().as_ref() {
         if *k == key {
             return Ok(v.clone());
@@ -217,7 +230,20 @@ fn pack_root(root: &str, paths: &[String]) -> Result<Arc<PackRoot>> {
     let books = cat["books"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
     let mut rows = Vec::with_capacity(books.len());
     let mut entries = Vec::with_capacity(books.len());
+    // a more exact text of another installed book (`replaces`): never listed, and served in that book's
+    // place when the setting is on
+    let works: HashSet<&str> = books.iter().filter_map(|b| b["work"].as_str()).collect();
+    let mut better: HashMap<&str, &Value> = HashMap::new();
     for b in books {
+        if let Some(w) = b["replaces"].as_str().filter(|w| works.contains(w)) {
+            better.insert(w, b);
+        }
+    }
+    for b in books {
+        if b["replaces"].as_str().is_some_and(|w| better.contains_key(w)) {
+            continue;
+        }
+        let served = if exact { b["work"].as_str().and_then(|w| better.get(w)).copied().unwrap_or(b) } else { b };
         let title = b["title"].as_str().unwrap_or("");
         let mut p = String::from(root);
         for seg in b["path"].as_array().into_iter().flatten() {
@@ -232,10 +258,17 @@ fn pack_root(root: &str, paths: &[String]) -> Result<Arc<PackRoot>> {
         used.insert(p.clone());
         let authors: Vec<&str> = b["authors"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
         let path = format!("{p}.txt");
-        let alts = b.get("alts").filter(|a| a.as_array().is_some_and(|a| !a.is_empty())).cloned().unwrap_or(Value::Null);
+        let mut alts = b.get("alts").filter(|a| a.as_array().is_some_and(|a| !a.is_empty())).cloned().unwrap_or(Value::Null);
+        // a book served with another pack's text is still this pack's book (the window's pools: `libShown`)
+        if !std::ptr::eq(served, b) {
+            let mut a = alts.as_array().cloned().unwrap_or_default();
+            a.push(json!({ "pack": b["pack"], "id": b["id"], "title": b["title"] }));
+            alts = Value::Array(a);
+        }
         // [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license, own file {mime, size}]
-        let mut row = json!([path, title, b["lines"].as_i64().unwrap_or(0), authors.join(", "), b["pack"], b["id"], b["work"], b["hash"], b["ord"], b["path"].get(0).cloned().unwrap_or(Value::Null), alts, b["source"], b["license"]]);
-        if let Some(f) = b.get("file") {
+        let s = served;
+        let mut row = json!([path, title, s["lines"].as_i64().unwrap_or(0), authors.join(", "), s["pack"], s["id"], s["work"], s["hash"], b["ord"], b["path"].get(0).cloned().unwrap_or(Value::Null), alts, s["source"], s["license"]]);
+        if let Some(f) = s.get("file") {
             row.as_array_mut().expect("an array").push(f.clone());
         }
         rows.push(row);
@@ -247,9 +280,9 @@ fn pack_root(root: &str, paths: &[String]) -> Result<Arc<PackRoot>> {
     Ok(v)
 }
 
-fn scan_packs(root: &str, packs: Vec<Value>, entries: &mut Vec<Entry>) -> Result<Value> {
+fn scan_packs(root: &str, packs: Vec<Value>, exact: bool, entries: &mut Vec<Entry>) -> Result<Value> {
     let paths: Vec<String> = packs.iter().filter_map(|p| p["path"].as_str().map(String::from)).collect();
-    let pr = pack_root(root, &paths)?;
+    let pr = pack_root(root, &paths, exact)?;
     let g0 = entries.len();
     entries.extend(pr.entries.iter().map(|(path, title, aliases)| Entry { path: path.clone(), title: title.clone(), aliases: aliases.clone() }));
     Ok(json!({ "g0": g0, "rows": pr.rows, "packs": pr.packs, "cats": pr.cats, "errors": pr.errors }))
@@ -374,5 +407,42 @@ mod tests {
         let d = dates_files(&json!({ "scan": n, "rows": [[g, "רשי", "ספר בראשית", -1, null]] })).unwrap();
         assert_eq!(d, json!([{ "label": "רשי", "name": "בראשית", "title": "ספר בראשית", "dirs": ["שלי", "תנך"], "commRoot": -1, "target": null }]));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_more_exact_text_is_served_under_the_other_books_name() {
+        use crate::okpack::{self, BookIn, PackMeta, Writer};
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |name: &str, prio: i64, books: &[(&str, &str, &str)]| {
+            let path = dir.path().join(format!("{name}.okpack"));
+            let mut w = Writer::create(&path, PackMeta { id: name.into(), name: name.into(), priority: prio, ..Default::default() }).unwrap();
+            for (work, title, text) in books {
+                w.add(BookIn { work: work.to_string(), title: title.to_string(), category: vec!["מקרא".into()], lines: text.lines().map(String::from).collect(), ..Default::default() }).unwrap();
+            }
+            w.finish().unwrap();
+            path
+        };
+        let o = mk("o", 10, &[("o/rashi", "רש\"י על בראשית", "<h1>רש\"י</h1>\nישן"), ("o/ramban", "רמב\"ן על בראשית", "<h1>רמב\"ן</h1>\nרמבן")]);
+        let e = mk("e", 20, &[("e/rashi", "רש״י על בראשית", "<h1>רש\"י</h1>\nמדויק"), ("e/only", "רבי יוסף קרא", "<h1>קרא</h1>\nקרא"), ("e/lost", "רלב״ג", "x")]);
+        okpack::set_extra(&e, "e/rashi", "replaces", &json!("o/rashi")).unwrap();
+        // the book it would replace is not installed: it stays a book of its own
+        okpack::set_extra(&e, "e/lost", "replaces", &json!("o/nothing")).unwrap();
+        let packs = json!([{ "path": o.to_string_lossy() }, { "path": e.to_string_lossy() }]);
+        let rows = |exact: bool| {
+            let r = scan(dir.path(), &json!({ "exact": exact, "roots": [{ "name": "ספרייה", "kind": "packs", "packs": packs }] })).unwrap();
+            r["roots"][0].clone()
+        };
+        for exact in [true, false] {
+            let root = rows(exact);
+            let r = root["rows"].as_array().unwrap();
+            let titles: Vec<&str> = r.iter().map(|x| x[1].as_str().unwrap()).collect();
+            assert_eq!(titles.len(), 4, "{titles:?}");
+            assert!(!titles.contains(&"רש״י על בראשית") && titles.contains(&"רבי יוסף קרא") && titles.contains(&"רלב״ג"));
+            let rashi = r.iter().find(|x| x[1] == "רש\"י על בראשית").unwrap();
+            assert_eq!(rashi[6], if exact { "e/rashi" } else { "o/rashi" });
+            assert_eq!(rashi[10].is_array(), exact, "the book's own pack stays among its places");
+            let pack = root["packs"][rashi[4].as_u64().unwrap() as usize]["path"].as_str().unwrap();
+            assert_eq!(okpack::book_text(pack, rashi[5].as_i64().unwrap()).unwrap().ends_with("מדויק"), exact);
+        }
     }
 }

@@ -324,6 +324,11 @@ if (DESK) {
     return moved;
   }
 
+  // a word beside a library whose books we know nothing about (the owner's wording, Dec 2026)
+  function pksAboutHtml(v){
+    return v && v.id === 'extra' ? '<div class="lbnote pkabout">אין לנו מידע על הספרים שבמאגר זה, והשימוש בו על אחריות המשתמש בלבד.</div>' : '';
+  }
+
   // after an update the library is read again (the reader reopens a changed pack by itself)
   // (the library's places are read again: a pack added or removed while the library is open joins it or leaves it at once)
   async function pksReload(){ CACHE.clear(); await fxOpenLibrary(); }
@@ -393,7 +398,7 @@ if (DESK) {
       return n.err ? `<div class="lberr pknote">העדכון האחרון לא הצליח: ${esc(n.err)}</div>` : n.pending ? `<div class="lbnote pknote">גרסה ${esc(n.pending)} הורדה, ותיכנס בהפעלה הבאה של התוכנה</div>` : ''; };
     await pksIxRefresh();
     const packItems = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
-      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h) + pksIxHtml(h)); }).join('')
+      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h) + pksIxHtml(h) + pksAboutHtml(v)); }).join('')
       + PACKS.gone.map((p, i) => item('book', esc(DESK.baseName(p)), 'לא נמצא', iconBtn('close', 'הסרה', `data-pkgone2="${i}"`), 'gone')).join('');
     const dirItems = FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
       + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');

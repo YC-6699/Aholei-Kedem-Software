@@ -96,6 +96,7 @@ function frameApply(){
   const open = S.side === 'lib' || S.side === 'search';
   // a gentle slide in and out, like the settings (the contents stay while it slides out)
   const was = document.body.classList.contains('side-open');
+  if (was !== open && S.sidePin) sideFreeze(open ? 240 : 200);
   if (was && !open) { const fl = document.body.classList.contains('side-float'); document.body.classList.add(fl ? 'side-closing-float' : 'side-closing'); clearTimeout(frameApply.t); frameApply.t = setTimeout(() => document.body.classList.remove('side-closing', 'side-closing-float'), 200); }
   if (open) { clearTimeout(frameApply.t); document.body.classList.remove('side-closing', 'side-closing-float'); if (!was) { document.body.classList.add('side-opening'); setTimeout(() => document.body.classList.remove('side-opening'), 240); } }
   document.body.classList.toggle('side-open', open);
@@ -128,6 +129,15 @@ function frameApply(){
   };
 }
 /** The cover animation of a panel switch: the old contents stay under, the new ones slide in over them from the outer edge. */
+/* While the pinned panel slides, the page keeps its width and only moves with the panel: a view whose layout is
+   heavy (the view of many texts with dozens of commentaries: some 250 ms to lay out at a new width) is laid out once
+   at its new width when the slide ends, not again in every frame of it. A PDF lays its pages out by itself. */
+function sideFreeze(ms){
+  const c = $('#content'); if (!c || $('#pdfv')) return;
+  clearTimeout(sideFreeze.t);
+  if (!sideFreeze.on) { c.style.width = c.getBoundingClientRect().width + 'px'; c.style.flex = 'none'; document.body.classList.add('side-anim'); sideFreeze.on = c; }
+  sideFreeze.t = setTimeout(() => { const f = sideFreeze.on; sideFreeze.on = null; document.body.classList.remove('side-anim'); if (f) { f.style.width = ''; f.style.flex = ''; } }, ms + 20);
+}
 function sideSwapAnim(olds, news){
   clearTimeout(sideSwapAnim.t); sideSwapEnd();
   olds.forEach(([e, top, h]) => { e.classList.add('sw-old'); e.classList.remove('hidden'); e.hidden = false; e.style.top = top + 'px'; e.style.height = h + 'px'; });
@@ -231,7 +241,6 @@ function sideDraw(){
   $$('[data-db]', box).forEach(x => x.onclick = () => { S.bookmarks.splice(+x.dataset.db, 1); save(); sideDraw(); });
 }
 // the old "bookmarks and history" panel is now the favourites view
-openBookmarks = function(){ S.side = 'lib'; S.sideView = 'fav'; save(); sideDraw(); };
 {
   const ab0 = addBookmark;
   addBookmark = function(){ ab0(); if (S.side === 'lib' && S.sideView === 'fav') sideDraw(); };

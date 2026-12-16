@@ -17,20 +17,7 @@ function readSearchForm(){
   SRCH.q = q; S.lastSearch = q; save();
   return q;
 }
-function renderSearchPage(run){
-  if (!SRCH.q) SRCH.q = S.lastSearch || null;
-  $('#view').innerHTML = searchViewHtml();
-  $$('[data-smode]').forEach(b => b.onclick = () => { readSearchFormSafe(); SRCH.q.mode = b.dataset.smode; if (SRCH.q.mode !== 'basic' && SRCH.q.terms.length === 0) SRCH.q.terms = [{ text: '', pre: true, plene: true, suf: true }]; renderSearchPage(); });
-  if ($('#sAddT')) $('#sAddT').onclick = () => { readSearchForm(); SRCH.q.terms.push({ text: '', pre: true, plene: true, suf: true }); renderSearchPage(); };
-  $$('[data-rmt]').forEach(a => a.onclick = () => { readSearchForm(); SRCH.q.terms.splice(+a.dataset.rmt, 1); renderSearchPage(); });
-  $('#sCats').onclick = () => openCatPicker();
-  $('#sClear').onclick = () => { SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; renderSearchPage(); };
-  $('#sGo').onclick = () => { if (SRCH.running) { SRCH.stop = true; return; } readSearchForm(); runCorpusSearch(); };
-  $$('#view input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { readSearchForm(); runCorpusSearch(); } });
-  (($('#sBasic') || $('.stin') || $('#sPar')) || {}).focus?.();
-  if (SRCH.results.length) drawSearchResults();
-  if (run) { readSearchForm(); runCorpusSearch(); }
-}
+let renderSearchPage; // set in 57-search-pane.js
 function readSearchFormSafe(){ try { readSearchForm(); } catch(e) { SRCH.q = SRCH.q || { mode: 'basic', terms: [], dist: 5 }; } }
 // the library's real sections, in the library's own order: the book packs' top categories first (as the
 // packs order them), then the sections of the user's own folders; only sections that hold books

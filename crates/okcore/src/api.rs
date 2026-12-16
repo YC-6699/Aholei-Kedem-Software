@@ -243,6 +243,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "book_map" => crate::bookmap::map(&e.data_dir, a)?,
         // only some lines of a book (a commentary's words on the chapter shown beside its base text)
         "book_lines" => crate::bookmap::lines(&e.data_dir, a)?,
+        // the same for many books at once, side by side, below normal priority (the next chapter, made ready ahead)
+        "book_lines_many" => crate::bookmap::lines_many(&e.data_dir, a)?,
         // the Otzaria links of every line of a book (the reader's otzLinksFor)
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
         // the duplicates tool, in the background

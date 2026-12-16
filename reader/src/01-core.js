@@ -226,7 +226,6 @@ async function scanLibrary(opts = {}){
   buildTree();
   LIB.ready = true;
   setProg(0);
-  const nb = files.filter(f => f.supported).length, nc = files.filter(f => f.target != null).length;
   updateLibStat();
 }
 
@@ -541,22 +540,7 @@ function renderBaseUnit(b, u){
   }
   return out.join('');
 }
-function wireBase(f, b, root = $('#baseText')){
-  if (!root) return;
-  $$('.v', root).forEach(v => v.onclick = ev => {
-    if (ev.target.closest('a.ref,sup')) return;
-    const k = v.dataset.k; if (!k) return;
-    selectKey(k, true);
-  });
-}
-function selectKey(k, user, scrollBase){
-  ST.sel = k;
-  $$('.sel').forEach(x => x.classList.remove('sel'));
-  if (scrollBase && vs[0]) vs[0].scrollIntoView({ block: 'center' });
-  if (user) history.replaceState(null, '', '#' + Object.entries(place({ k })).filter(([a, v]) => v != null && v !== '').map(([a, v]) => a + '=' + encodeURIComponent(v)).join('&'));
-}
 function scrollToHit(){ const h = $('.hit') || $('mark'); if (h) h.scrollIntoView({ block: 'center' }); }
-let copyVerse; // set in 34-clean-look.js
 /** A long chapter is shown at once: the screen draws only the paragraphs it shows (content-visibility in
     shell.html), and right after that the rest are laid out in the background, a small part every frame, so
     that scrolling fast later never meets text that is not ready and the scroll bar soon has its true length */
@@ -623,7 +607,6 @@ function openPanel(title, html, cls = ''){ $('#panel').dataset.book = ST.bookId;
 function closePanel(){ $('#panel').classList.remove('open'); }
 $('#pclose').onclick = closePanel;
 
-let openCommPicker; // set in 34-clean-look.js
 
 function openToc(f, b){
   const items = [];
@@ -639,10 +622,8 @@ function addBookmark(){
   if (ST.sel) { const e = b.E.find(x => !x.h && lineKey(b, x) === ST.sel); if (e) label += ':' + heb(e.ord); }
   S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: f.title, label, params: place(), t: Date.now() }); save(); toast('נוספה סימניה');
 }
-let openBookmarks; // set in 50-frame.js
 
 
-let openView; // set in 39-settings.js
 function rerender(){ if (ST.bookId != null) showBook(); }
 
 /* library roots */
@@ -653,7 +634,6 @@ $('#dirpick').onchange = async e => {
   LIB.roots = LIB.roots.filter(r => r.name !== name); LIB.roots.push({ name, files });
   await scanLibrary(); afterScan();
 };
-let openLibSettings; // set in 39-settings.js
 
 /* link manager */
 function openLinks(){

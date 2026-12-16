@@ -5,8 +5,8 @@
 use std::sync::Arc;
 use tauri::Manager;
 
-#[cfg(windows)]
 mod print;
+#[cfg(windows)]
 mod taskbar_text;
 mod tray;
 

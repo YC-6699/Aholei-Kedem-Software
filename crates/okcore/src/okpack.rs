@@ -443,14 +443,24 @@ impl Writer {
 // reading
 // ------------------------------------------------------------------------------------------
 
+/// An open pack: its connections and its prepared dictionary. Reading a book takes a connection of its own,
+/// so books of the same pack are read side by side (the view of many texts reads dozens at once, the search
+/// and the index read meanwhile), and the decompression runs with no lock held.
 struct Pack {
-    conn: Connection,
-    dict: Vec<u8>,
     sig: (u64, i64),
+    dict: Option<zstd::dict::DecoderDictionary<'static>>,
+    idle: Mutex<Vec<Connection>>,
 }
+/// What a reading gets: one connection, and the pack's dictionary.
+struct PackConn<'a> {
+    conn: &'a Connection,
+    dict: Option<&'a zstd::dict::DecoderDictionary<'static>>,
+}
+/// connections kept open per pack, beyond those in use
+const IDLE_CONNS: usize = 6;
 
-fn packs() -> &'static Mutex<HashMap<String, Pack>> {
-    static P: OnceLock<Mutex<HashMap<String, Pack>>> = OnceLock::new();
+fn packs() -> &'static Mutex<HashMap<String, std::sync::Arc<Pack>>> {
+    static P: OnceLock<Mutex<HashMap<String, std::sync::Arc<Pack>>>> = OnceLock::new();
     P.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -460,7 +470,7 @@ fn sig_of(path: &str) -> (u64, i64) {
         .unwrap_or((0, 0))
 }
 
-fn connect(path: &str) -> Result<Pack> {
+fn connect(path: &str) -> Result<(Pack, Connection)> {
     // read-only and immutable: a pack is never changed in place (an update replaces the whole file)
     let conn = plain_conn(Path::new(path))?;
     let format: Option<String> = conn.query_row("SELECT value FROM pack WHERE key = 'format'", [], |r| r.get(0)).optional().map_err(|_| anyhow!("הקובץ אינו חבילת ספרים"))?;
@@ -469,7 +479,8 @@ fn connect(path: &str) -> Result<Pack> {
         bail!("החבילה נוצרה בגרסה חדשה יותר של התוכנה. יש לעדכן את התוכנה כדי לקרוא אותה.");
     }
     let dict: Vec<u8> = conn.query_row("SELECT data FROM dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
-    Ok(Pack { conn, dict, sig: sig_of(path) })
+    let dict = if dict.is_empty() { None } else { Some(zstd::dict::DecoderDictionary::try_copy(&dict).map_err(|e| anyhow!("מילון החבילה פגום: {e}"))?) };
+    Ok((Pack { sig: sig_of(path), dict, idle: Mutex::new(vec![]) }, conn))
 }
 
 /// Puts a new version of a pack in place of the old one (the update): no reading of the pack
@@ -550,16 +561,33 @@ pub fn finish_pending(dir: &Path) {
     }
 }
 
-fn with_pack<T>(path: &str, f: impl FnOnce(&Pack) -> Result<T>) -> Result<T> {
-    let mut g = packs().lock();
-    let fresh = g.get(path).map(|p| p.sig == sig_of(path)).unwrap_or(false);
-    if !fresh {
-        g.insert(path.to_string(), connect(path)?);
+fn with_pack<T>(path: &str, f: impl FnOnce(&PackConn) -> Result<T>) -> Result<T> {
+    let sig = sig_of(path);
+    let (pk, conn) = {
+        let mut g = packs().lock();
+        match g.get(path).filter(|p| p.sig == sig) {
+            Some(p) => (p.clone(), None),
+            None => {
+                let (p, c) = connect(path)?;
+                let p = std::sync::Arc::new(p);
+                g.insert(path.to_string(), p.clone());
+                (p, Some(c))
+            }
+        }
+    };
+    let conn = match conn.or_else(|| pk.idle.lock().pop()) {
+        Some(c) => c,
+        None => plain_conn(Path::new(path))?,
+    };
+    let r = f(&PackConn { conn: &conn, dict: pk.dict.as_ref() });
+    let mut idle = pk.idle.lock();
+    if idle.len() < IDLE_CONNS {
+        idle.push(conn);
     }
-    f(g.get(path).expect("just opened"))
+    r
 }
 
-fn meta_of(p: &Pack) -> Result<serde_json::Map<String, Value>> {
+fn meta_of(p: &PackConn) -> Result<serde_json::Map<String, Value>> {
     let mut m = serde_json::Map::new();
     let mut st = p.conn.prepare("SELECT key, value FROM pack")?;
     for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.flatten() {
@@ -579,7 +607,7 @@ pub fn open(path: &str) -> Result<Value> {
             cats.push(r?);
         }
         // books whose own file (a PDF) is kept in the pack
-        let files: HashMap<i64, (String, i64)> = if has_table(&p.conn, "main", "book_file")? {
+        let files: HashMap<i64, (String, i64)> = if has_table(p.conn, "main", "book_file")? {
             let mut st = p.conn.prepare("SELECT book, mime, size FROM book_file")?;
             let m = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?;
             m
@@ -588,14 +616,14 @@ pub fn open(path: &str) -> Result<Value> {
         };
         // a book whose text the program may serve in place of another pack's book (`replaces`, fixes.rs):
         // the other book's work id
-        let replaces: HashMap<i64, String> = if has_table(&p.conn, "main", "book_extra")? {
+        let replaces: HashMap<i64, String> = if has_table(p.conn, "main", "book_extra")? {
             let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'replaces'")?;
             let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows.into_iter().filter_map(|(b, d)| Some((b, unzip_json(&d).ok()?.as_str()?.to_string()))).collect()
         } else {
             HashMap::new()
         };
-        let editions: HashMap<i64, Value> = if has_table(&p.conn, "main", "book_extra")? {
+        let editions: HashMap<i64, Value> = if has_table(p.conn, "main", "book_extra")? {
             let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'edition'")?;
             let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
             rows.into_iter().filter_map(|(b, d)| Some((b, unzip_json(&d).ok()?))).collect()
@@ -639,7 +667,7 @@ pub fn open(path: &str) -> Result<Value> {
 /// The lines of one book, as they were written (headings as `<hN>` lines).
 pub fn book_lines(path: &str, id: i64) -> Result<Vec<String>> {
     with_pack(path, |p| {
-        let mut d = if p.dict.is_empty() { zstd::bulk::Decompressor::new()? } else { zstd::bulk::Decompressor::with_dictionary(&p.dict)? };
+        let mut d = match p.dict { Some(dd) => zstd::bulk::Decompressor::with_prepared_dictionary(dd)?, None => zstd::bulk::Decompressor::new()? };
         let mut st = p.conn.prepare_cached("SELECT data FROM chunk WHERE book = ?1 ORDER BY n")?;
         let mut out = vec![];
         for blob in st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0))? {
@@ -666,7 +694,7 @@ pub fn book_text(path: &str, id: i64) -> Result<String> {
 /// the parts that hold them only.
 pub fn file_range(path: &str, id: i64, start: u64, end: Option<u64>) -> Result<Vec<u8>> {
     with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "book_file")? {
+        if !has_table(p.conn, "main", "book_file")? {
             bail!("לספר הזה אין קובץ בחבילה");
         }
         let (size, part): (i64, i64) = p.conn.query_row("SELECT size, part FROM book_file WHERE book = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.ok_or_else(|| anyhow!("לספר הזה אין קובץ בחבילה"))?;
@@ -745,7 +773,7 @@ pub fn virtual_size(path: &str) -> Option<u64> {
     let (id, pack) = path.strip_prefix(FILE_PREFIX)?.split_once(':')?;
     let id: i64 = id.parse().ok()?;
     with_pack(pack, |p| {
-        if !has_table(&p.conn, "main", "book_file")? {
+        if !has_table(p.conn, "main", "book_file")? {
             return Ok(None);
         }
         Ok(p.conn.query_row("SELECT size FROM book_file WHERE book = ?1", params![id], |r| r.get::<_, i64>(0)).optional()?.map(|s| s as u64))
@@ -763,7 +791,7 @@ fn unzip_json(data: &[u8]) -> Result<Value> {
 /// The link pairs of a pack: `[[from_book, to_book, kind, n]…]` (a small table, read once).
 pub fn link_pairs(path: &str) -> Result<Value> {
     with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "link_pair")? {
+        if !has_table(p.conn, "main", "link_pair")? {
             return Ok(json!([]));
         }
         let mut st = p.conn.prepare("SELECT p.from_book, p.to_book, k.name, p.n FROM link_pair p JOIN link_kind k ON k.id = p.kind ORDER BY p.from_book, p.to_book")?;
@@ -777,7 +805,7 @@ pub fn lines_touching(path: &str, books: &[i64]) -> Result<Vec<(i64, i64, String
     #[derive(serde::Deserialize)]
     struct Row(i64, serde::de::IgnoredAny, i64, serde::de::IgnoredAny, #[serde(default)] serde::de::IgnoredAny);
     with_pack(path, |p| {
-        if books.is_empty() || !has_table(&p.conn, "main", "link_pair")? {
+        if books.is_empty() || !has_table(p.conn, "main", "link_pair")? {
             return Ok(vec![]);
         }
         let ids = books.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",");
@@ -799,7 +827,7 @@ pub fn lines_touching(path: &str, books: &[i64]) -> Result<Vec<(i64, i64, String
 /// Every book's links to another pack's books (`links_out`): [(book, [[title, kind, [line, line there, …]], …])].
 pub fn links_out(path: &str) -> Result<Vec<(i64, Value)>> {
     with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "book_extra")? {
+        if !has_table(p.conn, "main", "book_extra")? {
             return Ok(vec![]);
         }
         let mut st = p.conn.prepare_cached("SELECT book, data FROM book_extra WHERE key = 'links_out'")?;
@@ -818,7 +846,7 @@ pub fn pair_lines(path: &str, from: i64, to: i64) -> Result<Vec<(String, Vec<(i6
     #[derive(serde::Deserialize)]
     struct Row(i64, serde::de::IgnoredAny, i64, serde::de::IgnoredAny, #[serde(default)] serde::de::IgnoredAny);
     with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "link_pair")? {
+        if !has_table(p.conn, "main", "link_pair")? {
             return Ok(vec![]);
         }
         let mut st = p.conn.prepare_cached("SELECT k.name, p.data FROM link_pair p JOIN link_kind k ON k.id = p.kind WHERE p.from_book = ?1 AND p.to_book = ?2")?;
@@ -839,7 +867,7 @@ pub fn pair_lines(path: &str, from: i64, to: i64) -> Result<Vec<(String, Vec<(i6
 /// `from` = links that start in this book (rows as in `Writer::add_links`), `to` = links that point to it.
 pub fn book_links(path: &str, id: i64) -> Result<Value> {
     with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "link_pair")? {
+        if !has_table(p.conn, "main", "link_pair")? {
             return Ok(json!({ "from": [], "to": [] }));
         }
         let read = |sql: &str| -> Result<Vec<Value>> {
@@ -869,7 +897,7 @@ pub fn book_meta(path: &str, id: i64) -> Result<Value> {
 /// The relations of a pack: `[[book, kind, other, ord]…]`.
 pub fn relations(path: &str) -> Result<Value> {
     with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "relation")? {
+        if !has_table(p.conn, "main", "relation")? {
             return Ok(json!([]));
         }
         let mut st = p.conn.prepare("SELECT book, kind, other, ord FROM relation ORDER BY book, kind, ord")?;
@@ -881,7 +909,7 @@ pub fn relations(path: &str) -> Result<Value> {
 /// One extra of a book (`refs`, `alt_toc`, `notes`), or null.
 pub fn book_extra(path: &str, id: i64, key: &str) -> Result<Value> {
     with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "book_extra")? {
+        if !has_table(p.conn, "main", "book_extra")? {
             return Ok(Value::Null);
         }
         let data: Option<Vec<u8>> = p.conn.query_row("SELECT data FROM book_extra WHERE book = ?1 AND key = ?2", params![id, key], |r| r.get(0)).optional()?;
@@ -921,7 +949,7 @@ pub fn verify(path: &str) -> Result<(usize, Vec<(String, String)>)> {
     }
     // the books' own files: read back whole and checked against their SHA-256
     let files: Vec<(i64, String, i64, String)> = with_pack(path, |p| {
-        if !has_table(&p.conn, "main", "book_file")? {
+        if !has_table(p.conn, "main", "book_file")? {
             return Ok(vec![]);
         }
         let mut st = p.conn.prepare("SELECT f.book, b.title, f.size, f.sha256 FROM book_file f JOIN book b ON b.id = f.book ORDER BY f.book")?;

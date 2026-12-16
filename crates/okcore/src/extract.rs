@@ -669,7 +669,7 @@ fn is_rtl_char(s: &str) -> bool {
     s.chars().any(|c| ('\u{0590}'..='\u{05FF}').contains(&c) || ('\u{0600}'..='\u{06FF}').contains(&c) || ('\u{FB1D}'..='\u{FB4F}').contains(&c))
 }
 
-fn layout(g: &mut Vec<(f64, f64, f64, f64, String)>) -> String {
+fn layout(g: &mut [(f64, f64, f64, f64, String)]) -> String {
     if g.is_empty() {
         return String::new();
     }

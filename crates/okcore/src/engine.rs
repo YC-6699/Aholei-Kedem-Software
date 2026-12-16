@@ -886,7 +886,7 @@ impl Engine {
             }
         }
         let mut exts: Vec<(String, i64)> = ext_n.into_iter().collect();
-        exts.sort_by(|a, b| b.1.cmp(&a.1));
+        exts.sort_by_key(|e| std::cmp::Reverse(e.1));
         let exts: Vec<serde_json::Value> = exts.into_iter().map(|(e, n)| serde_json::json!({"ext": e, "n": n})).collect();
         drop(db);
         serde_json::json!({"by_root": by, "exts": exts, "files": self.count_files()})

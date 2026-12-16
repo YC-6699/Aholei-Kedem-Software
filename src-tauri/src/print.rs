@@ -123,19 +123,18 @@ pub fn start(
     let e = |x: windows_core::Error| x.message().to_string();
     unsafe {
         let wv = ctl.CoreWebView2().map_err(e)?;
-        let wv16: ICoreWebView2_16 = wv.cast().map_err(|_| "רכיב התצוגה של Windows (WebView2) ישן מדי להדפסה ישירה".to_string())?;
-        let env6: ICoreWebView2Environment6 = env.cast().map_err(|_| "רכיב התצוגה של Windows (WebView2) ישן מדי להדפסה ישירה".to_string())?;
+        let old = |_| "רכיב התצוגה של Windows (WebView2) ישן מדי להדפסה ישירה".to_string();
+        let wv16: ICoreWebView2_16 = wv.cast().map_err(old)?;
+        let env6: ICoreWebView2Environment6 = env.cast().map_err(old)?;
         let s = env6.CreatePrintSettings().map_err(e)?;
         s.SetShouldPrintBackgrounds(true).map_err(e)?;
         s.SetShouldPrintHeaderAndFooter(false).map_err(e)?;
         s.SetShouldPrintSelectionOnly(false).map_err(e)?;
         s.SetScaleFactor(1.0).map_err(e)?;
-        for m in [0.0f64] {
-            s.SetMarginTop(m).map_err(e)?;
-            s.SetMarginBottom(m).map_err(e)?;
-            s.SetMarginLeft(m).map_err(e)?;
-            s.SetMarginRight(m).map_err(e)?;
-        }
+        s.SetMarginTop(0.0).map_err(e)?;
+        s.SetMarginBottom(0.0).map_err(e)?;
+        s.SetMarginLeft(0.0).map_err(e)?;
+        s.SetMarginRight(0.0).map_err(e)?;
         if let Some(p) = o["paper"].as_array() {
             let (w, h) = (p.first().and_then(|v| v.as_f64()).unwrap_or(0.0), p.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0));
             if w > 0.0 && h > 0.0 {
@@ -143,7 +142,7 @@ pub fn start(
                 s.SetPageHeight(h / 25.4).map_err(e)?;
             }
         }
-        let s2: ICoreWebView2PrintSettings2 = s.cast().map_err(|_| "רכיב התצוגה של Windows (WebView2) ישן מדי להדפסה ישירה".to_string())?;
+        let s2: ICoreWebView2PrintSettings2 = s.cast().map_err(old)?;
         if let Some(p) = o["printer"].as_str().filter(|p| !p.is_empty()) {
             let w = wide(p);
             s2.SetPrinterName(windows_core::PCWSTR(w.as_ptr())).map_err(e)?;

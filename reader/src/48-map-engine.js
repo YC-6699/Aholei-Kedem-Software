@@ -11,6 +11,12 @@ if (DESK) {
   BOOKENG.mapFetch = async function(c, b){
     if (!c || !b || !c.meta || !b.meta) return null;
     const k = mapKey(c, b); if (c.engMap && c.engMap.has(k)) return c.engMap.get(k);
+    // asked once: a second call while the first is on its way (the view drawn again meanwhile) waits for it
+    c.mapWait = c.mapWait || new Map();
+    if (!c.mapWait.has(k)) c.mapWait.set(k, mapAsk(c, b, k).finally(() => c.mapWait.delete(k)));
+    return c.mapWait.get(k);
+  };
+  const mapAsk = async function(c, b, k){
     const ca = mapArgs(c), ba = mapArgs(b); if (!ca || !ba) return null;
     const otzOn = OTZ.ready && !S.otzOff && c.meta.role !== 'version';
     let r;
@@ -43,12 +49,15 @@ if (DESK) {
     b.otzWait = { key: k, p };
     try { await p; } finally { if (b.otzWait && b.otzWait.p === p) b.otzWait = null; }
   };
+  // an entry's place in its book, without searching the book for it every time (a whole book is asked line by line)
+  const EIDX = new WeakMap();
+  const entryIndex = (b, e) => { let m = EIDX.get(b.E); if (!m) { m = new Map(); b.E.forEach((x, i) => m.set(x, i)); EIDX.set(b.E, m); } const i = m.get(e); return i == null ? -1 : i; };
   otzLinksFor = function(f, b, e){
     if (!OTZ.ready || !e || e.raw == null) return [];
     const L = b.otzLines; if (!L || L.key !== otzKey()) return [];
     const out = [];
     const N = L.by.n || [], nm = i => N[i] != null ? N[i] : i; // books by their number in the answer's list
-    for (const x of (L.by.by || L.by)[b.E.indexOf(e)] || []) {
+    for (const x of (L.by.by || L.by)[entryIndex(b, e)] || []) {
       if (x[0] === 't') { const src = otzFilesNamed(norm(nm(x[1])))[0]; if (src) out.push({ id: src.id, raw: x[2], type: OTZ_TYPES[x[3]] }); }
       else {
         // the base text of a commentary: by the pair's own choice, or (the packs' summary keeps only commentaries) by its name

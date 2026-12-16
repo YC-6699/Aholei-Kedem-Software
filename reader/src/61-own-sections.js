@@ -8,6 +8,13 @@
    הקבצים במחשב לא זזים.
    ===================================================================== */
 const OWN_LABEL = 'מהתיקיות שלך';
+// the rows of a folder of the side panel's tree, and of its open folders inside it
+const libTreeHtml = key => {
+  const k = libKids(key);
+  let x = '';
+  for (const d of k.dirs) { const o = openDirs.has(d.key); x += `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(d.key)}">${esc(d.label)} <span class="badge">${lxCount(d.key)}</span></div>`; if (o) x += `<div class="kids">${libTreeHtml(d.key)}</div>`; }
+  return x + k.files.map(f => fileNode(f)).join('');
+};
 // the old fixed sections → the library's sections (a name that the library does not have stays as it was)
 const OWN_MAP = {
   'מקרא': 'מקרא', 'מפרשי המקרא': 'מקרא', 'תרגומים': 'מקרא',
@@ -46,12 +53,6 @@ const OWN = {
   };
 
   // the tree: the user's books of a section that the library has are drawn inside it, as one folder
-  const kidsHtml = key => {
-    const k = libKids(key);
-    let x = '';
-    for (const d of k.dirs) { const o = openDirs.has(d.key); x += `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(d.key)}">${esc(d.label)} <span class="badge">${lxCount(d.key)}</span></div>`; if (o) x += `<div class="kids">${kidsHtml(d.key)}</div>`; }
-    return x + k.files.map(f => fileNode(f)).join('');
-  };
   const dct1 = drawCatTree;
   drawCatTree = function(){
     const tops = OWN.tops();
@@ -67,7 +68,7 @@ const OWN = {
       const badge = row.querySelector('.badge'); if (badge) badge.textContent = (+badge.textContent || 0) + lxCount(own);
       if (!openDirs.has(key)) continue;
       const kids = row.nextElementSibling;
-      if (kids && kids.classList.contains('kids')) kids.insertAdjacentHTML('beforeend', `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(own)}">${OWN_LABEL} <span class="badge">${lxCount(own)}</span></div>${o ? `<div class="kids">${kidsHtml(own)}</div>` : ''}`);
+      if (kids && kids.classList.contains('kids')) kids.insertAdjacentHTML('beforeend', `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(own)}">${OWN_LABEL} <span class="badge">${lxCount(own)}</span></div>${o ? `<div class="kids">${libTreeHtml(own)}</div>` : ''}`);
     }
   };
 

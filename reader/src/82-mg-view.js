@@ -106,11 +106,15 @@ async function mgKid(id, b, u){
   // after a new scan of the library its books are other objects: asked again
   if (!c || c.meta !== LIB.files[id]) { c = { id, meta: LIB.files[id], E: [], light: true, biling: null }; MGL.set(id, c); if (MGL.size > 400) MGL.delete(MGL.keys().next().value); }
   const m = (await mapOntoReady(c, b)).get(u.val) || [];
+  // one request at a time for a book: the view drawn again meanwhile waits for it, then asks only what is still missing
+  while (c.wait) await c.wait.catch(() => {});
   const need = [...new Set(m.flatMap(bl => bl.idx))].filter(i => !c.E[i]);
   if (need.length || c.biling == null) {
-    const r = await DESK.call('book_lines', { c: Object.assign({ title: c.meta.title || '' }, BOOKENG.src(c.meta)), idx: need });
-    refsAdd(r.refs); c.biling = r.biling; c.n = r.n;
-    for (const [i, e] of r.lines) c.E[i] = e;
+    c.wait = DESK.call('book_lines', { c: Object.assign({ title: c.meta.title || '' }, BOOKENG.src(c.meta)), idx: need }).then(r => {
+      refsAdd(r.refs); c.biling = r.biling; c.n = r.n;
+      for (const [i, e] of r.lines) c.E[i] = e;
+    });
+    try { await c.wait; } finally { c.wait = null; }
   }
   return { c, m };
 }
@@ -201,8 +205,26 @@ async function mgRender(f, b, token){
     if (inline || (mgTrSide() && mgIsTr(k))) mgTextSoon(); else mgCommsSoon();
     setProg(5 + 95 * (++done) / kids.length);
   });
-  if (token === ST.loadingToken) { MG.loading = false; if (!inline) { clearTimeout(MG.soonT); MG.soonT = 0; mgComms(); } }
+  if (token === ST.loadingToken) { MG.loading = false; if (!inline) { clearTimeout(MG.soonT); MG.soonT = 0; mgComms(); } setTimeout(() => token === ST.loadingToken && mgAhead(b, u), 400); }
   setProg(0);
+}
+// the next chapter is made ready while the user reads this one: the lines of every commentary on it, asked in ONE
+// request in the background (the engine reads the books side by side, below normal priority), so that turning to it
+// draws everything at once instead of reading dozens of books then
+function mgAhead(b, u){
+  const nu = b.units[b.units.indexOf(u) + 1]; if (!nu || typeof DESK === 'undefined' || !DESK) return;
+  const want = [];
+  for (const k of MG.kids) {
+    const c = MGL.get(k.id); if (!c || c.wait || c.meta !== LIB.files[k.id] || !c.engMap) continue;
+    const need = [...new Set((mapOnto(c, b).get(nu.val) || []).flatMap(bl => bl.idx))].filter(i => !c.E[i]);
+    if (need.length) want.push([c, need]);
+  }
+  if (!want.length) return;
+  const p = DESK.call('book_lines_many', { items: want.map(([c, idx]) => ({ c: Object.assign({ title: c.meta.title || '' }, BOOKENG.src(c.meta)), idx })) })
+    .then(rs => rs.forEach((r, j) => { if (!r || r.error) return; const c = want[j][0]; refsAdd(r.refs); c.biling = r.biling; c.n = r.n; for (const [i, e] of r.lines) if (!c.E[i]) c.E[i] = e; }))
+    .catch(e => console.warn('book_lines_many', e));
+  // a book asked for meanwhile waits for this answer rather than asking again
+  for (const [c] of want) { const w = p.finally(() => { if (c.wait === w) c.wait = null; }); c.wait = w; }
 }
 
 /* the text, and the translations beside it in columns, verse against verse */
@@ -332,7 +354,11 @@ function mgOnScroll(){
     const r = t.getBoundingClientRect(); const top = r.top + ($('.mgth', t) ? $('.mgth .mgh', t).offsetHeight : 0);
     const cur = $(`#baseText .v[data-i="${MG.cur}"]`);
     if (cur) { const c = (cur.closest('.mgx0') || cur).getBoundingClientRect(); if (c.bottom > top + 8 && c.top < r.bottom - 30) return; }
-    for (const v of $$('#baseText .v')) { const c = (v.closest('.mgx0') || v).getBoundingClientRect(); if (c.bottom > top + 12) { if (+v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true }); return; } }
+    // the first passage whose bottom is below the top: the passages are in order, so halving finds it (a long chapter has thousands)
+    const vs = $$('#baseText .v'); const below = v => (v.closest('.mgx0') || v).getBoundingClientRect().bottom > top + 12;
+    let lo = 0, hi = vs.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (below(vs[m])) hi = m; else lo = m + 1; }
+    const v = vs[lo]; if (v && +v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true });
   });
 }
 // the lines between the parts: the text's height (S.mgSplit), and beside the text the width (S.mgSideW, around the text)
@@ -549,9 +575,6 @@ function mgPicker(anchor){
   if (s) { s.oninput = () => { const q = norm(s.value.trim()); $$('.mgpr', p).forEach(r => r.hidden = !!q && !r.dataset.n.includes(q)); $$('.mgpg', p).forEach(g => g.hidden = !$$('.mgpr', g).some(r => !r.hidden)); }; setTimeout(() => s.focus(), 0); }
   p._place();
 }
-// the old chooser (34-clean-look.js) is this one now, wherever it is asked for
-openCommChooser = function(anchor, f){ if ($('#mg2pick')) return mgPicker($('#mg2pick')); MG.f = f; MG.b = CACHE.get(f.id); MG.cnt = null; mgPicker(anchor); };
-openCommPicker = function(f){ openCommChooser($('#mg2pick'), f); };
 
 /* ---------- into the program ---------- */
 {
@@ -563,11 +586,6 @@ openCommPicker = function(f){ openCommChooser($('#mg2pick'), f); };
     const vs = $$('#baseText .v[data-i]'); const i = vs.findIndex(v => +v.dataset.i === MG.cur);
     const n = vs[i < 0 ? 0 : i + d];
     if (n) mgSelect(+n.dataset.i, { user: true, scroll: true }); else sv(d);
-  };
-  const sk = selectKey;
-  selectKey = function(k, user, scrollBase){
-    if (!$('#mg2')) return sk(k, user, scrollBase);
-    const v = $(`#baseText .v[data-k="${CSS.escape(k)}"]`); if (v) mgSelect(+v.dataset.i, { user, scroll: scrollBase });
   };
 }
 

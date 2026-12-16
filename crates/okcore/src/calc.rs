@@ -156,7 +156,7 @@ pub fn persian_from_fixed(f: i64) -> (i64, i64, i64) {
     (jy, 7 + tdiv(k, 30), tmod(k, 30) + 1)
 }
 fn persian_days(y: i64, m: i64) -> i64 {
-    if m <= 6 { 31 } else if m < 12 { 30 } else if persian_cal(y).0 == 0 { 30 } else { 29 }
+    if m <= 6 { 31 } else if m < 12 || persian_cal(y).0 == 0 { 30 } else { 29 }
 }
 
 // The Indian national calendar (Saka): the year begins on 22 March (21 in a Gregorian leap year)

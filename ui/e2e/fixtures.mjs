@@ -64,6 +64,13 @@ function makePacks(base) {
   const edRules = join(base, 'order-editions.json');
   writeFileSync(edRules, JSON.stringify({ cats: [], books: [{ work: 'test:מוסר/כל בו', edition: 'דפוס ונציה', edition_default: true }, { work: 'test:מוסר/כלבו', title: 'כל בו', edition: 'כתב יד' }] }));
   execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'order', editionsPack, edRules], { cwd: repo, stdio: 'inherit' });
+  // a private pool that marks its own copy of the editions pack's (unmarked) "ספר אחר" as an edition of it
+  const edPrivPack = join(base, 'מהדורות-פרטי.okpack');
+  const edPriv = src('editions-private', { 'מוסר/ספר אחר.txt': '<h1>ספר אחר</h1>\nנוסח המאגר הפרטי, ובו המילה תאנית\n' }, []);
+  execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'build-otzaria', join(edPriv, 'books'), edPrivPack, '--metadata', join(edPriv, 'metadata.json'), '--prefix', 'mine2', '--id', 'eds-private', '--name', 'מאגר פרטי', '--priority', '50', '--kind', 'private'], { cwd: repo, stdio: 'inherit' });
+  const edPrivRules = join(base, 'order-editions-private.json');
+  writeFileSync(edPrivRules, JSON.stringify({ cats: [], books: [{ work: 'mine2:מוסר/ספר אחר', edition: 'נוסח פרטי' }] }));
+  execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'order', edPrivPack, edPrivRules], { cwd: repo, stdio: 'inherit' });
   // a library offered for download, and a second version of it (an update), served by pack-setup.spec's own small web server
   // (not by the development server: it answers one request at a time, and the download is a request it makes itself)
   const served = f => `http://127.0.0.1:8792/file?path=${encodeURIComponent(f)}`;
@@ -115,7 +122,7 @@ function makePacks(base) {
   writeFileSync(join(ykOld, 'user', 'media', 'pic.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
   writeFileSync(join(ykOld, 'user', 'models', 'model.html'), '<!doctype html><title>model</title><p>מודל לבדיקה</p>');
   writeFileSync(join(ykOld, 'user', 'state.json'), JSON.stringify({ last: '36', pos: { '36': { i: 2, frac: 0, daf: 'כו.' } } }));
-  return { bavliPack, ykOld, editionsPack, openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
+  return { bavliPack, ykOld, editionsPack, edPrivPack, openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
 }
 
 /** a small PDF with a line of real text on each page (the standard Helvetica font, so its text layer can be read);

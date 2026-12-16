@@ -3,7 +3,7 @@
 // page colours, the document's details and the keys. Every test runs twice: with the engine drawing the pages
 // (PDFium, as the program does) and with pdf.js (what the program falls back to when the engine cannot).
 import { test, expect } from '@playwright/test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { textPdf } from './fixtures.mjs';
@@ -146,7 +146,11 @@ test(mode + ': ' + 'page display: one page or two (right to left, the cover alon
   // the menu ⋯ has nothing the bar shows (the owner's rule)
   await page.locator('#pViewMenu').click();
   await expect(page.locator('#pdfMenu [data-pm="r:90"]')).toBeVisible();
-  await expect(page.locator('#pdfMenu [data-pm^="l:"], #pdfMenu [data-pm^="z:"], #pdfMenu [data-pm^="s:"], #pdfMenu [data-pm="full"]')).toHaveCount(0);
+  await expect(page.locator('#pdfMenu [data-pm^="l:"], #pdfMenu [data-pm^="z:"], #pdfMenu [data-pm^="s:"]')).toHaveCount(0);
+  // full screen: only in the menu (the owner's choice), and the page display beside the side panel's button
+  await expect(page.locator('#pdfMenu [data-pm="full"]')).toBeVisible();
+  await expect(page.locator('#pFull')).toHaveCount(0);
+  expect(await page.evaluate(() => document.querySelector('#pSide').parentNode.nextElementSibling.classList.contains('pdflay'))).toBe(true);
   await page.locator('#pViewMenu').click();
   // a narrow window: the bar stays one row, and the buttons it folds away come into the menu, the three only with two pages
   await page.setViewportSize({ width: 900, height: 800 });
@@ -187,8 +191,44 @@ test(mode + ': ' + 'zoomed wider than the window: our sideways scroll bar sits a
   await expect.poll(() => page.evaluate(() => document.querySelector('#main').scrollLeft)).toBe(-100);
   await expect.poll(bar).toEqual(before);
   await expect.poll(() => page.evaluate(() => document.querySelector('#pdfHs').scrollLeft)).toBe(-100);
+  // the bar above the pages: the scroll bar stays at the bottom of the window all the same, and keeps working
+  await page.evaluate(() => { S.pdfBar = 'top'; save(); pdfBarPlace(); });
+  await expect(page.locator('#pdfHs')).toBeVisible();
+  { const hs2 = await page.locator('#pdfHs').boundingBox(), m = await page.locator('#main').boundingBox(), b2 = await page.locator('#bar').boundingBox();
+    expect(Math.abs(hs2.y + hs2.height - (m.y + m.height))).toBeLessThanOrEqual(2); expect(b2.y).toBeLessThan(m.y + 5); }
+  await page.evaluate(() => { const hs = document.querySelector('#pdfHs'); hs.scrollLeft = -150; hs.dispatchEvent(new Event('scroll')); });
+  await expect.poll(() => page.evaluate(() => document.querySelector('#main').scrollLeft)).toBe(-150);
+  { const hs3 = await page.locator('#pdfHs').boundingBox(), m = await page.locator('#main').boundingBox(); expect(Math.abs(hs3.x - m.x)).toBeLessThanOrEqual(2); }
+  await page.evaluate(() => { delete S.pdfBar; save(); pdfBarPlace(); });
   await zoomTo(page, 'fit');
   await expect(page.locator('#pdfHs')).toBeHidden();
+});
+
+test(mode + ': ' + 'ייצוא PDF: the very pages, all or some, copied into a new file with their table of contents', async ({ page }) => {
+  await openDoc(page, mode);
+  const dir = mkdtempSync(join(tmpdir(), 'ok-pdfx-')), out = join(dir, 'part.pdf'), all = join(dir, 'all.pdf');
+  const answers = [out, all];
+  page.removeAllListeners('dialog');
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.locator('#nvTools #pMore').click();
+  await page.locator('#pExp').click();
+  await page.locator('#bmSub [data-bx="pdf"]').click();
+  await page.locator('#pxFrom').fill('2'); await page.locator('#pxTo').fill('4');
+  await page.locator('#pxGo').click();
+  await expect.poll(() => page.evaluate(() => PDFV.lastExport && PDFV.lastExport.pages)).toBe(3);
+  await expect(page.locator('#pxGo')).toBeHidden();
+  expect(readFileSync(out).subarray(0, 5).toString()).toBe('%PDF-');
+  // of the table of contents (pages 1, 3, 6) only what points inside 2-4 stays, now at the file's second page
+  expect(await page.evaluate(p => DESK.call('pdf_outline', { path: p }), out)).toEqual([expect.objectContaining({ t: 'Middle', p: 1 })]);
+  expect(await page.evaluate(p => DESK.call('pdf_open', { path: p }).then(r => r.pages), out)).toBe(3);
+  // all of it: the file itself
+  await page.locator('#nvTools #pMore').click();
+  await page.locator('#pExp').click();
+  await page.locator('#bmSub [data-bx="pdf"]').click();
+  await page.locator('#pxGo').click();
+  await expect.poll(() => { try { return statSync(all).size; } catch { return 0; } }).toBeGreaterThan(0);
+  const src = await page.evaluate(() => PDFV.nat ? PDFV.nat.path : null);
+  if (src) expect(statSync(all).size).toBe(statSync(src).size);
 });
 
 test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, the pages chosen, drawn sharp for the printer', async ({ page }) => {
@@ -196,8 +236,13 @@ test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, th
   await expect(page.locator('#pExt')).toHaveCount(0);
   await page.locator('#pdfPg').fill('2'); await page.locator('#pdfPg').press('Enter');
   await page.locator('#nvTools #pMore').click();
-  await expect(page.locator('#pdfMenu [data-pm="ext"]')).toBeVisible();
-  await page.locator('#pdfMenu [data-pm="print"]').click();
+  // the menu: a new tab, the search, and ONE item ייצוא whose arrow opens the ways out (no other program, no folder)
+  await expect(page.locator('#pdfMenu [data-pm="tab"]')).toBeVisible();
+  await expect(page.locator('#pdfMenu [data-pm="ext"], #pdfMenu [data-pm="reveal"], #pdfMenu [data-pm="print"]')).toHaveCount(0);
+  await page.locator('#pExp').hover();
+  await expect(page.locator('#bmSub [data-bx]')).toHaveCount(3);
+  await page.locator('#bmSub [data-bx="print"]').click();
+  await expect(page.locator('#pdfMenu, #bmSub')).toHaveCount(0);
   await page.locator('#panelbody input[value="cur"]').check();
   await page.locator('#prGo').click();
   await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.pages)).toBe(1);
@@ -335,6 +380,24 @@ test(mode + ': ' + 'the bar: under the pages by default, above them by the setti
   expect(await where()).toEqual({ bottom: true, top: false });
 });
 }
+
+test('the book\'s menu ⋯ in the text view: only what the owner kept, and ייצוא with its arrow', async ({ page }) => {
+  await openDoc(page, 'engine');
+  await page.locator('#nvTools #pText').click();
+  await expect(page.locator('#nvTools #bMore5')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#bMore5').click();
+  for (const id of ['#bNewWin', '#bFind', '#bMark', '#bExp5']) await expect(page.locator('#barMore ' + id)).toBeVisible();
+  for (const id of ['#bPrevBook', '#bNextBook', '#bToc', '#bZo5', '#bZi5', '#bPrint', '#bExport', '[data-mode="par"]']) await expect(page.locator('#barMore ' + id)).toBeHidden();
+  await page.locator('#bExp5').hover();
+  await expect(page.locator('#bmSub [data-bx]')).toHaveText([/ייצוא PDF/, /הדפסה/, /ייצוא לטקסט/]);
+  // the sub-menu stands beside the menu, not over it
+  const [it, sub] = [await page.locator('#bExp5').boundingBox(), await page.locator('#bmSub').boundingBox()];
+  expect(sub.x + sub.width <= it.x + 4 || sub.x >= it.x + it.width - 4).toBe(true);
+  await page.locator('#bmSub [data-bx="text"]').click();
+  await expect(page.locator('#barMore')).not.toHaveClass(/\bopen\b/);
+  for (const id of ['#exWord', '#exTxt', '#exRaw']) await expect(page.locator(id)).toBeVisible();
+  await expect(page.locator('#ptitle')).toHaveText('ייצוא לטקסט');
+});
 
 test('the engine draws what is on the screen, not the pages scrolled past; pdf.js is not even loaded', async ({ page }) => {
   await openDoc(page, 'engine', 'מסמך ארוך', 300);

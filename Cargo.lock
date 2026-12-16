@@ -3130,6 +3130,7 @@ dependencies = [
  "fontdb",
  "libloading",
  "log",
+ "lopdf",
  "notify",
  "notify-debouncer-full",
  "parking_lot",

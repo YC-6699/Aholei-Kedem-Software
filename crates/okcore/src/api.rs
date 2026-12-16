@@ -197,6 +197,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // the PDF viewer's engine (PDFium, crate::pdfview); a page's picture comes through `call_bin`
         "pdf_available" => crate::pdfview::available(&e.data_dir),
         "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
+        "pdf_export" => crate::pdfview::export(&e.data_dir, a)?,
         // the ready search index of a pack that came without one (crate::packindex)
         "pack_index_build" => crate::packindex::start(&e.data_dir, a)?,
         "pack_index_ensure" => crate::packindex::ensure(&e.data_dir, a)?,

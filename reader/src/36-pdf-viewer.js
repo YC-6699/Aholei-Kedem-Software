@@ -69,9 +69,11 @@
 #main.pdfxh{overflow-x:hidden}
 .pdfhs{position:absolute;left:0;right:0;top:100%;overflow-x:scroll;overflow-y:hidden}
 .pdfbot>.pdfhs{top:auto;bottom:100%}
+#view>.pdfhs{position:sticky;top:auto;bottom:0;z-index:4;background:var(--bg)}
 .pdfhs[hidden]{display:none}
 .pdfhs>i{display:block;height:1px}
 #view.pdfbotv{min-height:100%;display:flex;flex-direction:column}
+#view.pdfbotv>#bar{flex:none}
 #view.pdfbotv>#content{flex:1}
 .pdfbar .pdfnav{gap:0}
 #bar.pdfbar .pdfnav .pib{min-width:24px;padding:3px 4px;border-color:transparent;background:transparent}
@@ -166,7 +168,8 @@ function pdfTeardown(){
   if (PDFV.thumbIO) { PDFV.thumbIO.disconnect(); PDFV.thumbIO = null; }
   if (PDFV.onScroll) { $('#main').removeEventListener('scroll', PDFV.onScroll); PDFV.onScroll = null; }
   if (PDFV.onWheel) { $('#main').removeEventListener('wheel', PDFV.onWheel); PDFV.onWheel = null; }
-  $('#main').classList.remove('pdfxh');
+  $('#main').classList.remove('pdfxh'); $('#view').classList.remove('pdfbotv');
+  const hs = $('#pdfHs'); if (hs) hs.remove();
   if (PDFV.onResize) { window.removeEventListener('resize', PDFV.onResize); PDFV.onResize = null; }
   for (const rec of PDFV.rendered.values()) pdfCancel(rec);
   PDFV.rendered.clear(); PDFV.vis.clear(); PDFV.pages = []; PDFV.thumbs.clear(); PDFV.thumbWant.clear(); PDFV.small.clear(); PDFV.smallBusy.clear(); PDFV.find = null; PDFV.sv = null; PDFV.q.ms = 0;
@@ -489,28 +492,38 @@ function pdfBarPlace(){
   if (!PDFV.barRO) PDFV.barRO = new ResizeObserver(() => { pdfBarFit(); pdfHsSync(); });
   PDFV.barRO.observe(bar);
   if (bot) c.after(bar); else c.before(bar);
-  $('#view').classList.toggle('pdfbotv', bot);
+  // the pages fill the window's height, so the bar under them (and our sideways scroll bar) stays at its bottom
+  $('#view').classList.add('pdfbotv');
   $('#main').classList.add('pdfxh');
   let hs = $('#pdfHs');
   if (!hs) {
     hs = document.createElement('div'); hs.id = 'pdfHs'; hs.className = 'pdfhs'; hs.hidden = true; hs.innerHTML = '<i></i>';
     hs.onscroll = () => { const m = $('#main'); if (Math.abs(m.scrollLeft - hs.scrollLeft) > 1) { m.scrollLeft = hs.scrollLeft; pdfBarX(); } };
-    bar.prepend(hs);
   }
+  // under the pages: against the bar, above it; the bar above them: at the window's bottom all the same (the owner's
+  // rule: the scroll bar is always at the bottom), on its own
+  if (bot) { if (hs.parentNode !== bar) { hs.style.transform = ''; bar.prepend(hs); } }
+  else if (hs.parentNode !== c.parentNode || hs.previousElementSibling !== c) c.after(hs);
   pdfHsSync();
   pdfSideHeight();
 }
 /** a narrow window: the bar stays one row, and gives up (in this order) the page display buttons, the tools, the first
-    and last page, the zoom's + and − (Ctrl and the wheel still zoom); all of them stay in the menu תצוגה. Measured whenever the bar's width changes, never by a timer. */
-/** our sideways scroll bar, against the bar (above it when the bar is under the pages, under it when above them): the
+    and last page, the zoom's + and − (Ctrl and the wheel still zoom); what it gave up comes into the bar's menu ⋯. Measured whenever the bar's width changes, never by a timer. */
+/** our sideways scroll bar, always at the window's bottom (above the bar when the bar is under the pages): the
     window's own one would come under the bar at the bottom and push it up whenever the pages grow wider than the window.
     The pages scroll sideways only by our code (this bar, the wheel with Shift, the hand, the zoom), so the bar is kept in
     place in the same frame (pdfBarX), never a frame late */
-function pdfBarX(){ const bar = $('#bar.pdfbar'), m = $('#main'); if (bar && m) bar.style.transform = m.scrollLeft ? `translateX(${m.scrollLeft}px)` : ''; }
+function pdfBarX(){
+  const m = $('#main'); if (!m) return;
+  const t = m.scrollLeft ? `translateX(${m.scrollLeft}px)` : '';
+  const bar = $('#bar.pdfbar'); if (bar) bar.style.transform = t;
+  const hs = $('#pdfHs'); if (hs && hs.parentNode !== bar) hs.style.transform = t;
+}
 function pdfHsSync(){
   const hs = $('#pdfHs'), m = $('#main'), bar = $('#bar.pdfbar'); if (!hs || !m) return;
   // measured without the bar's own shift (a shifted bar would itself keep the pages wider than the window)
   if (bar) bar.style.transform = '';
+  hs.style.transform = '';
   const over = m.scrollWidth - m.clientWidth;
   pdfBarX();
   hs.hidden = over < 2; if (hs.hidden) return;
@@ -1009,12 +1022,14 @@ function pdfNavTools(f){
 function pdfMoreMenu(btn, f){
   const old = $('#pdfMenu'); if (old) { old.remove(); if (old.dataset.of === 'more') return; }
   const it = (id, label, key) => `<button data-pm="${id}">${ICON('check') || ''}<span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
-  const local = DESK && typeof deskPathOf === 'function' && deskPathOf(f);
-  pdfMenuAt(btn, 'more', it('print', 'הדפסה', 'Ctrl+P') + it('ext', 'פתיחה בתוכנת ה־PDF של המחשב') + (local ? it('reveal', 'פתיחת התיקייה, עם הקובץ מסומן') : ''), k => {
-    if (k === 'print') pdfPrint();
-    else if (k === 'ext') pdfOpenExternal(f);
-    else if (k === 'reveal') deskOpen(f, 'reveal');
+  // the same as the book's menu in the text view (the owner's design): what is on the bars is not here, and the ways
+  // out of the book are ONE item, ייצוא, whose arrow opens ייצוא PDF / הדפסה / ייצוא לטקסט (83-book-menu.js)
+  pdfMenuAt(btn, 'more', it('tab', 'פתיחה בלשונית חדשה') + it('find', 'חיפוש בספר', 'Ctrl+F')
+    + `<button class="bmexp" id="pExp">${ICON('check') || ''}<span>ייצוא</span><i class="bmarr">‹</i></button>`, k => {
+    if (k === 'tab') openInNewTab(place());
+    else if (k === 'find') pdfFindOpen();
   });
+  const ex = $('#pExp'); if (ex) bmSubOn(ex, () => bookExportItems(f, 'pdf'), () => { const m = $('#pdfMenu'); if (m) m.remove(); });
 }
 /** a small menu under (or above) a button, closed by a click elsewhere */
 function pdfMenuAt(btn, of, html, pick){
@@ -1124,7 +1139,7 @@ function pdfViewMenu(btn){
     + `<h5>סיבוב</h5>${it('r:90', 'סיבוב ימינה', false, 'Ctrl+Shift+ +')}${it('r:-90', 'סיבוב שמאלה', false, 'Ctrl+Shift+ −')}
     <h5>צבעי העמוד</h5>${it('c:auto', 'לפי ערכת הצבעים של התוכנה', o.colors === 'auto')}${it('c:normal', 'כמו במסמך', o.colors === 'normal')}${it('c:dark', 'כהים (לילה)', o.colors === 'dark')}${it('c:sepia', 'נייר חם', o.colors === 'sepia')}
     <h5>כלים</h5>${it('t:select', 'בחירת טקסט', o.tool === 'select')}${it('t:hand', 'יד (גרירת העמוד)', o.tool === 'hand')}${it('t:snap', 'צילום אזור (מועתק כתמונה)', o.tool === 'snap')}
-    <hr>${fold('fit2') ? it('full', 'מסך מלא', !!document.fullscreenElement, 'F11') : ''}${it('props', 'מאפייני המסמך')}`;
+    <hr>${it('full', 'מסך מלא', !!document.fullscreenElement, 'F11')}${it('props', 'מאפייני המסמך')}`;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   // opens toward the page: under the button, or above it when the bar is at the bottom (right-aligned to it, as a Hebrew menu)
@@ -1153,17 +1168,6 @@ function pdfHistory(f){
   S.history.unshift({ title: f.title, label: 'עמוד ' + heb(PDFV.cur), params, t: Date.now() });
   S.history = S.history.slice(0, histMax());
 }
-/** "open in the computer's PDF program" (to print, or to save): a file on the disk opens as it is; a PDF kept
-    inside a library is first copied out by the engine into the program's own temporary folder */
-async function pdfOpenExternal(f){
-  if (DESK && typeof deskOpen === 'function' && deskPathOf(f)) { deskOpen(f, 'open'); return; }
-  if (DESK && f.pack) {
-    try { await DESK.call('pack_file_open', { pack: f.pack.path, id: f.pack.id, name: f.title }); } catch(e) { toast('לא ניתן לפתוח את הקובץ: ' + (e.message || e), 6000); }
-    return;
-  }
-  try { const file = await f.getFile(); const blob = file instanceof Blob && file.type === 'application/pdf' ? file : new Blob([await file.arrayBuffer()], { type: 'application/pdf' }); const url = URL.createObjectURL(blob); window.open(url + '#page=' + PDFV.cur, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 600000); } catch(e) { toast('לא ניתן לפתוח את הקובץ'); }
-}
-
 async function renderPdfView(f, token){
   const view = $('#view');
   view.innerHTML = `<div id="content"><div class="loading">פותח את ${esc(f.title)}…</div></div>`;
@@ -1198,13 +1202,13 @@ async function renderPdfView(f, token){
   const bar = document.createElement('div'); bar.id = 'bar'; bar.className = 'pdfbar';
   const b = (id, ic, title, txt) => `<button class="bt pib" id="${id}" title="${title}">${ICON(ic)}${txt ? `<span>${txt}</span>` : ''}</button>`;
   bar.innerHTML = `<span class="pdfgrp">${b('pSide', 'sidebar', 'תמונות העמודים ותוכן העניינים')}</span>
+    <span class="pdfgrp pdflay${o.two ? ' open' : ''}" role="group" aria-label="תצוגת העמודים">${b('pLay-two', PDF_LAY[0][1], PDF_LAY[0][2])}<span class="pdflaymore"${o.two ? '' : ' inert'}>${PDF_LAY.slice(1).map(([id, ic, t]) => b('pLay-' + id, ic, t)).join('')}</span></span>
     <span class="grow"></span>
     <span class="pdfgrp pdfnav">${b('pFirst', 'pfirst', 'העמוד הראשון (Home)')}${b('pPrev', 'prev', 'העמוד הקודם (→)')}<span class="pdfpg" dir="ltr"><input id="pdfPg" type="number" min="1" max="${n}" value="${pg}" title="מעבר לעמוד"><span class="pdfpgn">/ ${n.toLocaleString()}</span></span>${b('pNext', 'next', 'העמוד הבא (←)')}${b('pLast', 'plast', 'העמוד האחרון (End)')}</span>
     <span class="grow"></span>
     <span class="pdfgrp pdfzoom">${b('pZo', 'minus', 'הקטנה (Ctrl+−)')}<span class="pdfzin" dir="ltr" title="גודל התצוגה באחוזים: הקלדה ו־Enter"><input id="pZoom" inputmode="numeric" autocomplete="off" spellcheck="false"><span>%</span></span>${b('pZi', 'plus', 'הגדלה (Ctrl++)')}<span class="pdfzm">${b('pZ-fit', 'zfitw', 'התאמה לרוחב (Ctrl+2)')}${b('pZ-page', 'zfitp', 'עמוד שלם בגובה החלון (Ctrl+0)')}<button class="bt pib" id="pZ-actual" title="גודל אמיתי: כגודל הדף המודפס (Ctrl+1)">100%</button></span></span>
-    <span class="pdfgrp pdflay${o.two ? ' open' : ''}" role="group" aria-label="תצוגת העמודים">${b('pLay-two', PDF_LAY[0][1], PDF_LAY[0][2])}<span class="pdflaymore"${o.two ? '' : ' inert'}>${PDF_LAY.slice(1).map(([id, ic, t]) => b('pLay-' + id, ic, t)).join('')}</span></span>
-    <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}${b('pFull', 'expand', 'מסך מלא (F11)')}</span>
-    <button class="bt" id="pViewMenu" title="עוד אפשרויות: סיבוב, צבעי העמוד, כלים, מאפייני המסמך">⋯</button>
+    <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}</span>
+    <button class="bt" id="pViewMenu" title="עוד אפשרויות: סיבוב, צבעי העמוד, כלים, מסך מלא, מאפייני המסמך">⋯</button>
     <span class="pdffind" id="pFindBox" hidden><input id="pFind" type="search" placeholder="חיפוש במסמך" title="Enter: העמוד הבא שבו המילים. Esc: סגירה">${b('pFindUp', 'pup', 'הקודם (Shift+Enter)')}${b('pFindDn', 'pdown', 'הבא (Enter)')}<small id="pFindN"></small>${b('pFindX', 'close', 'סגירה (Esc)')}</span>
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)" hidden></button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)" hidden></button>`;
   view.innerHTML = ''; view.appendChild(bar);
@@ -1243,7 +1247,6 @@ async function renderPdfView(f, token){
   for (const z of ['fit', 'page', 'actual']) $('#pZ-' + z).onclick = () => pdfSetZoom(z);
   for (const t of ['select', 'hand']) $('#pTool-' + t).onclick = () => pdfSetTool(t);
   $('#pSide').onclick = () => pdfSideOpen(pdfOpt().side || 'thumbs');
-  $('#pFull').onclick = pdfFullScreen;
   $('#pViewMenu').onclick = e => pdfViewMenu(e.currentTarget);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
   // Ctrl + the wheel, and the touchpad's pinch (which the browser sends as Ctrl + the wheel, many small steps): zoom

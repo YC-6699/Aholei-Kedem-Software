@@ -135,7 +135,7 @@ test('a book from a pack can be exported to a Word file and to a text file', asy
   for (const [kind, btn] of [['word', '#exWord'], ['txt', '#exTxt']]) {
     page.removeAllListeners('dialog');
     page.on('dialog', d => d.type() === 'prompt' ? d.accept(out[kind]) : d.accept());
-    await page.evaluate(() => $('#bExport').click());
+    await page.locator('#bMore5').click(); await page.locator('#bExp5').click(); await page.locator('#bmSub [data-bx="text"]').click();
     await page.locator(btn).click();
     await expect.poll(() => { try { return readFileSync(out[kind], 'utf8'); } catch { return ''; } }).toContain('תפוזית');
     await expect(page.locator(btn)).toBeHidden(); // the panel closes after the file is saved

@@ -43,6 +43,7 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); }).catch(() => {});
 });
 const cur = page => page.evaluate(() => PDFV.cur);
+const zoomTo = async (page, z) => { if (['fit', 'page', 'actual'].includes(z)) await page.locator('#pZ-' + z).click(); else { await page.locator('#pZoom').click(); await page.keyboard.type(String(z)); await page.keyboard.press('Enter'); } };
 const box = (page, n) => page.evaluate(n => { const r = PDFV.pages[n - 1].getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.x), y: Math.round(r.y), shown: r.width > 0 }; }, n);
 
 for (const mode of ['engine', 'pdfjs']) {
@@ -58,10 +59,30 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   await page.keyboard.press('Home'); await expect.poll(() => cur(page)).toBe(1);
   await page.keyboard.press('End'); await expect.poll(() => cur(page)).toBe(6);
   // 100% = the printed size: a page of 400 pt is 533 px
-  await page.locator('#pZoom').selectOption('100');
+  await zoomTo(page, '100');
   expect((await box(page, 6)).w).toBe(533);
   await page.locator('#pZi').click(); expect((await box(page, 6)).w).toBe(Math.round(400 * 96 / 72 * 1.25));
   await page.locator('#pZo').click(); await page.locator('#pZo').click(); expect((await box(page, 6)).w).toBe(Math.round(400 * 96 / 72 * 0.85));
+  // the box shows the size; the three size buttons, the chosen one pressed
+  await expect(page.locator('#pZoom')).toHaveValue('85');
+  await zoomTo(page, 'actual'); await expect(page.locator('#pZ-actual')).toHaveClass(/\bon\b/); expect((await box(page, 6)).w).toBe(533);
+  await zoomTo(page, 'page'); await expect(page.locator('#pZ-page')).toHaveClass(/\bon\b/); await expect(page.locator('#pZ-actual')).not.toHaveClass(/\bon\b/);
+  await zoomTo(page, 'fit'); await expect(page.locator('#pZ-fit')).toHaveClass(/\bon\b/);
+  expect(await page.evaluate(() => S.pdfZoom)).toBe('fit');
+  expect(+(await page.locator('#pZoom').inputValue())).toBe(await page.evaluate(() => pdfPct()));
+  // a typed size: a click takes the whole number, Esc goes back
+  await zoomTo(page, '150'); expect((await box(page, 6)).w).toBe(Math.round(400 * 96 / 72 * 1.5));
+  await page.locator('#pZoom').click(); await page.keyboard.type('300'); await page.keyboard.press('Escape');
+  await expect(page.locator('#pZoom')).toHaveValue('150');
+  // one notch of the wheel with Ctrl (100 at once, or 3 lines): a gentle step, about a tenth
+  await page.keyboard.press('Control+1');
+  { const at = await box(page, 6); await page.mouse.move(at.x + 100, Math.max(200, at.y + 100)); }
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
+  await expect.poll(() => page.evaluate(() => pdfPct())).toBeGreaterThan(100);
+  expect(await page.evaluate(() => pdfPct())).toBeLessThanOrEqual(115);
+  // a touchpad's pinch: many small steps, followed smoothly
+  await page.keyboard.down('Control'); for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 4); await page.keyboard.up('Control');
+  await expect.poll(() => page.evaluate(() => pdfPct())).toBeLessThan(108);
   // whole page: the page's height fits the window; fit width: wider than that
   await page.keyboard.press('Control+0');
   const main = await page.evaluate(() => ({ h: $('#main').clientHeight, w: $('#main').clientWidth }));
@@ -74,7 +95,7 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   const before = (await box(page, 6)).w;
   const at = await box(page, 6);
   await page.mouse.move(at.x + 100, Math.max(200, at.y + 100));
-  await page.keyboard.down('Control'); await page.mouse.wheel(0, -300); await page.keyboard.up('Control');
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.mouse.wheel(0, -100); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
   await expect.poll(async () => (await box(page, 6)).w).toBeGreaterThan(before);
   await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy; });
   // the picture is as sharp as the screen: its pixels follow the page's size
@@ -108,7 +129,7 @@ test(mode + ': ' + 'page display: one page or two (right to left, the cover alon
   expect(await page.evaluate(() => [...document.querySelectorAll('.pdfrow')].map(r => r.children.length))).toEqual([1, 2, 2, 1]);
   // the cover alone has the size of one page of a pair, not the whole width
   expect(await page.evaluate(() => PDFV.pages[0].style.width === PDFV.pages[1].style.width)).toBe(true);
-  await page.locator('#pFirst').click(); await page.locator('#pZoom').selectOption('fit');
+  await page.locator('#pFirst').click(); await zoomTo(page, 'fit');
   { const [c1, c2, c3] = [await box(page, 1), await box(page, 2), await box(page, 3)]; expect(c1.w).toBe(c2.w); expect(c2.y).toBe(c3.y); }
   await lay('cover').click();
   expect(await page.locator('.pdfrow').count()).toBe(3);
@@ -148,7 +169,7 @@ test(mode + ': ' + 'zoomed wider than the window: our sideways scroll bar sits a
   const bar = () => page.evaluate(() => { const r = document.querySelector('#bar').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; });
   await expect(page.locator('#pdfHs')).toBeHidden();
   const before = await bar();
-  await page.locator('#pZoom').selectOption('400');
+  await zoomTo(page, '400');
   await expect(page.locator('#pdfHs')).toBeVisible();
   const hs = await page.locator('#pdfHs').boundingBox(), b = await page.locator('#bar').boundingBox();
   expect(hs.y + hs.height).toBeLessThanOrEqual(b.y + 1);
@@ -161,7 +182,7 @@ test(mode + ': ' + 'zoomed wider than the window: our sideways scroll bar sits a
   await expect.poll(() => page.evaluate(() => document.querySelector('#main').scrollLeft)).toBe(-100);
   await expect.poll(bar).toEqual(before);
   await expect.poll(() => page.evaluate(() => document.querySelector('#pdfHs').scrollLeft)).toBe(-100);
-  await page.locator('#pZoom').selectOption('fit');
+  await zoomTo(page, 'fit');
   await expect(page.locator('#pdfHs')).toBeHidden();
 });
 
@@ -245,7 +266,7 @@ test(mode + ': ' + 'find in the document: the engine finds the pages, Enter goes
 test(mode + ': ' + 'the hand drags the page, the area picture is copied, the details of the document', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openDoc(page, mode);
-  await page.locator('#pZoom').selectOption('200');
+  await zoomTo(page, '200');
   await page.locator('#pTool-hand').click();
   await expect(page.locator('#pdfv')).toHaveClass(/tool-hand/);
   const y0 = await page.evaluate(() => $('#main').scrollTop);
@@ -315,7 +336,7 @@ test('the engine draws what is on the screen, not the pages scrolled past; pdf.j
 
 test('at a great size the part on the screen is drawn again at the screen\'s full sharpness', async ({ page }) => {
   await openDoc(page, 'engine');
-  await page.locator('#pZoom').selectOption('800');
+  await zoomTo(page, '800');
   // the whole page at 800% is more than one picture may hold: its own picture is less sharp than the screen
   await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy; });
   const base = await page.evaluate(() => { const d = PDFV.pages[PDFV.cur - 1]; return d.querySelector('canvas:not(.pdfdet)').width / d.clientWidth; });
@@ -331,6 +352,6 @@ test('at a great size the part on the screen is drawn again at the screen\'s ful
   await page.waitForFunction(top => { const c = PDFV.pages[PDFV.cur - 1].querySelector('canvas.pdfdet'); return c && c.getBoundingClientRect().top - PDFV.pages[PDFV.cur - 1].getBoundingClientRect().top > top + 1000; }, d1.top);
   expect((await det()).covers).toBe(true);
   // back at an ordinary size the page's own picture is sharp and the extra part is gone
-  await page.locator('#pZoom').selectOption('100');
+  await zoomTo(page, '100');
   await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy && !PDFV.pages[PDFV.cur - 1].querySelector('canvas.pdfdet'); });
 });

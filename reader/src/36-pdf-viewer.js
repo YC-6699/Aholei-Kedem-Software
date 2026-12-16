@@ -20,7 +20,18 @@
 #bar.pdfbar .pdflay .pib.on{background:var(--brandSoft,rgba(80,140,255,.15));box-shadow:inset 0 0 0 1px var(--brand,#005873);color:var(--brand,#005873)}
 #bar.pdfbar.fit1 .pdflay,#bar.pdfbar.fit2 .pdftools,#bar.pdfbar.fit3 #pFirst,#bar.pdfbar.fit3 #pLast,#bar.pdfbar.fit3 .pdfpgn{display:none}
 #bar.pdfbar.fit4 #pZo,#bar.pdfbar.fit4 #pZi{display:none}
-#bar.pdfbar.fit5 #pZoom{max-width:96px}
+#bar.pdfbar.fit5 .pdfzm{display:none}
+#bar.pdfbar .pdfzoom{gap:0}
+#bar.pdfbar .pdfzoom .pib{min-width:26px;padding:3px 3px;border-color:transparent;background:transparent}
+#bar.pdfbar .pdfzoom .pib:hover{background:var(--hov,rgba(0,0,0,.06))}
+#bar.pdfbar .pdfzoom .pib.on{background:var(--brandSoft,rgba(80,140,255,.15));box-shadow:inset 0 0 0 1px var(--brand,#005873);color:var(--brand,#005873)}
+#bar.pdfbar .pdfzoom .pib svg{width:19px;height:19px}
+#bar.pdfbar .pdfzoom #pZ-actual{font:600 11px var(--ui);letter-spacing:-.2px;min-width:34px}
+.pdfzin{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:0 4px 0 2px;margin:0 2px}
+.pdfzin:focus-within{border-color:var(--brand,#005873)}
+#bar.pdfbar #pZoom{width:36px;border:0;padding:3px 0;background:transparent;color:var(--ink);text-align:center;font:inherit;font-size:13px;outline:none}
+.pdfzin span{color:var(--muted);font-size:12px}
+.pdfzm{display:inline-flex;margin-inline-start:4px}
 #bar.pdfbar .pdflaymore{display:inline-flex;overflow:hidden;max-width:0;opacity:0;visibility:hidden;transform:translateX(6px);transition:max-width .22s ease,opacity .18s ease,transform .22s ease,visibility 0s linear .22s}
 #bar.pdfbar .pdflay.open .pdflaymore{max-width:120px;opacity:1;visibility:visible;transform:none;transition-delay:0s}
 @media (prefers-reduced-motion: reduce){#bar.pdfbar .pdflaymore{transition:none}}
@@ -109,10 +120,11 @@ Object.assign(ICONS, {
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   expand: '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>',
   pgtwo: '<rect x="3" y="5" width="8" height="14" rx="1"/><rect x="13" y="5" width="8" height="14" rx="1"/>',
-  pgtwocont: '<rect x="3" y="2" width="8" height="9" rx="1"/><rect x="13" y="2" width="8" height="9" rx="1"/><rect x="3" y="13" width="8" height="9" rx="1"/><rect x="13" y="13" width="8" height="9" rx="1"/>',
-  pgcover: '<rect x="13" y="4" width="8" height="12" rx="1"/><rect x="3" y="9" width="8" height="12" rx="1" stroke-dasharray="2 2"/><path d="M17 8v4"/>',
-  pgltr: '<rect x="3" y="4" width="8" height="12" rx="1"/><rect x="13" y="4" width="8" height="12" rx="1"/><path d="M17 7.5v5"/><path d="M5.5 8a1.5 1.5 0 0 1 3 .5c0 1.5-3 2.5-3 4h3"/><path d="M8 20h8"/><path d="m14 18 2 2-2 2"/>',
-  pggap: '<rect x="7" y="2" width="10" height="7" rx="1"/><rect x="7" y="15" width="10" height="7" rx="1"/><path d="M4 12h16" stroke-dasharray="2 2"/>',
+  pgcover: '<rect x="13" y="2" width="7.5" height="9" rx="1"/><path d="M15 5h3.5"/><rect x="3.5" y="13" width="7.5" height="9" rx="1"/><rect x="13" y="13" width="7.5" height="9" rx="1"/>',
+  pgltr: '<rect x="2.5" y="2.5" width="8.5" height="12.5" rx="1"/><rect x="13" y="2.5" width="8.5" height="12.5" rx="1"/><path d="M6.75 6v6"/><path d="m5.5 7 1.25-1"/><path d="M15.5 7a1.75 1.75 0 0 1 3.5.2c0 1.6-3.5 2.6-3.5 4.8H19"/><path d="M4 20.5h15"/><path d="m16 18 3 2.5-3 2.5"/>',
+  pggap: '<rect x="1.5" y="5" width="7" height="14" rx="1"/><rect x="15.5" y="5" width="7" height="14" rx="1"/><path d="M10 12h4"/><path d="m11.5 10-1.75 2 1.75 2"/><path d="m12.5 10 1.75 2-1.75 2"/>',
+  zfitw: '<path d="M3 4v16"/><path d="M21 4v16"/><path d="M6.5 12h11"/><path d="m9.5 8.5-3.5 3.5 3.5 3.5"/><path d="m14.5 8.5 3.5 3.5-3.5 3.5"/>',
+  zfitp: '<path d="M4 3h16"/><path d="M4 21h16"/><path d="M12 6.5v11"/><path d="m8.5 9.5 3.5-3.5 3.5 3.5"/><path d="m8.5 14.5 3.5 3.5 3.5-3.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.5"/>',
   openext: '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -145,6 +157,7 @@ function pdfTeardown(){
   if (PDFV.io) { PDFV.io.disconnect(); PDFV.io = null; }
   if (PDFV.thumbIO) { PDFV.thumbIO.disconnect(); PDFV.thumbIO = null; }
   if (PDFV.onScroll) { $('#main').removeEventListener('scroll', PDFV.onScroll); PDFV.onScroll = null; }
+  if (PDFV.onWheel) { $('#main').removeEventListener('wheel', PDFV.onWheel); PDFV.onWheel = null; }
   $('#main').classList.remove('pdfxh');
   if (PDFV.onResize) { window.removeEventListener('resize', PDFV.onResize); PDFV.onResize = null; }
   for (const rec of PDFV.rendered.values()) pdfCancel(rec);
@@ -535,6 +548,7 @@ function pdfFitScale(mode){
 }
 function pdfScaleOf(z){ return z === 'fit' || z === 'page' || !z ? pdfFitScale(z || 'fit') : z === 'actual' ? PDF_PT : (+z / 100) * PDF_PT; }
 const pdfPct = () => Math.round(PDFV.scale / PDF_PT * 100);
+const pdfPct0 = () => PDFV.scale / PDF_PT * 100; // not rounded: a pinch's small steps add up
 function pdfLayout(){
   PDFV.pages.forEach((d, k) => { const s = pdfSz(k); d.style.width = Math.round(s.w * PDFV.scale) + 'px'; d.style.height = Math.round(s.h * PDFV.scale) + 'px'; d.style.setProperty('--scale-factor', PDFV.scale); });
   pdfHsSync();
@@ -778,12 +792,12 @@ function pdfZoomStep(dir, at){
   if (nx == null) nx = dir > 0 ? PDF_ZOOMS[PDF_ZOOMS.length - 1] : PDF_ZOOMS[0];
   pdfSetZoom(nx, at);
 }
-function pdfDrawZoom(){
-  const sel = $('#pZoom'); if (!sel) return;
-  const z = S.pdfZoom || 'fit'; const pct = pdfPct();
-  const opts = [['fit', 'התאמה לרוחב'], ['page', 'עמוד שלם'], ['actual', 'גודל אמיתי']].concat(PDF_ZOOMS.map(v => [String(v), v + '%']));
-  if (!['fit', 'page', 'actual'].includes(String(z)) && !PDF_ZOOMS.includes(+z)) opts.push([String(z), Math.round(+z) + '%']);
-  sel.innerHTML = opts.map(([v, l]) => `<option value="${v}" ${String(z) === v ? 'selected' : ''}>${l}${(v === 'fit' || v === 'page') && String(z) === v ? ` (${pct}%)` : ''}</option>`).join('');
+/** the size box shows the size now (also of fit width / whole page), unless the user is typing in it; the three size buttons show which is chosen */
+function pdfDrawZoom(force){
+  const zin = $('#pZoom'); if (!zin) return;
+  const z = String(S.pdfZoom || 'fit');
+  if (force || document.activeElement !== zin) zin.value = pdfPct();
+  for (const k of ['fit', 'page', 'actual']) { const b = $('#pZ-' + k); if (b) { b.classList.toggle('on', z === k); b.setAttribute('aria-pressed', z === k); } }
 }
 /* ---------- turning the document (kept for each document) ---------- */
 function pdfRotate(d){
@@ -814,7 +828,7 @@ function pdfSetLayout(ch){
 /** the bar's page display buttons: one page or two (the owner's design: ONE button), and only while two pages are
     shown — sliding in beside it — the three that mean something only then: the cover alone, left to right, gaps */
 const PDF_LAY = [
-  ['two', 'pgtwocont', 'שני עמודים זה ליד זה (לחיצה נוספת: עמוד אחד)', o => o.two, o => ({ two: !o.two })],
+  ['two', 'pgtwo', 'שני עמודים זה ליד זה (לחיצה נוספת: עמוד אחד)', o => o.two, o => ({ two: !o.two })],
   ['cover', 'pgcover', 'עמוד השער לבדו (הזוגות מתחילים מהעמוד השני)', o => o.cover, o => ({ cover: !o.cover })],
   ['ltr', 'pgltr', 'משמאל לימין: העמוד הראשון משמאל (ספר לועזי). בלי זה: מימין לשמאל, כבספר עברי', o => !o.rtl, o => ({ rtl: !o.rtl })],
   ['gaps', 'pggap', 'רווח בין העמודים', o => o.gaps, o => ({ gaps: !o.gaps })],
@@ -1056,7 +1070,7 @@ async function renderPdfView(f, token){
     <span class="grow"></span>
     <span class="pdfgrp pdfnav">${b('pFirst', 'pfirst', 'העמוד הראשון (Home)')}${b('pPrev', 'prev', 'העמוד הקודם (→)')}<span class="pdfpg" dir="ltr"><input id="pdfPg" type="number" min="1" max="${n}" value="${pg}" title="מעבר לעמוד"><span class="pdfpgn">/ ${n.toLocaleString()}</span></span>${b('pNext', 'next', 'העמוד הבא (←)')}${b('pLast', 'plast', 'העמוד האחרון (End)')}</span>
     <span class="grow"></span>
-    <span class="pdfgrp pdfzoom">${b('pZo', 'minus', 'הקטנה (−)')}<select id="pZoom" title="גודל התצוגה"></select>${b('pZi', 'plus', 'הגדלה (+)')}</span>
+    <span class="pdfgrp pdfzoom">${b('pZo', 'minus', 'הקטנה (Ctrl+−)')}<span class="pdfzin" dir="ltr" title="גודל התצוגה באחוזים: הקלדה ו־Enter"><input id="pZoom" inputmode="numeric" autocomplete="off" spellcheck="false"><span>%</span></span>${b('pZi', 'plus', 'הגדלה (Ctrl++)')}<span class="pdfzm">${b('pZ-fit', 'zfitw', 'התאמה לרוחב (Ctrl+2)')}${b('pZ-page', 'zfitp', 'עמוד שלם בגובה החלון (Ctrl+0)')}<button class="bt pib" id="pZ-actual" title="גודל אמיתי: כגודל הדף המודפס (Ctrl+1)">100%</button></span></span>
     <span class="pdfgrp pdflay${o.two ? ' open' : ''}" role="group" aria-label="תצוגת העמודים">${b('pLay-two', PDF_LAY[0][1], PDF_LAY[0][2])}<span class="pdflaymore"${o.two ? '' : ' inert'}>${PDF_LAY.slice(1).map(([id, ic, t]) => b('pLay-' + id, ic, t)).join('')}</span></span>
     <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}${b('pRot', 'rotate', 'סיבוב ימינה (Ctrl+Shift++)')}${b('pFull', 'expand', 'מסך מלא (F11)')}</span>
     <button class="bt" id="pViewMenu" title="כל אפשרויות התצוגה">${ICON('eye')}<span>תצוגה</span></button>
@@ -1087,7 +1101,15 @@ async function renderPdfView(f, token){
   $('#pFind').oninput = e => { if (!e.target.value) pdfFindRun(''); };
   $('#pFindUp').onclick = () => pdfFindStep(-1); $('#pFindDn').onclick = () => pdfFindStep(1);
   $('#pZo').onclick = () => pdfZoomStep(-1); $('#pZi').onclick = () => pdfZoomStep(1);
-  $('#pZoom').onchange = e => pdfSetZoom(['fit', 'page', 'actual'].includes(e.target.value) ? e.target.value : +e.target.value);
+  // the size box: typed in, like the page box (a click takes the whole number); Enter applies, Esc goes back
+  const zin = $('#pZoom');
+  const zset = () => { const v = parseFloat(String(zin.value).replace(',', '.')); if (v > 0) pdfSetZoom(Math.max(10, Math.min(1600, Math.round(v * 10) / 10))); else pdfDrawZoom(true); };
+  zin.onfocus = () => zin.select();
+  zin.onpointerdown = e => { if (document.activeElement !== zin) { e.preventDefault(); zin.focus(); } };
+  zin.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); zset(); zin.blur(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pdfDrawZoom(true); zin.blur(); } };
+  zin.onchange = zset;
+  zin.onblur = () => pdfDrawZoom(true);
+  for (const z of ['fit', 'page', 'actual']) $('#pZ-' + z).onclick = () => pdfSetZoom(z);
   for (const t of ['select', 'hand']) $('#pTool-' + t).onclick = () => pdfSetTool(t);
   $('#pSide').onclick = () => pdfSideOpen(pdfOpt().side || 'thumbs');
   $('#pRot').onclick = () => pdfRotate(90);
@@ -1100,13 +1122,20 @@ async function renderPdfView(f, token){
   };
   $('#pExt').onclick = () => pdfOpenExternal(f);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
-  // Ctrl + the wheel: zoom around the mouse, smoothly
-  c.addEventListener('wheel', e => {
+  // Ctrl + the wheel, and the touchpad's pinch (which the browser sends as Ctrl + the wheel, many small steps): zoom
+  // around the mouse. A notch of the wheel (100 or more at once, whatever the system's settings) is one gentle step
+  // of about a tenth; a pinch's small steps follow the fingers. The steps of one frame are joined into one change.
+  $('#main').addEventListener('wheel', PDFV.onWheel = e => {
+    if (!$('#pdfv')) return;
     if (e.ctrlKey) {
       e.preventDefault();
-      const f2 = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0018));
-      const pct = Math.max(10, Math.min(1600, pdfPct() * f2));
-      pdfSetZoom(Math.round(pct), { x: e.clientX, y: e.clientY });
+      const d = Math.max(-12, Math.min(12, e.deltaY * (e.deltaMode ? 33 : 1)));
+      PDFV.zAcc = (PDFV.zAcc || 1) * Math.exp(-d / 100); PDFV.zAt = { x: e.clientX, y: e.clientY };
+      if (!PDFV.zRaf) PDFV.zRaf = requestAnimationFrame(() => {
+        PDFV.zRaf = 0; const f2 = PDFV.zAcc; PDFV.zAcc = 1; if (!$('#pdfv')) return;
+        const pct = Math.max(10, Math.min(1600, pdfPct0() * f2));
+        pdfSetZoom(Math.round(pct * 10) / 10, PDFV.zAt);
+      });
       return;
     }
     const m = $('#main'); if (!m.classList.contains('pdfxh') || m.scrollWidth <= m.clientWidth + 1) return;

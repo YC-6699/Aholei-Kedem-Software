@@ -84,7 +84,7 @@ async function deskWindow(id){
   const label = 'desk-' + id.replace(/[^a-zA-Z0-9]/g, '') + '-' + Date.now().toString(36);
   const d = S.desks.find(x => x.id === id);
   try {
-    await T.invoke('plugin:webview|create_webview_window', { options: { label, url: 'index.html?desk=1&ws=' + encodeURIComponent(id), title: (d ? d.name + ' · ' : '') + '@@APP_NAME@@', width: 1280, height: 820, decorations: false, center: true, focus: true } });
+    await T.invoke('plugin:webview|create_webview_window', { options: { label, url: 'index.html?desk=1&ws=' + encodeURIComponent(id), title: (d ? d.name + ' · ' : '') + '@@APP_NAME@@', width: 1280, height: 820, decorations: false, center: true, focus: true, zoomHotkeysEnabled: true } });
   } catch(e) { toast('לא ניתן לפתוח חלון חדש: ' + (e.message || e), 6000); }
 }
 function deskName(){

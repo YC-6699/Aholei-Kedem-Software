@@ -289,14 +289,22 @@ test(mode + ': ' + 'a tab keeps its page and its place in the page: to another t
   await page.waitForTimeout(1000);
   expect(await page.evaluate(() => S.tabs[1].params.p)).toBeFalsy(); // the other tab was not given this one's place
   // the side panel: the click moves it in the same moment, sliding, and the pages take their size at once
+  // (moves the compositor draws: the slide runs whole even while the page lays out a long book)
   await page.locator('#pSide').click();
-  expect(await page.evaluate(() => document.querySelector('.pdfside').classList.contains('in'))).toBe(true);
-  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => { const s = document.querySelector('.pdfside'); return !s.hidden && s.getAnimations().length === 1 && document.querySelector('#pdfv').getAnimations().length === 1; })).toBe(true);
+  await page.waitForFunction(() => !PDFV.sideRun);
+  // a page wider than the window passes beside the panel, its start (the right edge) in reach, never under the panel
+  await page.evaluate(() => pdfSetZoom(400)); await page.waitForTimeout(300);
+  expect(await page.evaluate(() => { const s = document.querySelector('.pdfside').getBoundingClientRect(), p = PDFV.pages[PDFV.cur - 1].getBoundingClientRect(); return p.right <= s.left + 1; })).toBe(true);
+  expect(await page.evaluate(() => { const m = document.querySelector('#main'); m.scrollLeft = -(m.scrollWidth - m.clientWidth); const s = document.querySelector('.pdfside').getBoundingClientRect(), r = m.getBoundingClientRect(); return s.right <= r.right && s.left > r.left; })).toBe(true);
+  await page.evaluate(() => { document.querySelector('#main').scrollLeft = 0; pdfSetZoom('fit'); });
   await page.locator('#pSide').click();
-  expect(await page.evaluate(() => document.querySelector('.pdfside').classList.contains('out'))).toBe(true);
-  await page.waitForFunction(() => document.querySelector('.pdfside').hidden);
+  expect(await page.evaluate(() => document.querySelector('.pdfside').classList.contains('out') && document.querySelector('.pdfside').getAnimations().length === 1)).toBe(true);
+  await page.waitForFunction(() => document.querySelector('.pdfside').hidden && !document.querySelector('.pdfside').classList.contains('out'));
   // a Ctrl + wheel that the viewer does not use (a touchpad's pinch elsewhere) never zooms the program
   expect(await page.evaluate(() => { const e = new WheelEvent('wheel', { deltaY: -3, ctrlKey: true, bubbles: true, cancelable: true }); document.querySelector('#tabs').dispatchEvent(e); return e.defaultPrevented; })).toBe(true);
+  // nor do Ctrl + = / − / 0 (the window lets them zoom unless the page cancels them, as its pinch must be on)
+  expect(await page.evaluate(() => ['Equal', 'Minus', 'Digit0'].map(code => { const e = new KeyboardEvent('keydown', { code, key: code, ctrlKey: true, bubbles: true, cancelable: true }); document.querySelector('#tabs').dispatchEvent(e); return e.defaultPrevented; }))).toEqual([true, true, true]);
 });
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {
   await openDoc(page, mode);

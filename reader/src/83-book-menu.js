@@ -11,7 +11,8 @@
 #barMore .bt.bmexp{display:flex;align-items:center;gap:8px}
 #barMore .bt.bmexp span{flex:1}
 .bmarr{font-size:15px;line-height:1;color:var(--muted)}
-.bmexp.on,.pdfmenu .bmexp.on{background:var(--box,rgba(0,0,0,.06))!important}
+.bmexp.open5,.pdfmenu .bmexp.open5{background:var(--box,rgba(0,0,0,.06))!important}
+#barMore.pdfbk #bOrig,#barMore.pdfbk #bReveal{display:none!important}
 #bmSub{position:fixed;z-index:9100;min-width:200px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:6px;font-family:var(--ui);font-size:13px}
 #bmSub button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:inherit;padding:6px 8px;border-radius:6px;cursor:pointer;font:inherit;text-align:start}
 #bmSub button:hover,#bmSub button:focus-visible{background:var(--hover,rgba(0,0,0,.06));outline:none}
@@ -42,6 +43,8 @@ const BM_HIDE = ['bPrevBook', 'bNextBook', 'bToc', 'bZo5', 'bZi5', 'bPrint'];
     const more = $('#barMore'); if (!more || !f) return r;
     for (const id of BM_HIDE) { const x = $('#' + id, more); if (x) x.classList.add('gone5'); }
     $$('[data-mode="par"]', more).forEach(x => x.classList.add('gone5'));
+    // a PDF book: its file goes out by ייצוא PDF, so no "original file" / folder rows (the owner's design)
+    more.classList.toggle('pdfbk', f.ext === 'pdf');
     // a separator that now stands first, last or after another one is not drawn
     const kids = Array.from(more.children), shown = x => !x.classList.contains('gone5');
     let prev = null;
@@ -82,7 +85,7 @@ function bmSubOn(item, items, closeAll){
     const m = document.createElement('div'); m.id = 'bmSub'; m.__of = item; m.setAttribute('role', 'menu');
     const list = items();
     m.innerHTML = list.map(x => `<button data-bx="${x.id}" role="menuitem">${ICON(x.icon) || ''}<span>${x.label}</span>${x.key ? `<kbd>${x.key}</kbd>` : ''}</button>`).join('');
-    document.body.appendChild(m); item.classList.add('on');
+    document.body.appendChild(m); item.classList.add('open5');
     const r = item.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
     // a Hebrew menu: to the left of the item when there is room, else to its right
     let x = r.left - w + 2; if (x < 8) x = Math.min(innerWidth - w - 8, r.right - 2);
@@ -101,7 +104,7 @@ function bmSubOn(item, items, closeAll){
   item.addEventListener('click', e => { e.stopPropagation(); clearTimeout(tm); open(); });
   item.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'Enter') { e.preventDefault(); open(); const b = $('#bmSub button'); if (b) b.focus(); } });
 }
-function bmSubClose(){ const m = $('#bmSub'); if (m) { if (m.__of) m.__of.classList.remove('on'); m.remove(); } }
+function bmSubClose(){ const m = $('#bmSub'); if (m) { if (m.__of) m.__of.classList.remove('open5'); m.remove(); } }
 document.addEventListener('pointerdown', e => { if ($('#bmSub') && !e.target.closest('#bmSub') && !e.target.closest('.bmexp')) bmSubClose(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#bmSub')) { bmSubClose(); } }, true);
 

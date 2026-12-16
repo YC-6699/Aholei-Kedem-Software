@@ -69,7 +69,7 @@
 #main.pdfxh{overflow-x:hidden}
 .pdfhs{position:absolute;left:0;right:0;top:100%;overflow-x:scroll;overflow-y:hidden}
 .pdfbot>.pdfhs{top:auto;bottom:100%}
-#view>.pdfhs{position:sticky;top:auto;bottom:0;z-index:4;background:var(--bg)}
+#view>.pdfhs{position:sticky;top:auto;bottom:0;z-index:4;flex:none;background:var(--bg)}
 .pdfhs[hidden]{display:none}
 .pdfhs>i{display:block;height:1px}
 #view.pdfbotv{min-height:100%;display:flex;flex-direction:column}

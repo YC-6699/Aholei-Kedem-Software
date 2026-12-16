@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "eshkolot",
+  "name": "אשכולות",
+  "kind": "open",
+  "version": "2026.12.16.1414",
+  "books_hash": "744363979baa5983",
+  "file": {
+    "name": "eshkolot.okpack",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.16.1414/eshkolot.okpack",
+    "size": 5783552,
+    "sha256": "b0ce35cc9a05aa635d1ab4f73420463c48857597e37d7f3e0ac2574312157ac2"
+  },
+  "deltas": [],
+  "index": {
+    "name": "eshkolot.okindex",
+    "size": 926181,
+    "sha256": "430b74f34cc36c08c8f41290bc5a14e65edb16e3ec22ca75516e847869f08ec8",
+    "corpus_version": 4,
+    "books_hash": "744363979baa5983",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.16.1414/eshkolot.okindex"
+  },
+  "source_version": "v43-20261212161059+mam-84ac4984+order-649092d6+fixes-136e711c"
+}

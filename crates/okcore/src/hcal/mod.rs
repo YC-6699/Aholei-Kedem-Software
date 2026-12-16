@@ -435,7 +435,7 @@ impl Opts {
     pub fn from(a: &Value) -> Opts {
         Opts {
             israel: a.get("israel").and_then(|v| v.as_bool()).unwrap_or(true),
-            ashkenaz: a.get("minhag").and_then(|v| v.as_str()).unwrap_or("ash") != "sef",
+            ashkenaz: a.get("minhag").and_then(|v| v.as_str()).unwrap_or("sef") != "sef",
             learn: a
                 .get("learn")
                 .and_then(|v| v.as_array())

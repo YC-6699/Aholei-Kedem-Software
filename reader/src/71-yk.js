@@ -51,6 +51,14 @@ if (DESK) {
       }
     },
     fileUrl: p => DESK.T ? DESK.T.convertFileSrc(p) : '/file?path=' + encodeURIComponent(p),
+    // the models of the tool מודל בית המקדש (73-mikdash.js): the model button shows the version installed there
+    async mikdash(){
+      try {
+        const st = await DESK.call('mikdash_status', {}), off = Array.isArray(S.mikdashOff) ? S.mikdashOff : [];
+        return (st.models || []).filter(m => m.installed && m.installed.path && !off.includes(m.id))
+          .map(m => ({ id: m.id, name: m.name || m.id, url: YKHOST.fileUrl(m.installed.path) }));
+      } catch(e) { return []; }
+    },
     async pickMedia(){
       const exts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'mp4', 'webm', 'mov', 'mkv', 'm4v', 'avi', 'ogv'];
       if (!DESK.T) { const p = await DESK.pick(false, 'תמונות וסרטונים', exts); return p ? [p] : null; }

@@ -741,22 +741,30 @@ $('addNoteBtn').onclick = () => {
 const Model = (() => {
   const win = $('modelWin'), frame = $('modelFrame'), pick = $('modelPick');
   frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
-  let loaded = false, list = [], name = '';
+  // the models: those of the tool מודל בית המקדש, in their newest installed version ('mk:<id>'); only when none is
+  // installed there, the tool's own model files (user/models)
+  let loaded = false, own = [], mk = [], list = [], name = '';
   const title = n => n.replace(/\.html?$/i, '').replace(/[_-]+/g, ' ');
   function setList(l) {
-    list = l || []; body.classList.toggle('no-model', !list.length || settings.modelBtn === false);
-    if (!list.includes(name)) { name = list[0] || ''; loaded = false; }
+    if (l) own = l;
+    list = mk.length ? mk.map(m => ({ key: 'mk:' + m.id, t: m.name, url: m.url })) : own.map(n => ({ key: n, t: title(n), rel: 'user/models/' + n }));
+    body.classList.toggle('no-model', !list.length || settings.modelBtn === false);
+    if (!list.some(m => m.key === name)) { name = list.length ? list[0].key : ''; loaded = false; }
     pick.hidden = list.length < 2;
-    pick.innerHTML = list.map(n => `<option value="${esc(n)}" ${n === name ? 'selected' : ''}>${esc(title(n))}</option>`).join('');
-    $('modelTitle').textContent = list.length > 1 ? 'מודל:' : (name ? title(name) : 'מודל תלת־ממדי');
+    pick.innerHTML = list.map(m => `<option value="${esc(m.key)}" ${m.key === name ? 'selected' : ''}>${esc(m.t)}</option>`).join('');
+    $('modelTitle').textContent = list.length > 1 ? 'מודל:' : (list.length ? list[0].t : 'מודל תלת־ממדי');
     if (!list.length && body.classList.contains('model-open')) close();
   }
+  async function refreshMk() { mk = await Host.mikdash().catch(() => []) || []; setList(); }
   pick.onchange = () => { name = pick.value; load(); };
   async function load() {
-    const rel = 'user/models/' + name;
-    const ok = !!name && await Host.exists(rel);
+    await refreshMk(); // a newer version installed meanwhile is shown at once
+    const m = list.find(x => x.key === name);
+    const ok = !!m && (m.url ? true : await Host.exists(m.rel));
     win.classList.toggle('missing', !ok);
-    if (ok) { frame.src = 'about:blank'; frame.src = Host.url(rel); loaded = true; } // always the current copy of the file
+    // a model of the tool מודל בית המקדש keeps its own settings, as there (its own origin: the asset protocol's)
+    if (ok) frame.setAttribute('sandbox', m.url ? 'allow-scripts allow-same-origin allow-downloads allow-pointer-lock' : 'allow-scripts allow-pointer-lock');
+    if (ok) { frame.src = 'about:blank'; frame.src = m.url || Host.url(m.rel); loaded = true; } // always the current copy of the file
   }
   function setMax(on) {
     win.classList.toggle('max', on);
@@ -784,6 +792,7 @@ const Model = (() => {
   $('modelReload').onclick = load;
   $('modelMax').onclick = () => setMax(!win.classList.contains('max'));
   $('modelHead').addEventListener('dblclick', e => { if (!e.target.closest('button')) setMax(!win.classList.contains('max')); });
+  refreshMk();
   return { open, close, setList, get isOpen() { return body.classList.contains('model-open'); } };
 })();
 

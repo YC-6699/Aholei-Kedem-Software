@@ -184,6 +184,12 @@ test('an explanation is kept by the engine; a copy of the tool\'s files is loade
   await expect.poll(() => F.evaluate(() => document.body.classList.contains('no-model'))).toBe(false);
   const url = await F.evaluate(() => Host.url('user/media/pic.png'));
   expect((await page.request.get(url)).status()).toBe(200);
+  // with the tool מודל בית המקדש installed, the model button shows ITS model (the newest version), not the old copy
+  await page.evaluate(() => { YKHOST.mikdash = async () => [{ id: 'eshkolot', name: 'מודל בית המקדש חלקי', url: '/mk-test.html' }]; });
+  await F.evaluate(() => document.getElementById('modelBtn').click());
+  await expect.poll(() => F.evaluate(() => document.getElementById('modelFrame').getAttribute('src'))).toBe('/mk-test.html');
+  expect(await F.evaluate(() => document.getElementById('modelTitle').textContent)).toBe('מודל בית המקדש חלקי');
+  await F.evaluate(() => document.getElementById('modelClose').click());
   await cleanUp(page);
 });
 

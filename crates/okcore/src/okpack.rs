@@ -1081,6 +1081,37 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
         }
     }
     mix_by_name(&ordered, &flags, &cat_packs, &cat_src, &mut cat_ord, &mut books);
+    // a folder in the canonical order (okorder's `canon`): the children of every pack, folders and books, in
+    // the order of the Bible / the tractates … where they hold such places (a private pack's books too)
+    for (path, f) in &flags {
+        if f.get("canon").is_none() || f.get("alpha").is_some() {
+            continue;
+        }
+        // (ord, is a book, name, a folder's path | a book's index)
+        let mut items: Vec<(i64, bool, String, Result<Vec<String>, usize>)> = cat_ord
+            .iter()
+            .filter(|(k, _)| k.len() == path.len() + 1 && k[..path.len()] == path[..])
+            .map(|(k, o)| (*o, false, k.last().cloned().unwrap_or_default(), Ok(k.clone())))
+            .collect();
+        for (i, b) in books.iter().enumerate() {
+            if b["path"].as_array().map(|a| a.len() == path.len() && a.iter().zip(path).all(|(x, y)| x.as_str() == Some(y))).unwrap_or(false) {
+                items.push((b["ord"].as_i64().unwrap_or(0), true, b["title"].as_str().unwrap_or("").to_string(), Err(i)));
+            }
+        }
+        items.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let names: Vec<String> = items.iter().map(|x| x.2.clone()).collect();
+        let Some(perm) = crate::okorder::canon_resort(&names, path.first().map(|s| s.as_str())) else { continue };
+        let base = items.first().map(|x| x.0).unwrap_or(0);
+        for (n, &k) in perm.iter().enumerate() {
+            let o = base + n as i64;
+            match &items[k].3 {
+                Ok(p) => {
+                    cat_ord.insert(p.clone(), o);
+                }
+                Err(i) => books[*i]["ord"] = json!(o),
+            }
+        }
+    }
     let packs: Vec<Value> = ps.iter().map(|p| json!({ "path": p.path, "meta": p.meta, "books": p.info["books"].as_array().map(|a| a.len()).unwrap_or(0) })).collect();
     let cats: Vec<Value> = cat_ord
         .into_iter()
@@ -1102,17 +1133,26 @@ const CANON: &[&str] = &[
     "בראשית", "שמות", "ויקרא", "במדבר", "דברים", "יהושע", "שופטים", "שמואל", "מלכים", "ישעיה", "ישעיהו", "ירמיה", "ירמיהו", "יחזקאל",
     "הושע", "יואל", "עמוס", "עובדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי", "תהלים", "תהילים", "משלי", "איוב",
     "שיר השירים", "רות", "איכה", "קהלת", "אסתר", "דניאל", "עזרא", "נחמיה", "דברי הימים",
-    "ברכות", "פאה", "דמאי", "כלאים", "שביעית", "תרומות", "מעשרות", "מעשר שני", "חלה", "ערלה", "ביכורים", "בכורים",
+    "ברכות", "פאה", "דמאי", "כלאים", "כלאיים", "שביעית", "תרומות", "מעשרות", "מעשר שני", "חלה", "ערלה", "ביכורים", "בכורים",
     "שבת", "עירובין", "ערובין", "פסחים", "שקלים", "יומא", "סוכה", "ביצה", "ראש השנה", "תענית", "מגילה", "מועד קטן", "חגיגה",
     "יבמות", "כתובות", "נדרים", "נזיר", "סוטה", "גיטין", "קידושין", "קדושין",
     "בבא קמא", "בבא מציעא", "בבא בתרא", "סנהדרין", "מכות", "שבועות", "עדיות", "עבודה זרה", "אבות", "הוריות",
-    "זבחים", "מנחות", "חולין", "בכורות", "ערכין", "תמורה", "כריתות", "מעילה", "תמיד", "מדות", "מידות", "קנים",
-    "כלים", "אהלות", "נגעים", "פרה", "טהרות", "מקואות", "נדה", "מכשירין", "זבים", "טבול יום", "ידים", "עוקצין",
+    "זבחים", "מנחות", "חולין", "בכורות", "ערכין", "תמורה", "כריתות", "מעילה", "תמיד", "מדות", "מידות", "קנים", "קינים",
+    "כלים", "אהלות", "אוהלות", "נגעים", "פרה", "טהרות", "מקואות", "מקוואות", "נדה", "נידה", "מכשירין", "זבים", "טבול יום", "ידים", "ידיים", "עוקצין", "עוקצים",
     "אורח חיים", "יורה דעה", "אבן העזר", "חושן משפט",
 ];
 
+/// The six orders of the Mishna, after `CANON`.
+const SEDERS: &[&str] = &["זרעים", "מועד", "נשים", "נזיקין", "קדשים", "קודשים", "טהרות"];
+
 /// The place in `CANON` of the last name of it in a title (פני יהושע על ברכות → ברכות), if any.
-fn canon_rank(title: &str) -> Option<usize> {
+pub(crate) fn canon_rank(title: &str) -> Option<usize> {
+    // the orders of the Mishna: "סדר זרעים" … "סדר טהרות" (טהרות alone is a tractate)
+    if let Some(rest) = title.trim().strip_prefix("סדר ") {
+        if let Some(i) = SEDERS.iter().position(|s| rest.split_whitespace().next() == Some(*s)) {
+            return Some(CANON.len() + i);
+        }
+    }
     let words: Vec<String> = title.split(|c: char| c.is_whitespace() || "-–,.:()[]".contains(c)).map(|w| w.chars().filter(|c| !"״\"׳'".contains(*c)).collect::<String>()).filter(|w| !w.is_empty()).collect();
     let mut best: Option<(usize, usize)> = None; // (position in the title, place in CANON)
     for (r, name) in CANON.iter().enumerate() {
@@ -1127,6 +1167,46 @@ fn canon_rank(title: &str) -> Option<usize> {
         }
     }
     best.map(|b| b.1)
+}
+
+/// The tractates in the order of the Babylonian / the Jerusalem Talmud's own books (the order of their
+/// folders in the library, which differs here and there from the Mishna's): their commentaries follow it.
+const BAVLI: &[&str] = &[
+    "ברכות", "שבת", "עירובין", "ערובין", "פסחים", "ראש השנה", "יומא", "סוכה", "ביצה", "תענית", "מגילה", "מועד קטן", "חגיגה",
+    "יבמות", "כתובות", "נדרים", "נזיר", "סוטה", "גיטין", "קידושין", "קדושין", "בבא קמא", "בבא מציעא", "בבא בתרא", "סנהדרין", "מכות",
+    "שבועות", "עבודה זרה", "הוריות", "זבחים", "מנחות", "חולין", "בכורות", "ערכין", "תמורה", "כריתות", "מעילה", "תמיד", "נדה",
+];
+const YERUSHALMI: &[&str] = &[
+    "ברכות", "פאה", "דמאי", "כלאים", "שביעית", "תרומות", "מעשרות", "מעשר שני", "חלה", "ערלה", "ביכורים", "בכורים", "שבת", "עירובין",
+    "ערובין", "פסחים", "יומא", "שקלים", "סוכה", "ראש השנה", "ביצה", "תענית", "מגילה", "חגיגה", "מועד קטן", "יבמות", "סוטה", "כתובות",
+    "נדרים", "נזיר", "גיטין", "קידושין", "קדושין", "בבא קמא", "בבא מציעא", "בבא בתרא", "סנהדרין", "שבועות", "עבודה זרה", "מכות", "הוריות", "נדה",
+];
+
+/// `canon_rank` inside a section of the library (its top folder): under תלמוד בבלי / תלמוד ירושלמי the
+/// tractates take the places of `CANON`'s tractates in that Talmud's own order (`BAVLI`, `YERUSHALMI`), so a
+/// commentary's folder follows the order of the books it comments on; other names keep their places.
+pub(crate) fn canon_rank_in(title: &str, section: Option<&str>) -> Option<usize> {
+    use std::sync::OnceLock;
+    static PERMS: OnceLock<[Vec<usize>; 2]> = OnceLock::new();
+    let r = canon_rank(title)?;
+    let k = match section {
+        Some("תלמוד בבלי") => 0,
+        Some("תלמוד ירושלמי") => 1,
+        _ => return Some(r),
+    };
+    let perms = PERMS.get_or_init(|| {
+        [BAVLI, YERUSHALMI].map(|own| {
+            let mut perm: Vec<usize> = (0..CANON.len()).collect();
+            let slots: Vec<usize> = (0..CANON.len()).filter(|&i| own.contains(&CANON[i])).collect();
+            let mut by_own = slots.clone();
+            by_own.sort_by_key(|&i| own.iter().position(|n| *n == CANON[i]));
+            for (slot, from) in slots.iter().zip(by_own) {
+                perm[from] = *slot;
+            }
+            perm
+        })
+    });
+    Some(perms[k].get(r).copied().unwrap_or(r))
 }
 
 #[cfg(test)]

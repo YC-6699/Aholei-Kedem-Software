@@ -1,6 +1,8 @@
 //! The tool "חשבון ושיעורים" (reader/src/73-calc.js): every calculation is here, the window only draws.
-//! - dates: a day in the Hebrew calendar, the Gregorian (and Julian, before the reform), and the Hijri
-//!   (the fixed, tabular count), from any of them to all the others; the years of the other counts
+//! - dates: a day in the Hebrew calendar, the Gregorian (and Julian, before the reform), the Hijri
+//!   (the fixed, tabular count) and the Persian, from any of them to all the others, and also the Indian
+//!   national calendar, the Maya counts, the ISO week, the Julian day and Unix time (as fourmilab's converter
+//!   shows them; a user's request); the years of the other counts
 //!   (לשטרות, לחורבן …); the time between two days; a day with years, months or days added.
 //!   The Hebrew calendar is the fixed calendar (molad, dehiyyot), by the arithmetic of Dershowitz and
 //!   Reingold, on "fixed" day numbers (day 1 = Monday, 1 January of the year 1, Gregorian).
@@ -78,6 +80,167 @@ fn hijri_days(y: i64, m: i64) -> i64 {
     if m % 2 == 1 { 30 } else if m < 12 { 29 } else if fmod(14 + 11 * y, 30) < 11 { 30 } else { 29 }
 }
 const HIJRI_MONTHS: [&str; 12] = ["מוחרם", "צפר", "רביע אל-אוול", "רביע אל-ת׳אני", "ג׳ומאדא אל-אולא", "ג׳ומאדא אל-אח׳רה", "רג׳ב", "שעבאן", "רמדאן", "שוואל", "ד׳ו אל-קעדה", "ד׳ו אל-חג׳ה"];
+
+/* ------------------------------------------------------------------ more calendars (as fourmilab's converter shows them) */
+
+fn greg_leap(y: i64) -> bool {
+    fmod(y, 4) == 0 && (fmod(y, 100) != 0 || fmod(y, 400) == 0)
+}
+/// JavaScript's division and remainder (towards zero), as the Persian count below was written with them
+fn tdiv(a: i64, b: i64) -> i64 {
+    a / b
+}
+fn tmod(a: i64, b: i64) -> i64 {
+    a % b
+}
+
+// The Persian (Solar Hijri) calendar, the official calendar of Iran: its leap years by the years in which
+// the count of 33 breaks (Borkowski 1996, as in jalaali-js), which agree with the vernal equinox at Tehran
+// for the years -61 to 3177.
+const PERSIAN_BREAKS: [i64; 20] = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+const PERSIAN_MONTHS: [&str; 12] = ["פרוורדין", "אורדיבהשת", "ח׳ורדאד", "תיר", "מורדאד", "שהריור", "מהר", "אבאן", "אאד׳ר", "דיי", "בהמן", "אספנד"];
+fn persian_ok(y: i64) -> bool {
+    (PERSIAN_BREAKS[0]..PERSIAN_BREAKS[19]).contains(&y)
+}
+/// (leap: 0 = a leap year, gregorian year of its start, the day of March on which it starts)
+fn persian_cal(jy: i64) -> (i64, i64, i64) {
+    let gy = jy + 621;
+    let mut leap_j = -14;
+    let mut jp = PERSIAN_BREAKS[0];
+    let mut jump = 0;
+    for &jm in &PERSIAN_BREAKS[1..] {
+        jump = jm - jp;
+        if jy < jm {
+            break;
+        }
+        leap_j += tdiv(jump, 33) * 8 + tdiv(tmod(jump, 33), 4);
+        jp = jm;
+    }
+    let mut n = jy - jp;
+    leap_j += tdiv(n, 33) * 8 + tdiv(tmod(n, 33) + 3, 4);
+    if tmod(jump, 33) == 4 && jump - n == 4 {
+        leap_j += 1;
+    }
+    let leap_g = tdiv(gy, 4) - tdiv((tdiv(gy, 100) + 1) * 3, 4) - 150;
+    let march = 20 + leap_j - leap_g;
+    if jump - n < 6 {
+        n = n - jump + tdiv(jump + 4, 33) * 33;
+    }
+    let mut leap = tmod(tmod(n + 1, 33) - 1, 4);
+    if leap == -1 {
+        leap = 4;
+    }
+    (leap, gy, march)
+}
+pub fn fixed_from_persian(y: i64, m: i64, d: i64) -> i64 {
+    let (_, gy, march) = persian_cal(y);
+    fixed_from_greg(gy, 3, march) + (m - 1) * 31 - tdiv(m, 7) * (m - 7) + d - 1
+}
+pub fn persian_from_fixed(f: i64) -> (i64, i64, i64) {
+    let gy = greg_from_fixed(f).0;
+    let mut jy = gy - 621;
+    let (leap, _, march) = persian_cal(jy);
+    let mut k = f - fixed_from_greg(gy, 3, march);
+    if k >= 0 {
+        if k <= 185 {
+            return (jy, 1 + tdiv(k, 31), tmod(k, 31) + 1);
+        }
+        k -= 186;
+    } else {
+        jy -= 1;
+        k += 179;
+        if leap == 1 {
+            k += 1;
+        }
+    }
+    (jy, 7 + tdiv(k, 30), tmod(k, 30) + 1)
+}
+fn persian_days(y: i64, m: i64) -> i64 {
+    if m <= 6 { 31 } else if m < 12 { 30 } else if persian_cal(y).0 == 0 { 30 } else { 29 }
+}
+
+// The Indian national calendar (Saka): the year begins on 22 March (21 in a Gregorian leap year)
+const INDIAN_MONTHS: [&str; 12] = ["צ׳איטרה", "וישאקה", "ג׳יישטה", "אשאדהה", "שרוואנה", "בהאדרה", "אשווינה", "קארטיקה", "אגרהאיאנה", "פאושה", "מאגהה", "פאלגונה"];
+fn indian_from_fixed(f: i64) -> (i64, i64, i64) {
+    let start = |gy: i64| fixed_from_greg(gy, 3, if greg_leap(gy) { 21 } else { 22 });
+    let mut gy = greg_from_fixed(f).0;
+    if f < start(gy) {
+        gy -= 1;
+    }
+    let mut day = f - start(gy);
+    let chaitra = if greg_leap(gy) { 31 } else { 30 };
+    let (m, d) = if day < chaitra {
+        (1, day + 1)
+    } else {
+        day -= chaitra;
+        if day < 5 * 31 { (2 + day / 31, day % 31 + 1) } else { day -= 5 * 31; (7 + day / 30, day % 30 + 1) }
+    };
+    (gy - 78, m, d)
+}
+
+// The Maya long count (the GMT correlation, 584283), the tzolk'in and the haab'
+const TZOLKIN: [&str; 20] = ["Imix", "Ik", "Akbal", "Kan", "Chicchan", "Cimi", "Manik", "Lamat", "Muluc", "Oc", "Chuen", "Eb", "Ben", "Ix", "Men", "Cib", "Caban", "Etznab", "Cauac", "Ahau"];
+const HAAB: [&str; 19] = ["Pop", "Uo", "Zip", "Zotz", "Tzec", "Xul", "Yaxkin", "Mol", "Chen", "Yax", "Zac", "Ceh", "Mac", "Kankin", "Muan", "Pax", "Kayab", "Cumku", "Uayeb"];
+const JDN_OF_FIXED: i64 = 1721425; // the Julian day number at noon of fixed day 0
+fn maya_text(f: i64) -> Option<String> {
+    let c = f + JDN_OF_FIXED - 584283;
+    if c < 0 {
+        return None;
+    }
+    let lc = [c / 144000, c % 144000 / 7200, c % 7200 / 360, c % 360 / 20, c % 20];
+    let tz = (fmod(c + 3, 13) + 1, TZOLKIN[fmod(c + 19, 20) as usize]);
+    let h = fmod(c + 8 + 17 * 20, 365);
+    Some(format!("{} · {} {} · {} {}", lc.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("."), tz.0, tz.1, h % 20, HAAB[(h / 20) as usize]))
+}
+
+/// ISO 8601: (year, week, day 1 = Monday)
+fn iso_from_fixed(f: i64) -> (i64, i64, i64) {
+    // the Monday of week 1: the Monday on or before 4 January
+    let week1 = |y: i64| {
+        let j4 = fixed_from_greg(y, 1, 4);
+        j4 - fmod(j4 - 1, 7)
+    };
+    let mut y = greg_from_fixed(f).0;
+    if f >= week1(y + 1) {
+        y += 1;
+    } else if f < week1(y) {
+        y -= 1;
+    }
+    (y, (f - week1(y)) / 7 + 1, fmod(f - 1, 7) + 1)
+}
+
+/// the rows of the other calendars for one day
+fn more_rows(f: i64) -> Value {
+    let mut v = vec![];
+    let (py, pm, pd) = persian_from_fixed(f);
+    if py >= 1 && persian_ok(py) {
+        v.push(json!(["פרסי", format!("{} ב{} {}", pd, PERSIAN_MONTHS[(pm - 1) as usize], py), "שמשי, הלוח הרשמי של איראן"]));
+    }
+    let (sy, sm, sd) = indian_from_fixed(f);
+    if sy >= 1 {
+        v.push(json!(["הודי", format!("{} ב{} {}", sd, INDIAN_MONTHS[(sm - 1) as usize], sy), "הלוח הלאומי, לספירת שאקה"]));
+    }
+    if let Some(m) = maya_text(f) {
+        v.push(json!(["מאיה", m, "הספירה הארוכה, צולקין וחאאב"]));
+    }
+    let (gy, _, _) = greg_from_fixed(f);
+    if gy >= 1 {
+        let (iy, iw, id) = iso_from_fixed(f);
+        let yday = f - fixed_from_greg(gy, 1, 1) + 1;
+        v.push(json!(["שבוע ISO", format!("{}-W{:02}-{}", iy, iw, id), format!("היום ה-{} בשנה", yday)]));
+    }
+    v.push(json!(["יום יוליאני", format!("{}", f + JDN_OF_FIXED), format!("משעת צהריים; JD {}.5 בחצות, ומתוקן (MJD) {}", f + JDN_OF_FIXED - 1, f + JDN_OF_FIXED - 2400001)]));
+    // Excel's serial day: the 1900 system counts a 29 February 1900 that never was
+    let x1900 = f - fixed_from_greg(1899, 12, 31) + if f >= fixed_from_greg(1900, 3, 1) { 1 } else { 0 };
+    if (1..=2958465).contains(&x1900) {
+        let x1904 = f - fixed_from_greg(1904, 1, 1);
+        v.push(json!(["אקסל", format!("{}", x1900), if x1904 >= 0 { format!("המספר של היום בגיליון; בשיטת 1904 (מק): {}", x1904) } else { "המספר של היום בגיליון".to_string() }]));
+    }
+    if gy >= 1 {
+        v.push(json!(["זמן יוניקס", format!("{}", (f - fixed_from_greg(1970, 1, 1)) * 86400), "שניות מ-1.1.1970 עד חצות היום הזה (UTC)"]));
+    }
+    json!(v)
+}
 
 /// a year of the common count as it is written: 0 and below are before it
 fn ce_text(y: i64) -> String {
@@ -158,6 +321,7 @@ fn fixed_of(a: &Value) -> Result<(i64, String)> {
         }
         "g" | "j" => (-4000..=6300).contains(&y) && (1..=12).contains(&m) && d >= 1 && d <= if cal == "g" { greg_days(y, m) } else { jul_days(y, m) },
         "i" => (1..=6000).contains(&y) && (1..=12).contains(&m) && d >= 1 && d <= hijri_days(y, m),
+        "p" => (1..PERSIAN_BREAKS[19]).contains(&y) && (1..=12).contains(&m) && d >= 1 && d <= persian_days(y, m),
         _ => return Err(anyhow!("אין לוח כזה")),
     };
     if !ok {
@@ -167,6 +331,7 @@ fn fixed_of(a: &Value) -> Result<(i64, String)> {
         "h" => fixed_from_heb(y, m, d),
         "g" => fixed_from_greg(y, m, d),
         "j" => fixed_from_jul(y, m, d),
+        "p" => fixed_from_persian(y, m, d),
         _ => fixed_from_hijri(y, m, d),
     };
     if f < HEB_EPOCH + 1 {
@@ -202,6 +367,11 @@ pub fn day_info(f: i64) -> Value {
     if iy >= 1 {
         v["i"] = json!({"y": iy, "m": im, "d": id, "text": format!("{} ב{} {}", id, HIJRI_MONTHS[(im - 1) as usize], iy)});
     }
+    let (py, pm, pd) = persian_from_fixed(f);
+    if py >= 1 && persian_ok(py) {
+        v["p"] = json!({"y": py, "m": pm, "d": pd});
+    }
+    v["more"] = more_rows(f);
     v
 }
 
@@ -215,7 +385,8 @@ pub fn info(a: &Value) -> Result<Value> {
     // after sunset: the civil day stays, the Hebrew day (and its count of years) is already the next
     let civil = day_info(f);
     let mut v = day_info(f + 1);
-    for k in ["g", "j", "i"] {
+    v["more"] = civil["more"].clone();
+    for k in ["g", "j", "i", "p"] {
         match civil.get(k) {
             Some(x) => v[k] = x.clone(),
             None => {
@@ -241,6 +412,12 @@ pub fn months(a: &Value) -> Result<Value> {
         }
         "i" => json!({"months": (1..=12).map(|m| json!([m, HIJRI_MONTHS[(m - 1) as usize], hijri_days(y, m)])).collect::<Vec<_>>()}),
         "j" => json!({"months": (1..=12).map(|m| json!([m, GREG_MONTHS[(m - 1) as usize], jul_days(y, m)])).collect::<Vec<_>>()}),
+        "p" => {
+            if !(1..PERSIAN_BREAKS[19]).contains(&y) {
+                return Err(anyhow!("שנה פרסית בין 1 ל-3177"));
+            }
+            json!({"months": (1..=12).map(|m| json!([m, PERSIAN_MONTHS[(m - 1) as usize], persian_days(y, m)])).collect::<Vec<_>>()})
+        }
         _ => json!({"months": (1..=12).map(|m| json!([m, GREG_MONTHS[(m - 1) as usize], greg_days(y, m)])).collect::<Vec<_>>()}),
     })
 }
@@ -790,6 +967,45 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn more_calendars() {
+        // checked against fourmilab's converter
+        let f = fixed_from_greg(2012, 12, 21);
+        assert_eq!(f + JDN_OF_FIXED, 2456283);
+        assert_eq!(maya_text(f).unwrap(), "13.0.0.0.0 · 4 Ahau · 3 Kankin");
+        assert_eq!(persian_from_fixed(f), (1391, 10, 1));
+        assert_eq!(indian_from_fixed(f), (1934, 9, 30));
+        assert_eq!(iso_from_fixed(f), (2012, 51, 5));
+        assert_eq!(fixed_from_greg(2000, 1, 1) + JDN_OF_FIXED, 2451545);
+        let more = |f: i64| more_rows(f).as_array().unwrap().iter().map(|r| (r[0].as_str().unwrap().to_string(), r[1].as_str().unwrap().to_string(), r[2].as_str().unwrap().to_string())).collect::<Vec<_>>();
+        let x = |f: i64| more(f).into_iter().find(|r| r.0 == "אקסל").map(|r| r.1);
+        assert_eq!(x(fixed_from_greg(1900, 1, 1)).as_deref(), Some("1"));
+        assert_eq!(x(fixed_from_greg(1900, 3, 1)).as_deref(), Some("61"));
+        assert_eq!(x(fixed_from_greg(2026, 12, 16)).as_deref(), Some("46372"));
+        assert!(more(fixed_from_greg(1858, 11, 17)).iter().any(|r| r.0 == "יום יוליאני" && r.2.ends_with("(MJD) 0")));
+        // Nowruz, and a Persian leap year (1403 has 30 Esfand)
+        assert_eq!(persian_from_fixed(fixed_from_greg(2024, 3, 20)), (1403, 1, 1));
+        assert_eq!(persian_from_fixed(fixed_from_greg(2025, 3, 20)), (1403, 12, 30));
+        assert_eq!(persian_from_fixed(fixed_from_greg(2025, 3, 21)), (1404, 1, 1));
+        assert_eq!(persian_days(1403, 12), 30);
+        assert_eq!(persian_days(1404, 12), 29);
+        // there and back, every day of 1000 years
+        for f in fixed_from_greg(1600, 1, 1)..fixed_from_greg(2600, 1, 1) {
+            let (y, m, d) = persian_from_fixed(f);
+            assert_eq!(fixed_from_persian(y, m, d), f);
+            assert!(d <= persian_days(y, m));
+        }
+        assert_eq!(indian_from_fixed(fixed_from_greg(2024, 3, 21)), (1946, 1, 1));
+        assert_eq!(indian_from_fixed(fixed_from_greg(2023, 3, 22)), (1945, 1, 1));
+        assert_eq!(iso_from_fixed(fixed_from_greg(2021, 1, 3)), (2020, 53, 7));
+        assert_eq!(iso_from_fixed(fixed_from_greg(2026, 12, 16)), (2026, 51, 3));
+        assert_eq!(iso_from_fixed(fixed_from_greg(2019, 12, 30)), (2020, 1, 1));
+        // a Persian day given by the window
+        let v = info(&json!({"cal": "p", "y": 1403, "m": 1, "d": 1})).unwrap();
+        assert_eq!(v["g"]["iso"], "2024-03-20");
+        assert!(v["more"].as_array().unwrap().iter().any(|r| r[0] == "מאיה"));
+    }
 
     #[test]
     fn days_round_trip() {

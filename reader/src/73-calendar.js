@@ -8,7 +8,8 @@
    Views: a Hebrew month, a civil month, a year, the list of the year's days; beside them the chosen day in full.
    Its settings (הגדרות ← כלים ← לוח שנה) are S.cal = {israel, minhag, view, place, zm, shabEnd, learn, tray, trayStyle, trayPos, traySunset}.
    The taskbar's date (src-tauri/src/tray.rs: a small helper of its own, also while the program is closed) is turned
-   on and told the place by calTraySync(); off unless the user turns it on.
+   on and told the place by calTraySync(); ON by default, as an icon (the owner's choice, Dec 16 2026). The date's own
+   menu (a right click) hides it, and then the setting is off (false) until the user turns it on again.
    ===================================================================== */
 const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), zm: new Map(), draw: 0 };
 const CAL_ZM_DEF = ['alot72', 'misheyakir115', 'netz', 'shma_mga', 'shma_gra', 'tfila_gra', 'chatzot', 'mincha_g', 'plag', 'shkia', 'tzeit85', 'rt72'];
@@ -424,12 +425,12 @@ function calTrayPos(){
 function calTraySync(){
   if (!DESK || !DESK.T) return;
   const c = calSet(), p = calPlace();
-  const on = c.tray === true && TOOLS.on('cal');
+  const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
     style: c.trayStyle || 'icon', pos: calTrayPosSent() } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
-    if (r.off && c.tray === true) { c.tray = false; save(); }
+    if (r.off && c.tray !== false) { c.tray = false; save(); }
     // the program was opened by a click on the date: the calendar, once the library is up
     if (r.open) { let n = 0; const go = () => { if ((typeof LIB !== 'undefined' && LIB.ready) || n++ > 60) calOpen(); else setTimeout(go, 300); }; go(); }
   }).catch(() => {});
@@ -480,8 +481,8 @@ function calSettings(){
         html: () => meta ? checks(meta.learn, calLearn(), 'learn') : '<span class="setmuted">טוען…</span>', wire: el => meta && wireChecks(el, 'learn', CAL_LEARN_DEF) },
     ] },
     { name: 'שורת המשימות', rows: [
-      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); לחיצה פותחת את לוח השנה', { get: () => calSet().tray === true, after: () => { calAfter(); setRedraw(); } }),
-      ...(calSet().tray === true ? [
+      cv('toggle', 'tray', 'התאריך העברי בשורת המשימות', 'גם כשהתוכנה סגורה (עולה עם הפעלת המחשב); לחיצה פותחת את לוח השנה', { get: () => calSet().tray !== false, after: () => { calAfter(); setRedraw(); } }),
+      ...(calSet().tray !== false ? [
         cv('seg', 'trayStyle', 'הצורה', 'סמל: היום בחודש ליד השעון, ומעבר בעכבר מראה את התאריך המלא, החג ופרשת השבוע. טקסט: שתי שורות ליד השעון – היום בשבוע עם החג או הפרשה, והתאריך המלא', { opts: [['icon', 'סמל'], ['text', 'טקסט'], ['both', 'שניהם']], get: () => calSet().trayStyle || 'icon', after: () => { calAfter(); setRedraw(); } }),
         ...(calSet().trayStyle === 'text' || calSet().trayStyle === 'both' ? [
           cv('seg', 'trayPos', 'צד הטקסט', 'בצד של השעון הטקסט עומד לידו, ובצד השני בפינת המסך. רק במקום פנוי: אם אין מקום בצד שנבחר הוא עובר לצד השני', { opts: [['left', 'שמאל'], ['right', 'ימין']], get: () => calTrayPos() }),

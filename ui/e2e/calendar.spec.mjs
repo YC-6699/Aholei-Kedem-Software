@@ -85,9 +85,14 @@ test('the converter and the user\'s own days', async ({ page }) => {
   await expect(page.locator('.calday[data-d="2028-04-11"]')).toContainText('יום פטירת ר׳ ראובן (שנה אחת)');
   // Google and the export are taken out for now (the owner's wish)
   await expect(page.locator('#calExp')).toHaveCount(0);
-  // the taskbar's date: off by default; when on, its form (icon / text / both) and, for text, its side
+  // the taskbar's date: ON by default (the owner's choice); off hides its rows, and on again shows its form
+  // (icon / text / both) and, for text, its side
   await page.evaluate(() => openSettings(['tools', 'tool-cal']));
   const row = t => page.locator('#okSet .setrow', { hasText: t });
+  expect(await page.evaluate(() => S.cal.tray)).toBeUndefined();
+  await expect(row('הצורה')).toHaveCount(1);
+  await row('התאריך העברי בשורת המשימות').locator('.setsw').click();
+  expect(await page.evaluate(() => S.cal.tray)).toBe(false);
   await expect(row('הצורה')).toHaveCount(0);
   await row('התאריך העברי בשורת המשימות').locator('.setsw').click();
   expect(await page.evaluate(() => S.cal.tray)).toBe(true);

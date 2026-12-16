@@ -780,15 +780,15 @@ test('a library file dropped on the window is never added as a book: it goes to 
   await page.evaluate(() => { window.__picked = null; DESK.pick = async (...a) => { window.__picked = a; return null; }; });
   const drop = names => page.evaluate(names => { const dt = new DataTransfer(); for (const n of names) dt.items.add(new File(['x'], n)); document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); }, names);
   // a pack alone: no "add books" window, a question, then the import's own file window
-  await drop(['ספרייה.okpack']);
+  await drop(['ספרייה.eshkolot']);
   await expect(page.locator('.okdlg').filter({ hasText: 'קובץ ספרייה' })).toBeVisible();
   await expect(page.locator('#abPick')).toHaveCount(0);
   await page.getByRole('button', { name: 'בחירת הקובץ' }).click();
   await expect(page.locator('body')).toHaveClass(/set-open/);
-  await expect.poll(() => page.evaluate(() => window.__picked && window.__picked[2])).toEqual(['okpack', 'okdelta']);
+  await expect.poll(() => page.evaluate(() => window.__picked && window.__picked[2])).toEqual(['eshkolot', 'okpack', 'okdelta']);
   // a book with a pack: the book goes to "add books", the pack does not
   await page.keyboard.press('Escape');
-  await drop(['ספר.txt', 'עדכון.okdelta']);
+  await drop(['ספר.txt', 'עדכון למאגר.eshkolot']);
   await expect(page.locator('#abList')).toContainText('ספר.txt');
-  await expect(page.locator('#abList')).not.toContainText('okdelta');
+  await expect(page.locator('#abList')).not.toContainText('eshkolot');
 });

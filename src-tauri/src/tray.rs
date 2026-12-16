@@ -246,6 +246,15 @@ pub fn second_start(app: &AppHandle, argv: &[String]) {
         if argv.iter().any(|a| a == ARG_CAL) {
             let _ = w.eval("window.calOpen && window.calOpen()");
         }
+        // a library file opened by a double click while the program runs: the window takes it (`open_file_arg`)
+        if let Some(p) = crate::pack_file_arg(argv) {
+            if let Some(o) = app.try_state::<crate::OpenFile>() {
+                if let Ok(mut g) = o.0.lock() {
+                    *g = Some(p);
+                }
+            }
+            let _ = w.eval("window.packFileArg && window.packFileArg()");
+        }
     }
 }
 

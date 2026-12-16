@@ -443,8 +443,10 @@ function pushHistory(f, b){
   if (f.ext === 'pdf') { const pg = u && /^\d+$/.test(String(u.val)) ? +u.val : (typeof pdfPageOfUnitTitle === 'function' ? pdfPageOfUnitTitle(u) : 0); params = { p: f.path, m: 'pdf', pg: pg || 1 }; }
   S.history = (S.history || []).filter(h => !(h.params.p === params.p && h.params.u == params.u));
   S.history.unshift({ title: f.title, label, params, t: Date.now() });
-  S.history = S.history.slice(0, 60);
+  S.history = S.history.slice(0, histMax());
 }
+/** how many places the history keeps: the user's choice in the settings (`S.histMax`), 60 by default, at most 200 */
+function histMax(){ const n = +S.histMax; return n >= 10 ? Math.min(200, n) : 60; }
 function unitOptions(b){ return b.units.map((u, i) => `<option value="${i}" ${i === ST.unit ? 'selected' : ''}>${esc(u.title || ('חלק ' + heb(i + 1)))}</option>`).join(''); }
 function renderBar(f, b, hasMG){
   const parent = f.target != null ? LIB.files[f.target] : null;

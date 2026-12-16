@@ -17,6 +17,9 @@
     ] });
     if (app) app.groups.push({ name: 'חלון ולשוניות', rows: [
       Object.assign(sw('bookNewTab', 'כל ספר בלשונית חדשה', 'ספר שנבחר נפתח בלשונית משלו. כשכבוי, הוא מחליף את הספר שבלשונית הנוכחית'), { on: () => S.bookNewTab !== false }),
+      Object.assign(seg('histMax', 'ספרים אחרונים בהיסטוריה', 'כמה מקומות אחרונים נשמרים ומוצגים בהיסטוריה של חלונית הספרייה', [[30, '30'], [60, '60'], [100, '100'], [150, '150'], [200, '200']]), {
+        get: () => histMax(),
+        after: () => { S.history = (S.history || []).slice(0, histMax()); save(); if (typeof sideDraw === 'function') sideDraw(); } }),
       Object.assign(sw('sidePin', 'חלונית הספרייה נעוצה', 'נשארת פתוחה כשבוחרים ספר. כשאינה נעוצה, היא נסגרת והספר נפרס על כל הרוחב'), { on: () => !!S.sidePin }),
     ] });
     return secs;

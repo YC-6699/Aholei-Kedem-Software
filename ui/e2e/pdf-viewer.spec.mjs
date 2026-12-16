@@ -448,11 +448,12 @@ test('the engine draws what is on the screen, not the pages scrolled past; pdf.j
   await page.evaluate(() => pdfGoPage(120));
   await page.waitForFunction(() => PDFV.pages[119].querySelector('canvas') && PDFV.q.run === 0);
   // heavy pages (every picture takes the engine 150 ms here), and the scroll bar dragged on through 130 pages in
-  // under half a second: the engine is asked only for what is in front of the user at the moment it is free, two
-  // requests at a time, so nearly all the pages passed on the way are never asked for
+  // under half a second: the engine is asked only for what is in front of the user at the moment it is free, so
+  // nearly all the pages passed on the way are never drawn sharp (their small pictures, kept for the whole book
+  // when nothing else waits, are not counted: they are asked for on purpose)
   await page.evaluate(async () => {
     const asked = window.__asked = []; const bin = DESK.callBin;
-    DESK.callBin = async (cmd, a) => { asked.push(a.page + 1); await new Promise(r => setTimeout(r, 150)); return bin(cmd, a); };
+    DESK.callBin = async (cmd, a) => { if (a.w > pdfSmallW()) asked.push(a.page + 1); await new Promise(r => setTimeout(r, 150)); return bin(cmd, a); };
     const m = $('#main'); const from = m.scrollTop, to = pdfTop(PDFV.pages[249]);
     for (let i = 1; i <= 25; i++) { m.scrollTop = from + (to - from) * i / 25; await new Promise(r => setTimeout(r, 16)); }
   });

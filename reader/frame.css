@@ -203,26 +203,36 @@ body.set-open #okSet{transform:none;visibility:visible;transition:transform .26s
 .bomv .ic.up{transform:rotate(180deg)}
 
 /* ---------- דף הבית (לשונית חדשה) ---------- */
-.hm{max-width:980px;margin:0 auto;padding:34px 28px 60px;font-family:var(--ui)}
-.hmtop{display:flex;align-items:center;gap:12px;margin-bottom:22px}
-.hmdate{font-size:15px;color:var(--muted)}
-.hmcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
-.hmcard{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px 16px 12px}
-.hmcard h3{display:flex;align-items:center;gap:8px;margin:0 4px 10px;font-size:15px;font-weight:600;color:var(--ink)}
-.hmcard h3 .ic{width:17px;height:17px;color:var(--accent2)}
-.hmrec{display:flex;flex-direction:column;gap:1px}
-.hmrow{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--ink);font:14px var(--ui);text-align:start;cursor:pointer}
-.hmrow:hover{background:var(--hov)}
-.hmrow.off{opacity:.5;cursor:default}
-.hmt{flex:1;min-width:0;display:flex;flex-direction:column}
-.hmt b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hmt small{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hmw{flex:none;font-size:12px;color:var(--muted)}
-.hmgo{width:16px;height:16px;color:var(--muted)}
-.hmnone{padding:12px 10px;color:var(--muted);font-size:13px}
-.hmbrowse{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin-top:18px;padding:16px;border:1px dashed var(--line);border-radius:14px;background:transparent;color:var(--ink);font:500 15px var(--ui);cursor:pointer}
-.hmbrowse:hover{border-style:solid;border-color:var(--accent2);background:var(--paper)}
-.hmbrowse .ic{width:20px;height:20px;color:var(--accent2)}
+.hm2{max-width:840px;margin:0 auto;padding:6vh 28px 60px;font-family:var(--ui)}
+.hm2head{display:flex;flex-direction:column;align-items:center;gap:12px;margin-bottom:24px;text-align:center}
+.hm2logo{height:72px;width:auto;user-select:none;-webkit-user-drag:none}
+.hm2day{display:flex;flex-direction:column;align-items:center;gap:3px}
+.hm2day b{font-size:17px;font-weight:600;color:var(--brand)}
+.hm2day span{font-size:13px;color:var(--muted)}
+.hm2day em{font-style:normal;font-size:13px;color:var(--brand2);font-weight:500}
+.hm2q{display:flex;align-items:center;gap:10px;max-width:640px;height:50px;margin:0 auto 38px;padding-inline:18px 5px;border:1px solid var(--line);border-radius:25px;background:var(--paper);box-shadow:0 1px 4px rgba(0,0,0,.06);box-sizing:border-box}
+.hm2q:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px var(--brandSoft)}
+.hm2q .ic{flex:none;width:19px;height:19px;color:var(--brand2)}
+.hm2q input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:16px var(--ui)}
+.hm2go{flex:none;height:40px;padding:0 22px;border:0;border-radius:20px;background:var(--pri);color:var(--priInk);font:500 14px var(--ui);cursor:pointer}
+.hm2go:hover{filter:brightness(1.08)}
+.hm2sec{margin-bottom:28px}
+.hm2sec h3{display:flex;align-items:center;gap:12px;margin:0 2px 10px;font-size:13px;font-weight:600;color:var(--muted)}
+.hm2sec h3::after{content:'';flex:1;height:1px;background:var(--brand2);opacity:.45}
+.hm2rec,.hm2learn{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.hm2book,.hm2l{display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:14px var(--ui);text-align:start;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.hm2book:hover,.hm2l:hover{border-color:color-mix(in srgb,var(--brand) 55%,var(--line));box-shadow:inset -3px 0 0 var(--brand2)}
+.hm2book b,.hm2book small,.hm2l b,.hm2l small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hm2book b{font-weight:600}
+.hm2book small{font-size:12.5px;color:var(--muted)}
+.hm2book i{font-style:normal;font-size:11.5px;color:var(--muted);opacity:.8;margin-top:5px}
+.hm2l small{font-size:12px;color:var(--muted)}
+.hm2l b{font-weight:600;color:var(--brand)}
+.hm2none{padding:10px 2px;color:var(--muted);font-size:13px}
+.hm2foot{display:flex;justify-content:center;gap:10px;margin-top:6px}
+.hm2foot button{display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border:1px solid color-mix(in srgb,var(--brand) 30%,transparent);border-radius:18px;background:transparent;color:var(--brand);font:500 14px var(--ui);cursor:pointer}
+.hm2foot button:hover{border-color:var(--brand);background:var(--brandSoft)}
+.hm2foot .ic{width:17px;height:17px;color:var(--brand2)}
 
 /* ---------- הספרייה המורחבת ---------- */
 .lx{max-width:1240px;margin:0 auto;padding:22px 28px 60px;font-family:var(--ui)}
@@ -622,15 +632,6 @@ body .setnav button.on .ic{color:var(--brand)}
 .updtag{color:var(--brand2);background:color-mix(in srgb,var(--brand2) 14%,transparent)}
 .updcard-ic{color:var(--brand);background:var(--brandSoft)}
 .oknote{border-inline-start-color:var(--brand2)}
-/* the home page: the date, the cards' top edge and the browse button in the brand colours */
-.hmdate{color:var(--brand);font-weight:500}
-.hmcard{box-shadow:inset 0 3px 0 var(--brand)}
-.hmcard h3 .ic{color:var(--brand2)}
-.hmrow:hover{background:var(--brandSoft)}
-.hmrow .hmgo{color:var(--brand2)}
-.hmbrowse{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 35%,transparent)}
-.hmbrowse:hover{border-color:var(--brand);background:var(--brandSoft)}
-.hmbrowse .ic{color:var(--brand2)}
 /* selected text in the brand's wash */
 body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,115,.20)}
 /* the library list (the owner's request, Dec 2026: where a folder begins and ends must be plain, and the

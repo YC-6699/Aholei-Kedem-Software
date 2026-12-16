@@ -21,6 +21,9 @@
 //!   packtool order <pack.okpack> <order.json>   the library's own order (okcore::okorder), applied in place
 //!   packtool text <pack.okpack> <book id>
 //!   packtool mam <pack.okpack> <MAM-simple folder>   the Bible's books get MAM's newest text (okcore::mam), in place
+//!   packtool subset <pack.okpack> <out.okpack> (--bible | --like PATTERN) [--set key=value]...
+//!                          a pack of some of the pack's books (okpack::subset), same work ids, the meta set anew:
+//!                          --bible = the 39 books of the Bible (okcore::mam::BOOKS); --like = an SQL LIKE on work ids
 //!   packtool garsinan <synopses folder | dump.jsonl> <out.sqlite> [--version V] [--extra <plugin>]   the data of the tool "הכי גרסינן"
 
 use anyhow::{anyhow, bail, Result};
@@ -29,6 +32,27 @@ use std::path::PathBuf;
 
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+/// An SQL LIKE pattern (% and _) as a test of a string.
+fn regex_of_like(p: &str) -> impl Fn(&str) -> bool {
+    let parts: Vec<String> = p.split('%').map(String::from).collect();
+    move |s: &str| {
+        let cs: Vec<char> = s.chars().collect();
+        fn m(cs: &[char], parts: &[String], first: bool) -> bool {
+            let Some((head, rest)) = parts.split_first() else { return cs.is_empty() };
+            let h: Vec<char> = head.chars().collect();
+            let eq = |at: usize| at + h.len() <= cs.len() && h.iter().enumerate().all(|(i, c)| *c == '_' || *c == cs[at + i]);
+            if first {
+                return eq(0) && m(&cs[h.len()..], rest, false) && (!rest.is_empty() || cs.len() == h.len());
+            }
+            if rest.is_empty() {
+                return cs.len() >= h.len() && eq(cs.len() - h.len());
+            }
+            (0..=cs.len()).any(|at| eq(at) && m(&cs[at + h.len()..], rest, false))
+        }
+        m(&cs, &parts, true)
+    }
 }
 
 fn main() -> Result<()> {
@@ -144,6 +168,37 @@ fn main() -> Result<()> {
             let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: fixes <pack> <folder of corrections>") };
             let rep = okcore::fixes::apply_dir(&PathBuf::from(p), &PathBuf::from(d))?;
             println!("{}", serde_json::to_string_pretty(&rep)?);
+        }
+        Some("subset") => {
+            let (Some(p), Some(o)) = (args.get(1), args.get(2)) else { bail!("usage: subset <pack> <out> (--bible | --like PATTERN) [--set key=value]...") };
+            let like = flag(&args, "--like");
+            let bible = args.iter().any(|a| a == "--bible");
+            if like.is_none() && !bible {
+                bail!("say which books: --bible or --like PATTERN");
+            }
+            let mut set = vec![];
+            for (i, a) in args.iter().enumerate() {
+                if a == "--set" {
+                    let kv = args.get(i + 1).ok_or_else(|| anyhow!("--set needs key=value"))?;
+                    let (k, v) = kv.split_once('=').ok_or_else(|| anyhow!("--set needs key=value: {kv}"))?;
+                    set.push((k.to_string(), v.to_string()));
+                }
+            }
+            let like_re = like.map(|l| regex_of_like(&l));
+            let keep = |w: &str| {
+                if bible {
+                    let parts: Vec<&str> = w.split_once(':').map(|x| x.1).unwrap_or("").split('/').collect();
+                    if parts.len() == 3 && parts[0] == "תנ״ך" && ["תורה", "נביאים", "כתובים"].contains(&parts[1]) && okcore::mam::BOOKS.iter().any(|b| b.0 == parts[2]) {
+                        return true;
+                    }
+                }
+                like_re.as_ref().is_some_and(|r| r(w))
+            };
+            let n = okpack::subset(&PathBuf::from(p), &PathBuf::from(o), keep, &set)?;
+            println!("{{\"books\": {n}}}");
+            if n == 0 {
+                bail!("no book was kept");
+            }
         }
         Some("mam") => {
             let (Some(p), Some(d)) = (args.get(1), args.get(2)) else { bail!("usage: mam <pack> <MAM-simple folder>") };

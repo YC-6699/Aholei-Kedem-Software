@@ -38,19 +38,27 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
 async function aboutCredits() {
   const host = document.getElementById('aboutCredits');
   if (!host || typeof DESK === 'undefined' || !DESK || typeof PACKS === 'undefined') return;
-  for (const h of PACKS.list || []) {
+  // each library that names its sources: Otzaria's, and the program's own אשכולות (its Bible is MAM's, CC BY-SA)
+  const TEXT = {
+    otzaria: 'ספריית אוצריא – באדיבות פרויקט אוצריא (otzaria.org), שהתיר את הפצתה בתוכנה. הטקסטים שבה נשמרים ברישיונות של מקורותיהם.',
+    eshkolot: 'ספריית אשכולות – התנ"ך בנוסח "מקרא על פי המסורה" (MAM) של ויקיטקסט העברית, ברישיון CC BY-SA 4.0.',
+  };
+  const rows = [];
+  for (const i of packOrder(PACKS.list || [], h => ((typeof PKS !== 'undefined' && PKS.info.get(h.path)) || {}).id || DESK.baseName(h.path))) {
+    const h = PACKS.list[i];
     let v = (typeof PKS !== 'undefined' && PKS.info.get(h.path)) || null;
     if (!v) { try { v = await DESK.call('pack_version', { path: h.path }); } catch(e) { continue; } }
-    if (!v || !/^otzaria/i.test(String(v.id || ''))) continue;
-    host.innerHTML = `<p class="aboutcredit">ספריית אוצריא – באדיבות פרויקט אוצריא (otzaria.org), שהתיר את הפצתה בתוכנה. הטקסטים שבה נשמרים ברישיונות של מקורותיהם.${v.has_credits ? ' <a href="#" class="aboutcreditsmore">פרטי הקרדיטים המלאים</a>' : ''}</p>`;
-    const a = host.querySelector('.aboutcreditsmore');
-    if (a) a.onclick = async ev => {
-      ev.preventDefault();
-      try { const c = await DESK.call('pack_credits', { path: h.path }); openPanel('קרדיטים – ' + (c.name || 'אוצריא'), `<div class="credits">${mdLite(c.credits || '')}</div>`); }
-      catch(e) { toast('לא ניתן לקרוא את הקרדיטים'); }
-    };
-    return;
+    const id = String((v && v.id) || '').replace(/^otzaria.*/i, 'otzaria');
+    if (!TEXT[id] || rows.some(r => r.id === id)) continue;
+    rows.push({ id, h, v });
   }
+  host.innerHTML = rows.map((r, n) => `<p class="aboutcredit">${TEXT[r.id]}${r.v.has_credits ? ` <a href="#" class="aboutcreditsmore" data-n="${n}">פרטי הקרדיטים המלאים</a>` : ''}</p>`).join('');
+  host.querySelectorAll('.aboutcreditsmore').forEach(a => a.onclick = async ev => {
+    ev.preventDefault();
+    const r = rows[+a.dataset.n];
+    try { const c = await DESK.call('pack_credits', { path: r.h.path }); openPanel('קרדיטים – ' + (c.name || r.v.name || ''), `<div class="credits">${mdLite(c.credits || '')}</div>`); }
+    catch(e) { toast('לא ניתן לקרוא את הקרדיטים'); }
+  });
 }
 
 /* a little Markdown (headings, lists, bold, links, paragraphs), enough for a credits file */

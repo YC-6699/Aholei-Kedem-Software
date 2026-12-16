@@ -6,6 +6,21 @@
    בגרסה השולחנית בלבד (החבילה נקראת על ידי התוכנה, לא בדף).
    ===================================================================== */
 const PACKS = { list: [], gone: [], cat: null, dirOrd: new Map(), root: 'חבילות הספרים' };
+/** The packs' fixed order wherever they are listed (the owner's rule, Dec 2026): אשכולות, אוצריא, ספרים שאינם
+    באוצריא, and after them the others (private libraries) in the order they were added. By the pack's id,
+    or its file's name while its id is not known yet. */
+const PACK_RANK = ['eshkolot', 'otzaria', 'extra'];
+function packRank(id){ const i = PACK_RANK.indexOf(String(id || '').replace(/\.okpack$/i, '')); return i < 0 ? PACK_RANK.length : i; }
+/** indexes of a list in the packs' order, `idOf(x, i)` giving each one's pack id (a stable sort: equals keep their place) */
+function packOrder(list, idOf){ return list.map((x, i) => [packRank(idOf(x, i)), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[1]); }
+
+/** A pack whose books may not leave the program (meta `export` = "no": the library אשכולות, the owner's rule,
+    Dec 2026): neither the whole pack nor a book of it is exported; a book of it may only be printed. */
+function packNoExport(path){
+  const p = PACKS.cat && (PACKS.cat.packs || []).find(x => x.path === path);
+  return !!(p && p.meta && p.meta.export === 'no');
+}
+const bookNoExport = f => !!(f && f.pack && packNoExport(f.pack.path));
 
 /** A book whose own file (a PDF) is kept in the pack (`own` = {mime, size}, from the catalog): its name ends
     with the file's kind, so the reader shows it as that file, page by page; its path stays the book's (.txt),

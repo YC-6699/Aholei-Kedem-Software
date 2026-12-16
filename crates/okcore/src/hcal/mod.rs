@@ -91,13 +91,7 @@ pub fn month_len(y: i64, m: i64) -> i64 {
                 29
             }
         }
-        9 => {
-            if days_in_year(y) % 10 == 3 {
-                29
-            } else {
-                30
-            }
-        }
+        9 if days_in_year(y) % 10 == 3 => 29,
         _ => 30,
     }
 }
@@ -125,7 +119,8 @@ pub fn fixed_from_hebrew(y: i64, m: i64, d: i64) -> i64 {
 }
 /// (year, month, day)
 pub fn hebrew_from_fixed(rd: i64) -> (i64, i64, i64) {
-    let approx = ((rd - EPOCH) as f64 / (35975351.0 / 98496.0)).floor() as i64 + 1;
+    // whole numbers only (Calendrical Calculations): never a year off by the rounding of a float
+    let approx = ((rd - EPOCH) * 98496).div_euclid(35975351) + 1;
     let mut y = approx - 1;
     while new_year(y + 1) <= rd {
         y += 1;

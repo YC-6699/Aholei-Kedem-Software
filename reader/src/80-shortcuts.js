@@ -116,7 +116,7 @@ window.addEventListener('keydown', e => {
   A('copysrc', 'book', 'העתקה עם מקור', ['Ctrl+Alt+KeyC'], () => { $('#ctx').style.display = 'none'; ctxCopySrc(selIn()); }, { d: 'של הטקסט המסומן', when: () => !!selIn() });
   A('zoomin', 'book', 'הגדלת הכתב', ['Equal', 'Shift+Equal', 'NumpadAdd'], () => $('#bZoomIn').click(), { rep: true });
   A('zoomout', 'book', 'הקטנת הכתב', ['Minus', 'NumpadSubtract'], () => $('#bZoomOut').click(), { rep: true });
-  A('print', 'book', 'הדפסה', ['Ctrl+KeyP'], () => { const p = $('#bPrint'); if (p) p.click(); else window.print(); }, { when: book });
+  A('print', 'book', 'הדפסה', ['Ctrl+KeyP'], () => { if (ST.mode === 'pdf' && $('#pdfv')) { pdfPrint(); return; } const p = $('#bPrint'); if (p) p.click(); else window.print(); }, { when: book });
   A('present', 'book', 'מצב מצגת (מסך מלא)', ['F7'], () => togglePresent());
 }
 

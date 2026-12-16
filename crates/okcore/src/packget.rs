@@ -423,6 +423,10 @@ pub fn export_start(data_dir: &Path, a: &Value) -> Result<Value> {
     let next = okpack::pending_of(&src);
     let src = if next.is_file() && okpack::version_info(&next).is_ok() { next } else { src };
     let info = okpack::version_info(&src).map_err(|_| anyhow!("המאגר פגום"))?;
+    // a library whose books may not leave the program (meta `export` = "no": אשכולות, the owner's rule)
+    if info.get("export").and_then(|v| v.as_str()) == Some("no") {
+        bail!("את המאגר הזה אי אפשר לייצא");
+    }
     let size = std::fs::metadata(&src)?.len();
     // the pack's ready search index goes with it, so the other computer can search it at once
     let ix = info.get("id").and_then(|v| v.as_str()).and_then(|id| crate::corpus::get(data_dir).ok()?.pack_index_dir(id));

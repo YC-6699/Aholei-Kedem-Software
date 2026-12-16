@@ -418,8 +418,8 @@ if (DESK) {
       const n = pksNoteOf(h); if (!n) return '';
       return n.err ? `<div class="lberr pknote">העדכון האחרון לא הצליח: ${esc(n.err)}</div>` : n.pending ? `<div class="lbnote pknote">גרסה ${esc(n.pending)} הורדה, ותיכנס בהפעלה הבאה של התוכנה</div>` : ''; };
     await pksIxRefresh();
-    const packItems = PACKS.list.map((h, i) => { const v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
-      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h) + pksIxHtml(h) + pksAboutHtml(v)); }).join('')
+    const packItems = packOrder(PACKS.list, h => (PKS.info.get(h.path) || {}).id || DESK.baseName(h.path)).map(i => { const h = PACKS.list[i], v = PKS.info.get(h.path) || {}; return item('book', esc(v.name || h.name), [v.version ? 'גרסה ' + esc(v.version) : '', ours(h.path) ? '' : `<bdi dir="ltr">${esc(h.path)}</bdi>`].filter(Boolean).join(' · '),
+      (v.update_url ? iconBtn('backup', 'בדיקת עדכון', `data-pkupd="${i}"`) : '') + (ours(h.path) && v.export !== 'no' ? iconBtn('export', 'ייצוא המאגר לקובץ (להעברה למחשב אחר)', `data-pkexp="${i}"`) : '') + iconBtn('close', 'הסרה', `data-pkrm2="${i}"`), '', bar(v.id || h.path, job(v.id) || job('export:' + h.path)) + noteHtml(h) + pksIxHtml(h) + pksAboutHtml(v)); }).join('')
       + PACKS.gone.map((p, i) => item('book', esc(DESK.baseName(p)), 'לא נמצא', iconBtn('close', 'הסרה', `data-pkgone2="${i}"`), 'gone')).join('');
     const dirItems = FX.dirs.map((h, i) => item('folder', esc(h.name), h.path ? `<bdi dir="ltr">${esc(h.path)}</bdi>` : '', iconBtn('close', 'הסרה', `data-fxrm="${i}"`))).join('')
       + (FX.gone || []).map((p, i) => item('folder', esc(DESK.baseName(p)), 'לא נמצאה', iconBtn('close', 'הסרה', `data-fxgone="${i}"`), 'gone')).join('');

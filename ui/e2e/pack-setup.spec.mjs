@@ -40,6 +40,25 @@ test('the welcome screen is built around the libraries, with no Otzaria pickers'
   await expect(page.locator('#fxGo')).toBeDisabled();
 });
 
+test('the libraries are listed in one fixed order: אשכולות, אוצריא, ספרים שאינם באוצריא, then the others as added', async ({ page }) => {
+  await fresh(page, null);
+  const ids = ['private-b', 'extra', 'private-a', 'otzaria', 'eshkolot'];
+  expect(await page.evaluate(ids => packOrder(ids, x => x).map(i => ids[i]), ids)).toEqual(['eshkolot', 'otzaria', 'extra', 'private-b', 'private-a']);
+  // before its id is known, a pack is placed by its file's name
+  expect(await page.evaluate(() => packRank('otzaria.okpack'))).toBe(1);
+});
+
+test('a book of a library that may not leave the program (אשכולות) can only be printed', async ({ page }) => {
+  await fresh(page, null);
+  const ids = await page.evaluate(() => {
+    PACKS.cat = { packs: [{ path: '/p/eshkolot.okpack', meta: { id: 'eshkolot', export: 'no' } }, { path: '/p/otzaria.okpack', meta: { id: 'otzaria' } }], cats: [], errors: [] };
+    const of = p => bookExportItems({ title: 'בראשית', pack: { path: p } }, 'text').map(x => x.id);
+    return { esh: of('/p/eshkolot.okpack'), otz: of('/p/otzaria.okpack') };
+  });
+  expect(ids.esh).toEqual(['print']);
+  expect(ids.otz).toEqual(['print', 'text']);
+});
+
 test('the open library is downloaded from the welcome screen, opened, and updated to a new version', async ({ page }) => {
   writeManifest(lib.manifest, '1', lib.dl1);
   await fresh(page, lib.indexUrl);

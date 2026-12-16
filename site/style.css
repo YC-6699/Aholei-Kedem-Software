@@ -180,3 +180,9 @@ footer{background:var(--night);border-top:1px solid rgba(255,255,255,.07);paddin
   *,*::before,*::after{animation:none!important;transition:none!important}
   .rv{opacity:1;transform:none}
 }
+
+/* numbers */
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;max-width:1240px;margin:0 auto;padding:90px 24px 40px;text-align:center}
+.num b{display:block;font-family:"Pnina",serif;font-weight:400;font-size:clamp(48px,6vw,84px);line-height:1;color:var(--gold);direction:rtl}
+.num span{display:block;margin-top:12px;color:var(--mut);font-size:17px}
+@media (max-width:900px){.nums{grid-template-columns:1fr 1fr;padding:60px 20px 20px}}

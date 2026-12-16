@@ -40,7 +40,7 @@
     </div>
     <div class="hero-two">
       <h1>תוכנה ללימוד<br>ולמחקר תורני.</h1>
-      <p>ספרייה תורנית רחבה, מקראות גדולות עם מפרשים, קישורים בין ספרים, חיפוש מהיר וכלים ללימוד – בחלון אחד, נקי ושקט.</p>
+      <p>אלפי ספרים, המפרשים מסביב לטקסט, מיליוני קישורים בין ספרים, חיפוש מהיר וכלים ללימוד ולמחקר – בחלון אחד, נקי ושקט.</p>
       <a class="btn gold dl" href="/download">הורדה ל-Windows</a>
       <p class="ver" id="ver">גרסה ראשונה תשוחרר בימים הקרובים</p>
     </div>
@@ -55,7 +55,7 @@
       <h2 class="big">כך נפתח הלימוד.</h2>
       <div class="caps">
         <div class="cap" data-i="0"><h3>הספרייה כולה לפניכם</h3><p>מקרא, משנה, תלמוד, הלכה, מדרש ומחשבה – מסודרים כמו ארון ספרים, לפי סדר הדורות.</p></div>
-        <div class="cap" data-i="1"><h3>הספר, והמפרשים סביבו</h3><p>הפסוק למעלה, והמפרשים מתחתיו כמו במקראות גדולות. כל מפרש צמוד לשורה שהוא מפרש.</p></div>
+        <div class="cap" data-i="1"><h3>המפרשים, מסביב לטקסט</h3><p>כל מפרש בחלונית משלו, צמוד לפסוק שהוא מפרש. גוררים חלונית למקום שנוח לכם, והסדר נשמר.</p></div>
         <div class="cap" data-i="2"><h3>דף הגמרא, כמו שהוא</h3><p>הדף עם רש"י ותוספות לצדו, וכל דף, פרק או סימן נפתח בלחיצה מלוח ספרי היסוד.</p></div>
         <div class="cap" data-i="3"><h3>חיפוש בכל הספרייה</h3><p>בתוך רגע, בלי תלות בניקוד ובכתיב, עם אותיות השימוש וביטויים – והתוצאות בהקשרן.</p></div>
       </div>
@@ -73,6 +73,14 @@
   </div>
 </section>
 
+<!-- ============ NUMBERS ============ -->
+<section class="nums dark" aria-label="במספרים">
+  <div class="num rv"><b class="count" data-to="11500" data-suf="+">0</b><span>ספרים בספריות הפתוחות</span></div>
+  <div class="num rv"><b class="count" data-to="7" data-suf=" מיליון">0</b><span>קישורים בין שורות של ספרים</span></div>
+  <div class="num rv"><b class="count" data-to="90">0</b><span>זמני היום, לפי השיטות</span></div>
+  <div class="num rv"><b class="count" data-to="0">0</b><span>אינטרנט נדרש כדי ללמוד</span></div>
+</section>
+
 <!-- ============ THE WINDOW: tilts into place, light / dark ============ -->
 <section class="window dark" id="window">
   <h2 class="big rv">כל כלי הלימוד, בחלון אחד.</h2>
@@ -87,16 +95,26 @@
 <!-- ============ FEATURES: panels with the program's real screens ============ -->
 <section class="features dark" id="features">
   <div class="panel rv">
-    <div class="p-text"><span class="kicker">ספרי PDF</span><h3>נפתח מיד. גם ספר של אלף עמודים.</h3><p>עמוד אחד או שניים, תמונות עמודים ותוכן עניינים, הגדלה חדה, חיפוש בתוך הספר וצבעי עמוד נוחים לעין.</p></div>
+    <div class="p-text"><span class="kicker">ספרי PDF</span><h3>נפתח מיד. גם ספר של אלף עמודים.</h3><p>מנוע ה-PDF של Chrome מצייר את העמוד שמול העיניים קודם. עמוד אחד או שניים, תמונות עמודים ותוכן עניינים, הגדלה חדה, חיפוש, הדפסה וייצוא עמודים.</p></div>
     <div class="p-shot"><img src="/assets/screens/pdf.webp" alt="מציג PDF" width="2880" height="1800" loading="lazy"></div>
   </div>
-  <div class="panel rv">
-    <div class="p-text"><span class="kicker">שני ספרים</span><h3>זה לצד זה.</h3><p>מקור ופירוש, או שתי מהדורות, בחלון מפוצל – וכל אחד נגלל לבד.</p></div>
-    <div class="p-shot"><img src="/assets/screens/mode-double.webp" alt="שני ספרים זה לצד זה" width="2880" height="1800" loading="lazy"></div>
+  <div class="duo">
+    <div class="panel tall rv">
+      <div class="p-text"><span class="kicker">מפרש אחד</span><h3>בחלונית לצד הטקסט.</h3><p>הטקסט והפירוש זה מול זה, והפירוש הולך עם הפסוק שאתם קוראים.</p></div>
+      <div class="p-shot"><img src="/assets/screens/one-side.webp" alt="מפרש אחד לצד הטקסט" width="2880" height="1800" loading="lazy"></div>
+    </div>
+    <div class="panel tall rv">
+      <div class="p-text"><span class="kicker">או בין הפסוקים</span><h3>פסוק, ומתחתיו הפירוש.</h3><p>לימוד רציף: כל פסוק והפירוש שלו צמוד אליו, כמו בחומש מבואר.</p></div>
+      <div class="p-shot"><img src="/assets/screens/one-under.webp" alt="הפירוש בין הפסוקים" width="2880" height="1800" loading="lazy"></div>
+    </div>
   </div>
   <div class="panel rv">
     <div class="p-text"><span class="kicker">הקבצים שלכם</span><h3>כל מה שכתבתם, נמצא.</h3><p>חיפוש מלא בתוך קובצי Word, ‏PDF, ‏RTF וטקסט שבמחשב, עם תצוגה מקדימה, פתיחה ב-Word, ייצוא ל-Excel וזיהוי טקסט בסריקות.</p></div>
     <div class="p-shot"><img src="/assets/screens/search-files.webp" alt="חיפוש בקבצים" width="2880" height="1800" loading="lazy"></div>
+  </div>
+  <div class="panel rv">
+    <div class="p-text"><span class="kicker">דף הבית</span><h3>היום, והלימוד שלו.</h3><p>התאריך העברי והפרשה, הדף היומי, משנה יומית ורמב"ם יומי, והספרים שלמדתם לאחרונה – בלחיצה אחת חוזרים למקום.</p></div>
+    <div class="p-shot"><img src="/assets/screens/home.webp" alt="דף הבית של התוכנה" width="2880" height="1800" loading="lazy"></div>
   </div>
   <div class="duo">
     <div class="panel tall rv">
@@ -111,7 +129,7 @@
   <div class="duo">
     <div class="panel tall rv">
       <div class="p-text"><span class="kicker">מחברת מחקר</span><h3>אוספים, מסדרים, מייצאים.</h3><p>קטעים מכמה ספרים עם המקורות שלהם, הערות משלכם – ויצוא ל-Word.</p></div>
-      <div class="p-shot fit"><img src="/assets/screens/notebook.webp" alt="מחברת מחקר" width="1568" height="1376" loading="lazy"></div>
+      <div class="p-shot fit"><img src="/assets/screens/notebook.webp" alt="מחברת מחקר" width="1568" height="1560" loading="lazy"></div>
     </div>
     <div class="panel tall rv">
       <div class="p-text"><span class="kicker">שולחנות עבודה</span><h3>כל נושא, והספרים שלו.</h3><p>לכל נושא שולחן משלו, עם הלשוניות הפתוחות בו, שנשמר כמו שהשארתם.</p></div>
@@ -119,7 +137,7 @@
     </div>
   </div>
   <ul class="chips rv">
-    <li>קישורים בין ספרים</li><li>"מצוטט ב…"</li><li>גופנים עם טעמים</li><li>גודל אותיות לכל ספר</li><li>קיצורי מקשים לבחירתכם</li><li>גיבוי והעברה</li><li>מתעדכנת לבד</li><li>עובדת בלי אינטרנט</li>
+    <li>קישורים בין ספרים</li><li>"מצוטט ב…"</li><li>השוואת נוסחים</li><li>תרגומים טור מול טור</li><li>תנ"ך לפי מקרא על פי המסורה</li><li>גופנים עם טעמים</li><li>גודל אותיות לכל ספר</li><li>הדפסה וייצוא</li><li>קיצורי מקשים לבחירתכם</li><li>התאריך העברי ליד השעון</li><li>גיבוי והעברה</li><li>מתעדכנת לבד</li><li>עובדת בלי אינטרנט</li>
   </ul>
 </section>
 
@@ -180,8 +198,8 @@
     </article>
     <article class="tool rv">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/><path d="M5 8h4M5 11h4M15 8h4M15 11h2"/></svg>
-      <h3>השוואת מהדורות</h3>
-      <p>שתי מהדורות של אותו ספר, מילה מול מילה, עם ההבדלים מסומנים; ומציאת ספרים כפולים.</p>
+      <h3>השוואת נוסחים</h3>
+      <p>הפרק שלפניכם מול כל טקסט אחר בספרייה, מילה מול מילה: שני טורים או טקסט אחד, מעבר מהבדל להבדל, עם ובלי ניקוד.</p>
     </article>
   </div>
 </section>
@@ -196,7 +214,7 @@
         <li><b>ספריית אוצריא</b> – אלפי ספרים, עם הקישורים ביניהם, באישור מפתחי אוצריא.</li>
         <li><b>ספריית ההשלמה</b> – ספרים נוספים שאספנו וסידרנו.</li>
         <li><b>הספרים שלכם</b> – תיקיות עם קובצי Word, ‏PDF וטקסט מהמחשב, בתוך הספרייה והחיפוש.</li>
-        <li><b>ספריות פרטיות</b> – ספרייה שקיבלתם כקובץ, נוספת בלחיצה ומוכנה לחיפוש.</li>
+        <li><b>ספריות פרטיות</b> – ספרייה שקיבלתם כקובץ ‎.eshkolot: לחיצה כפולה, והיא בפנים, מוכנה לחיפוש.</li>
       </ul>
       <p class="note rv">התוכנה רק קוראת את הקבצים שלכם. היא לעולם לא משנה, מזיזה או מוחקת אותם.</p>
     </div>

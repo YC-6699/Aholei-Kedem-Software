@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tauri::Manager;
 
 #[cfg(windows)]
+mod print;
 mod taskbar_text;
 mod tray;
 
@@ -55,6 +56,45 @@ fn read_bytes(state: tauri::State<'_, AppState>, path: String, start: u64, end: 
     let _ = &state;
     let end = end.filter(|&e| e > 0);
     okcore::fsx::read_range(&path, start, end).map(tauri::ipc::Response::new).map_err(|e| format!("{e:#}"))
+}
+
+/// The printers of this computer, the default first (print.rs).
+#[tauri::command]
+async fn print_printers() -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(print::printers).await.unwrap_or_else(|_| serde_json::json!({ "printers": [] }))
+}
+
+/// What one printer can do: both sides, colour, its paper sizes.
+#[tauri::command]
+async fn print_caps(printer: String) -> serde_json::Value {
+    tauri::async_runtime::spawn_blocking(move || print::caps(&printer)).await.unwrap_or_else(|_| serde_json::json!({}))
+}
+
+/// Prints the window's page (its print box) straight to the printer, with no dialog (print.rs).
+#[tauri::command]
+async fn print_now(window: tauri::WebviewWindow, opts: serde_json::Value) -> Result<serde_json::Value, String> {
+    #[cfg(windows)]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx2 = tx.clone();
+        window
+            .with_webview(move |wv| {
+                if let Err(e) = print::start(wv.controller(), wv.environment(), &opts, tx2.clone()) {
+                    let _ = tx2.send(Err(e));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        drop(tx);
+        tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(900)))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|_| "ההדפסה לא הסתיימה".to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, opts);
+        Err("הדפסה ישירה קיימת רק ב־Windows".to_string())
+    }
 }
 
 /// The version that is running, and whether a newer one was published.
@@ -185,7 +225,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, tray::cal_tray])
+        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, tray::cal_tray])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

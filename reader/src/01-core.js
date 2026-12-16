@@ -519,10 +519,16 @@ async function pool(items, n, fn){ let i = 0; const run = async () => { while (i
 
 // a line that begins with its own number, "(א)", needs no second one
 const VN_IN_TEXT = /^\s*(?:<[^>]+>\s*)*\([א-ת׳'"״]{1,4}\)/;
-// a line alone in its part (a seif under its own heading "ב") is named by that heading, and has no number of its own ("א")
+// a line alone in its part (a seif under its own heading "ב") is named by that heading, and has no number of its own ("א");
+// so is every line of a book whose parts are mostly one line each (seifim): a second line there is only another
+// paragraph of the seif, and the program's own numbers "א׳ ב׳" would look like a division the book does not have
 function lineAlone(b, i){
-  if (!b.alone) { b.alone = new Set(); for (const u of b.units) { let n = 0, at = -1; for (let j = u.start; j < u.end && n < 2; j++) if (!b.E[j].h) { n++; at = j; } if (n === 1) b.alone.add(at); } }
-  return b.alone.has(i);
+  if (!b.alone) {
+    b.alone = new Set(); let parts = 0, ones = 0;
+    for (const u of b.units) { let n = 0, at = -1; for (let j = u.start; j < u.end && n < 2; j++) if (!b.E[j].h) { n++; at = j; } if (n) parts++; if (n === 1) ones++, b.alone.add(at); }
+    b.paraLines = b.kind0 !== 'daf' && parts >= 3 && ones * 2 >= parts;
+  }
+  return b.paraLines ? !!b.E[i] && !b.E[i].h : b.alone.has(i);
 }
 function renderBaseUnit(b, u){
   const out = [];

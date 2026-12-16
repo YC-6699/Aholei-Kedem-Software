@@ -674,6 +674,9 @@ body.lines-in #side::after{animation:okLineY 1s .55s cubic-bezier(.6,0,.2,1) bot
 
 /* ===== תצוגת טקסטים מרובים (82-mg-view.js): the book and what is written on the place, in two parts ===== */
 .mg2{display:grid;gap:0;padding:10px 14px 0;box-sizing:border-box;min-height:340px}
+/* the page itself never scrolls here: only the parts inside it (mgFit sets the height to what #main shows) */
+#content:has(>.mg2){padding-bottom:0}
+.mg2 .mg2tb,.mg2 .mg2cb,.mg2 .mgtb{overscroll-behavior:contain}
 .mg2.below{grid-template-rows:calc(var(--split,44) * 1%) 12px minmax(0,1fr)}
 .mg2.side{grid-template-columns:calc(var(--split,44) * 1%) 12px minmax(0,1fr)}
 /* around the text: beside it (the whole height) and below it */
@@ -720,7 +723,6 @@ body #view .mg2 .v.cur{background:var(--brandSoft)!important;box-shadow:inset -3
 .mg2gut:hover i,.mg2.drag .mg2gut i{background:var(--brand2)}
 .mg2.drag{user-select:none}
 .mg2ch{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border-bottom:1px solid var(--line);font-family:var(--ui);font-size:13px;color:var(--muted);min-height:34px;box-sizing:border-box}
-.mg2cur{font-weight:600;color:var(--brand)}
 .mg2ch .grow{flex:1}
 .mg2pick{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:3px 10px;font:13px var(--ui);cursor:pointer}
 .mg2pick:hover{border-color:var(--brand)}

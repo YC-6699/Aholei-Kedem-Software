@@ -42,6 +42,7 @@ test('the text and what each commentary says on the verse at hand, chosen in one
   const path = await page.evaluate(() => { const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = ['רש"י', 'רמב"ן'].map(norm); S.mgPos = 'below'; save(); return f.path; });
   await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=mg');
   await expect(page.locator('#mg2 #baseText')).toContainText('יהי אור');
+  await expect(page.locator('#baseText .v .vn')).toHaveText(['א׳', 'ב׳', 'ג׳']);
   // the first verse: only the first commentary speaks on it, and the other is named as silent
   await expect(page.locator('#mg2cb .mgc')).toHaveCount(1);
   await expect(page.locator('#mg2cb')).toContainText('פירוש ראשון של המפרש הראשון');
@@ -69,11 +70,14 @@ test('the text and what each commentary says on the verse at hand, chosen in one
   await page.keyboard.press('Escape');
   // the splitter keeps its place
   await expect(page.locator('.mgpop')).toHaveCount(0);
+  // the windows are not drawn anew when the line is let go: the same window, scrolled as it was
+  await page.evaluate(() => { window.__tile = $('#mg2cb .mgc.tile'); });
   const g = await page.locator('#mg2gut').boundingBox();
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await page.mouse.down();
   await expect(page.locator('#mg2.drag')).toHaveCount(1);
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + 80, { steps: 8 }); await page.mouse.up();
   await expect.poll(() => page.evaluate(() => S.mgSplit)).toBeGreaterThan(44);
+  expect(await page.evaluate(() => window.__tile.isConnected && $$('#mg2 .mgcols.tiles').every(c => !c.style.gridTemplateColumns))).toBe(true);
   // beside the text instead of under it (the settings)
   await page.evaluate(() => { S.mgPos = 'side'; save(); rerender(); });
   await expect(page.locator('#mg2.side')).toBeVisible();
@@ -151,6 +155,9 @@ test("a book's own notes are shown beside it, and its mark shows the note", asyn
   // a book with notes and no commentaries opens with the notes beside it
   await expect(page.locator('#mg2')).toBeVisible();
   await expect(page.locator('#mg2 .mgnotes')).toContainText('הערה ראשונה לשורה');
+  // no number of the program's on its lines: a line here is a paragraph, not a verse (the Bible's verses have them)
+  await expect(page.locator('#baseText .v')).toHaveCount(3);
+  await expect(page.locator('#baseText .vn')).toHaveCount(0);
   // the notes are not repeated inside the text
   await expect(page.locator('#baseText i.footnote').first()).toBeHidden();
   await page.locator('#baseText sup.footnote-marker', { hasText: 'ב' }).click();

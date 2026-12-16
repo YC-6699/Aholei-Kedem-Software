@@ -149,8 +149,9 @@ function mgFit(){
 }
 window.addEventListener('resize', () => {
   const el = $('#mg2'); if (!el) return; mgFit();
-  const L = mgLayout(); if (!el.classList.contains(L)) { el.classList.remove('below', 'side', 'around'); el.classList.add(L); }
-  clearTimeout(MG.rsz); MG.rsz = setTimeout(mgComms, 150);
+  const L = mgLayout(), moved = !el.classList.contains(L); if (moved) { el.classList.remove('below', 'side', 'around'); el.classList.add(L); }
+  // the same parts, another size: the windows drawn are only placed again (mgRetile); other parts: drawn anew
+  clearTimeout(MG.rsz); MG.rsz = setTimeout(moved || MG.rszMoved ? () => { MG.rszMoved = false; mgComms(); } : mgRetile, 150); if (moved) MG.rszMoved = true;
 });
 const mgClamp = (v, d) => Math.min(80, Math.max(15, +v || d));
 
@@ -364,17 +365,36 @@ function mgOnScroll(){
     const v = vs[lo]; if (v && +v.dataset.i !== MG.cur) mgSelect(+v.dataset.i, { follow: true });
   });
 }
-// the lines between the parts: the text's height (S.mgSplit), and beside the text the width (S.mgSideW, around the text)
+// the lines between the parts: the text's height (S.mgSplit), and beside the text the width (S.mgSideW, around the text).
+// While a line is dragged the windows keep the width of their columns (mgFreeze): their words are not laid out
+// again at every move — with eighty commentaries that was a stall at each step (the owner's report, Dec 2026) —,
+// only when the mouse rests a moment and when it is let go; the parts themselves follow the mouse at once.
+function mgFreeze(on){
+  for (const c of $$('#mg2 .mgcols.tiles')) {
+    if (on) c.style.gridTemplateColumns = $$(':scope > .mgcol', c).map(x => x.getBoundingClientRect().width + 'px').join(' ');
+    else c.style.gridTemplateColumns = '';
+  }
+}
 function mgGutter(g, vert){
   const box = $('#mg2'); if (!g) return;
   g.onpointerdown = e => {
     e.preventDefault(); g.setPointerCapture(e.pointerId); box.classList.add('drag');
     const r = box.getBoundingClientRect(); const side = vert || box.classList.contains('side'); const key = vert ? 'mgSideW' : 'mgSplit'; const prop = vert ? '--sidew' : '--split';
     const onR = box.classList.contains('onR'), onT = box.classList.contains('onT');
-    g.onpointermove = ev => { const p = side ? (onR ? ev.clientX - r.left : r.right - ev.clientX) / r.width : (onT ? r.bottom - ev.clientY : ev.clientY - r.top) / r.height; S[key] = Math.round(Math.min(80, Math.max(15, p * 100))); box.style.setProperty(prop, S[key]); };
-    g.onpointerup = () => { g.onpointermove = null; g.onpointerup = null; box.classList.remove('drag'); save(); mgComms(); };
+    let raf = 0, rest = 0, frozen = false;
+    const apply = () => { raf = 0; if (!frozen) { mgFreeze(true); frozen = true; } box.style.setProperty(prop, S[key]); clearTimeout(rest); rest = setTimeout(() => { if (frozen) { mgFreeze(false); frozen = false; } }, 180); };
+    g.onpointermove = ev => {
+      const p = side ? (onR ? ev.clientX - r.left : r.right - ev.clientX) / r.width : (onT ? r.bottom - ev.clientY : ev.clientY - r.top) / r.height;
+      const v = Math.round(Math.min(80, Math.max(15, p * 100))); if (v === S[key]) return;
+      S[key] = v; if (!raf) raf = requestAnimationFrame(apply);
+    };
+    g.onpointerup = g.onpointercancel = () => {
+      g.onpointermove = g.onpointerup = g.onpointercancel = null; cancelAnimationFrame(raf); clearTimeout(rest);
+      box.style.setProperty(prop, S[key]); if (frozen) mgFreeze(false);
+      box.classList.remove('drag'); save(); mgRetile();
+    };
   };
-  g.ondblclick = () => { const key = vert ? 'mgSideW' : 'mgSplit', d = vert ? 58 : 44; S[key] = d; box.style.setProperty(vert ? '--sidew' : '--split', d); save(); mgComms(); };
+  g.ondblclick = () => { const key = vert ? 'mgSideW' : 'mgSplit', d = vert ? 58 : 44; S[key] = d; box.style.setProperty(vert ? '--sidew' : '--split', d); save(); mgRetile(); };
 }
 
 /* what is written on the current place */
@@ -477,9 +497,9 @@ function mgFill(z){
 // each commentary in a small window of its own, scrolled by itself: in the user's order (S.mgOrder, by dragging),
 // beside the text or below it (fixed by dragging or by the button, S.mgWhere; else where there is room), the order
 // running column by column, the columns about the same length
-const mgSz = p => Math.min(stripTags(p.html).length, 2500) + 300;
-function mgTiles(boxes, parts){
-  if (!parts.length) return boxes.map(() => '');
+const mgSz = p => p.sz != null ? p.sz : (p.sz = Math.min(stripTags(p.html).length, 2500) + 300);
+// where each window goes: the part (beside / below the text) and the column in it
+function mgPlan(boxes, parts){
   const o = (S.mgOrder || {})[corpusOf(MG.f)] || []; const ix = new Map(o.map((k, i) => [k, i]));
   const ord = parts.map((p, i) => [p, ix.has(p.key) ? ix.get(p.key) : 1e6 + i]).sort((a, c) => a[1] - c[1]).map(x => x[0]);
   const regs = boxes.map(box => ({ w: Math.max(200, box.clientWidth - 16), h: Math.max(120, box.clientHeight), list: [], load: 0 }));
@@ -489,7 +509,7 @@ function mgTiles(boxes, parts){
     r.list.push(p); r.load += mgSz(p);
   }
   return regs.map(r => {
-    if (!r.list.length) return '';
+    if (!r.list.length) return [];
     const n = Math.max(1, Math.min(+S.mgcols || 3, 4, r.list.length, Math.floor(r.w / 250) || 1));
     const cols = [[]]; let acc = 0;
     r.list.forEach((p, i) => {
@@ -497,8 +517,36 @@ function mgTiles(boxes, parts){
       if (cols.length < n && cur.length && (acc >= r.load * cols.length / n || r.list.length - i <= n - cols.length)) cols.push([]);
       cols[cols.length - 1].push(p); acc += mgSz(p);
     });
-    return `<div class="mgcols tiles" style="--n:${cols.length}">${cols.map(c => `<div class="mgcol">${c.map(p => p.html).join('')}</div>`).join('')}</div>`;
+    return cols;
   });
+}
+function mgTiles(boxes, parts){
+  if (!parts.length) return boxes.map(() => '');
+  return mgPlan(boxes, parts).map(cols => cols.length ? `<div class="mgcols tiles" style="--n:${cols.length}">${cols.map(c => `<div class="mgcol">${c.map(p => p.html.replace('<article ', `<article data-sz="${mgSz(p)}" `)).join('')}</div>`).join('')}</div>` : '');
+}
+// the parts changed size (a line between them dragged, the window resized): the windows already drawn are placed
+// again as they are — never drawn anew, which with eighty commentaries took seconds and lost where each was scrolled
+function mgRetile(){
+  const mg = $('#mg2'), box = $('#mg2cb'), low = $('#mg2cb2'); if (!mg || !box || MG.inline) return;
+  const boxes = mg.classList.contains('around') && !mg.classList.contains('nolow') && low ? [box, low] : [box];
+  const tiles = [box, low].filter(Boolean).flatMap(b => $$(':scope > .mgcols > .mgcol > .mgc.tile', b));
+  if (!tiles.length) return;
+  const around = boxes.length > 1;
+  const parts = tiles.map(el => ({ key: el.dataset.key, el, sz: +el.dataset.sz || 300, where: around ? (S.mgWhere || {})[el.dataset.key] || '' : '' }));
+  const plan = mgPlan(boxes, parts);
+  const now = b => $$(':scope > .mgcols > .mgcol', b).map(c => $$(':scope > .mgc.tile', c).map(t => t.dataset.key).join('|')).join('/');
+  const want = [box, low].filter(Boolean).map((b, i) => (plan[i] || []).map(c => c.map(p => p.key).join('|')).join('/'));
+  if ([box, low].filter(Boolean).every((b, i) => now(b) === want[i])) return;
+  const keep = new Map(parts.map(p => { const sc = $('.mgtb', p.el); return [p.el, sc ? sc.scrollTop : 0]; }));
+  [box, low].filter(Boolean).forEach((b, i) => {
+    const cols = plan[i] || [];
+    const old = $(':scope > .mgcols', b);
+    if (!cols.length) { if (old) old.replaceWith(); return; }
+    const wrap = document.createElement('div'); wrap.className = 'mgcols tiles'; wrap.style.setProperty('--n', cols.length);
+    for (const c of cols) { const col = document.createElement('div'); col.className = 'mgcol'; for (const p of c) col.appendChild(p.el); wrap.appendChild(col); }
+    if (old) old.replaceWith(wrap); else b.prepend(wrap);
+  });
+  for (const [el, y] of keep) { const sc = $('.mgtb', el); if (sc && y) sc.scrollTop = y; }
 }
 // a window is dragged by its title and dropped before or after another, or into the empty part beside / below the text
 function mgDnD(){

@@ -518,10 +518,14 @@ async function pool(items, n, fn){ let i = 0; const run = async () => { while (i
 
 // a line that begins with its own number, "(א)", needs no second one
 const VN_IN_TEXT = /^\s*(?:<[^>]+>\s*)*\([א-ת׳'"״]{1,4}\)/;
-// a line alone in its part (a seif under its own heading "ב") is named by that heading, and has no number of its own ("א");
-// so is every line of a book whose parts are mostly one line each (seifim): a second line there is only another
-// paragraph of the seif, and the program's own numbers "א׳ ב׳" would look like a division the book does not have
+// the program's own number of a line ("א׳ ב׳") is a verse number: it is shown only in the books of the Bible (the
+// setting is "מספרי פסוקים"). Elsewhere a line is only a paragraph — of a mishna, a seif, a daf (the owner's rule, Dec
+// 2026: these letters are the program's, not the book's) — and its number is the book's own, written in its text.
+// In the Bible too, a line alone in its part (a verse under its own heading) is named by that heading; and so is every
+// line of a book whose parts are mostly one line each
 function lineAlone(b, i){
+  if (b.verses == null) b.verses = !!(b.meta && corpusOf(b.meta) === 'תנך');
+  if (!b.verses) return true;
   if (!b.alone) {
     b.alone = new Set(); let parts = 0, ones = 0;
     for (const u of b.units) { let n = 0, at = -1; for (let j = u.start; j < u.end && n < 2; j++) if (!b.E[j].h) { n++; at = j; } if (n) parts++; if (n === 1) ones++, b.alone.add(at); }

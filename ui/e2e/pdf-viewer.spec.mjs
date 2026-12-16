@@ -82,32 +82,67 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   expect(sharp).toBeGreaterThan(0.95);
 });
 
-test(mode + ': ' + 'layouts: one page at a time, continuous, two pages right to left, and with the cover alone', async ({ page }) => {
+test(mode + ': ' + 'page display, as in a PDF program: a whole page or scrolling, two pages (right to left, the cover alone), gaps', async ({ page }) => {
   await openDoc(page, mode);
-  const menu = async item => { await page.locator('#pViewMenu').click(); await page.locator(`#pdfMenu [data-pm="${item}"]`).click(); };
-  await menu('l:single');
+  const lay = id => page.locator('#pLay-' + id);
+  const shown = async () => { const out = []; for (let n = 1; n <= 6; n++) if ((await box(page, n)).shown) out.push(n); return out; };
+  // the bar has the buttons themselves; scrolling, one page a row, is where a document starts
+  await expect(lay('cont')).toHaveClass(/\bon\b/); await expect(lay('two')).not.toHaveClass(/\bon\b/);
+  // a whole page at a time
+  await lay('page').click();
   await page.locator('#pdfPg').fill('3'); await page.locator('#pdfPg').press('Enter');
-  expect((await box(page, 3)).shown).toBe(true);
-  expect((await box(page, 2)).shown).toBe(false);
+  expect(await shown()).toEqual([3]);
   await page.keyboard.press('PageDown'); await expect.poll(() => cur(page)).toBe(4);
-  expect((await box(page, 3)).shown).toBe(false);
-  // two pages a row, the first on the right (a Hebrew book)
-  await menu('l:two');
-  expect(await page.locator('.pdfrow').count()).toBe(3);
-  const [a, b] = [await box(page, 1), await box(page, 2)];
+  expect(await shown()).toEqual([4]);
+  // the same button with two pages: a whole spread at a time, the first page on the right (a Hebrew book)
+  await lay('two').click();
+  await expect.poll(shown).toEqual([3, 4]);
+  const [a, b] = [await box(page, 3), await box(page, 4)];
   expect(a.y).toBe(b.y); expect(a.x).toBeGreaterThan(b.x);
-  await menu('rtl');
-  const [a2, b2] = [await box(page, 1), await box(page, 2)];
-  expect(a2.x).toBeLessThan(b2.x);
-  await menu('rtl');
-  // the cover alone, then pairs
-  await menu('l:twoCover');
-  expect(await page.locator('.pdfrow').count()).toBe(4);
+  await page.keyboard.press('PageDown'); await expect.poll(shown).toEqual([5, 6]);
+  await page.locator('#pPrev').click(); await expect.poll(shown).toEqual([3, 4]);
+  await page.locator('#pNext').click(); await expect.poll(shown).toEqual([5, 6]);
+  // the cover alone: 1 | 2 3 | 4 5 | 6
+  await lay('cover').click();
   expect(await page.evaluate(() => [...document.querySelectorAll('.pdfrow')].map(r => r.children.length))).toEqual([1, 2, 2, 1]);
-  await menu('l:cont');
+  await expect.poll(shown).toEqual([4, 5]);
+  await page.locator('#pPrev').click(); await expect.poll(shown).toEqual([2, 3]);
+  await page.locator('#pPrev').click(); await expect.poll(shown).toEqual([1]);
+  // the cover alone has the size of one page of a pair, not the whole width
+  expect(await page.evaluate(() => PDFV.pages[0].style.width === PDFV.pages[1].style.width)).toBe(true);
+  // scrolling, two pages a row
+  await lay('cont').click();
+  expect(await shown()).toEqual([1, 2, 3, 4, 5, 6]);
+  await page.locator('#pFirst').click(); await lay('cover').click();
+  await page.locator('#pZoom').selectOption('fit');
+  expect(await page.locator('.pdfrow').count()).toBe(3);
+  // scrolling from the cover on: every row the same size, two pages side by side
+  await lay('cover').click(); await page.locator('#pZoom').selectOption('fit');
+  { const [c1, c2, c3] = [await box(page, 1), await box(page, 2), await box(page, 3)]; expect(c1.w).toBe(c2.w); expect(c2.y).toBe(c3.y); }
+  await lay('cover').click();
+  // left to right
+  await lay('rtl').click();
+  const [a2, b2] = [await box(page, 1), await box(page, 2)];
+  expect(a2.y).toBe(b2.y); expect(a2.x).toBeLessThan(b2.x);
+  await lay('rtl').click();
+  // no gaps: the two pages touch
+  await lay('gaps').click();
+  const [a3, b3] = [await box(page, 1), await box(page, 2)];
+  expect(Math.abs(b3.x + b3.w - a3.x)).toBeLessThanOrEqual(1);
+  await lay('gaps').click();
+  // a narrow window: the bar stays one row, and the page display buttons are left to the menu
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(lay('two')).toBeHidden();
+  expect(await page.evaluate(() => { const b = document.querySelector('#bar'); return b.scrollWidth <= b.clientWidth + 1; })).toBe(true);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expect(lay('two')).toBeVisible();
+  // the menu has them too
+  await page.locator('#pViewMenu').click(); await page.locator('#pdfMenu [data-pm="l:two"]').click();
   expect(await page.locator('.pdfrow').count()).toBe(0);
-  // kept for next time
-  expect(await page.evaluate(() => S.pdfv.layout)).toBe('cont');
+  // kept for next time; an older choice (layout) becomes the new ones
+  expect(await page.evaluate(() => { const o = S.pdfv; return [o.paged, o.two, o.cover, o.rtl, o.gaps]; })).toEqual([false, false, false, true, true]);
+  expect(await page.evaluate(() => { S.pdfv = { layout: 'twoCover' }; const o = pdfOpt(); return [o.paged, o.two, o.cover, 'layout' in o]; })).toEqual([false, true, true, false]);
+  expect(await page.evaluate(() => { S.pdfv = { layout: 'single' }; const o = pdfOpt(); return [o.paged, o.two]; })).toEqual([true, false]);
 });
 
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {

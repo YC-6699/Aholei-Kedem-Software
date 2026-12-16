@@ -396,14 +396,15 @@ async function route(){
   if (!f) { renderHome('הספר לא נמצא בספרייה: ' + p.p); return; }
   if ($('#panel').classList.contains('open') && $('#panel').dataset.book != f.id && $('.vcpanel, .toc', $('#panelbody'))) closePanel();
   ST.bookId = f.id; ST.unit = +p.u || 0; ST.sel = p.k || null; ST.line = p.l != null ? +p.l : null;
-  ST.mode = p.m || (f.ext === 'pdf' ? (S.pdfMode || 'pdf') : null) || S.mode[corpusOf(f)] || 'mg';
+  // a PDF opens as its pages, always; its OCR text only when asked for by its own button (ocr=1 in the place)
+  ST.mode = f.ext === 'pdf' && !p.ocr ? 'pdf' : (p.m || S.mode[corpusOf(f)] || 'mg');
   if (ST.mode === 'pdf' && f.ext !== 'pdf') ST.mode = S.mode[corpusOf(f)] || 'mg';
   // "source and translation" belongs to a book that has a paired book; it is never the default of other books
   if (!p.m && (ST.mode === 'par' || ST.mode === 'syn') && !(ST.mode === 'par' && pairOf(f))) ST.mode = 'mg';
   ST.pg = p.pg != null ? +p.pg : null;
   await showBook();
 }
-function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign({ p: f.path, u: ST.unit, m: ST.mode !== 'mgv' ? ST.mode : null, k: ST.sel, pg: ST.mode === 'pdf' && ST.pg ? ST.pg : null }, extra); }
+function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign({ p: f.path, u: ST.unit, m: ST.mode !== 'mgv' ? ST.mode : null, k: ST.sel, pg: ST.mode === 'pdf' && ST.pg ? ST.pg : null, ocr: f.ext === 'pdf' && ST.mode !== 'pdf' ? 1 : null }, extra); }
 
 /* ---------------- views ---------------- */
 function setProg(p){ $('#prog').style.width = p ? p + '%' : '0'; }
@@ -437,7 +438,9 @@ async function showBook(){
 }
 function pushHistory(f, b){
   const u = b.units[ST.unit]; const label = u ? u.title : '';
-  const params = place(); delete params.k;
+  let params = place(); delete params.k;
+  // the text of a PDF: the history reopens the book itself, at the page of that place
+  if (f.ext === 'pdf') { const pg = u && /^\d+$/.test(String(u.val)) ? +u.val : (typeof pdfPageOfUnitTitle === 'function' ? pdfPageOfUnitTitle(u) : 0); params = { p: f.path, m: 'pdf', pg: pg || 1 }; }
   S.history = (S.history || []).filter(h => !(h.params.p === params.p && h.params.u == params.u));
   S.history.unshift({ title: f.title, label, params, t: Date.now() });
   S.history = S.history.slice(0, 60);
@@ -491,7 +494,7 @@ function renderBar(f, b, hasMG){
   $('#bMark').onclick = () => addBookmark();
   $('#bPrint').onclick = () => window.print();
 }
-function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(PDFV.cur + d); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = ST.unit + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
+function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPage(d)); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = ST.unit + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
 
 /* commentators selection */
 function childMetas(f){ return f.versions.concat(f.children).map(id => LIB.files[id]); }

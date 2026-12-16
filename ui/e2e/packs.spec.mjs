@@ -256,6 +256,17 @@ test('a library built from a folder keeps a PDF whole: shown page by page from i
   // its text (from the text layer): the text view, and the library search
   await page.locator('#pText').click();
   await expect(page.locator('#view')).toContainText('Zebrafinch');
+  // the text is only by that button: the book itself is a click away in the row under the tabs, and opening the
+  // book again (from the list, history, a tab) always shows its pages
+  await expect(page.locator('#nvTools #bPdfView')).toBeVisible();
+  expect(await page.evaluate(() => location.hash)).toContain('ocr=1');
+  await page.locator('#nvTools #bPdfView').click();
+  await page.waitForFunction(() => ST.mode === 'pdf' && document.querySelector('.pdfv canvas'), null, { timeout: 30_000 });
+  await page.evaluate(p => go({ p, m: 'plain' }), f.path);
+  await page.waitForFunction(() => ST.mode === 'pdf' && document.querySelector('.pdfv'), null, { timeout: 30_000 });
+  await page.locator('#pText').click();
+  await expect(page.locator('#view')).toContainText('Zebrafinch');
+  expect(await page.evaluate(() => S.history[0].params.m)).toBe('pdf');
   expect(await page.evaluate(async () => (await getBookText(LIB.files.find(x => x.title === 'ספר מודפס'))).includes('Kingfisher'))).toBe(true);
   // read by ranges, never whole (read_bytes of okpack-file:)
   const bytes = await page.evaluate(async () => { const fl = await LIB.files.find(x => x.title === 'ספר מודפס').getFile(); return new TextDecoder().decode(await fl.slice(0, 8).arrayBuffer()); });

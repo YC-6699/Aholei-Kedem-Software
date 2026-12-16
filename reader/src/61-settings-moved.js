@@ -108,7 +108,8 @@ function libShown(f){
 const LIBPOOLS = {
   list(){
     const out = [], off = new Set((S.libShow && S.libShow.off) || []);
-    for (const p of poolOfPack().values()) if (!out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, on: !off.has(p.id) });
+    const ps = [...poolOfPack().values()];
+    for (const i of packOrder(ps, p => p.id.slice(5))) { const p = ps[i]; if (!out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, on: !off.has(p.id) }); }
     if (typeof LIB !== 'undefined' && LIB.files.some(f => f.supported && !f.pack)) out.push({ id: 'own', name: 'הספרים שבמחשב שלך', on: !off.has('own') });
     for (const x of S.libSets || []) out.push({ id: 'set:' + x.id, name: x.name, on: !off.has('set:' + x.id), personal: true });
     return out;

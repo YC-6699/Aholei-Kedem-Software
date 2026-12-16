@@ -243,11 +243,14 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     let mut renamed = 0;
     // (book id, final path, title, source ord, meta)
     let mut placed: Vec<(i64, String, Vec<String>, String, i64, String)> = vec![];
+    let mut editions: Vec<(i64, Value)> = vec![];
     for b in &books {
         let mut path = fxp(map_path(&src_path(b.3)));
         let mut title = b.2.clone();
         let mut meta = b.5.clone();
+        let mut edition: Option<(String, bool)> = None;
         if let Some(r) = book_rules.get(&b.1) {
+            edition = r["edition"].as_str().map(|e| (fx(e), r["edition_default"].as_bool() == Some(true)));
             if r.get("to").is_some() {
                 path = fxp(strs(&r["to"]));
                 moved_books += 1;
@@ -273,6 +276,12 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
             m.insert("aliases".into(), json!(al));
             meta = Value::Object(m).to_string();
             renamed += 1;
+        }
+        if let Some((e, first)) = edition {
+            // one of several editions of a book, shown as one row with a choice of edition (the owner's rule,
+            // Dec 2026: the same title in the same folder): what tells this one apart, and whether it is the one
+            // shown first (Otzaria's, as the owner chose); kept as the book's extra `edition`, which books_hash covers
+            editions.push((b.0, json!({ "name": e, "first": first })));
         }
         placed.push((b.0, b.1.clone(), path, title, b.4, meta));
     }
@@ -445,6 +454,10 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
         let cat = if b.2.is_empty() { None } else { Some(ids[&b.2]) };
         tx.execute("UPDATE book SET category = ?1, ord = ?2, title = ?3, meta = ?4 WHERE id = ?5", params![cat, book_ord.get(&i).copied().unwrap_or(0), b.3, b.5, b.0])?;
     }
+    tx.execute("DELETE FROM book_extra WHERE key = 'edition'", [])?;
+    for (id, e) in &editions {
+        crate::okpack::put_extra(&tx, *id, "edition", e)?;
+    }
     let fl: Vec<Value> = flags.iter().map(|(k, v)| {
         let mut o = v.clone();
         o["path"] = json!(k.split('\u{1f}').collect::<Vec<_>>());
@@ -493,7 +506,7 @@ mod tests {
         std::fs::copy(&a, &a_before).unwrap();
         let rules = json!({
             "cats": [ { "from": ["תנך"], "to": ["מקרא"] }, { "from": ["שונות", "ישן"], "to": ["שונות"] } ],
-            "books": [ { "work": "a:קבלה/ספר הזהר", "title": "ספר הזוהר" } ],
+            "books": [ { "work": "a:קבלה/ספר הזהר", "title": "ספר הזוהר" }, { "work": "b:מוסר/אחרונים/תומר דבורה", "edition": "מהדורה ״ב״", "edition_default": true } ],
             "order": [ { "path": ["מקרא"], "seq": ["c:ראשונים", "c:תורה"] },
                        { "path": ["מוסר", "אחרונים"], "alpha": true, "first": ["w:a:מוסר/אחרונים/מסילת ישרים"], "last": [] } ],
             "bold": [ ["מקרא", "תורה"] ]
@@ -506,6 +519,9 @@ mod tests {
         assert_eq!(book("בראשית")["path"], json!(["מקרא", "תורה"]));
         assert_eq!(book("כלבו")["path"], json!(["שונות"]));
         assert_eq!(book("ספר הזוהר")["path"], json!(["קבלה"]));
+        // an edition's name (written by the names rules too) and whether it is the one shown first
+        assert_eq!(book("תומר דבורה")["edition"], json!({ "name": "מהדורה ״ב״", "first": true }));
+        assert!(book("ספר הזוהר").get("edition").is_none());
         let cats = cat["cats"].as_array().unwrap();
         let c = |p: Value| cats.iter().find(|x| x["path"] == p).unwrap_or_else(|| panic!("{p}"));
         assert!(c(json!(["מקרא", "ראשונים"]))["ord"].as_i64() < c(json!(["מקרא", "תורה"]))["ord"].as_i64());

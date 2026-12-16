@@ -595,6 +595,13 @@ pub fn open(path: &str) -> Result<Value> {
         } else {
             HashMap::new()
         };
+        let editions: HashMap<i64, Value> = if has_table(&p.conn, "main", "book_extra")? {
+            let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'edition'")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter().filter_map(|(b, d)| Some((b, unzip_json(&d).ok()?))).collect()
+        } else {
+            HashMap::new()
+        };
         let mut books = vec![];
         let mut st = p.conn.prepare("SELECT id, work, title, authors, category, ord, lines, source, license, hash, meta FROM book ORDER BY id")?;
         for r in st.query_map([], |r| {
@@ -610,11 +617,16 @@ pub fn open(path: &str) -> Result<Value> {
             if !aliases.is_null() {
                 b["aliases"] = aliases;
             }
+
             if let Some((mime, size)) = files.get(&b["id"].as_i64().unwrap_or(0)) {
                 b["file"] = json!({ "mime": mime, "size": size });
             }
             if let Some(w) = replaces.get(&b["id"].as_i64().unwrap_or(0)) {
                 b["replaces"] = json!(w);
+            }
+            // one of several editions of the same title in one folder (okorder's "edition"): {name, first}
+            if let Some(e) = editions.get(&b["id"].as_i64().unwrap_or(0)) {
+                b["edition"] = e.clone();
             }
             Ok(b)
         })? {
@@ -1496,6 +1508,14 @@ pub fn rewrite_book(path: &Path, work: &str, f: impl FnOnce(&[String], &str) -> 
     }
     tx.commit()?;
     Ok(true)
+}
+
+/// One extra of a book (by its id) written on an open connection, as `Writer::add_extra` writes it.
+pub(crate) fn put_extra(conn: &Connection, book: i64, key: &str, v: &Value) -> Result<()> {
+    let text = v.to_string();
+    let data = zstd::bulk::compress(text.as_bytes(), LINK_LEVEL)?;
+    conn.execute("INSERT OR REPLACE INTO book_extra (book, key, hash, data) VALUES (?1, ?2, ?3, ?4)", params![book, key, fingerprint(&[text]), data])?;
+    Ok(())
 }
 
 /// Sets (or, with null, removes) one extra of a book, by its work id. False: no such book.

@@ -1170,18 +1170,21 @@ function pdfHistory(f){
   S.history = S.history.slice(0, histMax());
 }
 async function renderPdfView(f, token){
+  // the user may have left for another tab (a home page, a tool) while the document opened: that does not always
+  // change the loading token, so the book itself is checked too
+  const gone = () => token !== ST.loadingToken || ST.mode !== 'pdf' || LIB.files[ST.bookId] !== f;
   const view = $('#view');
   view.innerHTML = `<div id="content"><div class="loading">פותח את ${esc(f.title)}…</div></div>`;
   let pg = ST.pg || 1;
   if (ST.line != null) { try { pg = (await pdfPageFromLine(f, ST.line)) || pg; } catch(e) {} }
   try { await pdfOpenDoc(f); }
   catch(e) {
-    if (token !== ST.loadingToken) return;
+    if (gone()) return;
     view.innerHTML = `<div id="content"><div class="notice">לא ניתן להציג את מסמך ה־PDF: ${esc(e.message || e)}<br><button class="pbtn" id="pTextOnly">הצגת הטקסט שלו</button></div></div>`;
     $('#pTextOnly').onclick = () => go({ p: f.path, m: 'plain', ocr: 1 });
     return;
   }
-  if (token !== ST.loadingToken) return;
+  if (gone()) return;
   pdfTeardown(); const tok = PDFV.token;
   const n = PDFV.n; pg = Math.max(1, Math.min(n, pg));
   if (PDFV.nat) { // the engine knows every page's size at once: the whole book is laid out right from the start
@@ -1189,7 +1192,7 @@ async function renderPdfView(f, token){
   } else {
     const doc = PDFV.doc;
     let p0; try { p0 = await doc.getPage(pg); } catch(e) { p0 = await doc.getPage(1); }
-    if (token !== ST.loadingToken || tok !== PDFV.token) return;
+    if (gone() || tok !== PDFV.token) return;
     const v0 = p0.getViewport({ scale: 1 });
     PDFV.sizes = Array.from({ length: n }, () => ({ w: v0.width, h: v0.height }));
   }

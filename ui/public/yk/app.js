@@ -437,7 +437,8 @@ function openNote(id, edit = false) {
   span.classList.add('current');
   curId = id;
   const n = cur.notes[id] || (cur.notes[id] = { html: '', images: [] });
-  panelWord.textContent = stripMarks(span.textContent) === span.textContent ? span.textContent : (TF.fullHTML(span).replace(/<[^>]+>/g, '') || span.textContent);
+  // the explained words at the head of the panel: always without niqqud (the owner's wish), punctuation as in the text
+  panelWord.textContent = (TF.fullHTML(span).replace(/<[^>]+>/g, '') || span.textContent).replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g, ''); // the maqaf and sof pasuq stay
   noteText.innerHTML = n.html || '';
   renderMedia();
   if (!body.classList.contains('notes-open')) keepPlaceAround(() => { body.classList.remove('model-open'); body.classList.add('notes-open'); }); // replaces the 3D model if it is shown

@@ -156,7 +156,11 @@ test('an explanation is kept by the engine; a copy of the tool\'s files is loade
     document.dispatchEvent(new Event('selectionchange'));
   });
   await fr.locator('#addNoteBtn').click();
+  // the explained word at the panel's head is shown without niqqud
+  await expect(fr.locator('#notesWord')).toHaveText('מקומות');
   await fr.locator('#noteText').fill('ביאור לבדיקה');
+  // leaving edit mode, an explanation with no words hides its empty line (the picture comes right under the head)
+  expect(await F.evaluate(() => { const t = document.getElementById('noteText'), h = t.innerHTML; t.innerHTML = ''; document.body.classList.remove('editing'); const d = getComputedStyle(t).display; document.body.classList.add('editing'); t.innerHTML = h; return d; })).toBe('none');
   await F.evaluate(() => document.getElementById('editBtn').click());
   await expect.poll(async () => await page.evaluate(() => DESK.call('yk_read', { rel: 'user/notes/36.json' }))).toContain('ביאור לבדיקה');
   expect(await page.evaluate(() => DESK.call('yk_read', { rel: 'user/text/36.html' }))).toContain('class="note"');

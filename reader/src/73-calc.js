@@ -75,7 +75,7 @@ if (DESK) {
   // st = {cal, y, m, d}; onchange(st) after every change that makes a whole day
   async function calcPicker(host, st, onchange){
     const months = async () => { try { return (await calcCall('cal_months', { cal: st.cal, y: st.y })).months; } catch(e) { return null; } };
-    let drawn = 0;
+    let drawn = 0, edits = 0; // edits: a choice made while the calendar's change was still on its way wins over it
     async function draw(){
       const n = ++drawn;
       const ms = (await months()) || [];
@@ -93,19 +93,19 @@ if (DESK) {
         <button class="cxnow" title="היום">היום</button></div>`;
       $('.cxcal', host).onchange = async e => {
         // the same day in the other calendar
-        const was = { cal: st.cal, y: st.y, m: st.m, d: st.d };
+        const was = { cal: st.cal, y: st.y, m: st.m, d: st.d }, mine = ++edits;
         st.cal = e.target.value;
-        try { const r = await calcCall('cal_info', was); const x = r[st.cal] || r.g; Object.assign(st, { y: x.y, m: x.m, d: x.d, yt: '' }); } catch(_) {}
+        try { const r = await calcCall('cal_info', was); const x = r[st.cal] || r.g; if (mine === edits) Object.assign(st, { y: x.y, m: x.m, d: x.d, yt: '' }); } catch(_) {}
         await draw(); onchange(st);
       };
-      $('.cxd', host).onchange = e => { st.d = +e.target.value; onchange(st); };
-      $('.cxm', host).onchange = async e => { st.m = +e.target.value; await draw(); onchange(st); };
+      $('.cxd', host).onchange = e => { edits++; st.d = +e.target.value; onchange(st); };
+      $('.cxm', host).onchange = async e => { edits++; st.m = +e.target.value; await draw(); onchange(st); };
       const yi = $('.cxy', host);
       let t = 0;
       // a year in digits is taken at once (so a month chosen right after it belongs to it); the page is drawn again a moment later
       yi.oninput = () => {
         const v = yi.value.trim();
-        if (/^-?\d+$/.test(v) && !(st.cal === 'h' && !(+v >= 1 && +v <= 9999))) { st.y = +v; st.yt = ''; yi.classList.remove('bad'); }
+        if (/^-?\d+$/.test(v) && !(st.cal === 'h' && !(+v >= 1 && +v <= 9999))) { edits++; st.y = +v; st.yt = ''; yi.classList.remove('bad'); }
         clearTimeout(t); t = setTimeout(async () => {
           let y = /^-?\d+$/.test(v) ? +v : null;
           if (y == null && v && st.cal === 'h') { try { y = (await calcCall('cal_year', { era: 'briah', n: v })).am; } catch(_) { y = null; } }
@@ -121,7 +121,7 @@ if (DESK) {
       yi.onfocus = () => yi.select();
       $('.cxnow', host).onclick = async () => {
         const t = CALC.today || await calcToday(); if (!t) return;
-        const x = t[st.cal] || t.g; Object.assign(st, { y: x.y, m: x.m, d: x.d, yt: '' }); await draw(); onchange(st);
+        const x = t[st.cal] || t.g; edits++; Object.assign(st, { y: x.y, m: x.m, d: x.d, yt: '' }); await draw(); onchange(st);
       };
     }
     await draw();

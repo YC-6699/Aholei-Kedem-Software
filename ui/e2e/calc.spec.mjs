@@ -16,6 +16,8 @@ async function ready(page) {
   }
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
 }
+const FIRST = { h: 'תשרי', g: 'ינואר', p: 'פרוורדין' };
+async function pickCal(x, cal){ await x.locator('.cxcal').selectOption(cal); await expect(x.locator('.cxm option').first()).toHaveText(FIRST[cal]); }
 const shot = async (page, name) => { if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/' + name + '.png' }); };
 
 test.describe.configure({ mode: 'serial' });
@@ -29,7 +31,7 @@ test('one tab, opened again goes to it; dates: a day in all the calendars, betwe
   await expect(page.locator('#tabs')).toContainText('חשבון ושיעורים');
   // 1 Tishrei 5787 = 12 September 2026, a Saturday
   const p = page.locator('#cxP1');
-  await p.locator('.cxcal').selectOption('h');
+  await pickCal(p, 'h');
   await p.locator('.cxy').fill('ה׳תשפ״ז');
   await expect(p.locator('.cxm option').first()).toHaveText('תשרי');
   await p.locator('.cxm').selectOption('7');
@@ -38,7 +40,7 @@ test('one tab, opened again goes to it; dates: a day in all the calendars, betwe
   await expect(page.locator('#cxR1 .cxdow')).toHaveText('שבת');
   await expect(page.locator('#cxR1')).toContainText('שנה מעוברת, 385 ימים');
   // the Gregorian calendar, after sunset: the Hebrew day is the next
-  await p.locator('.cxcal').selectOption('g');
+  await pickCal(p, 'g');
   await p.locator('.cxy').fill('2026'); await p.locator('.cxm').selectOption('12'); await p.locator('.cxd').selectOption('15');
   await expect(page.locator('#cxR1')).toContainText('ה׳ טבת ה׳תשפ״ז');
   await page.locator('#cxEve').check();
@@ -53,17 +55,17 @@ test('one tab, opened again goes to it; dates: a day in all the calendars, betwe
   await expect(page.locator('#cxR1 .cxmore')).toContainText('2461390');
   expect(await page.evaluate(() => S.calcMore)).toBe(true);
   // a Persian day in, the same day out: 1 Farvardin 1403 = 20 March 2024
-  await p.locator('.cxcal').selectOption('p');
+  await pickCal(p, 'p');
   await p.locator('.cxy').fill('1403'); await p.locator('.cxm').selectOption('1'); await p.locator('.cxd').selectOption('1');
   await expect(page.locator('#cxR1')).toContainText('20 במרץ 2024');
   await expect(page.locator('#cxR1 .cxmore')).toHaveAttribute('open', '');
-  await p.locator('.cxcal').selectOption('g');
+  await pickCal(p, 'g');
   await p.locator('.cxy').fill('2026'); await p.locator('.cxm').selectOption('12'); await p.locator('.cxd').selectOption('15');
   await page.locator('#cxEve').check();
   await shot(page, 'calc-dates');
   // between two days, and adding
   const a = page.locator('#cxPa'), b = page.locator('#cxPb');
-  for (const [x, y, m, d] of [[a, '2000', '1', '1'], [b, '2026', '12', '15']]) { await x.locator('.cxcal').selectOption('g'); await x.locator('.cxy').fill(y); await x.locator('.cxm').selectOption(m); await x.locator('.cxd').selectOption(d); }
+  for (const [x, y, m, d] of [[a, '2000', '1', '1'], [b, '2026', '12', '15']]) { await pickCal(x, 'g'); await x.locator('.cxy').fill(y); await x.locator('.cxm').selectOption(m); await x.locator('.cxd').selectOption(d); }
   await expect(page.locator('#cxR2')).toContainText('26 שנים, 11 חודשים, 14 ימים');
   // opened again from the menu: the same tab
   await page.evaluate(() => openInNewTab({}));

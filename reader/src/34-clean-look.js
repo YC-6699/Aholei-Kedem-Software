@@ -534,61 +534,15 @@ async function renderOne(f, b, token){
   if (ST.sel) selectKey(ST.sel, false, true);
 }
 
-/* ---------- Mikraot Gedolot: chooser on the commentator's name, "add commentators" ---------- */
-function openCommChooser(anchor, f){
-  const corp = corpusOf(f);
-  const list = commList(f);
-  const sel = () => new Set(S.sel[corp] || defaultSel(f));
-  const tg = (k, t) => `<label><input type="checkbox" data-gs="${k}" ${S[k] ? 'checked' : ''}> ${t}</label>`;
-  const p = popAt(anchor, `<div class="cmz"><div class="cmh"><b>בחרו פרשנים</b></div>
-    <div class="cols">${list.map(k => `<label><input type="checkbox" value="${esc(norm(k.label))}" ${sel().has(norm(k.label)) ? 'checked' : ''}> ${esc(k.label)}</label>`).join('')}</div>
-    <div class="btns"><button class="pbtn" id="cmzAll">בחר הכל</button><button class="pbtn" id="cmzNone">הסר הכל</button></div>
-    <div class="gen"><h4>הגדרות כלליות</h4>${tg('expandAll', 'הרחב הכל')}${tg('nikud', 'ניקוד')}${tg('teamim', 'טעמים')}${tg('hashem', 'כינוי לשמות ה׳ בפסוקים')}<label><input type="checkbox" data-gs="fnShow" ${!S.fnHide ? 'checked' : ''}> הערות שוליים</label></div></div>`, 'cmzpop');
-  let t = null;
-  const apply = () => { clearTimeout(t); t = setTimeout(() => rerender(), 350); };
-  const syncSel = () => { const on = $$('.cols input', p).filter(c => c.checked).map(c => c.value); const old = (S.sel[corp] || []).filter(x => on.includes(x)); for (const x of on) if (!old.includes(x)) old.push(x); S.sel[corp] = old; save(); apply(); };
-  $$('.cols input', p).forEach(c => c.onchange = syncSel);
-  $('#cmzAll').onclick = () => { $$('.cols input', p).forEach(c => c.checked = true); syncSel(); };
-  $('#cmzNone').onclick = () => { $$('.cols input', p).forEach(c => c.checked = false); syncSel(); };
-  $$('[data-gs]', p).forEach(c => c.onchange = () => { const k = c.dataset.gs; if (k === 'fnShow') { S.fnHide = !c.checked; save(); applySettings(); return; } S[k] = c.checked; save(); applySettings(); if (k !== 'rashi') apply(); });
-}
-openCommPicker = function(f){ openCommChooser($('#bComms') && $('#bComms').offsetParent ? $('#bComms') : null, f); };
-function addCommsBox(f, b){
-  const corp = corpusOf(f);
-  const selN = new Set(S.sel[corp] || []);
-  const rest = commList(f).filter(k => !selN.has(norm(k.label)));
-  if (!rest.length) return '';
-  return `<button class="addbtn" id="addC5">＋ הוספת מפרשים (${rest.length})</button><div class="addc" id="addCbox" style="display:none">${rest.map(k => `<span class="chip5" data-add="${esc(norm(k.label))}" style="--hue:${hueOf(k.label)}">${esc(k.label)}</span>`).join('')} <span class="chip5" data-add="*" style="--hue:40">הכל</span></div>`;
-}
-function wireAddComms(f){
-  const corp = corpusOf(f);
-  if (!$('#addC5')) return;
-  $('#addC5').onclick = () => { const x = $('#addCbox'); x.style.display = x.style.display === 'none' ? '' : 'none'; };
-  $$('#addCbox [data-add]').forEach(ch => ch.onclick = () => {
-    S.sel[corp] = S.sel[corp] || selectedKids(f).map(k => norm(k.label));
-    if (ch.dataset.add === '*') S.sel[corp] = [...new Set(S.sel[corp].concat(commList(f).map(k => norm(k.label))))];
-    else if (!S.sel[corp].includes(ch.dataset.add)) S.sel[corp].push(ch.dataset.add);
-    save(); rerender();
-  });
-}
+/* ---------- Mikraot Gedolot: the commentaries' chooser and the view itself are in 82-mg-view.js ---------- */
+let openCommChooser; // set in 82-mg-view.js
+openCommPicker = function(f){ openCommChooser(null, f); };
 {
   const rmg0 = renderMG;
   renderMG = async function(f, b, token){
     if (ST.mode === 'dbl') return renderDbl(f, b, token);
     if (ST.mode === 'one') return renderOne(f, b, token);
     await rmg0(f, b, token);
-    if (token !== ST.loadingToken || ST.mode !== 'mg') return;
-    $$('#content .box').forEach(box => {
-      const cid = +box.dataset.cid; const k = LIB.files[cid]; const nm = $('.nm', box); if (!nm || !k) return;
-      nm.innerHTML = `<span class="whoTag" style="--hue:${hueOf(k.label)}">${esc(k.label)} ▾</span> ${dateBadge(k)}`;
-      nm.setAttribute('data-popkeep', '');
-      nm.onclick = e => { e.stopPropagation(); openCommChooser(nm, f); };
-      const h = $('.boxh', box);
-      if (h && !h.querySelector('[data-act=min5]')) { const mn = document.createElement('button'); mn.dataset.act = 'min5'; mn.title = 'מזער'; mn.textContent = '—'; mn.onclick = () => box.classList.toggle('min'); h.insertBefore(mn, h.querySelector('[data-act=full]')); }
-      if (S.expandAll) box.classList.add('full');
-    });
-    const mg = $('#content .mg') || $('#content .notice');
-    if (mg) { mg.insertAdjacentHTML('afterend', addCommsBox(f, b)); wireAddComms(f); }
   };
   const rmgv0 = renderMGV;
   renderMGV = async function(f, b, token){
@@ -605,7 +559,7 @@ function fnPanes(root){
   const targets = $$('.boxb, .cboxb, #dblBody, .pane-base .pb, #baseText, .plain, #oneBody', root || document);
   for (const t of targets) {
     if (t.dataset.fn5) continue;
-    if (t.matches('#baseText') && t.closest('.pane')) continue;
+    if (t.matches('#baseText') && (t.closest('.pane') || t.closest('.mg2'))) continue;
     if (targets.some(o => o !== t && o.contains(t) && !o.matches('#baseText'))) continue;
     const fns = $$('i.footnote', t); if (!fns.length) continue;
     t.dataset.fn5 = 1;

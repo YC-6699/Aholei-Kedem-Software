@@ -423,7 +423,7 @@ async function showBook(){
   if (ST.line != null) { const ei = rawToEntry(b, ST.line); ST.unit = unitIndexOfEntry(b, ei); }
   if (ST.unit >= b.units.length) ST.unit = b.units.length - 1;
   if (ST.unit < 0) ST.unit = 0;
-  const hasMG = b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]));
+  const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b); // bookHasNotes: 82-mg-view.js
   if (!hasMG && !['plain', 'par', 'syn'].includes(ST.mode)) ST.mode = 'plain';
   pushHistory(f, b);
   renderBar(f, b, hasMG);
@@ -505,7 +505,8 @@ function defaultSel(f){
     : corp === 'משנה' ? ['ברטנורא','רמב״ם','תוספות יום טוב','כתב יד קאופמן','משנת ארץ ישראל']
     : corp === 'בבלי' ? ['רש״י','תוספות','ביאור שטיינזלץ'] : [];
   const out = [];
-  for (const p of pref) { const np = norm(p); const c = kids.filter(k => norm(k.label).includes(np) && !out.includes(norm(k.label))).sort((a, b) => (b.size || 0) - (a.size || 0))[0]; if (c) out.push(norm(c.label)); if (out.length >= 4) break; }
+  // the very name first (תוספות, not תוספות רבינו יהודה החסיד), then the largest book of that name
+  for (const p of pref) { const np = norm(p); const c = kids.filter(k => norm(k.label).includes(np) && !out.includes(norm(k.label))).sort((a, b) => (norm(b.label) === np) - (norm(a.label) === np) || (b.size || 0) - (a.size || 0))[0]; if (c) out.push(norm(c.label)); if (out.length >= 4) break; }
   if (!out.length) kids.slice(0, 3).forEach(k => out.push(norm(k.label)));
   return out;
 }
@@ -589,6 +590,8 @@ async function renderMG(f, b, token){
 function commsHtml(list){ return list.map(x => `<div class="vc"><span class="who">${esc(x.k.label)}:</span>${x.html}</div>`).join(''); }
 async function pool(items, n, fn){ let i = 0; const run = async () => { while (i < items.length) { const it = items[i++]; await fn(it); } }; await Promise.all(Array.from({ length: Math.min(n, items.length) }, run)); }
 
+// a line that begins with its own number, "(א)", needs no second one
+const VN_IN_TEXT = /^\s*(?:<[^>]+>\s*)*\([א-ת׳'"״]{1,4}\)/;
 function renderBaseUnit(b, u){
   const out = [];
   for (let i = u.start; i < u.end; i++) {
@@ -596,7 +599,7 @@ function renderBaseUnit(b, u){
     if (e.h) { if (i !== u.start) out.push(`<div class="unit-h" style="font-size:.9em">${render(e.html)}</div>`); continue; }
     const key = lineKey(b, e);
     const hit = ST.line != null && e.raw === ST.line ? ' hit' : '';
-    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })} </span>`);
+    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })} </span>`);
   }
   return out.join('');
 }

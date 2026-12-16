@@ -126,20 +126,16 @@ function setSections(){
       { name: 'קריאה', rows: [
         sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, כמו בספר, ולא כל פסוק בשורה'),
         sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ'),
-        page('mg', 'מקראות גדולות', 'הטורים, תיבות המפרשים והפריסה', [
-          { name: 'תצוגת פסוק', rows: [
-            rng('vcols', 'טורים', '', 1, 4), rng('vboxh', 'גובה תיבת מפרש', '', 15, 120, 5),
-            sw('showEmpty', 'גם מפרשים בלי פירוש לפסוק', ''),
-            sw('boxChapter', 'כל הפרק בכל תיבה', 'גלול לפסוק הנוכחי'),
+        page('mg', 'מקראות גדולות והערות', 'הטקסט, ועליו המפרשים וההערות', [
+          { name: 'הפריסה', rows: [
+            Object.assign(seg('mgPos', 'מקום המפרשים וההערות', 'גודל החלקים: בגרירת הקו שביניהם', [['below', 'מתחת לטקסט'], ['side', 'לצד הטקסט']]), { get: () => S.mgPos === 'side' ? 'side' : 'below', redraw: true }),
+            rng('mgcols', 'טורים לכל היותר', 'כשיש מקום; בחלון צר פחות', 1, 4),
+            Object.assign(sw('sync', 'עוקבים אחרי הקריאה', 'בגלילת הטקסט מוצגים המפרשים של מה שבראש המסך'), { on: () => S.sync !== false }),
           ] },
-          { name: 'תצוגת פרק', rows: [
-            rng('mgcols', 'טורים', '', 1, 6), rng('boxh', 'גובה תיבת פירוש', '', 25, 150, 5),
-            seg('layout', 'פריסה', '', [['below', 'מפרשים מתחת'], ['around', 'צורת הדף']]),
+          { name: 'סדר המפרשים', rows: [
+            Object.assign(sw('sortChrono', 'לפי סדר הדורות', 'כבוי: בסדר שבו נבחרו'), { on: () => S.sortChrono !== false, redraw: true }),
           ] },
-          { name: 'כללי', rows: [
-            sw('sync', 'גלילת המפרשים עם הפסוק', ''),
-          ] },
-        ], { val: () => (S.layout === 'around' ? 'צורת הדף' : 'מפרשים מתחת') + ' · ' + S.mgcols + ' טורים', kw: 'טורים תיבה פריסה צורת הדף מפרשים', reset: () => { Object.assign(S, { vcols: DEF.vcols, vboxh: DEF.vboxh, showEmpty: false, boxChapter: false, mgcols: DEF.mgcols, boxh: DEF.boxh, layout: DEF.layout, sync: true }); } }),
+        ], { val: () => (S.mgPos === 'side' ? 'לצד הטקסט' : 'מתחת לטקסט') + ' · עד ' + Math.min(4, S.mgcols) + ' טורים', kw: 'מקראות גדולות מפרשים הערות טורים פריסה צד מתחת', reset: () => { Object.assign(S, { mgPos: 'below', mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44 }); } }),
       ] },
     ] },
     { id: 'ctx', name: 'תפריט ההקשר', icon: 'list', groups: [

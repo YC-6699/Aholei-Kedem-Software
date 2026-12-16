@@ -291,12 +291,21 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "meta_find" => crate::bookmeta::find(a)?,
         "lib_links" => {
             // with the Otzaria links folder: which of its commentaries go on which books
-            let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok());
+            // (of the packs' links only the pairs otz_candidates keeps: the window's summary, a small part of them)
+            let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| {
+                if crate::packlinks::is_packs(p) {
+                    crate::packlinks::summary_for_window(p).ok()
+                } else {
+                    crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok()
+                }
+            });
             let pairs = otz.as_ref().and_then(|s| s.get("pairs"));
+            // the kept answer is known by the summary's own version, never by writing its rows out again
+            let ver = otz.as_ref().map(|s| json!([s["built"], s["files"], s["links"], s["pairs"].as_array().map_or(0, |p| p.len())]));
             let (v, key, hit) = crate::libscan::memo_k(
                 "links",
                 a,
-                pairs,
+                ver.as_ref(),
                 || match crate::libscan::links_files(a) {
                     Some(files) => json!({ "files": files }),
                     None => json!({ "files": a.get("files").cloned().unwrap_or_default() }),

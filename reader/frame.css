@@ -749,6 +749,7 @@ button.mgcn:hover{text-decoration:underline}
 .mgct svg{width:13px;height:13px}
 .mgcb{font-family:var(--cfont);font-size:var(--cfs);line-height:1.62;color:var(--ink)}
 .mgcb .cb{padding:0;margin:0 0 5px;cursor:default;border-radius:0;background:none!important}
+.mgck{content-visibility:auto;contain-intrinsic-size:auto 8lh}
 .mgbl{display:block;font:600 12px var(--ui);color:var(--muted);margin-top:4px}
 /* each commentary in a window of its own, scrolled by itself, moved by dragging its title */
 .mg2cb:has(.mgcols.tiles){display:flex;flex-direction:column;padding:8px;gap:6px}

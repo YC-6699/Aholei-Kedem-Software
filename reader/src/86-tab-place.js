@@ -40,15 +40,15 @@ function tabElFind(k){
   for (const i of (rest || '').split('/').filter(Boolean)) { if (!base) return null; base = base.children[+i]; }
   return base || null;
 }
-// the line at the top of a scrolled part (its data-i), and how far above the top it starts
+// the line at the top of a scrolled part (its data-i; in a commentary's window its piece .mgck, by number), and how far above the top it starts
 function tabAnchor(el){
-  const ls = el.querySelectorAll(':scope [data-i]'); if (!ls.length) return null;
+  const ls = el.querySelectorAll(el.matches('.mgtb') ? ':scope .mgck' : ':scope [data-i]'); if (!ls.length) return null;
   const top = el.getBoundingClientRect().top;
   let lo = 0, hi = ls.length - 1, r = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; const t = ls[m].getBoundingClientRect(); if (t.top <= top + 1) { r = m; lo = m + 1; } else hi = m - 1; }
   if (r < 0) return null;
   const l = ls[r]; if (!l.getClientRects().length) return null;
-  return { i: l.dataset.i, d: Math.round(top - l.getBoundingClientRect().top), tag: l.tagName };
+  return { i: l.dataset.i != null ? l.dataset.i : 'k' + [...ls].indexOf(l), d:Math.round(top - l.getBoundingClientRect().top), tag: l.tagName };
 }
 function tabSnap(){
   const p = parseHash();
@@ -69,7 +69,7 @@ function tabSnap(){
 }
 function tabPut(el, o){
   if (o.a) {
-    const l = $$(`[data-i="${CSS.escape(o.a.i)}"]`, el).find(x => x.tagName === o.a.tag && x.getClientRects().length);
+    const l = /^k\d+$/.test(o.a.i) ? el.querySelectorAll('.mgck')[+o.a.i.slice(1)] : $$(`[data-i="${CSS.escape(o.a.i)}"]`, el).find(x => x.tagName === o.a.tag && x.getClientRects().length);
     if (l) {
       const d = l.getBoundingClientRect().top - el.getBoundingClientRect().top + o.a.d;
       if (Math.abs(d) >= 1) el.scrollTop += d;

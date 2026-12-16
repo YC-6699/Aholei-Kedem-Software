@@ -39,18 +39,17 @@ pub fn class(kind: &str) -> u8 {
     }
 }
 
+/// Half a million of these stay in memory for Otzaria's pack: small, with no allocation of their own.
 struct Pair {
     /// titles, by their number in `Index::titles`
     src: u32,
     tgt: u32,
+    pack: u32,
+    /// its parts in `Index::parts`: (start, count)
+    parts: (u32, u32),
     n: i64,
     comm: i64,
     targ: i64,
-    pack: usize,
-    /// (from_book, to_book, turned round: the commentary is to_book)
-    parts: Vec<(i64, i64, bool)>,
-    /// links to another pack's book: (from_book, the title its source gave the other book)
-    out: Vec<(i64, String)>,
 }
 
 struct Index {
@@ -60,6 +59,10 @@ struct Index {
     titles: Vec<(String, u32)>,
     norms: HashMap<String, u32>,
     pairs: Vec<Pair>,
+    /// the pairs' parts, in the order of the pairs: (from_book, to_book, turned round: the commentary is to_book)
+    parts: Vec<(u32, u32, bool)>,
+    /// links to another pack's book, by pair: (from_book, the title its source gave the other book)
+    outs: HashMap<u32, Vec<(i64, String)>>,
     by_src: HashMap<u32, Vec<(u32, u32)>>,
     by_tgt: HashMap<u32, Vec<u32>>,
     links: i64,
@@ -103,6 +106,9 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         titles.len() as u32 - 1
     };
     let mut all: Vec<Pair> = vec![];
+    // (pair, from_book, to_book, turned) of every row, and the pairs' links to other packs' books
+    let mut part_rows: Vec<(u32, u32, u32, bool)> = vec![];
+    let mut out_rows: HashMap<usize, Vec<(i64, String)>> = HashMap::new();
     // a title as a book of a pack is called now, also by its source's old title (okorder's aliases): (pack, title)
     let mut called: HashMap<String, (usize, u32)> = HashMap::new();
     let mut outs: Vec<(usize, i64, u32, Value)> = vec![];
@@ -144,13 +150,14 @@ fn index(dir: &str) -> Result<Arc<Index>> {
             .collect();
         let db_order = !rels.is_empty();
         let mut here: HashMap<(u32, u32), usize> = HashMap::new();
-        for r in crate::okpack::link_pairs(path)?.as_array().into_iter().flatten() {
-            let (Some(from), Some(to), Some(kind), Some(n)) = (r[0].as_i64(), r[1].as_i64(), r[2].as_str(), r[3].as_i64()) else { continue };
+        let (kinds, rows) = crate::okpack::link_pair_rows(path)?;
+        let classes: Vec<u8> = kinds.iter().map(|k| class(k)).collect();
+        for (from, to, kind, n) in rows {
             if gone.contains(&from) || gone.contains(&to) {
                 continue;
             }
             let (Some(&tf), Some(&tt)) = (ids.get(&from), ids.get(&to)) else { continue };
-            let c = class(kind);
+            let c = classes[kind as usize];
             let turn = c <= 1
                 && if rels.contains(&(to, from)) {
                     true
@@ -164,7 +171,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
                 continue;
             }
             let i = *here.entry((src, tgt)).or_insert_with(|| {
-                all.push(Pair { src, tgt, n: 0, comm: 0, targ: 0, pack: pi, parts: vec![], out: vec![] });
+                all.push(Pair { src, tgt, pack: pi as u32, parts: (0, 0), n: 0, comm: 0, targ: 0 });
                 all.len() - 1
             });
             let p = &mut all[i];
@@ -174,9 +181,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
             } else if c == 1 {
                 p.targ += n;
             }
-            if !p.parts.contains(&(from, to, turn)) {
-                p.parts.push((from, to, turn));
-            }
+            part_rows.push((i as u32, from as u32, to as u32, turn));
         }
     }
     // links to another pack's books, by the title they bear there now
@@ -191,7 +196,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
             let n = (x[2].as_array().map(|a| a.len()).unwrap_or(0) / 2) as i64;
             let c = class(kind);
             let i = *here.entry((pi, src, tgt)).or_insert_with(|| {
-                all.push(Pair { src, tgt, n: 0, comm: 0, targ: 0, pack: pi, parts: vec![], out: vec![] });
+                all.push(Pair { src, tgt, pack: pi as u32, parts: (0, 0), n: 0, comm: 0, targ: 0 });
                 all.len() - 1
             });
             let p = &mut all[i];
@@ -201,8 +206,9 @@ fn index(dir: &str) -> Result<Arc<Index>> {
             } else if c == 1 {
                 p.targ += n;
             }
-            if !p.out.iter().any(|(f, t)| *f == from && t == name) {
-                p.out.push((from, name.to_string()));
+            let out = out_rows.entry(i).or_default();
+            if !out.iter().any(|(f, t)| *f == from && t == name) {
+                out.push((from, name.to_string()));
             }
         }
     }
@@ -219,8 +225,26 @@ fn index(dir: &str) -> Result<Arc<Index>> {
     }
     let mut keep: Vec<usize> = best.into_values().collect();
     keep.sort();
+    let mut new_of = vec![u32::MAX; all.len()];
+    for (n, &i) in keep.iter().enumerate() {
+        new_of[i] = n as u32;
+    }
     let mut slot: Vec<Option<Pair>> = all.into_iter().map(Some).collect();
-    let pairs: Vec<Pair> = keep.into_iter().filter_map(|i| slot[i].take()).collect();
+    let mut pairs: Vec<Pair> = keep.into_iter().filter_map(|i| slot[i].take()).collect();
+    drop(slot);
+    // each pair's parts once, in the order of the pack's rows (by from_book, to_book)
+    let mut parts: Vec<(u32, u32, u32, bool)> = part_rows.into_iter().filter(|r| new_of[r.0 as usize] != u32::MAX).map(|(i, f, t, turn)| (new_of[i as usize], f, t, turn)).collect();
+    parts.sort_unstable();
+    parts.dedup();
+    let mut at = 0usize;
+    while at < parts.len() {
+        let i = parts[at].0;
+        let n = parts[at..].iter().take_while(|r| r.0 == i).count();
+        pairs[i as usize].parts = (at as u32, n as u32);
+        at += n;
+    }
+    let parts: Vec<(u32, u32, bool)> = parts.into_iter().map(|(_, f, t, turn)| (f, t, turn)).collect();
+    let outs: HashMap<u32, Vec<(i64, String)>> = out_rows.into_iter().filter(|(i, _)| new_of[*i] != u32::MAX).map(|(i, v)| (new_of[i], v)).collect();
     let mut by_src: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
     let mut by_tgt: HashMap<u32, Vec<u32>> = HashMap::new();
     for (i, p) in pairs.iter().enumerate() {
@@ -235,7 +259,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
         key.hash(&mut h);
         h.finish() >> 12
     };
-    let ix = Arc::new(Index { key, paths, titles, norms, pairs, by_src, by_tgt, links, built });
+    let ix = Arc::new(Index { key, paths, titles, norms, pairs, parts, outs, by_src, by_tgt, links, built });
     *INDEX.lock() = Some(ix.clone());
     Ok(ix)
 }
@@ -247,12 +271,20 @@ impl Index {
     fn n(&self, name: &str) -> Option<u32> {
         self.norms.get(&crate::hebnum::norm(name)).copied()
     }
+    /// a pair's parts: (from_book, to_book, turned round)
+    fn parts(&self, p: &Pair) -> impl Iterator<Item = (i64, i64, bool)> + '_ {
+        self.parts[p.parts.0 as usize..(p.parts.0 + p.parts.1) as usize].iter().map(|&(f, t, turn)| (f as i64, t as i64, turn))
+    }
+    fn out(&self, i: usize) -> &[(i64, String)] {
+        self.outs.get(&(i as u32)).map_or(&[], |v| v.as_slice())
+    }
 }
 
-fn lists(ix: &Index, p: &Pair) -> Result<PairLists> {
+fn lists(ix: &Index, i: usize) -> Result<PairLists> {
     let (mut l1, mut l2, mut ty, mut he) = (vec![], vec![], vec![], vec![]);
-    let path = &ix.paths[p.pack];
-    for &(from, to, turn) in &p.parts {
+    let p = &ix.pairs[i];
+    let path = &ix.paths[p.pack as usize];
+    for (from, to, turn) in ix.parts(p) {
         for (kind, rows) in crate::okpack::pair_lines(path, from, to)? {
             let c = class(&kind);
             for (a, b) in rows {
@@ -264,13 +296,13 @@ fn lists(ix: &Index, p: &Pair) -> Result<PairLists> {
             }
         }
     }
-    out_lists(path, p, &mut l1, &mut l2, &mut ty, &mut he)?;
+    out_lists(path, ix.out(i), &mut l1, &mut l2, &mut ty, &mut he)?;
     Ok((l1, l2, ty, he))
 }
 
 /// A pair's links to another pack's book, kept with the commentary (`links_out`), added to its lists.
-fn out_lists(path: &str, p: &Pair, l1: &mut Vec<i32>, l2: &mut Vec<i32>, ty: &mut Vec<u8>, he: &mut Vec<String>) -> Result<()> {
-    for (from, name) in &p.out {
+fn out_lists(path: &str, out: &[(i64, String)], l1: &mut Vec<i32>, l2: &mut Vec<i32>, ty: &mut Vec<u8>, he: &mut Vec<String>) -> Result<()> {
+    for (from, name) in out {
         let v = crate::okpack::book_extra(path, *from, "links_out")?;
         for x in v.as_array().into_iter().flatten().filter(|x| x[0].as_str() == Some(name.as_str())) {
             let c = class(x[1].as_str().unwrap_or(""));
@@ -307,11 +339,11 @@ pub fn pairs(dir: &str, keys: &[(String, String)]) -> Result<Value> {
     let mut out = vec![];
     for (src, tgt) in keys {
         let p = match (ix.n(src), ix.n(tgt)) {
-            (Some(s), Some(nt)) => ix.by_src.get(&s).and_then(|v| v.iter().find(|(t, _)| *t == nt)).map(|(_, i)| &ix.pairs[*i as usize]),
+            (Some(s), Some(nt)) => ix.by_src.get(&s).and_then(|v| v.iter().find(|(t, _)| *t == nt)).map(|(_, i)| *i as usize),
             _ => None,
         };
         let (l1, l2, ty, he) = match p {
-            Some(p) => lists(&ix, p)?,
+            Some(i) => lists(&ix, i)?,
             None => Default::default(),
         };
         out.push(json!({ "src": src, "tgt": tgt, "l1": l1, "l2": l2, "ty": ty, "he": he }));
@@ -329,7 +361,7 @@ pub fn pair_for(dir: &str, src_names: &[&str], tgt_names: &[&str]) -> Result<Opt
     }) else {
         return Ok(None);
     };
-    Ok(Some(lists(&ix, &ix.pairs[i as usize])?))
+    Ok(Some(lists(&ix, i as usize)?))
 }
 
 /// As `otzlinks::pairs_touching`: every pair's links read at once, by the book's numbers in its packs.
@@ -342,14 +374,14 @@ pub fn pairs_touching(dir: &str, book_names: &[&str]) -> Result<(Vec<(String, St
     let mut centre: HashMap<usize, HashSet<i64>> = HashMap::new();
     for &i in &tgt {
         let p = &ix.pairs[i];
-        for &(f, t, turn) in &p.parts {
-            centre.entry(p.pack).or_default().insert(if turn { f } else { t });
+        for (f, t, turn) in ix.parts(p) {
+            centre.entry(p.pack as usize).or_default().insert(if turn { f } else { t });
         }
     }
     for &i in &src {
         let p = &ix.pairs[i];
-        for &(f, t, turn) in &p.parts {
-            centre.entry(p.pack).or_default().insert(if turn { t } else { f });
+        for (f, t, turn) in ix.parts(p) {
+            centre.entry(p.pack as usize).or_default().insert(if turn { t } else { f });
         }
     }
     let mut rows: HashMap<(usize, i64, i64), Vec<(u8, Vec<(i64, i64)>)>> = HashMap::new();
@@ -359,10 +391,11 @@ pub fn pairs_touching(dir: &str, book_names: &[&str]) -> Result<(Vec<(String, St
             rows.entry((*pack, f, t)).or_default().push((class(&kind), l));
         }
     }
-    let lists_of = |p: &Pair| -> PairLists {
+    let lists_of = |i: usize| -> PairLists {
+        let p = &ix.pairs[i];
         let (mut l1, mut l2, mut ty, mut he) = (vec![], vec![], vec![], vec![]);
-        for &(f, t, turn) in &p.parts {
-            for (c, l) in rows.get(&(p.pack, f, t)).into_iter().flatten() {
+        for (f, t, turn) in ix.parts(p) {
+            for (c, l) in rows.get(&(p.pack as usize, f, t)).into_iter().flatten() {
                 for &(a, b) in l {
                     let (x, y) = if turn { (b, a) } else { (a, b) };
                     l1.push(x as i32 + 1);
@@ -372,10 +405,10 @@ pub fn pairs_touching(dir: &str, book_names: &[&str]) -> Result<(Vec<(String, St
                 }
             }
         }
-        let _ = out_lists(&ix.paths[p.pack], p, &mut l1, &mut l2, &mut ty, &mut he);
+        let _ = out_lists(&ix.paths[p.pack as usize], ix.out(i), &mut l1, &mut l2, &mut ty, &mut he);
         (l1, l2, ty, he)
     };
-    let named = |i: usize| (ix.t(ix.pairs[i].src).to_string(), ix.t(ix.pairs[i].tgt).to_string(), lists_of(&ix.pairs[i]));
+    let named = |i: usize| (ix.t(ix.pairs[i].src).to_string(), ix.t(ix.pairs[i].tgt).to_string(), lists_of(i));
     let as_tgt = tgt.iter().map(|&i| named(i)).collect();
     let as_src = src.iter().map(|&i| named(i)).collect();
     Ok((as_tgt, as_src))

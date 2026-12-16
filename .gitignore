@@ -1,0 +1,4 @@
+node_modules/
+model.glb
+bundle.js
+source/viewer/beit_hamikdash_3d.html

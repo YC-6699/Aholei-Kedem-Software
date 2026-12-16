@@ -1,0 +1,5 @@
+{
+  "name": "beit-hamikdash-viewer",
+  "private": true,
+  "dependencies": { "esbuild": "0.28.2", "three": "0.187.0" }
+}

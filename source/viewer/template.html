@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בית המקדש - מודל תלת-ממדי</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #d9cfc0; font-family: "Segoe UI", Arial, sans-serif; }
+  #view { position: fixed; inset: 0; }
+  #view canvas { display: block; touch-action: none; }
+  #panel { position: fixed; top: 14px; right: 14px; width: 232px; max-height: calc(100% - 28px); overflow-y: auto; box-sizing: border-box;
+    background: rgba(250, 245, 236, .93); border: 1px solid #cdbb9f; border-radius: 14px; padding: 14px; color: #3a2a18; box-shadow: 0 6px 24px rgba(40, 25, 10, .25); }
+  h1 { font-size: 21px; margin: 0 0 2px; }
+  .sub { font-size: 13px; color: #7a6548; margin-bottom: 10px; }
+  h2 { font-size: 13px; margin: 10px 0 5px; color: #8a6a3c; font-weight: 700; border-bottom: 1px solid #dccdb4; padding-bottom: 3px; }
+  button { font: inherit; font-size: 15px; display: block; width: 100%; margin: 4px 0; padding: 6px 10px; border-radius: 9px; cursor: pointer; text-align: right;
+    border: 1px solid #c9b596; background: #fff; color: #3a2a18; }
+  button:hover { background: #f3e8d6; }
+  button:focus-visible { outline: 3px solid #b9853a; outline-offset: 1px; }
+  button[data-toggle]::before { content: "☐  "; }
+  button[data-toggle].on::before { content: "☑  "; }
+  button[data-toggle]:not(.on) { color: #9a8b78; background: #f4efe7; }
+  .help { font-size: 12.5px; line-height: 1.55; color: #5e4c35; margin-top: 4px; }
+  #hide { position: fixed; top: 14px; left: 14px; width: auto; margin: 0; background: rgba(250, 245, 236, .93); }
+  .nopanel #panel { display: none; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #3a2a18; background: #e8dfd0; }
+  details { margin: 8px 0 4px; border-top: 1px solid #dccdb4; padding-top: 4px; }
+  summary { font-size: 17px; font-weight: 700; cursor: pointer; padding: 4px 2px; color: #3a2a18; }
+  summary .s { font-size: 11.5px; font-weight: 400; color: #7a6548; display: block; }
+  button[data-toggle].main { font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="panel">
+  <h1>בית המקדש</h1>
+  <div class="sub">מודל תלת-ממדי: המזבח, ההיכל ובית המוקד</div>
+  <h2>מבטים על הכול</h2>
+  <button data-view="kol">המקדש כולו</button>
+  <button data-view="kol_lemala">הכול מלמעלה</button>
+  <h2>מה מוצג</h2>
+  <button data-toggle="mizbeach" class="on main">המזבח</button>
+  <button data-toggle="mitbach" class="on main">בית המטבחיים</button>
+  <button data-toggle="tabaot" class="on main">הטבעות</button>
+  <button data-toggle="heichal" class="on main">ההיכל</button>
+  <button data-toggle="moked" class="on main">בית המוקד</button>
+  <button data-toggle="kivunim" class="on">שלטי הכיוונים</button>
+
+<details open><summary>המזבח<span class="s">רמב"ם, הלכות בית הבחירה פרק ב</span></summary>
+  <h2>מבטים</h2>
+  <button data-view="klali">מבט כללי</button>
+  <button data-view="lemala">מלמעלה</button>
+  <button data-view="darom">מדרום - הכבש</button>
+  <button data-view="katanim">הכבש הקטן לסובב</button>
+  <button data-view="chazit">חזית המערכה (ממזרח)</button>
+  <button data-view="tapuach">התפוח והגזירים הנוגעים בו</button>
+  <button data-view="ketoret">מערכת הקטורת</button>
+  <button data-view="tamid">מערכת קיום האש</button>
+  <button data-view="mitbach">בית המטבחיים</button>
+  <button data-view="mitbach_amud">עמוד ננס ורביע הארז</button>
+  <button data-view="tabaot">הטבעות</button>
+  <button data-view="keren">קרן דרומית מזרחית - בלי יסוד</button>
+  <h2>הצגה והסתרה</h2>
+  <button data-toggle="kevesh" class="on">הכבש</button>
+  <button data-toggle="katanim" class="on">הכבשים הקטנים לסובב</button>
+  <button data-toggle="gedola" class="on">המערכה הגדולה</button>
+  <button data-toggle="ketoret" class="on">מערכת הקטורת</button>
+  <button data-toggle="tamid" class="on">מערכת קיום האש</button>
+  <button data-toggle="tapuach" class="on">התפוח</button>
+  <button data-toggle="sikra" class="on">חוט הסיקרא</button>
+</details>
+<details><summary>ההיכל<span class="s">רמב"ם, הלכות בית הבחירה פרקים ג-ד</span></summary>
+  <h2>מבטים</h2>
+  <button data-view="hk_chazit">חזית ההיכל ממזרח</button>
+  <button data-view="hk_ulam">פתח האולם</button>
+  <button data-view="hk_tzad">מן הצד</button>
+  <button data-view="hk_kodesh">בתוך הקודש</button>
+  <button data-view="hk_kodesh_lemala">הקודש מלמעלה (בלי החלק העליון)</button>
+  <button data-view="hk_kk">קודש הקדשים</button>
+  <h2>הצגה והסתרה</h2>
+  <button data-toggle="hk_elyon" class="on">החלק העליון והגג</button>
+  <button data-toggle="hk_delatot" class="on">הדלתות</button>
+  <button data-toggle="hk_parochet" class="on">הפרוכות</button>
+  <button data-toggle="hk_kelim" class="on">הכלים</button>
+</details>
+<details><summary>בית המוקד<span class="s">רמב"ם, הלכות בית הבחירה ה, ט-י; ח, ה-ו</span></summary>
+  <h2>מבטים מבחוץ</h2>
+  <button data-view="mk_cheil">מן החיל - הפתח הצפוני</button>
+  <button data-view="mk_lemala">מלמעלה - הקמרון</button>
+  <button data-view="mk_azara">מן העזרה - הפתח הדרומי (בלי ההיכל)</button>
+  <h2>מבטים מבפנים</h2>
+  <button data-view="mk_tochnit">תכנית מלמעלה (בלי גג)</button>
+  <button data-view="mk_pnim_tz">אל השער הצפוני</button>
+  <button data-view="mk_pnim_dr">אל השער הדרומי</button>
+  <button data-view="mk_gavoha">מבט גבוה על הבית</button>
+  <button data-view="mk_rovdin">הרובדים</button>
+  <button data-view="mk_medura">המדורה</button>
+  <button data-view="mk_maftechot">מקום המפתחות</button>
+  <h2>הצגה והסתרה</h2>
+  <button data-toggle="mk_gag" class="on">הגג והתקרה</button>
+  <button data-toggle="mk_shearim" class="on">השערים והווילון</button>
+  <button data-toggle="mk_lishkot" class="on">ארבע הלשכות</button>
+  <button data-toggle="mk_rovdin" class="on">הרובדים</button>
+  <button data-toggle="mk_matzaim" class="on">המצעים</button>
+  <button data-toggle="mk_kotel" class="on">כותל העזרה</button>
+  <button data-toggle="mk_maalot" class="on">המעלות והמסד שבחיל</button>
+</details>
+  <h2>תמונה</h2>
+  <button id="savepic">שמירת המבט הנוכחי כתמונה</button>
+  <h2>הזזה בעכבר</h2>
+  <div class="help">גרירה בכפתור שמאלי - סיבוב<br>גלגלת - קירוב והרחקה, לכיוון העכבר<br>גרירה בכפתור ימני - הזזה לצדדים</div>
+</div>
+<button id="hide">הסתר / הצג לוח</button>
+<div id="loading">טוען את המודל...</div>
+<script>window.MODEL="__MODEL__";window.MARBLE_B64="__MARBLE__";</script>
+<script>__JS__</script>
+</body>
+</html>

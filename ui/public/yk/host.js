@@ -11,6 +11,8 @@ const Host = (() => {
     settings: () => P ? P.settings() : {},
     saveSettings: s => { if (P) P.saveSettings(s); },
     openSettings: () => { if (P) P.openSettings(); },
+    openMikdash: () => { if (P && P.openMikdash) P.openMikdash(); },
+    removeModel: name => call('yk_remove_model', { name }).catch(() => false),
     openLibrary: () => { if (P) P.openLibrary(); },
     confirm: (msg, ok) => P ? P.confirm(msg, ok) : Promise.resolve(false),
     started: () => { if (P) P.started(); },

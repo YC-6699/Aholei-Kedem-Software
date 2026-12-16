@@ -740,31 +740,27 @@ $('addNoteBtn').onclick = () => {
    The settings only say whether its button is shown (modelBtn). */
 const Model = (() => {
   const win = $('modelWin'), frame = $('modelFrame'), pick = $('modelPick');
-  frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
-  // the models: those of the tool מודל בית המקדש, in their newest installed version ('mk:<id>'); only when none is
-  // installed there, the tool's own model files (user/models)
-  let loaded = false, own = [], mk = [], list = [], name = '';
-  const title = n => n.replace(/\.html?$/i, '').replace(/[_-]+/g, ' ');
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-pointer-lock');
+  // the models are those of the tool מודל בית המקדש only, in their newest installed version (the owner's wish: no old
+  // copy of a model is kept here; model files an older version kept in the tool's folder are removed)
+  let loaded = false, mk = [], list = [], name = '';
   function setList(l) {
-    if (l) own = l;
-    list = mk.length ? mk.map(m => ({ key: 'mk:' + m.id, t: m.name, url: m.url })) : own.map(n => ({ key: n, t: title(n), rel: 'user/models/' + n }));
-    body.classList.toggle('no-model', !list.length || settings.modelBtn === false);
+    for (const n of l || []) Host.removeModel(n);
+    list = mk.map(m => ({ key: 'mk:' + m.id, t: m.name, url: m.url }));
+    body.classList.toggle('no-model', settings.modelBtn === false);
     if (!list.some(m => m.key === name)) { name = list.length ? list[0].key : ''; loaded = false; }
     pick.hidden = list.length < 2;
     pick.innerHTML = list.map(m => `<option value="${esc(m.key)}" ${m.key === name ? 'selected' : ''}>${esc(m.t)}</option>`).join('');
     $('modelTitle').textContent = list.length > 1 ? 'מודל:' : (list.length ? list[0].t : 'מודל תלת־ממדי');
-    if (!list.length && body.classList.contains('model-open')) close();
   }
   async function refreshMk() { mk = await Host.mikdash().catch(() => []) || []; setList(); }
   pick.onchange = () => { name = pick.value; load(); };
   async function load() {
     await refreshMk(); // a newer version installed meanwhile is shown at once
     const m = list.find(x => x.key === name);
-    const ok = !!m && (m.url ? true : await Host.exists(m.rel));
-    win.classList.toggle('missing', !ok);
-    // a model of the tool מודל בית המקדש keeps its own settings, as there (its own origin: the asset protocol's)
-    if (ok) frame.setAttribute('sandbox', m.url ? 'allow-scripts allow-same-origin allow-downloads allow-pointer-lock' : 'allow-scripts allow-pointer-lock');
-    if (ok) { frame.src = 'about:blank'; frame.src = m.url || Host.url(m.rel); loaded = true; } // always the current copy of the file
+    win.classList.toggle('missing', !m);
+    // the model keeps its own settings, as in its tool (its own origin: the asset protocol's)
+    if (m) { frame.src = 'about:blank'; frame.src = m.url; loaded = true; } // always the current copy of the file
   }
   function setMax(on) {
     win.classList.toggle('max', on);
@@ -772,6 +768,8 @@ const Model = (() => {
   }
   async function open() {
     if (body.classList.contains('model-open')) return;
+    await refreshMk();
+    if (!list.length) { Host.openMikdash(); return; } // not installed: the settings where the tool is turned on
     if (body.classList.contains('notes-open')) { // the model takes the explanation's place
       commitNoteText();
       noteImgs.querySelectorAll('video').forEach(v => v.pause());

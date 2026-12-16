@@ -176,14 +176,19 @@ test('an explanation is kept by the engine; a copy of the tool\'s files is loade
   await page.locator('.okdlg-ok').click();
   await expect.poll(() => page.evaluate(() => DESK.call('yk_read', { rel: 'user/notes/36.json' })), { timeout: 20000 }).toContain('ביאור שיובא');
   expect(await page.evaluate(() => !!S.yk.ribi)).toBe(false);
-  const ix = await page.evaluate(() => DESK.call('yk_index', {}));
-  expect(ix.models).toEqual(['model.html']);
+  // an old copy of a model brought with the files is not kept: the models are only those of the tool מודל בית המקדש
+  await expect.poll(async () => (await page.evaluate(() => DESK.call('yk_index', {}))).models).toEqual([]);
   expect(await page.evaluate(() => DESK.call('yk_list', { rel: 'user/media' }))).toEqual(['pic.png']);
   // the model's button appears in the open tool, and the picture is served from the tool's folder
   await page.keyboard.press('Escape');
   await expect.poll(() => F.evaluate(() => document.body.classList.contains('no-model'))).toBe(false);
   const url = await F.evaluate(() => Host.url('user/media/pic.png'));
   expect((await page.request.get(url)).status()).toBe(200);
+  // with no model installed there, the button opens the settings where that tool is turned on
+  await page.evaluate(() => { YKHOST.mikdash = async () => []; });
+  await F.evaluate(() => document.getElementById('modelBtn').click());
+  await expect(page.locator('body.set-open')).toHaveCount(1);
+  await page.keyboard.press('Escape');
   // with the tool מודל בית המקדש installed, the model button shows ITS model (the newest version), not the old copy
   await page.evaluate(() => { YKHOST.mikdash = async () => [{ id: 'eshkolot', name: 'מודל בית המקדש חלקי', url: '/mk-test.html' }]; });
   await F.evaluate(() => document.getElementById('modelBtn').click());

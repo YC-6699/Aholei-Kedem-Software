@@ -33,9 +33,15 @@ if (DESK) {
   BOOKENG.otzLines = async function(b){
     const k = otzKey(); if (!k || !b || !b.meta) { if (b) b.otzLines = null; return; }
     if (b.otzLines && b.otzLines.key === k) return;
-    const ba = mapArgs(b); const dir = await DESK.otzDir(); if (!ba || !dir) return;
-    let r; try { r = await DESK.call('otz_lines', { b: ba, names: [b.meta.name, b.meta.title || b.meta.name], otz: dir }); } catch(e) { console.warn('otz_lines', e); return; }
-    b.otzLines = { key: k, by: r };
+    // asked once: a second call while the first is on its way waits for it (a book of the Torah: megabytes of links)
+    if (b.otzWait && b.otzWait.key === k) return b.otzWait.p;
+    const p = (async () => {
+      const ba = mapArgs(b); const dir = await DESK.otzDir(); if (!ba || !dir) return;
+      let r; try { r = await DESK.call('otz_lines', { b: ba, names: [b.meta.name, b.meta.title || b.meta.name], otz: dir }); } catch(e) { console.warn('otz_lines', e); return; }
+      b.otzLines = { key: k, by: r };
+    })();
+    b.otzWait = { key: k, p };
+    try { await p; } finally { if (b.otzWait && b.otzWait.p === p) b.otzWait = null; }
   };
   otzLinksFor = function(f, b, e){
     if (!OTZ.ready || !e || e.raw == null) return [];
@@ -55,11 +61,12 @@ if (DESK) {
   };
   // a commentary is mapped onto its base text as soon as it is opened (the base text is open first)
   const load2 = loadBook;
-  loadBook = async function(id){
-    const c = await load2(id);
+  loadBook = async function(id, o){
+    const c = await load2(id, o);
     const t = c && c.meta && c.meta.target;
     if (t != null && CACHE.has(t)) { try { await BOOKENG.mapFetch(c, CACHE.get(t)); } catch(e) { console.warn('map', e); } }
-    try { await BOOKENG.otzLines(c); } catch(e) { console.warn('otz lines', e); }
+    // its own line links only when it is opened itself, not as a commentary beside another book (o.quiet)
+    if (!(o && o.quiet)) try { await BOOKENG.otzLines(c); } catch(e) { console.warn('otz lines', e); }
     return c;
   };
 }

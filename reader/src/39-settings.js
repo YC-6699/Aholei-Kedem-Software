@@ -118,8 +118,8 @@ function setSections(){
       ] },
       { name: 'הערות שוליים', rows: [
         Object.assign(sw('fn', 'הערות שוליים', 'מספר קטן בטקסט, ולחיצה עליו מציגה את ההערה'), { on: fnOn, set: v => { S.fn = v; S.fnHide = !v; }, redraw: true, sub: () => [
-          Object.assign(seg('fnMode', 'מקום ההערות', '', [['pane', 'בתחתית הפסקה'], ['popup', 'בחלון קופץ'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
-            get: () => S.fninline ? 'inline' : (S.fnMode || 'pane'),
+          Object.assign(seg('fnMode', 'מקום ההערות', '', [['popup', 'בחלון קופץ'], ['pane', 'בתחתית הפסקה'], ['bottom', 'בסוף הפרק'], ['inline', 'בתוך הטקסט']]), {
+            get: () => S.fninline ? 'inline' : (S.fnMode || 'popup'),
             set: v => { if (v === 'inline') { S.fninline = true; S.fnMode = 'popup'; } else { S.fninline = false; S.fnMode = v; } }, redraw: true }),
         ] }),
       ] },

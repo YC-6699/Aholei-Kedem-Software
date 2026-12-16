@@ -13,25 +13,29 @@ if (DESK) {
     if (!f || !f.supported) return;
     const at = FAST.st ? FAST.st.ok + '|' + FAST.st.pending : '';
     const was = CITED.get(f.path);
-    if (was && (was.at === at || (FAST.st && FAST.st.pending && Date.now() - was.t < 5000))) return; // while the library is being indexed, ask at most every few seconds
-    CITED.set(f.path, { at, t: Date.now() });
-    let r; try { r = await DESK.call('refs_to', { path: f.path }); } catch(e) { CITED.delete(f.path); console.warn('refs_to', e); return; }
-    const pre = f.path + '|';
-    for (const k of [...INDEX.refs.keys()]) if (k.startsWith(pre)) INDEX.refs.delete(k);
-    for (const [place, list] of Object.entries(r)) {
-      const L = []; for (const [p, line] of list) { const g = LIB.byPath.get(p); if (g) L.push([g.id, line]); }
-      if (L.length) INDEX.refs.set(pre + place, L);
-    }
+    if (was && (was.at === at || (FAST.st && FAST.st.pending && Date.now() - was.t < 5000))) return was.p; // while the library is being indexed, ask at most every few seconds (an answer on its way is waited for)
+    const p = (async () => {
+      let r; try { r = await DESK.call('refs_to', { path: f.path }); } catch(e) { CITED.delete(f.path); console.warn('refs_to', e); return; }
+      const pre = f.path + '|';
+      for (const k of [...INDEX.refs.keys()]) if (k.startsWith(pre)) INDEX.refs.delete(k);
+      for (const [place, list] of Object.entries(r)) {
+        const L = []; for (const [p, line] of list) { const g = LIB.byPath.get(p); if (g) L.push([g.id, line]); }
+        if (L.length) INDEX.refs.set(pre + place, L);
+      }
+    })();
+    CITED.set(f.path, { at, t: Date.now(), p });
+    return p;
   }
   BOOKENG.citedLoad = citedLoad;
   const load1 = loadBook;
-  // the first time a book is opened its citations are awaited; after that (the next chapter, coming back to it)
-  // the book is shown at once and a newer answer, if the index has grown, comes in the background
-  loadBook = async function(id){
-    const b = await load1(id);
+  // a book is shown at once, never waiting for its citations (refs_to may take seconds for a book of the Torah):
+  // they come in the background, and the multi-text view, which counts them under the windows, is drawn again
+  // a book opened only as a commentary beside another (o.quiet) needs no citations: they are asked for when it is opened itself
+  loadBook = async function(id, o){
+    const b = await load1(id, o);
+    if (o && o.quiet) return b;
     const f = LIB.files[id]; const first = !(f && CITED.has(f.path));
-    const p = citedLoad(f).catch(e => console.warn('cited', e));
-    if (first) await p;
+    citedLoad(f).then(() => { if (first && typeof MG !== 'undefined' && MG.f === f && $('#mg2')) mgCommsSoon(); }, e => console.warn('cited', e));
     return b;
   };
 }

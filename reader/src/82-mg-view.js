@@ -96,13 +96,30 @@ function mgTwo(r, bls, tbls){
   return [s.join('<br>'), t.join('<br>')];
 }
 const mgIsTwo = r => !!r && !!r.c && (!!r.tc || mgBiling(r.c));
+// a commentary beside the text: the engine maps it onto the text (book_map) and gives only its lines on the chapter
+// shown (book_lines), never the whole book with its citations and links — a chapter of the Torah may have 80 of them.
+// A book already opened whole is used as it is; MGL keeps the lines already received.
+const MGL = new Map();
+async function mgKid(id, b, u){
+  if (CACHE.has(id) || typeof DESK === 'undefined' || !DESK || !BOOKENG.src(LIB.files[id])) { const c = await loadBook(id, { quiet: true }); return { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }; }
+  let c = MGL.get(id);
+  // after a new scan of the library its books are other objects: asked again
+  if (!c || c.meta !== LIB.files[id]) { c = { id, meta: LIB.files[id], E: [], light: true, biling: null }; MGL.set(id, c); if (MGL.size > 400) MGL.delete(MGL.keys().next().value); }
+  const m = (await mapOntoReady(c, b)).get(u.val) || [];
+  const need = [...new Set(m.flatMap(bl => bl.idx))].filter(i => !c.E[i]);
+  if (need.length || c.biling == null) {
+    const r = await DESK.call('book_lines', { c: Object.assign({ title: c.meta.title || '' }, BOOKENG.src(c.meta)), idx: need });
+    refsAdd(r.refs); c.biling = r.biling; c.n = r.n;
+    for (const [i, e] of r.lines) c.E[i] = e;
+  }
+  return { c, m };
+}
 async function mgLoadKid(k, b, u){
-  const c = await loadBook(k.id); const m = (await mapOntoReady(c, b)).get(u.val) || [];
-  const r = { c, m };
+  const r = await mgKid(k.id, b, u); const c = r.c;
   if (!mgBiling(c)) {
     // a book and its translation apart (…, תרגום): the one whose name says תרגום is the translation
     const p = typeof transOf === 'function' ? transOf(k) : null;
-    if (p && p !== k && isTransName(p) && !isTransName(k)) { try { r.tc = await loadBook(p.id); r.tm = (await mapOntoReady(r.tc, b)).get(u.val) || []; } catch(e) {} }
+    if (p && p !== k && isTransName(p) && !isTransName(k)) { try { const t = await mgKid(p.id, b, u); r.tc = t.c; r.tm = t.m; } catch(e) {} }
   }
   return r;
 }
@@ -137,7 +154,7 @@ async function mgRender(f, b, token){
   const kids = single ? (one ? [one] : []) : mgSelKids(f, b);
   const notes = bookHasNotes(b);
   const L = mgLayout(); const inline = L === 'inline';
-  Object.assign(MG, { f, b, u, kids, maps: new Map(), cur: -1, token, notes, cnt: null, inline });
+  Object.assign(MG, { f, b, u, kids, maps: new Map(), cur: -1, token, notes, cnt: null, inline, loading: false, drawn: false });
   const total = mgAll(f, b).length;
   const pick = !total ? '' : single
     ? `<button class="mg2pick" id="mg2pick" data-popkeep title="בחירת המפרש">${ICON('list')}<span>${one ? esc(mgLab(one)) : 'בחירת מפרש'}</span><span class="car">▾</span></button>`
@@ -172,7 +189,9 @@ async function mgRender(f, b, token){
   // the texts of this chapter, each drawn as soon as it is ready; the translations beside the text first
   let done = 0;
   const order = kids.filter(k => mgTrSide() && mgIsTr(k)).concat(kids.filter(k => !(mgTrSide() && mgIsTr(k))));
-  await pool(order, 4, async k => {
+  // while they come the windows are placed again at most a few times a second, so they do not jump with every one
+  MG.loading = true;
+  await pool(order, 6, async k => {
     try {
       const r = await mgLoadKid(k, b, u);
       if (token !== ST.loadingToken) return;
@@ -182,6 +201,7 @@ async function mgRender(f, b, token){
     if (inline || (mgTrSide() && mgIsTr(k))) mgTextSoon(); else mgCommsSoon();
     setProg(5 + 95 * (++done) / kids.length);
   });
+  if (token === ST.loadingToken) { MG.loading = false; if (!inline) { clearTimeout(MG.soonT); MG.soonT = 0; mgComms(); } }
   setProg(0);
 }
 
@@ -329,7 +349,11 @@ function mgGutter(g, vert){
 }
 
 /* what is written on the current place */
-function mgCommsSoon(){ if (MG.soon) return; MG.soon = requestAnimationFrame(() => { MG.soon = 0; mgComms(); }); }
+function mgCommsSoon(){
+  if (MG.loading) { if (!MG.soonT) MG.soonT = setTimeout(() => { MG.soonT = 0; mgComms(); }, MG.drawn ? 300 : 120); MG.drawn = true; return; }
+  if (MG.soon) return;
+  MG.soon = requestAnimationFrame(() => { MG.soon = 0; mgComms(); });
+}
 const mgWhere = k => (S.mgWhere || {})[norm(mgLab(k))] || '';
 function mgComms(){
   const box = $('#mg2cb'); if (!box || !MG.b) return;

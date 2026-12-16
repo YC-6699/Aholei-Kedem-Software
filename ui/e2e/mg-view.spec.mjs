@@ -52,6 +52,8 @@ test('the text and what each commentary says on the verse at hand, chosen in one
   await expect(page.locator('#mg2cb')).not.toContainText('פירוש ראשון');
   await expect(page.locator('#baseText .v.cur')).toContainText('והארץ היתה');
   expect(decodeURIComponent(await page.evaluate(() => location.hash))).toContain('k=');
+  // the commentaries came as their lines on this chapter only (book_lines), never as whole books opened
+  expect(await page.evaluate(() => MG.kids.map(k => [MGL.has(k.id), CACHE.has(k.id)]))).toEqual([[true, false], [true, false]]);
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/mg-view.png' });
   // the chooser: every commentary of the book, ticked as shown; taking one away takes it out of the view
   await page.locator('#mg2pick').click();

@@ -379,8 +379,8 @@ if (DESK) {
   };
   // a book is shown only after its Otzaria links are here
   const load0 = loadBook;
-  loadBook = async function(id){
-    const b = await load0(id);
+  loadBook = async function(id, o){
+    const b = await load0(id, o);
     try { await otzEnsure(LIB.files[id]); } catch(e) { console.warn('otz ensure', e); }
     return b;
   };

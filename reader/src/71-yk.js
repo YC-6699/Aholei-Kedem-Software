@@ -99,6 +99,7 @@ if (DESK) {
   const st = document.createElement('style');
   st.textContent = `body.yk #main{position:relative;overflow:hidden}body.yk #view{display:none}
 #ykFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+#ykFrame.ykoff{position:fixed;inset:auto;left:0;top:0;visibility:hidden;pointer-events:none;z-index:-1}
 body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}body.ykfull #okSet{inset:0}
 .ykkeys{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;width:100%}.ykkeys h4{grid-column:1/-1;margin:10px 0 2px;color:var(--brand);font-size:inherit}.ykkeys kbd{font:inherit;border:1px solid var(--line);border-radius:5px;padding:0 6px}
 `;
@@ -128,12 +129,22 @@ body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}bo
     setTimeout(syncTab, 0);
   }
   // the frame is shown only in its own tab; when that tab is closed, what was changed is kept and the frame goes
+  // in another tab the frame is only hidden, keeping its size: never display:none, which leaves its page without a size
+  // and without a layout, so that its place could be lost (the owner's bug report: the tab came back at its start)
+  function ykHide(on){
+    const fr = YK.frame; if (!fr) return;
+    if (on) { if (fr.classList.contains('ykoff')) { fr.classList.remove('ykoff'); fr.style.width = fr.style.height = ''; } fr.style.display = ''; return; }
+    if (fr.classList.contains('ykoff')) return;
+    const r = fr.getBoundingClientRect();
+    if (r.width && r.height) { fr.style.width = r.width + 'px'; fr.style.height = r.height + 'px'; }
+    fr.classList.add('ykoff');
+  }
   function ykSync(){
     const on = !!parseHash().yk;
+    ykHide(on);
     document.body.classList.toggle('yk', on);
     if (!on) { document.body.classList.remove('ykfull'); if (YK.full) { ykFullscreen(false); const w = ykWin(); if (w && w.ykFull) w.ykFull(false); } }
     if (!YK.frame) return;
-    YK.frame.style.display = on ? '' : 'none';
     if (on) { try { YK.frame.contentWindow.focus(); } catch(e) {} return; }
     const w = ykWin();
     if (ykTabIdx() < 0) {

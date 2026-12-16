@@ -631,11 +631,13 @@ body .setnav button.on .ic{color:var(--brand)}
 body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,115,.20)}
 /* the library list (the owner's request, Dec 2026: where a folder begins and ends must be plain, and the
    list stays compact): every open folder's books and folders hang on a thin line under its arrow, which ends
-   where the folder ends; folders are written heavier than books; an open folder's row stays at the top of the
+   where the folder ends; only the library's chosen folders are bold (the base books, PACKS.bold), never folders
+   as such (the owner's rule); an open folder's row stays at the top of the
    list while its contents are scrolled (one row a level, up to four levels), so the place is always seen */
 #tree{--trR:24px;padding-top:2px}
 #tree .tn{margin:0 4px;padding-block:0;line-height:var(--trR);min-height:var(--trR);border-radius:5px}
-#tree .tn.dir{font-weight:600;color:var(--ink);height:var(--trR)}
+#tree .tn.dir{color:var(--ink);height:var(--trR)}
+#tree .tn.dir.bold{font-weight:700}
 #tree .tn.dir.cat{color:var(--brand);font-weight:700}
 #tree .tn.file{font-weight:400}
 #tree .tn.file.cur{font-weight:600}

@@ -192,6 +192,13 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| tray::second_start(app, &argv)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // a touchpad's pinch reaches the page as Ctrl + wheel (the PDF viewer's zoom), in every window of the program
+        .on_page_load(|webview, _| {
+            #[cfg(windows)]
+            let _ = webview.with_webview(|wv| print::pinch_to_page(wv.controller()));
+            #[cfg(not(windows))]
+            let _ = webview;
+        })
         .setup(move |app| {
             // the main window is made here, not by the configuration ("create": false), as the date helper has none
             if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") {

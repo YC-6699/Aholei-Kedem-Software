@@ -219,7 +219,7 @@ impl Engine {
                 guard.add_bad_file(p);
             }
             // a PDF that PDFium was drawing: the window shows it with pdf.js from now on
-            for (_, p) in crash.items.iter().filter(|(w, _)| w == "pdfview") {
+            for (_, p) in crash.items.iter().filter(|(w, _)| w.starts_with("pdfview")) {
                 guard.add_bad_file(&format!("pdfview#{p}"));
             }
             for (_, p) in crash.items.iter().filter(|(w, _)| w == "otz") {

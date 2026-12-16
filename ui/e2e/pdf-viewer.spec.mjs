@@ -274,6 +274,30 @@ test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, th
   expect(await page.evaluate(() => pdfParsePages('2-4, 6, 4, 9-8', 10).list)).toEqual([2, 3, 4, 6, 9, 8]);
 });
 
+test(mode + ': ' + 'a tab keeps its page and its place in the page: to another tab and back at once; the side panel slides at once', async ({ page }) => {
+  await openDoc(page, mode, 'מסמך ארוך', 300);
+  await page.evaluate(() => { pdfGoPage(120); document.querySelector('#main').scrollTop += 150; });
+  await page.waitForTimeout(100);
+  const at = await page.evaluate(() => ({ cur: PDFV.cur, top: document.querySelector('#main').scrollTop }));
+  // straight away (before the 800 ms after which the history is written): the tab already has its page
+  await page.evaluate(() => openInNewTab({}));
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => S.tabs[0].params.pg)).toBe(at.cur);
+  await page.locator('#tabs .tab[data-t="0"]').click();
+  await page.waitForFunction(n => document.querySelector('.pdfp canvas') && PDFV.cur === n, at.cur);
+  expect(Math.abs(await page.evaluate(() => document.querySelector('#main').scrollTop) - at.top)).toBeLessThan(3);
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => S.tabs[1].params.p)).toBeFalsy(); // the other tab was not given this one's place
+  // the side panel: the click moves it in the same moment, sliding, and the pages take their size at once
+  await page.locator('#pSide').click();
+  expect(await page.evaluate(() => document.querySelector('.pdfside').classList.contains('in'))).toBe(true);
+  await page.waitForTimeout(400);
+  await page.locator('#pSide').click();
+  expect(await page.evaluate(() => document.querySelector('.pdfside').classList.contains('out'))).toBe(true);
+  await page.waitForFunction(() => document.querySelector('.pdfside').hidden);
+  // a Ctrl + wheel that the viewer does not use (a touchpad's pinch elsewhere) never zooms the program
+  expect(await page.evaluate(() => { const e = new WheelEvent('wheel', { deltaY: -3, ctrlKey: true, bubbles: true, cancelable: true }); document.querySelector('#tabs').dispatchEvent(e); return e.defaultPrevented; })).toBe(true);
+});
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {
   await openDoc(page, mode);
   await expect(page.locator('#pRot')).toHaveCount(0); // (in the menu ⋯ only)

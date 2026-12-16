@@ -22,7 +22,7 @@ function siblingsOf(f){
   if (i >= 0 && f.coll) return LIB.files.filter(x => x.supported && x.coll === f.coll && x.role == null && x.dirs.slice(0, 2).join('/') === f.dirs.slice(0, 2).join('/') && MAS_N.includes(norm(x.name))).sort((a, b) => MAS_N.indexOf(norm(a.name)) - MAS_N.indexOf(norm(b.name)));
   return LIB.files.filter(x => x.supported && x.dirs.join('/') === f.dirs.join('/')).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true }));
 }
-function stepBook(d){ const f = LIB.files[ST.bookId]; if (!f) return; const sib = siblingsOf(f); const i = sib.findIndex(x => x.id === f.id); const n = sib[i + d]; if (n) { ST.hl = null; go({ p: n.path, m: ST.mode !== 'mgv' ? ST.mode : null }); } else toast(d > 0 ? 'זה הספר האחרון בסדרה' : 'זה הספר הראשון בסדרה'); }
+function stepBook(d){ const f = LIB.files[ST.bookId]; if (!f) return; const sib = siblingsOf(f); const i = sib.findIndex(x => x.id === f.id); const n = sib[i + d]; if (n) { ST.hl = null; go({ p: n.path, m: ST.mode }); } else toast(d > 0 ? 'זה הספר האחרון בסדרה' : 'זה הספר הראשון בסדרה'); }
 function breadcrumbsHtml(f, b){
   const parts = f.dirs.map((d, i) => `<a data-dir="${esc(f.dirs.slice(0, i + 1).join('/'))}">${esc(d)}</a>`);
   const u = b.units[ST.unit];

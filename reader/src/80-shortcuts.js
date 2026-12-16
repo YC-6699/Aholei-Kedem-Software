@@ -105,8 +105,8 @@ window.addEventListener('keydown', e => {
 
   A('next', 'book', 'הפרק (הדף) הבא', ['ArrowLeft'], () => stepUnit(1), { when: book, rep: true });
   A('prev', 'book', 'הפרק (הדף) הקודם', ['ArrowRight'], () => stepUnit(-1), { when: book, rep: true });
-  A('vnext', 'book', 'הפסוק הבא', ['ArrowDown'], () => stepVerse(1), { d: 'במקראות גדולות', when: () => book() && ST.mode === 'mgv', rep: true });
-  A('vprev', 'book', 'הפסוק הקודם', ['ArrowUp'], () => stepVerse(-1), { d: 'במקראות גדולות', when: () => book() && ST.mode === 'mgv', rep: true });
+  A('vnext', 'book', 'הפסוק הבא', ['ArrowDown'], () => stepVerse(1), { d: 'בתצוגת הטקסט עם המפרשים', when: () => book() && !!$('#mg2'), rep: true });
+  A('vprev', 'book', 'הפסוק הקודם', ['ArrowUp'], () => stepVerse(-1), { d: 'בתצוגת הטקסט עם המפרשים', when: () => book() && !!$('#mg2'), rep: true });
   A('booknext', 'book', 'הספר הבא', ['Ctrl+ArrowLeft'], () => stepBook(1), { d: 'בראשית ← שמות, ברכות ← פאה', when: book });
   A('bookprev', 'book', 'הספר הקודם', ['Ctrl+ArrowRight'], () => stepBook(-1), { when: book });
   A('parent', 'book', 'חזרה לספר הראשי', ['KeyM'], () => $('#bParent').click(), { d: 'מתוך פירוש', when: () => !!$('#bParent') });

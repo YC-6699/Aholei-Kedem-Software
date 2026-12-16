@@ -54,7 +54,7 @@ async function setFontsLoad(){
   $$('select[data-font]').forEach(el => { el.innerHTML = setFontOpts(el.dataset.font); });
 }
 // settings that need the open book drawn again
-const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'vn', 'flow', 'vtools', 'showEmpty', 'boxChapter', 'hashem', 'hashemV', 'elokim', 'layout', 'fnMode', 'fn', 'vcols']);
+const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'vn', 'flow', 'hashem', 'hashemV', 'elokim', 'fnMode', 'fn', 'mgSideAt', 'mgLowAt']);
 
 /* ---------- row kinds ---------- */
 const sw = (k, t, d) => ({ kind: 'toggle', k, t, d });
@@ -126,17 +126,21 @@ function setSections(){
       { name: 'קריאה', rows: [
         sw('flow', 'פסוקים ברצף', 'הפסוקים זה אחר זה, כמו בספר, ולא כל פסוק בשורה'),
         sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ'),
-        page('mg', 'מקראות גדולות והערות', 'הטקסט, ועליו המפרשים וההערות', [
+        page('mg', 'טקסטים מרובים', 'הטקסט עם מפרש אחד או עם כמה מפרשים, תרגומים והערות', [
           { name: 'הפריסה', rows: [
-            Object.assign(seg('mgPos', 'מקום המפרשים וההערות', 'מסביב: גם לצד הטקסט וגם מתחתיו (וכל מפרש אפשר להעביר בכפתור שליד שמו). גודל החלקים: בגרירת הקווים שביניהם', [['around', 'מסביב לטקסט'], ['side', 'לצד הטקסט'], ['below', 'מתחת לטקסט']]), { get: () => S.mgPos || 'around', redraw: true }),
+            Object.assign(seg('mgPos', 'מקום המפרשים', 'בתצוגת "מפרשים". מסביב: גם לצד הטקסט וגם מתחתיו (וכל מפרש אפשר להעביר בכפתור שליד שמו). גודל החלקים: בגרירת הקווים שביניהם', [['around', 'מסביב לטקסט'], ['side', 'לצד הטקסט'], ['below', 'מתחת לטקסט']]), { get: () => S.mgPos || 'around', redraw: true }),
             Object.assign(sw('mgTr', 'תרגומים לצד הטקסט', 'כל תרגום בטור משלו, פסוק מול פסוק; תרגום עם מקור – המקור והתרגום בשני טורים'), { on: () => S.mgTr !== false, redraw: true }),
             rng('mgcols', 'טורים לכל היותר', 'בכל חלק; כשיש מקום. בחלון צר פחות', 1, 4),
             Object.assign(sw('sync', 'עוקבים אחרי הקריאה', 'בגלילת הטקסט מוצגים המפרשים של מה שבראש המסך'), { on: () => S.sync !== false }),
           ] },
+          { name: 'צד החלוניות', rows: [
+            Object.assign(seg('mgSideAt', 'חלונית לצד הטקסט', 'בכל התצוגות: מפרש אחד בחלונית בצד, ומפרשים לצד הטקסט', [['left', 'משמאל לטקסט'], ['right', 'מימין לטקסט']]), { get: () => S.mgSideAt || 'left', redraw: true }),
+            Object.assign(seg('mgLowAt', 'חלונית מעל הטקסט או מתחתיו', 'בכל התצוגות: מפרש אחד בחלונית למטה, ומפרשים מתחת לטקסט', [['below', 'מתחת לטקסט'], ['above', 'מעל הטקסט']]), { get: () => S.mgLowAt || 'below', redraw: true }),
+          ] },
           { name: 'סדר המפרשים', rows: [
             Object.assign(sw('sortChrono', 'לפי סדר הדורות', 'כבוי: בסדר שבו נבחרו'), { on: () => S.sortChrono !== false, redraw: true }),
           ] },
-        ], { val: () => ({ side: 'לצד הטקסט', below: 'מתחת לטקסט' }[S.mgPos] || 'מסביב לטקסט') + ' · עד ' + Math.min(4, S.mgcols) + ' טורים', kw: 'מקראות גדולות מפרשים הערות טורים פריסה צד מתחת מסביב תרגום מקור', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgSrc: {} }); } }),
+        ], { val: () => ({ side: 'לצד הטקסט', below: 'מתחת לטקסט' }[S.mgPos] || 'מסביב לטקסט') + ' · עד ' + Math.min(4, S.mgcols) + ' טורים', kw: 'מקראות גדולות מפרשים מפרש אחד חלונית הערות טורים פריסה צד ימין שמאל מעל מתחת מסביב תרגום מקור', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgOrder: {}, mgSrc: {}, mgSideAt: 'left', mgLowAt: 'below' }); } }),
       ] },
     ] },
     { id: 'ctx', name: 'תפריט ההקשר', icon: 'list', groups: [

@@ -17,7 +17,7 @@ test.beforeAll(() => {
   writeFileSync(join(dir, 'תורה', 'רשי על בראשית.txt'),
     '<h1>רש"י על בראשית</h1>\n<h2>פרק א</h2>\n<h3>פסוק א</h3>\n<b>בראשית.</b> פירוש ראשון של המפרש הראשון\n<h3>פסוק ג</h3>\n<b>יהי אור.</b> פירוש שלישי של המפרש הראשון\n');
   writeFileSync(join(dir, 'תורה', 'רמבן על בראשית.txt'),
-    '<h1>רמב"ן על בראשית</h1>\n<h2>פרק א</h2>\n<h3>פסוק ב</h3>\n<b>והארץ.</b> פירוש שני<sup class="footnote-marker">1</sup><i class="footnote">הערת המהדיר על המפרש השני</i> של המפרש השני\n');
+    '<h1>רמב"ן על בראשית</h1>\n<h2>פרק א</h2>\n<h3>פסוק ב</h3>\n<b>והארץ.</b> פירוש שני<sup class="footnote-marker">1</sup><i class="footnote">הערת המהדיר על המפרש השני</i> של המפרש השני\n<h3>פסוק ג</h3>\n<b>יהי אור.</b> פירוש רביעי של המפרש השני\n');
   // a translation that keeps its source too: a line of the source, and a line "תרגום:"
   mkdirSync(join(dir, 'תורה', 'תרגומים'), { recursive: true });
   writeFileSync(join(dir, 'תורה', 'תרגומים', 'תרגום ערבי על בראשית.txt'),
@@ -117,6 +117,19 @@ test('around the text: a translation beside it verse by verse, its source shown 
   await expect(page.locator('#mg2cb .mgc')).toContainText('פירוש שני');
   await expect(page.locator('#mg2cb2 .mgc')).toHaveCount(0);
   if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/mg-around.png' });
+  // each commentary a window of its own; dragged by its title before another, the order is kept
+  await page.locator('#baseText .mgr', { hasText: 'יהי אור' }).locator('.mgx0').click();
+  await expect(page.locator('#mg2 .mgc.tile')).toHaveCount(2);
+  await page.evaluate(() => { S.mgWhere = {}; S.mgPos = 'side'; save(); rerender(); });
+  await expect(page.locator('#mg2cb .mgc.tile')).toHaveCount(2);
+  const keys = () => page.evaluate(() => [...document.querySelectorAll('#mg2cb .mgc.tile')].map(t => t.dataset.key));
+  await expect(page.locator('#mg2 .mg2more.loading')).toHaveCount(0);
+  await page.waitForTimeout(300); // the translation's column is drawn a moment after it is read
+  const k0 = await keys();
+  await page.locator('#mg2cb .mgc.tile').nth(1).locator('h4').dragTo(page.locator('#mg2cb .mgc.tile').nth(0), { targetPosition: { x: 40, y: 6 } });
+  await expect.poll(keys).toEqual([k0[1], k0[0]]);
+  expect(await page.evaluate(() => S.mgOrder[corpusOf(LIB.files[ST.bookId])].slice(0, 2))).toEqual([k0[1], k0[0]]);
+  await page.evaluate(() => { delete S.mgPos; save(); rerender(); });
   // the width beside the text keeps its place
   const g = await page.locator('#mg2vgut').boundingBox();
   await page.mouse.move(g.x + g.width / 2, g.y + 100); await page.mouse.down();
@@ -125,7 +138,7 @@ test('around the text: a translation beside it verse by verse, its source shown 
   // the translation among the commentaries instead (the settings): a source and its translation side by side
   await page.evaluate(() => { S.mgTr = false; save(); rerender(); });
   await expect(page.locator('#baseText.grid')).toHaveCount(0);
-  await expect(page.locator('#mg2 .mgc .mgbi')).toContainText('מקור ערבי לפסוק השני');
+  await expect(page.locator('#mg2 .mgc .mgbi')).toContainText('מקור ערבי לפסוק השלישי');
   await page.evaluate(() => { S.mgTr = true; S.mgWhere = {}; S.mgPos = 'below'; save(); });
 });
 
@@ -146,6 +159,65 @@ test("a book's own notes are shown beside it, and its mark shows the note", asyn
   // the views: text alone, and back
   await page.locator('#nvTools [data-m5="plain"]').click();
   await expect(page.locator('#mg2')).toHaveCount(0);
-  await page.locator('#nvTools [data-m5="mg"]').click();
+  // the notes are the book's "one commentary": beside it, or under every passage
+  await expect(page.locator('#nvTools .modes5.lab [data-m5]')).toHaveText(['טקסט', 'הערות']);
+  await page.locator('#nvTools [data-m5="one"]').click();
+  await expect(page.locator('#mg2.single')).toBeVisible();
+  await page.locator('#nvTools [data-one="one"]').click();
+  await expect(page.locator('#mg2.inline')).toBeVisible();
+  await expect(page.locator('#baseText .mgin.mgnotes').first()).toContainText('הערה ראשונה לשורה');
+  await page.evaluate(() => { delete S.oneHow; save(); });
+});
+
+test('one commentary: under every verse, or in its window beside the text or below it, the side from the settings', async ({ page }) => {
+  await openLibrary(page);
+  const path = await page.evaluate(() => { const f = LIB.files.find(f => f.title === 'בראשית'); S.sel[corpusOf(f)] = ['רש"י', 'רמב"ן'].map(norm); S.dbl = {}; S.oneHow = 'one'; S.mgSideAt = 'left'; S.mgLowAt = 'below'; save(); return f.path; });
+  await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=mg');
+  // three views, each with its name
+  await expect(page.locator('#nvTools .modes5.lab [data-m5]')).toHaveText(['טקסט', 'מפרש אחד', 'מפרשים']);
+  await expect(page.locator('#nvTools .modes5.sub')).toHaveCount(0);
+  await page.locator('#nvTools [data-m5="one"]').click();
+  // under every verse: the commentary right under the verse it speaks on, and no window beside
+  await expect(page.locator('#mg2.inline')).toBeVisible();
+  await expect(page.locator('#nvTools .modes5.sub [data-one]')).toHaveCount(3);
+  await expect(page.locator('#nvTools .modes5.sub [data-one="one"]')).toHaveClass(/on/);
+  await expect(page.locator('#baseText .mgin')).toHaveCount(2);
+  const first = page.locator('#baseText .v', { hasText: 'בראשית ברא' });
+  await expect(first.locator('xpath=following-sibling::*[1]')).toContainText('פירוש ראשון של המפרש הראשון');
+  await expect(page.locator('#mg2pick')).toContainText('רש"י');
+  // another commentary: one choice in the same list
+  await page.locator('#mg2pick').click();
+  await expect(page.locator('.mgpop .mgpr input[type="radio"]')).toHaveCount(3);
+  await page.locator('.mgpop .mgpr', { hasText: 'רמב' }).locator('input').click();
+  await expect(page.locator('#baseText .mgin').first()).toContainText('פירוש שני');
+  // in a window beside the text: on the left, or on the right by the settings
+  await page.locator('#nvTools [data-one="side"]').click();
+  await expect(page.locator('#mg2.side.single')).toBeVisible();
+  await page.locator('#baseText .v', { hasText: 'והארץ היתה' }).click();
+  await expect(page.locator('#mg2cb .mgc.tile')).toHaveCount(1);
+  await expect(page.locator('#mg2cb .mgc.tile [data-rm]')).toHaveCount(0);
+  let [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
+  expect(t.x).toBeGreaterThan(c.x);
+  await page.evaluate(() => { S.mgSideAt = 'right'; save(); rerender(); });
+  await expect(page.locator('#mg2.onR')).toBeVisible();
+  [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
+  expect(c.x).toBeGreaterThan(t.x);
+  // below the text, or above it
+  await page.locator('#nvTools [data-one="low"]').click();
+  await expect(page.locator('#mg2.below.single')).toBeVisible();
+  [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
+  expect(c.y).toBeGreaterThan(t.y);
+  await page.evaluate(() => { S.mgLowAt = 'above'; save(); rerender(); });
+  await expect(page.locator('#mg2.onT')).toBeVisible();
+  [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
+  expect(t.y).toBeGreaterThan(c.y);
+  // "מפרש אחד" opens again where it was last
+  await page.locator('#nvTools [data-m5="plain"]').click();
+  await expect(page.locator('#mg2')).toHaveCount(0);
+  await page.locator('#nvTools [data-m5="one"]').click();
+  await expect(page.locator('#mg2.below.single')).toBeVisible();
+  // an old link to the verse view of earlier versions opens this view
+  await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=mgv');
   await expect(page.locator('#mg2')).toBeVisible();
+  await page.evaluate(() => { S.mgSideAt = 'left'; S.mgLowAt = 'below'; save(); });
 });

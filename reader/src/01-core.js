@@ -14,9 +14,9 @@ function toast(msg, ms = 2200){ const t = $('#toast'); t.textContent = msg; t.st
 
 /* ---------------- settings ---------------- */
 const DEF = {
-  fs: 22, cfs: 17, lh: 1.75, font: '', theme: 'light', mgcols: 3, layout: 'below', boxh: 70,
+  fs: 22, cfs: 17, lh: 1.75, font: '', theme: 'light', mgcols: 3,
   nikud: true, teamim: true, vn: true, fn: true, fninline: false, abb: false, emnm: true, aliyah: true,
-  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, vcols: 2, vboxh: 45, showEmpty: false, boxChapter: false, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, cmpA: null, cmpB: null, shva: false, dagesh: false, censor: false, flow: false, sync: true, vtools: true,
+  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, cmpA: null, cmpB: null, shva: false, dagesh: false, censor: false, flow: false, sync: true,
   mode: {}, sel: {}, bookmarks: [], history: [], overrides: {}, libOpen: true, lastPlace: null
 };
 let S = Object.assign({}, DEF);
@@ -40,7 +40,7 @@ function hashemShow(v){
 function applySettings(){
   const r = document.documentElement.style, b = document.body.classList;
   r.setProperty('--fs', S.fs + 'px'); r.setProperty('--cfs', S.cfs + 'px'); r.setProperty('--lh', S.lh);
-  r.setProperty('--mgcols', S.mgcols); r.setProperty('--vboxh', S.vboxh + 'vh'); r.setProperty('--boxh', S.boxh + 'vh');
+  r.setProperty('--mgcols', S.mgcols);
   // the books' and the commentaries' fonts: any font of the computer, or those that come with the program (the default)
   const fam = f => `"${String(f).replace(/["\\]/g, '')}"`;
   if (S.font) r.setProperty('--font', `${fam(S.font)},"Noto Serif Hebrew",serif`); else r.removeProperty('--font');
@@ -51,7 +51,7 @@ function applySettings(){
   b.remove('theme-sepia','theme-dark'); if (S.theme !== 'light') b.add('theme-' + S.theme);
   b.toggle('novn', !S.vn); b.toggle('nofn', !S.fn); b.toggle('fninline', S.fninline); b.toggle('expandabb', S.abb);
   b.toggle('noemnm', !S.emnm); b.toggle('noaliyah', !S.aliyah); b.toggle('nopar', !S.par);
-  b.toggle('markshva', S.shva); b.toggle('justify', S.justify !== false); b.toggle('rashifont', S.rashi); b.toggle('nopg', !S.pg); b.toggle('boxchap', S.boxChapter); b.toggle('markdagesh', S.dagesh); b.toggle('censor', S.censor);
+  b.toggle('markshva', S.shva); b.toggle('justify', S.justify !== false); b.toggle('rashifont', S.rashi); b.toggle('nopg', !S.pg); b.toggle('markdagesh', S.dagesh); b.toggle('censor', S.censor);
   $('#lib').classList.toggle('hidden', !S.libOpen); $('#bLib').classList.toggle('on', S.libOpen);
 }
 
@@ -399,12 +399,14 @@ async function route(){
   // a PDF opens as its pages, always; its OCR text only when asked for by its own button (ocr=1 in the place)
   ST.mode = f.ext === 'pdf' && !p.ocr ? 'pdf' : (p.m || S.mode[corpusOf(f)] || 'mg');
   if (ST.mode === 'pdf' && f.ext !== 'pdf') ST.mode = S.mode[corpusOf(f)] || 'mg';
+  // the old views' names, in links and history kept from earlier versions
+  if (ST.mode === 'mgv') ST.mode = 'mg'; else if (ST.mode === 'verse') ST.mode = 'one';
   // "source and translation" belongs to a book that has a paired book; it is never the default of other books
   if (!p.m && (ST.mode === 'par' || ST.mode === 'syn') && !(ST.mode === 'par' && pairOf(f))) ST.mode = 'mg';
   ST.pg = p.pg != null ? +p.pg : null;
   await showBook();
 }
-function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign({ p: f.path, u: ST.unit, m: ST.mode !== 'mgv' ? ST.mode : null, k: ST.sel, pg: ST.mode === 'pdf' && ST.pg ? ST.pg : null, ocr: f.ext === 'pdf' && ST.mode !== 'pdf' ? 1 : null }, extra); }
+function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign({ p: f.path, u: ST.unit, m: ST.mode, k: ST.sel, pg: ST.mode === 'pdf' && ST.pg ? ST.pg : null, ocr: f.ext === 'pdf' && ST.mode !== 'pdf' ? 1 : null }, extra); }
 
 /* ---------------- views ---------------- */
 function setProg(p){ $('#prog').style.width = p ? p + '%' : '0'; }
@@ -428,7 +430,6 @@ async function showBook(){
   pushHistory(f, b);
   renderBar(f, b, hasMG);
   if (ST.mode === 'plain') renderPlain(f, b);
-  else if (ST.mode === 'mgv') await renderMGV(f, b, token);
   else if (ST.mode === 'cmp') await renderCmp(f, b, token);
   else if (ST.mode === 'par') await renderPar(f, b, token);
   else if (ST.mode === 'syn') await renderSyn(f, b, token);
@@ -462,13 +463,7 @@ function renderBar(f, b, hasMG){
     <button class="bt" id="uNext" title="הבא (←)">הבא ›</button>
     ${parsha}
     <span class="grow"></span>
-    ${hasMG ? `<button class="bt ${ST.mode==='mgv'?'on':''}" data-mode="mgv" title="פסוק מוגדל וכל המפרשים בשני טורים מתחתיו (↑ ↓ למעבר פסוק)">מקראות גדולות</button>
-    <button class="bt ${ST.mode==='mg'?'on':''}" data-mode="mg" title="כל הפרק עם טורי מפרשים">פרק</button>
-    <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת נוסחים ומפרשים – ההבדלים מסומנים">השוואה</button>
-    <button class="bt ${ST.mode==='verse'?'on':''}" data-mode="verse" title="פסוק אחר פסוק עם פירושיו">פסוק-פסוק</button>
-    <button class="bt ${ST.mode==='plain'?'on':''}" data-mode="plain" title="טקסט בלבד">טקסט</button>
-    <button class="bt" id="bComms" title="בחירת מפרשים">מפרשים (${f.children.length + f.versions.length})</button>
-    <button class="bt" id="bAll" title="הצג את כל המפרשים בלחיצה אחת">כל המפרשים</button>` : ''}
+    ${hasMG ? `    <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת נוסחים ומפרשים – ההבדלים מסומנים">השוואה</button>` : ''}
     <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
     ${synInfoFor(f, b, b.units[ST.unit]) || (typeof grBookOk === 'function' && grBookOk(f, b)) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
@@ -485,8 +480,6 @@ function renderBar(f, b, hasMG){
   $('#uPrev').onclick = () => stepUnit(-1); $('#uNext').onclick = () => stepUnit(1);
   if ($('#selParsha')) $('#selParsha').onchange = e => { const p = b.parsha[+e.target.value]; if (p) go(place({ u: p.u, k: p.k })); };
   $$('[data-mode]', bar).forEach(x => x.onclick = () => { ST.mode = x.dataset.mode; if (!['par', 'syn'].includes(ST.mode)) S.mode[corpusOf(f)] = ST.mode; save(); go(place({ m: ST.mode })); });
-  if ($('#bComms')) $('#bComms').onclick = () => openCommPicker(f);
-  if ($('#bAll')) $('#bAll').onclick = () => { S.sel[corpusOf(f)] = allLabels(f); save(); if (ST.mode === 'plain' || ST.mode === 'cmp') ST.mode = 'mgv'; go(place()); toast('מוצגים כל המפרשים'); };
   if ($('#bParent')) $('#bParent').onclick = () => openParentAt(f, b);
   $('#bToc').onclick = () => openToc(f, b);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
@@ -500,7 +493,6 @@ function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPa
 
 /* commentators selection */
 function childMetas(f){ return f.versions.concat(f.children).map(id => LIB.files[id]); }
-function allLabels(f){ const rk = c => c.role === 'version' ? 0 : c.role === 'trans' ? 1 : /מפרשי המקרא|מפרשי הש|ראשונים/.test(c.group) ? 2 : 3; return childMetas(f).slice().sort((a, b) => rk(a) - rk(b) || a.label.localeCompare(b.label, 'he')).map(c => norm(c.label)); }
 function defaultSel(f){
   const kids = childMetas(f); const corp = corpusOf(f);
   const pref = corp === 'תנך' ? ['תרגום אונקלוס','תרגום יונתן','רש״י','אבן עזרא','רמב״ן','רד״ק','ספורנו','מצודות']
@@ -522,78 +514,16 @@ function selectedKids(f){
   return out;
 }
 
-async function renderMG(f, b, token){
-  const content = $('#content');
-  const u = b.units[ST.unit];
-  const kids = selectedKids(f);
-  const baseHtml = renderBaseUnit(b, u);
-  if (ST.mode === 'mg') {
-    content.innerHTML = '';
-    const unitH = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div>`;
-    const baseDiv = `<div class="base ${S.flow ? 'flow' : ''}" id="baseText">${unitH}${baseHtml}</div>`;
-    const boxes = kids.map((k, i) => `<div class="box" data-cid="${k.id}"><div class="boxh"><span class="nm" title="${esc(k.path)}">${esc(k.label)} ${dateBadge(k)}</span><button data-act="full" title="הרחב">⤢</button><button data-act="open" title="פתח כספר">↗</button><button data-act="rm" title="הסר">✕</button></div><div class="boxb"><div class="loading">טוען…</div></div></div>`);
-    if (S.layout === 'around' && kids.length) {
-      const R = [], L = [], B = [];
-      boxes.forEach((h, i) => (i % 3 === 0 ? R : i % 3 === 1 ? L : B).push(h));
-      content.innerHTML = `<div class="mg around"><div class="mgcol">${R.join('')}</div><div class="mgcol">${baseDiv}${B.join('')}</div><div class="mgcol">${L.join('')}</div></div>`;
-    } else {
-      content.innerHTML = baseDiv + (kids.length ? `<div class="mg">${boxes.join('')}</div>` : `<div class="notice">לא נבחרו מפרשים. לחצו על <b>מפרשים</b> או <b>כל המפרשים</b>.</div>`);
-    }
-    wireBase(f, b);
-    $$('.box').forEach(box => {
-      const cid = +box.dataset.cid;
-      box.querySelector('[data-act=full]').onclick = () => box.classList.toggle('full');
-      box.querySelector('[data-act=open]').onclick = () => openChildAt(cid, b);
-      box.querySelector('[data-act=rm]').onclick = () => { const corp = corpusOf(f); S.sel[corp] = (S.sel[corp] || []).filter(x => x !== norm(LIB.files[cid].label)); save(); box.remove(); };
-      box.querySelector('.nm').onclick = () => openChildAt(cid, b);
-    });
-    let done = 0;
-    await pool(kids, 4, async k => {
-      let c; try { c = await loadBook(k.id); } catch(e) { return; }
-      if (token !== ST.loadingToken) return;
-      const box = $(`.box[data-cid="${k.id}"] .boxb`); if (!box) return;
-      const blocks = ((await mapOntoReady(c, b)).get(u.val)) || [];
-      box.innerHTML = blocks.length ? blocks.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${bl.label ? `<span class="cbh">${esc(bl.label)}</span>` : ''}${bl.idx.map(i => render(c.E[i].html)).join('<br>')}</div>`).join('') : `<div class="empty">אין פירוש ל${esc(u.title || 'יחידה זו')}</div>`;
-      $$('.cb', box).forEach(cb => cb.onclick = (ev) => { if (ev.target.closest('a.ref,sup')) return; selectKey(cb.dataset.k, true); });
-      setProg(5 + 95 * (++done) / kids.length);
-    });
-    setProg(0);
-    if (token !== ST.loadingToken) return;
-    if (ST.sel) selectKey(ST.sel, false, true);
-    else if (ST.hl) scrollToHit();
-  } else { // verse mode
-    content.innerHTML = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div><div class="vm" id="vm"><div class="loading">טוען פירושים…</div></div>`;
-    const maps = [];
-    let done = 0;
-    await pool(kids, 4, async k => { try { const c = await loadBook(k.id); maps.push({ k, c, m: (await mapOntoReady(c, b)).get(u.val) || [] }); } catch(e){} setProg(5 + 95 * (++done) / Math.max(1, kids.length)); });
-    setProg(0);
-    if (token !== ST.loadingToken) return;
-    maps.sort((x, y) => kids.indexOf(x.k) - kids.indexOf(y.k));
-    const byKey = new Map(); // key -> [{k, html}]
-    for (const { k, c, m } of maps) for (const bl of m) { if (!byKey.has(bl.key)) byKey.set(bl.key, []); byKey.get(bl.key).push({ k, html: bl.idx.map(i => render(c.E[i].html)).join('<br>') }); }
-    const parts = [];
-    const secKeysShown = new Set();
-    for (let i = u.start; i < u.end; i++) {
-      const e = b.E[i];
-      if (e.h) { if (i !== u.start) parts.push(`<div class="unit-h" style="font-size:1em">${render(e.html)}</div>`); continue; }
-      const key = lineKey(b, e);
-      const sec = e.addr ? e.addr.slice(0, b.depth).join('.') : null;
-      let secHtml = '';
-      if (sec && !secKeysShown.has(sec) && byKey.has(sec)) { secKeysShown.add(sec); secHtml = commsHtml(byKey.get(sec)); }
-      const cm = key && byKey.get(key) ? commsHtml(byKey.get(key)) : '';
-      parts.push(`<div class="vrow" data-k="${esc(key || '')}"><div class="vtext v" data-k="${esc(key || '')}" data-i="${i}">${S.vn ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })}</div>${secHtml || cm ? `<div class="vcomms">${secHtml}${cm}</div>` : ''}</div>`);
-    }
-    $('#vm').innerHTML = parts.join('') || '<div class="empty">אין טקסט</div>';
-    layoutRest($('#vm'));
-    wireBase(f, b, $('#vm'));
-    if (ST.sel) selectKey(ST.sel, false, true); else if (ST.hl) scrollToHit();
-  }
-}
-function commsHtml(list){ return list.map(x => `<div class="vc"><span class="who">${esc(x.k.label)}:</span>${x.html}</div>`).join(''); }
+let renderMG; // set in 82-mg-view.js: the text with one commentary or many
 async function pool(items, n, fn){ let i = 0; const run = async () => { while (i < items.length) { const it = items[i++]; await fn(it); } }; await Promise.all(Array.from({ length: Math.min(n, items.length) }, run)); }
 
 // a line that begins with its own number, "(א)", needs no second one
 const VN_IN_TEXT = /^\s*(?:<[^>]+>\s*)*\([א-ת׳'"״]{1,4}\)/;
+// a line alone in its part (a seif under its own heading "ב") is named by that heading, and has no number of its own ("א")
+function lineAlone(b, i){
+  if (!b.alone) { b.alone = new Set(); for (const u of b.units) { let n = 0, at = -1; for (let j = u.start; j < u.end && n < 2; j++) if (!b.E[j].h) { n++; at = j; } if (n === 1) b.alone.add(at); } }
+  return b.alone.has(i);
+}
 function renderBaseUnit(b, u){
   const out = [];
   for (let i = u.start; i < u.end; i++) {
@@ -601,14 +531,14 @@ function renderBaseUnit(b, u){
     if (e.h) { if (i !== u.start) out.push(`<div class="unit-h" style="font-size:.9em">${render(e.html)}</div>`); continue; }
     const key = lineKey(b, e);
     const hit = ST.line != null && e.raw === ST.line ? ' hit' : '';
-    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })} </span>`);
+    out.push(`<span class="v${hit}" data-k="${esc(key || '')}" data-i="${i}">${S.vn && key && !VN_IN_TEXT.test(e.html) && !lineAlone(b, i) ? `<span class="vn">${heb(e.ord)}</span>` : ''}${render(e.html, { hl: ST.hl })} </span>`);
   }
   return out.join('');
 }
 function wireBase(f, b, root = $('#baseText')){
   if (!root) return;
   $$('.v', root).forEach(v => v.onclick = ev => {
-    if (ev.target.closest('a.ref,sup,.vtools')) return;
+    if (ev.target.closest('a.ref,sup')) return;
     const k = v.dataset.k; if (!k) return;
     selectKey(k, true);
   });
@@ -616,24 +546,6 @@ function wireBase(f, b, root = $('#baseText')){
 function selectKey(k, user, scrollBase){
   ST.sel = k;
   $$('.sel').forEach(x => x.classList.remove('sel'));
-  $$('.vtools').forEach(x => x.remove());
-  const vs = $$(`.v[data-k="${CSS.escape(k)}"]`);
-  vs.forEach(v => v.classList.add('sel'));
-  if (vs[0] && S.vtools) {
-    const t = document.createElement('span'); t.className = 'vtools';
-    const bb = CACHE.get(ST.bookId); const ee = bb && bb.E[+vs[0].dataset.i]; const nr = bb ? refsFor(LIB.files[ST.bookId], bb, ee).length : 0;
-    t.innerHTML = `<button data-a="all">כל המפרשים</button>${nr ? `<button data-a="src">מצוטט ב־${nr}</button>` : ''}<button data-a="copy">העתק</button><button data-a="bm">סימניה</button>`;
-    vs[0].appendChild(t);
-    t.onclick = ev => { const a = ev.target.dataset.a; ev.stopPropagation(); if (a === 'all') openVerseComms(); else if (a === 'src') openSources(LIB.files[ST.bookId], bb, ee); else if (a === 'copy') copyVerse(vs[0]); else if (a === 'bm') addBookmark(); };
-  }
-  const prefix = k.includes('#') ? k : null;
-  $$('.box').forEach(box => {
-    const body = $('.boxb', box);
-    let hits = $$(`.cb[data-k="${CSS.escape(k)}"]`, body);
-    if (!hits.length && prefix) hits = $$(`.cb[data-k="${CSS.escape(k.split('#')[0])}"]`, body);
-    hits.forEach(h => h.classList.add('sel'));
-    if (hits[0] && S.sync) body.scrollTop = hits[0].offsetTop - body.offsetTop - 4;
-  });
   if (scrollBase && vs[0]) vs[0].scrollIntoView({ block: 'center' });
   if (user) history.replaceState(null, '', '#' + Object.entries(place({ k })).filter(([a, v]) => v != null && v !== '').map(([a, v]) => a + '=' + encodeURIComponent(v)).join('&'));
 }
@@ -706,29 +618,6 @@ function closePanel(){ $('#panel').classList.remove('open'); }
 $('#pclose').onclick = closePanel;
 
 let openCommPicker; // set in 34-clean-look.js
-
-async function openVerseComms(){
-  const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); const k = ST.sel; if (!k) return;
-  const u = b.units[ST.unit];
-  const e = b.E.find(x => !x.h && lineKey(b, x) === k);
-  const kids = childMetas(f);
-  const body = openPanel(`כל המפרשים – ${f.title} ${u.title || ''}${e ? ':' + heb(e.ord) : ''}`, `<div class="vcpanel"><div class="base" style="font-size:18px;padding:10px">${e ? render(e.html) : ''}</div><div id="vcl"><div class="loading">טוען ${kids.length} ספרים…</div></div></div>`);
-  const results = []; let done = 0;
-  await pool(kids, 5, async kid => {
-    try {
-      const c = await loadBook(kid.id); const m = (await mapOntoReady(c, b)).get(u.val) || [];
-      const sec = k.split('#')[0];
-      const vn = +k.split('#')[1];
-      const bls = m.filter(x => x.key === k || x.key === sec || (x.v1 && x.key.split('#')[0] === sec && +x.key.split('#')[1] <= vn && x.v1 >= vn));
-      if (bls.length) results.push({ kid, html: bls.map(bl => bl.idx.map(i => render(c.E[i].html)).join('<br>')).join('<hr>') });
-    } catch(e){}
-    done++; if ($('#vcl .loading')) $('#vcl .loading').textContent = `טוען… ${done}/${kids.length}`;
-  });
-  if (!$('#vcl')) return;
-  results.sort((a, b2) => chronoKey(a.kid) - chronoKey(b2.kid));
-  $('#vcl').innerHTML = results.length ? `<div style="font-size:12px;color:var(--muted);margin:6px 0">נמצאו ${results.length} פירושים</div>` + results.map(r => `<div class="vc"><div class="who"><span>${esc(r.kid.label)} ${dateBadge(r.kid)}</span><a href="#" data-cid="${r.kid.id}">פתח ↗</a></div>${r.html}</div>`).join('') : '<div class="empty">לא נמצאו פירושים למקום זה</div>';
-  $$('[data-cid]', $('#vcl')).forEach(a => a.onclick = ev => { ev.preventDefault(); openChildAt(+a.dataset.cid, b); });
-}
 
 function openToc(f, b){
   const items = [];

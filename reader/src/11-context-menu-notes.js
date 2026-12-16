@@ -5,7 +5,7 @@ function selInfo(){
   const sel = window.getSelection(); const text = sel ? sel.toString().trim() : '';
   if (!text) return null;
   const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
-  const v = node && node.closest('[data-k]'); const box = node && node.closest('.cbox,.box');
+  const v = node && node.closest('[data-k]'); const box = node && node.closest('.mgc[data-cid]');
   const vi = node && node.closest('[data-i]');
   return { text, k: v ? v.dataset.k : null, cid: box ? +box.dataset.cid : null, i: vi && !box ? +vi.dataset.i : null };
 }
@@ -75,21 +75,6 @@ async function openDict(word){
   $$('#dictb [data-p]').forEach(a => a.onclick = ev => { ev.preventDefault(); go({ p: a.dataset.p, l: a.dataset.l }); });
 }
 document.addEventListener('dblclick', ev => { if (!S.dictClick || !ev.target.closest('#content')) return; const s = window.getSelection().toString().trim(); if (s && s.length < 30) openDict(s); });
-/* box "more" menu */
-function boxMenu(btn, k, b){
-  const m = $('#ctx'); m.className = ''; const r = btn.getBoundingClientRect();
-  m.innerHTML = `<div class="ctxh">${esc(k.label)}</div><a data-a="about">ℹ אודות הספר</a><a data-a="open">↗ פתח את הספר במקום זה</a><a data-a="search">חיפוש בספר הזה</a><a data-a="copy">העתק את הפירוש</a><a data-a="link">תיקון קישור</a><a data-a="only">הצג רק מפרש זה</a><a data-a="bib">פרטי מהדורה וציטוט</a>`;
-  m.style.display = 'block'; m.style.left = Math.max(5, r.left - 180) + 'px'; m.style.top = (r.bottom + 4) + 'px';
-  m.onclick = ev => { const a = ev.target.dataset.a; if (!a) return; m.style.display = 'none';
-    if (a === 'open') openChildAt(k.id, b);
-    else if (a === 'about') openAbout(k);
-    else if (a === 'search') { go({ p: k.path, m: 'plain' }); setTimeout(() => openSearch('book'), 600); }
-    else if (a === 'copy') { const box = $(`.cbox[data-cid="${k.id}"] .cboxb`); navigator.clipboard.writeText(box ? box.innerText : '').then(() => toast('הועתק')); }
-    else if (a === 'link') { openLinks(); setTimeout(() => { $('#lkq').value = k.title; $('#lkq').oninput(); }, 50); }
-    else if (a === 'bib') openBiblio(k);
-    else if (a === 'only') { const f = LIB.files[ST.bookId]; S.sel[corpusOf(f)] = [norm(k.label)]; save(); rerender(); }
-  };
-}
 async function openAbout(k){
   let head = ''; try { const t = await getBookText(k); head = t.split(/\r?\n/).filter(l => l.trim() && !/^<h1/.test(l)).slice(0, 6).map(l => render(l, { links: false })).join('<br>'); } catch(e) {}
   openPanel('אודות – ' + k.label, `<table class="links"><tr><td>שם הספר</td><td>${esc(k.title)}</td></tr><tr><td>מיקום</td><td>${esc(k.path)}</td></tr><tr><td>גודל</td><td>${Math.round((k.size || 0) / 1024).toLocaleString()} KB</td></tr><tr><td>סוג</td><td>${k.role === 'version' ? 'נוסח מקביל' : k.role === 'trans' ? 'תרגום' : 'פירוש'}</td></tr><tr><td>על</td><td>${k.target != null ? esc(LIB.files[k.target].title) : '—'}</td></tr></table><h4>תחילת הספר</h4><div class="vcpanel" style="font-family:var(--cfont)">${head}</div>`);
@@ -97,7 +82,7 @@ async function openAbout(k){
 /* footnotes collected at the bottom of each box / verse */
 function footnotesToBottom(root){
   if (S.fnMode !== 'bottom') return;
-  $$('.cboxb, .bigverse, .vtext, .plain', root).forEach(c => {
+  $$('.plain', root).forEach(c => {
     const fns = $$('i.footnote', c); if (!fns.length) return;
     const list = document.createElement('div'); list.className = 'fnlist';
     fns.forEach((f, i) => { const mk = f.previousElementSibling; const n = mk && mk.matches('sup.footnote-marker') ? mk.textContent : String(i + 1); list.insertAdjacentHTML('beforeend', `<div><b>${esc(n)}</b> ${f.innerHTML}</div>`); });

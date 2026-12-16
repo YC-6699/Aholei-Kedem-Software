@@ -204,7 +204,7 @@ test('the settings are in order: no duplicates, footnotes in one switch, base te
   expect(await page.evaluate(() => setSections().some(s => setAllRows(s).some(x => x.row.k === 'rashi')))).toBe(false);
   // the four sections of the books' look are one now: an old way in still finds its place
   await page.evaluate(() => openSettings('mg'));
-  await expect(page.locator('#okSet .setbody h2')).toContainText('מקראות גדולות');
+  await expect(page.locator('#okSet .setbody h2')).toContainText('טקסטים מרובים');
   await page.evaluate(() => openSettings('look'));
   await expect(page.locator('#okSet .setbody h2')).toHaveText('תצוגת הספרים');
   // one switch for the footnotes: the marks and the commentaries' popup together

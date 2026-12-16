@@ -108,11 +108,14 @@ async function mgKid(id, b, u){
   const m = (await mapOntoReady(c, b)).get(u.val) || [];
   // one request at a time for a book: the view drawn again meanwhile waits for it, then asks only what is still missing
   while (c.wait) await c.wait.catch(() => {});
+  // the lines of the chapters read before are not kept for ever: past 1500 of a book only this chapter's stay
+  // (they may have come ahead, mgAhead)
+  if (c.got > 1500) { const E = []; let g = 0; for (const i of new Set(m.flatMap(bl => bl.idx))) if (c.E[i]) { E[i] = c.E[i]; g++; } c.E = E; c.got = g; }
   const need = [...new Set(m.flatMap(bl => bl.idx))].filter(i => !c.E[i]);
   if (need.length || c.biling == null) {
     c.wait = DESK.call('book_lines', { c: Object.assign({ title: c.meta.title || '' }, BOOKENG.src(c.meta)), idx: need }).then(r => {
       refsAdd(r.refs); c.biling = r.biling; c.n = r.n;
-      for (const [i, e] of r.lines) c.E[i] = e;
+      for (const [i, e] of r.lines) { if (!c.E[i]) c.got = (c.got || 0) + 1; c.E[i] = e; }
     });
     try { await c.wait; } finally { c.wait = null; }
   }
@@ -221,7 +224,7 @@ function mgAhead(b, u){
   }
   if (!want.length) return;
   const p = DESK.call('book_lines_many', { items: want.map(([c, idx]) => ({ c: Object.assign({ title: c.meta.title || '' }, BOOKENG.src(c.meta)), idx })) })
-    .then(rs => rs.forEach((r, j) => { if (!r || r.error) return; const c = want[j][0]; refsAdd(r.refs); c.biling = r.biling; c.n = r.n; for (const [i, e] of r.lines) if (!c.E[i]) c.E[i] = e; }))
+    .then(rs => rs.forEach((r, j) => { if (!r || r.error) return; const c = want[j][0]; refsAdd(r.refs); c.biling = r.biling; c.n = r.n; for (const [i, e] of r.lines) if (!c.E[i]) { c.E[i] = e; c.got = (c.got || 0) + 1; } }))
     .catch(e => console.warn('book_lines_many', e));
   // a book asked for meanwhile waits for this answer rather than asking again
   for (const [c] of want) { const w = p.finally(() => { if (c.wait === w) c.wait = null; }); c.wait = w; }
@@ -247,7 +250,7 @@ function mgDrawText(){
   if (t.firstChild) { const r = t.getBoundingClientRect(); for (const v of $$('.v', t)) { const c = v.getBoundingClientRect(); if (c.bottom > r.top + 4) { anchor = v.dataset.i; off = c.top - r.top; break; } } }
   const cols = mgTrCols();
   const head = `<div class="unit-h">${esc(f.title)} ${esc(u.title || '')}</div>`;
-  if (MG.inline) { t.classList.remove('grid'); t.innerHTML = head + mgInline(); $$('[data-open]', t).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b)); $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); }); }
+  if (MG.inline) { t.classList.remove('grid'); t.innerHTML = head + mgInline(); mgLazy(); $$('[data-open]', t).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b)); $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); }); }
   else if (!cols.length) { t.classList.remove('grid'); t.innerHTML = head + renderBaseUnit(b, u); }
   else {
     // each block of a translation in the row of its verse (a whole chapter's block: the first row)
@@ -307,7 +310,7 @@ function mgCard(k, r, mine, o = {}){
   const two = mgIsTwo(r), src = two && mgSrcOn(k);
   let body;
   if (two) { const tm = r.tc ? (r.tm || []).filter(bl => mine.some(x => x.key === bl.key)) : null; const [s, t] = mgTwo(r, mine, tm); body = src ? `<div class="mgbi"><div class="src">${s}</div><div>${t}</div></div>` : t; }
-  else { const multi = mine.length > 1 && !o.inline; body = mine.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${multi && bl.label ? `<span class="mgbl">${esc(bl.label)}</span>` : ''}${mgChunks(r.c, bl)}</div>`).join(''); }
+  else { const multi = mine.length > 1 && !o.inline; const room = { left: 3000 }; body = mine.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${multi && bl.label ? `<span class="mgbl">${esc(bl.label)}</span>` : ''}${mgChunks(r.c, bl, room)}</div>`).join(''); }
   const ns = mine.flatMap(bl => bl.idx.flatMap(i => notesOf(r.c.E[i].html)));
   const w = o.around ? mgWhere(k) : '';
   const glob = two ? `<button data-src="${k.id}" class="${src ? 'on' : ''}" title="${src ? 'הסתרת המקור' : 'הצגת המקור לצד התרגום'}">${ICON('globe')}</button>` : '';
@@ -421,6 +424,7 @@ function mgComms(){
   const [side, below] = mgTiles(around ? [box, low] : [box], parts);
   box.innerHTML = (side || empty) + foot;
   if (low) low.innerHTML = around ? below || '' : '';
+  mgLazy();
   for (const el of around ? [box, low] : [box]) {
     $$('[data-open]', el).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, b));
     $$('[data-rm]', el).forEach(x => x.onclick = () => mgToggle(LIB.files[+x.dataset.rm], false));
@@ -440,11 +444,35 @@ function mgWherePick(anchor, k){
 function mgBlockHtml(c, bl){ const idx = bl.idx.filter(i => !c.E[i].h); return blockHtml(c, idx.length ? Object.assign({}, bl, { idx }) : bl); }
 // the same in pieces of a few thousand letters (.mgck): a piece off the screen is not laid out (content-visibility), so
 // eighty windows holding a whole chapter's commentary cost only what is seen, also while the page's width changes
-function mgChunks(c, bl){
+// Only the first few thousand letters of a window (`room`) go into the page at once; the next pieces wait as empty
+// boxes of about their height (.mgz, their lines kept in MGZ) and are put in when seen (mgLazy): Genesis 1:1 with all
+// its commentaries is some two million letters, of which the windows show a few thousand.
+const MGZ = { lines: new Map(), n: 0, io: null };
+function mgChunks(c, bl, room){
   const idx = bl.idx.filter(i => !c.E[i].h); const out = []; let cur = [], n = 0;
-  for (const i of idx.length ? idx : bl.idx) { const h = render(c.E[i].html); cur.push(h); n += h.length; if (n >= 4000) { out.push(cur); cur = []; n = 0; } }
-  if (cur.length) out.push(cur);
-  return out.map(x => `<div class="mgck">${x.join('<br>')}</div>`).join('');
+  for (const i of idx.length ? idx : bl.idx) { const h = c.E[i].html; cur.push(h); n += h.length; if (n >= 4000) { out.push([cur, n]); cur = []; n = 0; } }
+  if (cur.length) out.push([cur, n]);
+  return out.map(([x, len]) => {
+    if (!room || room.left > 0) { if (room) room.left -= len; return `<div class="mgck">${x.map(h => render(h)).join('<br>')}</div>`; }
+    const id = ++MGZ.n; MGZ.lines.set(id, x);
+    return `<div class="mgck mgz" data-z="${id}" style="height:${Math.max(1, Math.round(len / 50))}lh"></div>`;
+  }).join('');
+}
+/** the waiting pieces of the windows just drawn are watched; a piece seen is put in, and the one after it too */
+function mgLazy(){
+  if (MGZ.io) MGZ.io.disconnect();
+  const zs = document.querySelectorAll('.mgz');
+  const live = new Set([...zs].map(z => +z.dataset.z)); for (const id of [...MGZ.lines.keys()]) if (!live.has(id)) MGZ.lines.delete(id);
+  if (!zs.length) return;
+  MGZ.io = MGZ.io || new IntersectionObserver(ents => { for (const en of ents) if (en.isIntersecting) { mgFill(en.target); mgFill(en.target.nextElementSibling); } }, { rootMargin: '200px' });
+  zs.forEach(z => MGZ.io.observe(z));
+}
+function mgFill(z){
+  if (!z || !z.classList.contains('mgz')) return;
+  const id = +z.dataset.z, x = MGZ.lines.get(id);
+  if (MGZ.io) MGZ.io.unobserve(z);
+  z.classList.remove('mgz'); z.removeAttribute('data-z'); z.style.height = '';
+  if (x) { z.innerHTML = x.map(h => render(h)).join('<br>'); MGZ.lines.delete(id); }
 }
 // each commentary in a small window of its own, scrolled by itself: in the user's order (S.mgOrder, by dragging),
 // beside the text or below it (fixed by dragging or by the button, S.mgWhere; else where there is room), the order

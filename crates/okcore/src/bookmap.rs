@@ -15,10 +15,13 @@ use std::sync::{Arc, OnceLock};
 
 // ---------------------------------------------------------------- the books the engine opened
 
-/// at most this many books, and this much text (UTF-16 units), are kept (a chapter of the Torah may have some
-/// 80 commentaries beside it, and the base text must stay while they are mapped onto it)
+/// at most this many books, and this much text (UTF-16 units), are kept (the base text must stay while the
+/// commentaries are mapped onto it). A parsed book costs some 2.6 bytes a letter, so 30M letters is ~80 MB. The
+/// commentaries of a chapter of the Torah (Genesis: 114 books, 118M letters) never fit anyway — each chapter's
+/// lines are read again, ahead of the user, by book_lines_many (~0.5 s for all of them, below normal priority) —
+/// and keeping 80M of them cost ~200 MB for nothing (the owner saw the engine at 2 GB, Dec 2026).
 const KEEP: usize = 160;
-const KEEP_SIZE: usize = 80_000_000;
+const KEEP_SIZE: usize = 30_000_000;
 
 static OPENED: Mutex<Vec<(String, Arc<Parsed>)>> = Mutex::new(Vec::new());
 

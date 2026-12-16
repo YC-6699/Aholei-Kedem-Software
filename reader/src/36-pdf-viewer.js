@@ -1046,6 +1046,9 @@ document.addEventListener('fullscreenchange', () => { if ($('#pdfv')) { pdfSideH
   corpBooks = function(c){ if (C.files !== LIB.files) { C.files = LIB.files; C.m.clear(); } if (!C.m.has(c)) C.m.set(c, cb0(c)); return C.m.get(c); };
   const prep = () => { if (!LIB.ready) return; let i = 0; const step = () => { if (i < CORP5.length) { corpBooks(CORP5[i++][0]); (window.requestIdleCallback || setTimeout)(step); } }; step(); };
   const as6 = afterScan; afterScan = function(){ const r = as6.apply(this, arguments); setTimeout(prep, 2500); return r; };
+  // the lists depend on the links too (each book's collection and role, set by buildLinks a moment after the scan, and again
+  // when Otzaria's links come): a list made before them is not kept
+  const blc = buildLinks; buildLinks = function(){ const r = blc.apply(this, arguments); C.files = null; return r; };
   if (typeof afterScanQuiet === 'function') { const aq6 = afterScanQuiet; afterScanQuiet = function(){ const r = aq6.apply(this, arguments); setTimeout(prep, 2500); return r; }; }
 }
 

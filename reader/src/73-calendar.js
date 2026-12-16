@@ -413,7 +413,9 @@ async function calMineList(){
 
 /* ---------- the date in the taskbar ---------- */
 // the side of the taskbar for the text: left or right (the owner's choice, Dec 2026); until the user chooses, the
-// clock's side — on the left in a right-to-left Windows (Hebrew, Arabic), else on the right
+// clock's side. The helper knows where the clock really is ('clock'), so only a side the user chose is sent;
+// calTrayPos is the settings' guess for showing it (the left in a right-to-left Windows language, else the right)
+function calTrayPosSent(){ const p = calSet().trayPos; return p === 'left' || p === 'right' ? p : 'clock'; }
 function calTrayPos(){
   const p = calSet().trayPos;
   if (p === 'left' || p === 'right') return p;
@@ -424,7 +426,7 @@ function calTraySync(){
   const c = calSet(), p = calPlace();
   const on = c.tray === true && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,
-    style: c.trayStyle || 'icon', pos: calTrayPos() } }).then(r => {
+    style: c.trayStyle || 'icon', pos: calTrayPosSent() } }).then(r => {
     if (!r) return;
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray === true) { c.tray = false; save(); }

@@ -1558,6 +1558,87 @@ pub fn remove_book(path: &Path, work: &str) -> Result<bool> {
     Ok(true)
 }
 
+/// A pack of some of another pack's books: `src` copied to `out`, every book whose work id `keep` refuses taken
+/// out (with its links, relations, extras and files), categories left empty dropped, and the meta `set` written
+/// over (a new id, name, priority …; `""` removes a key). The books keep their work ids, so a pack of higher
+/// priority shows its copy in place of the other's, and the links that the other pack keeps by the books'
+/// titles still serve it (the lines are the same). Made for the library "אשכולות" (the owner's own pack, Dec
+/// 2026), whose Bible is Otzaria's books of the Bible with MAM's text. Answers the number of books kept.
+pub fn subset(src: &Path, out: &Path, keep: impl Fn(&str) -> bool, set: &[(String, String)]) -> Result<usize> {
+    std::fs::copy(src, out)?;
+    forget(out);
+    let conn = Connection::open(out)?;
+    let works: Vec<(i64, String)> = {
+        let mut st = conn.prepare("SELECT id, work FROM book")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    let has = |t: &str| -> Result<bool> { Ok(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", params![t], |r| r.get::<_, i64>(0))? > 0) };
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch("CREATE TEMP TABLE kept (id INTEGER PRIMARY KEY, work TEXT NOT NULL)")?;
+    let mut n = 0;
+    for (id, w) in &works {
+        if keep(w) {
+            tx.execute("INSERT INTO kept (id, work) VALUES (?1, ?2)", params![id, w])?;
+            n += 1;
+        }
+    }
+    for (t, w) in [
+        ("placement", "book NOT IN (SELECT id FROM kept)"),
+        ("section", "book NOT IN (SELECT id FROM kept)"),
+        ("chunk", "book NOT IN (SELECT id FROM kept)"),
+        ("link_pair", "from_book NOT IN (SELECT id FROM kept) OR to_book NOT IN (SELECT id FROM kept)"),
+        ("relation", "book NOT IN (SELECT id FROM kept) OR other NOT IN (SELECT id FROM kept)"),
+        ("book_extra", "book NOT IN (SELECT id FROM kept)"),
+        ("book_file", "book NOT IN (SELECT id FROM kept)"),
+        ("book_file_part", "book NOT IN (SELECT id FROM kept)"),
+        ("link", "from_work NOT IN (SELECT work FROM kept) OR to_work NOT IN (SELECT work FROM kept)"),
+        ("keep", "work NOT IN (SELECT work FROM kept)"),
+        ("book", "id NOT IN (SELECT id FROM kept)"),
+    ] {
+        if has(t)? {
+            tx.execute(&format!("DELETE FROM {t} WHERE {w}"), [])?;
+        }
+    }
+    // the categories that hold a kept book (in either way a book is placed), and their ancestors
+    let mut need: HashSet<i64> = HashSet::new();
+    {
+        let parent: HashMap<i64, Option<i64>> = {
+            let mut st = tx.prepare("SELECT id, parent FROM category")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashMap<_, _>>>()?;
+            rows
+        };
+        let mut st = tx.prepare("SELECT category FROM book WHERE category IS NOT NULL UNION SELECT category FROM placement")?;
+        let cats = st.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        for c in cats {
+            let mut x = Some(c);
+            while let Some(i) = x {
+                if !need.insert(i) {
+                    break;
+                }
+                x = parent.get(&i).copied().flatten();
+            }
+        }
+    }
+    tx.execute_batch("CREATE TEMP TABLE needcat (id INTEGER PRIMARY KEY)")?;
+    for c in &need {
+        tx.execute("INSERT INTO needcat (id) VALUES (?1)", params![c])?;
+    }
+    tx.execute("DELETE FROM category WHERE id NOT IN (SELECT id FROM needcat)", [])?;
+    for (k, v) in set {
+        if v.is_empty() {
+            tx.execute("DELETE FROM pack WHERE key = ?1", params![k])?;
+        } else {
+            tx.execute("INSERT OR REPLACE INTO pack (key, value) VALUES (?1, ?2)", params![k, v])?;
+        }
+    }
+    tx.commit()?;
+    let h = books_hash_of(&conn, "main")?;
+    conn.execute("INSERT OR REPLACE INTO pack (key, value) VALUES ('books_hash', ?1)", params![h])?;
+    conn.execute_batch("VACUUM")?;
+    Ok(n)
+}
+
 /// A heading line one level up: `<h3 …>x</h3>` → `<h2 …>x</h2>`.
 fn heading_up(l: &str, lv: i64) -> String {
     let t = l.trim_start();
@@ -2106,7 +2187,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 pub fn version_info(path: &Path) -> Result<Value> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").is_some_and(|c| !c.trim().is_empty()) }))
+    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").is_some_and(|c| !c.trim().is_empty()), "export": m.get("export") }))
 }
 
 /// The pack's credits (meta `credits`, Markdown), for the About page; empty when it has none.
@@ -2985,6 +3066,35 @@ mod tests {
         assert_eq!(pack["meta"]["id"], "private");
         assert_eq!(book_text(pack["path"].as_str().unwrap(), b["id"].as_i64().unwrap()).unwrap(), "נוסח מדויק");
         assert_eq!(b["alts"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_pack_of_some_books_keeps_their_works_and_wins_over_the_pack_they_came_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("o.okpack");
+        let mut w = Writer::create(&src, PackMeta { id: "otzaria".into(), name: "אוצריא".into(), priority: 10, ..Default::default() }).unwrap();
+        w.add(book("o:תנ״ך/תורה/בראשית", "בראשית", &["תנ״ך", "תורה"], "<h1>בראשית</h1>\nבראשית ברא")).unwrap();
+        w.add(book("o:תנ״ך/ראשונים/רש״י על בראשית", "רש״י על בראשית", &["תנ״ך", "ראשונים"], "<h1>רש״י</h1>\nבראשית - פירוש")).unwrap();
+        w.finish().unwrap();
+        let out = dir.path().join("e.okpack");
+        let set = vec![("id".to_string(), "eshkolot".to_string()), ("name".to_string(), "אשכולות".to_string()), ("priority".to_string(), "30".to_string()), ("export".to_string(), "no".to_string())];
+        let n = subset(&src, &out, |w| w.ends_with("/תורה/בראשית"), &set).unwrap();
+        assert_eq!(n, 1);
+        let o = out.to_string_lossy().to_string();
+        let info = open(&o).unwrap();
+        assert_eq!(info["meta"]["id"], "eshkolot");
+        assert_eq!(info["meta"]["export"], "no");
+        assert_eq!(version_info(&out).unwrap()["export"], "no");
+        // only the kept book, and only the folders that hold it
+        let titles: Vec<&str> = info["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, vec!["בראשית"]);
+        let cat = catalog(&[src.to_string_lossy().to_string(), o.clone()]).unwrap();
+        assert!(cat["cats"].as_array().unwrap().iter().any(|c| c["path"] == json!(["תנ״ך", "ראשונים"])));
+        let b = cat["books"].as_array().unwrap().iter().find(|b| b["title"] == "בראשית").unwrap();
+        assert_eq!(cat["packs"][b["pack"].as_u64().unwrap() as usize]["meta"]["id"], "eshkolot");
+        // the source pack is untouched, and the new one reads back whole
+        assert_eq!(open(&src.to_string_lossy()).unwrap()["books"].as_array().unwrap().len(), 2);
+        assert!(verify(&o).unwrap().1.is_empty());
     }
 
     #[test]

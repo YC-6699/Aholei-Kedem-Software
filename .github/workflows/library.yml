@@ -55,6 +55,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       ID: ${{ matrix.id }}
+      # the Bible in Otzaria's own pack: MAM's text too (yes), or Otzaria's own (no; the program's MAM Bible is then
+      # only in the library אשכולות, which shows it in place of Otzaria's)
+      OTZARIA_MAM: "yes"
     steps:
       - name: Skip?
         id: want
@@ -140,83 +143,112 @@ jobs:
           fi
           rm -rf src
           $RUNNER_TEMP/packtool verify $ID.okpack
-          # the Bible: MAM's newest text in place of the source's (okcore mam.rs), line for line, so every link stays
-          if [ "$ID" = otzaria ]; then $RUNNER_TEMP/packtool mam $ID.okpack mam/MAM-simple | tee mam.json; rm -rf mam; fi
-          # our own corrections of the books (fixes/<id>/, see okcore fixes.rs): applied again at every build; a
-          # correction whose lines the source changed is left out and listed in fixes.json (never applied by half)
-          if [ -d books/fixes/$ID ]; then $RUNNER_TEMP/packtool fixes $ID.okpack books/fixes/$ID | tee fixes.json; fi
-          # the library's own order (order/order.json, made from the order editor): applied again at every build,
-          # so an update from the source never undoes it; one file serves every pack
-          if [ -f books/order/order.json ]; then $RUNNER_TEMP/packtool order $ID.okpack books/order/order.json; fi
-          # the ready search index, made by the program's own indexing code (the program takes it only when
-          # its corpus_version and the pack's books_hash match; otherwise it indexes the pack itself)
-          if [ "${{ inputs.index || 'yes' }}" = yes ]; then
-            $RUNNER_TEMP/packtool index $ID.okpack idx --okindex $ID.okindex | tee index.json
-            du -sh idx && rm -rf idx && ls -la $ID.okindex
+          PKS=$ID
+          if [ "$ID" = otzaria ]; then
+            # the library "אשכולות" (the program's own, the owner's decision of Dec 2026): Otzaria's books of the Bible
+            # with MAM's newest text, the same work ids, so it shows its Bible in place of Otzaria's and Otzaria's
+            # links (kept by the books' titles, line for line) still serve it. Never exported (meta export=no).
+            $RUNNER_TEMP/packtool subset $ID.okpack eshkolot.okpack --bible --set id=eshkolot --set "name=אשכולות" --set priority=30 \
+              --set kind=open --set export=no --set "update_url=https://raw.githubusercontent.com/$REPO/library/eshkolot/manifest.json" \
+              --set alias_rules= \
+              --set "credits=$(cat app/scripts/eshkolot-credits.md)"
+            PKS="$ID eshkolot"
+            # the Bible: MAM's newest text in place of the source's (okcore mam.rs), line for line, so every link stays
+            $RUNNER_TEMP/packtool mam eshkolot.okpack mam/MAM-simple | tee mam-eshkolot.json
+            if [ "$OTZARIA_MAM" = yes ]; then $RUNNER_TEMP/packtool mam $ID.okpack mam/MAM-simple | tee mam.json; fi
+            rm -rf mam
           fi
-          $RUNNER_TEMP/packtool info $ID.okpack | tee info.txt | head -c 2000; echo
-          # a public pack must never carry a token
-          if grep -q '"update_token"' info.txt; then echo "::error::the pack carries an update_token; a public pack must not"; exit 1; fi
-          ls -la $ID.okpack
+          echo "PKS=$PKS" >> $GITHUB_ENV
+          for P in $PKS; do
+            # our own corrections of the books (fixes/<id>/, see okcore fixes.rs): applied again at every build; a
+            # correction whose lines the source changed is left out and listed in fixes.json (never applied by half)
+            if [ -d books/fixes/$P ]; then $RUNNER_TEMP/packtool fixes $P.okpack books/fixes/$P | tee fixes-$P.json; fi
+            # the library's own order (order/order.json, made from the order editor): applied again at every build,
+            # so an update from the source never undoes it; one file serves every pack
+            if [ -f books/order/order.json ]; then $RUNNER_TEMP/packtool order $P.okpack books/order/order.json > /dev/null; fi
+            # the ready search index, made by the program's own indexing code (the program takes it only when
+            # its corpus_version and the pack's books_hash match; otherwise it indexes the pack itself)
+            if [ "${{ inputs.index || 'yes' }}" = yes ]; then
+              $RUNNER_TEMP/packtool index $P.okpack idx --okindex $P.okindex | tee index-$P.json
+              du -sh idx && rm -rf idx && ls -la $P.okindex
+            fi
+            $RUNNER_TEMP/packtool info $P.okpack | tee info.txt | head -c 2000; echo
+            # a public pack must never carry a token
+            if grep -q '"update_token"' info.txt; then echo "::error::the pack carries an update_token; a public pack must not"; exit 1; fi
+            ls -la $P.okpack
+          done
       - name: Make the update from the previous version
         if: steps.src.outputs.go == '1'
         run: |
-          deltas=()
-          if [ -f books/$ID/manifest.json ]; then
-            from=$(jq -r .books_hash books/$ID/manifest.json)
-            # the previous version: one file, or its parts joined in order
-            rm -f prev.okpack
-            for u in $(jq -r 'if .file.parts then .file.parts[].url else .file.url end' books/$ID/manifest.json); do
-              curl -fsSL "$u" >> prev.okpack
-            done
-            [ "$(sha256sum prev.okpack | cut -d' ' -f1)" = "$(jq -r .file.sha256 books/$ID/manifest.json)" ] || { echo "::error::the previous version did not download whole"; exit 1; }
-            $RUNNER_TEMP/packtool diff prev.okpack $ID.okpack "$ID-from-${from:0:12}.okdelta"
-            rm -f prev.okpack
-            deltas=(--delta "$ID-from-${from:0:12}.okdelta")
-          fi
-          $RUNNER_TEMP/packtool manifest $ID.okpack "https://example.invalid/" manifest.json "${deltas[@]}"
-          if [ -f $ID.okindex ]; then
-            jq --arg n $ID.okindex --argjson s $(stat -c %s $ID.okindex) --arg h $(jq -r .okindex.sha256 index.json) \
-               --argjson cv $(jq .corpus_version index.json) \
-              '.index = {name: $n, size: $s, sha256: $h, corpus_version: $cv, books_hash: .books_hash}' manifest.json > m0.json && mv m0.json manifest.json
-            if [ $(stat -c %s $ID.okindex) -ge 2000000000 ]; then split -b 1900M -d -a 3 $ID.okindex $ID.okindex.part- && rm $ID.okindex; fi
-          fi
-          # the program matches a delta to its installed copy by the books fingerprint it was made from
-          if [ -n "${from:-}" ]; then jq --arg h "$from" '.deltas = [.deltas[]? | .from_hash = $h]' manifest.json > m0.json && mv m0.json manifest.json; fi
-          # GitHub takes files of up to 2 GB: a bigger pack is published in parts, joined again by the program
-          if [ $(stat -c %s $ID.okpack) -ge 2000000000 ]; then
-            split -b 1900M -d -a 3 $ID.okpack $ID.okpack.part-
-            rm $ID.okpack
-            ls -la $ID.okpack.part-*
-          fi
-          cat manifest.json
+          for P in $PKS; do (
+          set -e
+            deltas=()
+            if [ -f books/$P/manifest.json ]; then
+              from=$(jq -r .books_hash books/$P/manifest.json)
+              # the previous version: one file, or its parts joined in order
+              rm -f prev.okpack
+              for u in $(jq -r 'if .file.parts then .file.parts[].url else .file.url end' books/$P/manifest.json); do
+                curl -fsSL "$u" >> prev.okpack
+              done
+              [ "$(sha256sum prev.okpack | cut -d' ' -f1)" = "$(jq -r .file.sha256 books/$P/manifest.json)" ] || { echo "::error::the previous version did not download whole"; exit 1; }
+              $RUNNER_TEMP/packtool diff prev.okpack $P.okpack "$P-from-${from:0:12}.okdelta"
+              rm -f prev.okpack
+              deltas=(--delta "$P-from-${from:0:12}.okdelta")
+            fi
+            $RUNNER_TEMP/packtool manifest $P.okpack "https://example.invalid/" manifest-$P.json "${deltas[@]}"
+            if [ -f $P.okindex ]; then
+              jq --arg n $P.okindex --argjson s $(stat -c %s $P.okindex) --arg h $(jq -r .okindex.sha256 index-$P.json) \
+                 --argjson cv $(jq .corpus_version index-$P.json) \
+                '.index = {name: $n, size: $s, sha256: $h, corpus_version: $cv, books_hash: .books_hash}' manifest-$P.json > m0.json && mv m0.json manifest-$P.json
+              if [ $(stat -c %s $P.okindex) -ge 2000000000 ]; then split -b 1900M -d -a 3 $P.okindex $P.okindex.part- && rm $P.okindex; fi
+            fi
+            # the program matches a delta to its installed copy by the books fingerprint it was made from
+            if [ -n "${from:-}" ]; then jq --arg h "$from" '.deltas = [.deltas[]? | .from_hash = $h]' manifest-$P.json > m0.json && mv m0.json manifest-$P.json; fi
+            # GitHub takes files of up to 2 GB: a bigger pack is published in parts, joined again by the program
+            if [ $(stat -c %s $P.okpack) -ge 2000000000 ]; then
+              split -b 1900M -d -a 3 $P.okpack $P.okpack.part-
+              rm $P.okpack
+              ls -la $P.okpack.part-*
+            fi
+            cat manifest-$P.json
+          ) || exit 1; done
       - name: Publish
         if: steps.src.outputs.go == '1' && (inputs.publish || 'yes') == 'yes'
         run: |
-          tag="library-$ID-$VER"
-          files=(); for f in $ID.okpack $ID.okpack.part-* $ID.okindex $ID.okindex.part-* *.okdelta; do [ -f "$f" ] && files+=("$f"); done
-          [ -f report.json ] && files+=(report.json)
-          [ -f fixes.json ] && files+=(fixes.json)
-          [ -f mam.json ] && files+=(mam.json)
-          gh release create "$tag" -R "$REPO" --title "ספרייה: $(jq -r .name manifest.json) $VER" --notes "source: ${{ steps.src.outputs.v }}" --latest=false "${files[@]}"
-          assets=$(gh api "repos/$REPO/releases/tags/$tag" --jq '[.assets[] | {(.name): .browser_download_url}] | add')
-          parts=$(for f in $ID.okpack.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
-          iparts=$(for f in $ID.okindex.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
-          jq --argjson a "$assets" --argjson parts "$parts" --argjson iparts "$iparts" --arg sv "${{ steps.src.outputs.v }}" '
-            (if ($parts | length) > 0 then .file.parts = [$parts[] | {url: $a[.name], size}] | del(.file.url) else .file.url = $a[.file.name] end)
-            | .deltas = [.deltas[]? | .url = $a[.name]] | .source_version = $sv
-            | (if .index then (if ($iparts | length) > 0 then .index.parts = [$iparts[] | {url: $a[.name], size}] else .index.url = $a[.index.name] end) else . end)' manifest.json > m.json
-          mkdir -p books/$ID && mv m.json books/$ID/manifest.json && cat books/$ID/manifest.json
-          # the size shown in the program's download list
-          size=$(jq .file.size books/$ID/manifest.json)
-          jq --arg id "$ID" --argjson s "$size" '(.packs[] | select(.id == $id) | .size) = $s' books/index.json > i.json && mv i.json books/index.json
-          cd books
-          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Vercel builds every branch from site/; this data branch has no site, so tell it not to
-          mkdir -p site && printf '{ "git": { "deploymentEnabled": false } }\n' > site/vercel.json
-          git add $ID/manifest.json index.json site/vercel.json && git commit -m "$ID $VER"
-          for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep $((i*5)); done
-          # keep the releases page tidy: only this pack's two newest versions stay (the newest, and the one the
-          # delta is made from, for whoever is still updating from it)
-          gh api "repos/$REPO/releases?per_page=100" --paginate --jq ".[] | select(.tag_name | startswith(\"library-$ID-\")) | [.created_at, .tag_name] | @tsv" \
-            | sort -r | tail -n +3 | cut -f2 | while read t; do echo "removing old $t"; gh release delete "$t" -R "$REPO" --yes --cleanup-tag; done
+          for P in $PKS; do (
+          set -e
+            tag="library-$P-$VER"
+            files=(); for f in $P.okpack $P.okpack.part-* $P.okindex $P.okindex.part-* $P-from-*.okdelta; do [ -f "$f" ] && files+=("$f"); done
+            # the reports, under the names the earlier versions published them (report.json, fixes.json, mam.json)
+            if [ "$P" = "$ID" ]; then [ -f report.json ] && files+=(report.json); [ -f mam.json ] && files+=(mam.json); fi
+            [ "$P" = eshkolot ] && [ -f mam-eshkolot.json ] && cp mam-eshkolot.json mam.json && files+=(mam.json)
+            [ -f fixes-$P.json ] && cp fixes-$P.json fixes.json && files+=(fixes.json)
+            gh release create "$tag" -R "$REPO" --title "ספרייה: $(jq -r .name manifest-$P.json) $VER" --notes "source: ${{ steps.src.outputs.v }}" --latest=false "${files[@]}"
+            assets=$(gh api "repos/$REPO/releases/tags/$tag" --jq '[.assets[] | {(.name): .browser_download_url}] | add')
+            parts=$(for f in $P.okpack.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
+            iparts=$(for f in $P.okindex.part-*; do [ -f "$f" ] && jq -n --arg n "$f" --argjson s $(stat -c %s "$f") '{name: $n, size: $s}'; done | jq -s .)
+            jq --argjson a "$assets" --argjson parts "$parts" --argjson iparts "$iparts" --arg sv "${{ steps.src.outputs.v }}" '
+              (if ($parts | length) > 0 then .file.parts = [$parts[] | {url: $a[.name], size}] | del(.file.url) else .file.url = $a[.file.name] end)
+              | .deltas = [.deltas[]? | .url = $a[.name]] | .source_version = $sv
+              | (if .index then (if ($iparts | length) > 0 then .index.parts = [$iparts[] | {url: $a[.name], size}] else .index.url = $a[.index.name] end) else . end)' manifest-$P.json > m.json
+            mkdir -p books/$P && mv m.json books/$P/manifest.json && cat books/$P/manifest.json
+            # the size shown in the program's download list
+            size=$(jq .file.size books/$P/manifest.json)
+            # a library published for the first time joins the list (אשכולות first: the packs' own order)
+            if ! jq -e --arg id "$P" '.packs[] | select(.id == $id)' books/index.json > /dev/null; then
+              jq --arg id "$P" --arg n "$(jq -r .name books/$P/manifest.json)" --arg k "$(jq -r '.kind // "open"' books/$P/manifest.json)" \
+                --arg m "https://raw.githubusercontent.com/$REPO/library/$P/manifest.json" --arg about "$(cat app/scripts/$P-about.txt 2>/dev/null || true)" \
+                '.packs = [{id: $id, name: $n, kind: $k, about: $about, manifest: $m, size: 0}] + .packs' books/index.json > i.json && mv i.json books/index.json
+            fi
+            jq --arg id "$P" --argjson s "$size" '(.packs[] | select(.id == $id) | .size) = $s' books/index.json > i.json && mv i.json books/index.json
+            cd books
+            git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            # Vercel builds every branch from site/; this data branch has no site, so tell it not to
+            mkdir -p site && printf '{ "git": { "deploymentEnabled": false } }\n' > site/vercel.json
+            git add $P/manifest.json index.json site/vercel.json && git commit -m "$P $VER"
+            for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep $((i*5)); done
+            # keep the releases page tidy: only this pack's two newest versions stay (the newest, and the one the
+            # delta is made from, for whoever is still updating from it)
+            gh api "repos/$REPO/releases?per_page=100" --paginate --jq ".[] | select(.tag_name | startswith(\"library-$P-\")) | [.created_at, .tag_name] | @tsv" \
+              | sort -r | tail -n +3 | cut -f2 | while read t; do echo "removing old $t"; gh release delete "$t" -R "$REPO" --yes --cleanup-tag; done
+          ) || exit 1; done

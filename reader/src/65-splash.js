@@ -14,6 +14,7 @@
     const t = performance.now() - sp.t0;
     if ((ready() && t >= MIN) || t >= MAX) {
       el.classList.add('out');
+      document.body.classList.add('lines-in'); // the frame's gold lines are drawn now (frame.css)
       setTimeout(() => el.remove(), 450);
       return;
     }

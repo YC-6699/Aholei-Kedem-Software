@@ -54,6 +54,16 @@ function makePacks(base) {
     'מקרא/תורה/בראשית.txt': bk('בראשית'), 'מקרא/תורה/שמות.txt': bk('שמות'), 'מקרא/נביאים/יהושע.txt': bk('יהושע'),
     'מקרא/כתובים/תהלים.txt': bk('תהלים'), 'משנה/זרעים/ברכות.txt': bk('ברכות'),
   }, [{ title: 'מקרא', order: 1 }, { title: 'משנה', order: 2 }]), nestedPack, ['--id', 'nested', '--name', 'חבילה מקוננת', '--priority', '10']);
+  // a pack with two editions of one book (okorder's book rule "edition"): one row in the list, the edition chosen in the path
+  const editionsPack = join(base, 'מהדורות.okpack');
+  build(src('editions', {
+    'מוסר/כל בו.txt': '<h1>כל בו</h1>\n<h2>סימן א</h2>\nנוסח המהדורה הראשונה, ובו המילה אגסית\n',
+    'מוסר/כלבו.txt': '<h1>כלבו</h1>\n<h2>סימן א</h2>\nנוסח המהדורה השנייה, ובו המילה שזיפית\n',
+    'מוסר/ספר אחר.txt': '<h1>ספר אחר</h1>\nספר אחר\n',
+  }, []), editionsPack, ['--id', 'eds', '--name', 'חבילת מהדורות', '--priority', '10']);
+  const edRules = join(base, 'order-editions.json');
+  writeFileSync(edRules, JSON.stringify({ cats: [], books: [{ work: 'test:מוסר/כל בו', edition: 'דפוס ונציה', edition_default: true }, { work: 'test:מוסר/כלבו', title: 'כל בו', edition: 'כתב יד' }] }));
+  execFileSync('cargo', ['run', '--release', '-q', '-p', 'packtool', '--', 'order', editionsPack, edRules], { cwd: repo, stdio: 'inherit' });
   // a library offered for download, and a second version of it (an update), served by pack-setup.spec's own small web server
   // (not by the development server: it answers one request at a time, and the download is a request it makes itself)
   const served = f => `http://127.0.0.1:8792/file?path=${encodeURIComponent(f)}`;
@@ -105,7 +115,7 @@ function makePacks(base) {
   writeFileSync(join(ykOld, 'user', 'media', 'pic.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
   writeFileSync(join(ykOld, 'user', 'models', 'model.html'), '<!doctype html><title>model</title><p>מודל לבדיקה</p>');
   writeFileSync(join(ykOld, 'user', 'state.json'), JSON.stringify({ last: '36', pos: { '36': { i: 2, frac: 0, daf: 'כו.' } } }));
-  return { bavliPack, ykOld, openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
+  return { bavliPack, ykOld, editionsPack, openPack, privatePack, orderedPack, nestedPack, folderPack, folderPack2, folderDelta12, folderDelta23, dl1, dl2, manifest, manifest2, index, indexUrl: served(index), okindex, indexInfo };
 }
 
 /** a small PDF with a line of real text on each page (the standard Helvetica font, so its text layer can be read);

@@ -302,3 +302,28 @@ test('an update file received by hand updates the installed library; one for ano
   expect(v.version).toBe('2');
   expect(v.books_hash).toBe((await page.evaluate(p => DESK.call('pack_version', { path: p }), lib.folderPack2)).books_hash);
 });
+
+test('two editions of a book are one row in the list; its path chooses the edition, and the choice is kept', async ({ page }) => {
+  await openPacks(page, [lib.editionsPack]);
+  await page.evaluate(() => { S.treeMode = 'cat'; drawTree(); });
+  await page.locator('#tree > .tn.dir.cat', { hasText: 'מוסר' }).click();
+  const rows = await page.locator('#tree > .kids > .tn').allInnerTexts();
+  expect(rows.map(t => t.trim()).filter(t => t.startsWith('כל בו')).length).toBe(1);
+  // the edition the library marked first is shown
+  const path = await page.evaluate(() => LIB.files.find(f => f.title === 'כל בו' && !edHidden(f)).path);
+  await page.goto(READER + '#p=' + encodeURIComponent(path));
+  await expect(page.locator('#view')).toContainText('אגסית');
+  await expect(page.locator('#crEd')).toHaveText('דפוס ונציה');
+  // the other one, from the path
+  await page.locator('#crEd').click();
+  await expect(page.locator('#crPop [data-e]')).toHaveCount(2);
+  if (process.env.OK_SHOTS) await page.screenshot({ path: process.env.OK_SHOTS + '/editions.png' });
+  await page.locator('#crPop [data-e]', { hasText: 'כתב יד' }).click();
+  await expect(page.locator('#view')).toContainText('שזיפית');
+  await expect(page.locator('#crEd')).toHaveText('כתב יד');
+  // the list now shows that edition, still one row
+  expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'כל בו' && !edHidden(f)).map(f => f.pack.edition.name))).toEqual(['כתב יד']);
+  await page.reload();
+  await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);
+  expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'כל בו' && !edHidden(f)).map(f => f.pack.edition.name))).toEqual(['כתב יד']);
+});

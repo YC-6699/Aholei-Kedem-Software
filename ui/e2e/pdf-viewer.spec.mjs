@@ -3,7 +3,7 @@
 // page colours, the document's details and the keys. Every test runs twice: with the engine drawing the pages
 // (PDFium, as the program does) and with pdf.js (what the program falls back to when the engine cannot).
 import { test, expect } from '@playwright/test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { textPdf } from './fixtures.mjs';
@@ -43,6 +43,7 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(async () => { const st = await DESK.call('settings', {}); st.roots = []; await DESK.call('save_settings', { settings: st }); }).catch(() => {});
 });
 const cur = page => page.evaluate(() => PDFV.cur);
+const zoomTo = async (page, z) => { if (['fit', 'page', 'actual'].includes(z)) await page.locator('#pZ-' + z).click(); else { await page.locator('#pZoom').click(); await page.keyboard.type(String(z)); await page.keyboard.press('Enter'); } };
 const box = (page, n) => page.evaluate(n => { const r = PDFV.pages[n - 1].getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.x), y: Math.round(r.y), shown: r.width > 0 }; }, n);
 
 for (const mode of ['engine', 'pdfjs']) {
@@ -58,10 +59,30 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   await page.keyboard.press('Home'); await expect.poll(() => cur(page)).toBe(1);
   await page.keyboard.press('End'); await expect.poll(() => cur(page)).toBe(6);
   // 100% = the printed size: a page of 400 pt is 533 px
-  await page.locator('#pZoom').selectOption('100');
+  await zoomTo(page, '100');
   expect((await box(page, 6)).w).toBe(533);
   await page.locator('#pZi').click(); expect((await box(page, 6)).w).toBe(Math.round(400 * 96 / 72 * 1.25));
   await page.locator('#pZo').click(); await page.locator('#pZo').click(); expect((await box(page, 6)).w).toBe(Math.round(400 * 96 / 72 * 0.85));
+  // the box shows the size; the three size buttons, the chosen one pressed
+  await expect(page.locator('#pZoom')).toHaveValue('85');
+  await zoomTo(page, 'actual'); await expect(page.locator('#pZ-actual')).toHaveClass(/\bon\b/); expect((await box(page, 6)).w).toBe(533);
+  await zoomTo(page, 'page'); await expect(page.locator('#pZ-page')).toHaveClass(/\bon\b/); await expect(page.locator('#pZ-actual')).not.toHaveClass(/\bon\b/);
+  await zoomTo(page, 'fit'); await expect(page.locator('#pZ-fit')).toHaveClass(/\bon\b/);
+  expect(await page.evaluate(() => S.pdfZoom)).toBe('fit');
+  expect(+(await page.locator('#pZoom').inputValue())).toBe(await page.evaluate(() => pdfPct()));
+  // a typed size: a click takes the whole number, Esc goes back
+  await zoomTo(page, '150'); expect((await box(page, 6)).w).toBe(Math.round(400 * 96 / 72 * 1.5));
+  await page.locator('#pZoom').click(); await page.keyboard.type('300'); await page.keyboard.press('Escape');
+  await expect(page.locator('#pZoom')).toHaveValue('150');
+  // one notch of the wheel with Ctrl (100 at once, or 3 lines): a gentle step, about a tenth
+  await page.keyboard.press('Control+1');
+  { const at = await box(page, 6); await page.mouse.move(at.x + 100, Math.max(200, at.y + 100)); }
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
+  await expect.poll(() => page.evaluate(() => pdfPct())).toBeGreaterThan(100);
+  expect(await page.evaluate(() => pdfPct())).toBeLessThanOrEqual(115);
+  // a touchpad's pinch: many small steps, followed smoothly
+  await page.keyboard.down('Control'); for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 4); await page.keyboard.up('Control');
+  await expect.poll(() => page.evaluate(() => pdfPct())).toBeLessThan(108);
   // whole page: the page's height fits the window; fit width: wider than that
   await page.keyboard.press('Control+0');
   const main = await page.evaluate(() => ({ h: $('#main').clientHeight, w: $('#main').clientWidth }));
@@ -74,7 +95,7 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   const before = (await box(page, 6)).w;
   const at = await box(page, 6);
   await page.mouse.move(at.x + 100, Math.max(200, at.y + 100));
-  await page.keyboard.down('Control'); await page.mouse.wheel(0, -300); await page.keyboard.up('Control');
+  await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.mouse.wheel(0, -100); await page.mouse.wheel(0, -100); await page.keyboard.up('Control');
   await expect.poll(async () => (await box(page, 6)).w).toBeGreaterThan(before);
   await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy; });
   // the picture is as sharp as the screen: its pixels follow the page's size
@@ -82,72 +103,181 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   expect(sharp).toBeGreaterThan(0.95);
 });
 
-test(mode + ': ' + 'page display, as in a PDF program: a whole page or scrolling, two pages (right to left, the cover alone), gaps', async ({ page }) => {
+test(mode + ': ' + 'page display: one page or two (right to left, the cover alone, gaps — shown only with two pages); the page box', async ({ page }) => {
   await openDoc(page, mode);
   const lay = id => page.locator('#pLay-' + id);
   const shown = async () => { const out = []; for (let n = 1; n <= 6; n++) if ((await box(page, n)).shown) out.push(n); return out; };
-  // the bar has the buttons themselves; scrolling, one page a row, is where a document starts
-  await expect(lay('cont')).toHaveClass(/\bon\b/); await expect(lay('two')).not.toHaveClass(/\bon\b/);
-  // a whole page at a time
-  await lay('page').click();
-  await page.locator('#pdfPg').fill('3'); await page.locator('#pdfPg').press('Enter');
-  expect(await shown()).toEqual([3]);
-  await page.keyboard.press('PageDown'); await expect.poll(() => cur(page)).toBe(4);
-  expect(await shown()).toEqual([4]);
-  // the same button with two pages: a whole spread at a time, the first page on the right (a Hebrew book)
+  // one button: one page or two; the three that belong to two pages are hidden until then
+  await expect(lay('two')).not.toHaveClass(/\bon\b/);
+  for (const id of ['cover', 'ltr', 'gaps']) await expect(lay(id)).toBeHidden();
+  await expect(page.locator('#pLay-page, #pLay-cont')).toHaveCount(0);
+  // the page box: the number to type on the left, the count on the right; a click takes the whole number
+  { const i = await page.locator('#pdfPg').boundingBox(), n = await page.locator('.pdfpgn').boundingBox(); expect(i.x).toBeLessThan(n.x); }
+  await page.locator('#pdfPg').click(); await page.keyboard.type('3'); await page.keyboard.press('Enter');
+  await expect.poll(() => cur(page)).toBe(3);
+  // two pages: side by side, the first on the right (a Hebrew book), and the three buttons slide in
   await lay('two').click();
-  await expect.poll(shown).toEqual([3, 4]);
+  await expect(lay('two')).toHaveClass(/\bon\b/);
+  for (const id of ['cover', 'ltr', 'gaps']) await expect(lay(id)).toBeVisible();
+  await expect(lay('ltr')).not.toHaveClass(/\bon\b/);
   const [a, b] = [await box(page, 3), await box(page, 4)];
   expect(a.y).toBe(b.y); expect(a.x).toBeGreaterThan(b.x);
-  await page.keyboard.press('PageDown'); await expect.poll(shown).toEqual([5, 6]);
-  await page.locator('#pPrev').click(); await expect.poll(shown).toEqual([3, 4]);
-  await page.locator('#pNext').click(); await expect.poll(shown).toEqual([5, 6]);
+  await page.locator('#pNext').click(); await expect.poll(() => cur(page)).toBe(5);
+  await page.locator('#pPrev').click(); await expect.poll(() => cur(page)).toBe(3);
   // the cover alone: 1 | 2 3 | 4 5 | 6
   await lay('cover').click();
   expect(await page.evaluate(() => [...document.querySelectorAll('.pdfrow')].map(r => r.children.length))).toEqual([1, 2, 2, 1]);
-  await expect.poll(shown).toEqual([4, 5]);
-  await page.locator('#pPrev').click(); await expect.poll(shown).toEqual([2, 3]);
-  await page.locator('#pPrev').click(); await expect.poll(shown).toEqual([1]);
   // the cover alone has the size of one page of a pair, not the whole width
   expect(await page.evaluate(() => PDFV.pages[0].style.width === PDFV.pages[1].style.width)).toBe(true);
-  // scrolling, two pages a row
-  await lay('cont').click();
-  expect(await shown()).toEqual([1, 2, 3, 4, 5, 6]);
-  await page.locator('#pFirst').click(); await lay('cover').click();
-  await page.locator('#pZoom').selectOption('fit');
-  expect(await page.locator('.pdfrow').count()).toBe(3);
-  // scrolling from the cover on: every row the same size, two pages side by side
-  await lay('cover').click(); await page.locator('#pZoom').selectOption('fit');
+  await page.locator('#pFirst').click(); await zoomTo(page, 'fit');
   { const [c1, c2, c3] = [await box(page, 1), await box(page, 2), await box(page, 3)]; expect(c1.w).toBe(c2.w); expect(c2.y).toBe(c3.y); }
   await lay('cover').click();
-  // left to right
-  await lay('rtl').click();
+  expect(await page.locator('.pdfrow').count()).toBe(3);
+  // left to right: the button reverses the Hebrew order
+  await lay('ltr').click(); await expect(lay('ltr')).toHaveClass(/\bon\b/);
   const [a2, b2] = [await box(page, 1), await box(page, 2)];
   expect(a2.y).toBe(b2.y); expect(a2.x).toBeLessThan(b2.x);
-  await lay('rtl').click();
+  await lay('ltr').click();
   // no gaps: the two pages touch
   await lay('gaps').click();
   const [a3, b3] = [await box(page, 1), await box(page, 2)];
   expect(Math.abs(b3.x + b3.w - a3.x)).toBeLessThanOrEqual(1);
   await lay('gaps').click();
-  // a narrow window: the bar stays one row, and the page display buttons are left to the menu
+  // the menu ⋯ has nothing the bar shows (the owner's rule)
+  await page.locator('#pViewMenu').click();
+  await expect(page.locator('#pdfMenu [data-pm="r:90"]')).toBeVisible();
+  await expect(page.locator('#pdfMenu [data-pm^="l:"], #pdfMenu [data-pm^="z:"], #pdfMenu [data-pm^="s:"]')).toHaveCount(0);
+  // full screen: only in the menu (the owner's choice), and the page display beside the side panel's button
+  await expect(page.locator('#pdfMenu [data-pm="full"]')).toBeVisible();
+  await expect(page.locator('#pFull')).toHaveCount(0);
+  expect(await page.evaluate(() => document.querySelector('#pSide').parentNode.nextElementSibling.classList.contains('pdflay'))).toBe(true);
+  await page.locator('#pViewMenu').click();
+  // a narrow window: the bar stays one row, and the buttons it folds away come into the menu, the three only with two pages
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(lay('two')).toBeHidden();
   expect(await page.evaluate(() => { const b = document.querySelector('#bar'); return b.scrollWidth <= b.clientWidth + 1; })).toBe(true);
+  await page.locator('#pViewMenu').click();
+  await expect(page.locator('#pdfMenu [data-pm="l:cover"]')).toBeVisible();
+  await page.locator('#pdfMenu [data-pm="l:two"]').click();
+  expect(await page.locator('.pdfrow').count()).toBe(0);
+  await page.locator('#pViewMenu').click();
+  await expect(page.locator('#pdfMenu [data-pm="l:two"]')).toBeVisible();
+  await expect(page.locator('#pdfMenu [data-pm="l:cover"]')).toHaveCount(0);
+  await page.locator('#pViewMenu').click();
   await page.setViewportSize({ width: 1400, height: 900 });
   await expect(lay('two')).toBeVisible();
-  // the menu has them too
-  await page.locator('#pViewMenu').click(); await page.locator('#pdfMenu [data-pm="l:two"]').click();
-  expect(await page.locator('.pdfrow').count()).toBe(0);
-  // kept for next time; an older choice (layout) becomes the new ones
-  expect(await page.evaluate(() => { const o = S.pdfv; return [o.paged, o.two, o.cover, o.rtl, o.gaps]; })).toEqual([false, false, false, true, true]);
-  expect(await page.evaluate(() => { S.pdfv = { layout: 'twoCover' }; const o = pdfOpt(); return [o.paged, o.two, o.cover, 'layout' in o]; })).toEqual([false, true, true, false]);
-  expect(await page.evaluate(() => { S.pdfv = { layout: 'single' }; const o = pdfOpt(); return [o.paged, o.two]; })).toEqual([true, false]);
+  for (const id of ['cover', 'ltr', 'gaps']) await expect(lay(id)).toBeHidden();
+  // kept for next time; an older choice (layout, or the whole-page mode that was removed) becomes the new ones
+  expect(await page.evaluate(() => { const o = S.pdfv; return [o.two, o.cover, o.rtl, o.gaps]; })).toEqual([false, false, true, true]);
+  expect(await page.evaluate(() => { S.pdfv = { layout: 'twoCover' }; const o = pdfOpt(); return [o.two, o.cover, 'layout' in o]; })).toEqual([true, true, false]);
+  expect(await page.evaluate(() => { S.pdfv = { layout: 'single', paged: true }; const o = pdfOpt(); return [o.two, 'paged' in o]; })).toEqual([false, false]);
+});
+
+test(mode + ': ' + 'zoomed wider than the window: our sideways scroll bar sits above the bar, which never moves', async ({ page }) => {
+  await openDoc(page, mode);
+  const bar = () => page.evaluate(() => { const r = document.querySelector('#bar').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; });
+  await expect(page.locator('#pdfHs')).toBeHidden();
+  const before = await bar();
+  await zoomTo(page, '400');
+  await expect(page.locator('#pdfHs')).toBeVisible();
+  const hs = await page.locator('#pdfHs').boundingBox(), b = await page.locator('#bar').boundingBox();
+  expect(hs.y + hs.height).toBeLessThanOrEqual(b.y + 1);
+  expect(await bar()).toEqual(before);
+  // scrolled sideways (by our bar, or Shift and the wheel): the pages move, the bar does not
+  await page.evaluate(() => { const hs = document.querySelector('#pdfHs'); hs.scrollLeft = -200; hs.dispatchEvent(new Event('scroll')); });
+  await expect.poll(() => page.evaluate(() => document.querySelector('#main').scrollLeft)).toBe(-200);
+  expect(await bar()).toEqual(before);
+  await page.mouse.move(600, 400); await page.keyboard.down('Shift'); await page.mouse.wheel(0, 100); await page.keyboard.up('Shift');
+  await expect.poll(() => page.evaluate(() => document.querySelector('#main').scrollLeft)).toBe(-100);
+  await expect.poll(bar).toEqual(before);
+  await expect.poll(() => page.evaluate(() => document.querySelector('#pdfHs').scrollLeft)).toBe(-100);
+  // the bar above the pages: the scroll bar stays at the bottom of the window all the same, and keeps working
+  await page.evaluate(() => { S.pdfBar = 'top'; save(); pdfBarPlace(); });
+  await expect(page.locator('#pdfHs')).toBeVisible();
+  { const hs2 = await page.locator('#pdfHs').boundingBox(), m = await page.locator('#main').boundingBox(), b2 = await page.locator('#bar').boundingBox();
+    expect(Math.abs(hs2.y + hs2.height - (m.y + m.height))).toBeLessThanOrEqual(2); expect(b2.y).toBeLessThan(m.y + 5); }
+  await page.evaluate(() => { const hs = document.querySelector('#pdfHs'); hs.scrollLeft = -150; hs.dispatchEvent(new Event('scroll')); });
+  await expect.poll(() => page.evaluate(() => document.querySelector('#main').scrollLeft)).toBe(-150);
+  { const hs3 = await page.locator('#pdfHs').boundingBox(), m = await page.locator('#main').boundingBox(); expect(Math.abs(hs3.x - m.x)).toBeLessThanOrEqual(2); }
+  await page.evaluate(() => { delete S.pdfBar; save(); pdfBarPlace(); });
+  await zoomTo(page, 'fit');
+  await expect(page.locator('#pdfHs')).toBeHidden();
+});
+
+test(mode + ': ' + 'ייצוא PDF: the very pages, all or some, copied into a new file with their table of contents', async ({ page }) => {
+  await openDoc(page, mode);
+  const dir = mkdtempSync(join(tmpdir(), 'ok-pdfx-')), out = join(dir, 'part.pdf'), all = join(dir, 'all.pdf');
+  const answers = [out, all];
+  page.removeAllListeners('dialog');
+  page.on('dialog', d => d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept());
+  await page.locator('#nvTools #pMore').click();
+  await page.locator('#pExp').click();
+  await page.locator('#bmSub [data-bx="pdf"]').click();
+  await page.locator('#pxFrom').fill('2'); await page.locator('#pxTo').fill('4');
+  await page.locator('#pxGo').click();
+  await expect.poll(() => page.evaluate(() => PDFV.lastExport && PDFV.lastExport.pages)).toBe(3);
+  await expect(page.locator('#pxGo')).toBeHidden();
+  expect(readFileSync(out).subarray(0, 5).toString()).toBe('%PDF-');
+  // of the table of contents (pages 1, 3, 6) only what points inside 2-4 stays, now at the file's second page
+  expect(await page.evaluate(p => DESK.call('pdf_outline', { path: p }), out)).toEqual([expect.objectContaining({ t: 'Middle', p: 1 })]);
+  expect(await page.evaluate(p => DESK.call('pdf_open', { path: p }).then(r => r.pages), out)).toBe(3);
+  // all of it: the file itself
+  await page.locator('#nvTools #pMore').click();
+  await page.locator('#pExp').click();
+  await page.locator('#bmSub [data-bx="pdf"]').click();
+  await page.locator('#pxGo').click();
+  await expect.poll(() => { try { return statSync(all).size; } catch { return 0; } }).toBeGreaterThan(0);
+  const src = await page.evaluate(() => PDFV.nat ? PDFV.nat.path : null);
+  if (src) expect(statSync(all).size).toBe(statSync(src).size);
+});
+
+test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, the pages chosen, drawn sharp for the printer', async ({ page }) => {
+  await openDoc(page, mode);
+  await expect(page.locator('#pExt')).toHaveCount(0);
+  await page.locator('#pdfPg').fill('2'); await page.locator('#pdfPg').press('Enter');
+  await page.locator('#nvTools #pMore').click();
+  // the menu: a new tab, the search, and ONE item ייצוא whose arrow opens the ways out (no other program, no folder)
+  await expect(page.locator('#pdfMenu [data-pm="tab"]')).toBeVisible();
+  await expect(page.locator('#pdfMenu [data-pm="ext"], #pdfMenu [data-pm="reveal"], #pdfMenu [data-pm="print"]')).toHaveCount(0);
+  await page.locator('#pExp').hover();
+  await expect(page.locator('#bmSub [data-bx]')).toHaveCount(3);
+  await page.locator('#bmSub [data-bx="print"]').click();
+  await expect(page.locator('#pdfMenu, #bmSub')).toHaveCount(0);
+  await page.locator('#panelbody input[value="cur"]').check();
+  await page.locator('#prGo').click();
+  await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.pages)).toBe(1);
+  expect(await page.evaluate(() => PDFV.lastPrint.from)).toBe(2);
+  // the sheets are as sharp as a printer needs (200 dpi): a page of 400 pt is about 1111 pixels wide
+  const w = await page.evaluate(() => PDFV.lastPrint.w);
+  expect(Math.abs(w - 400 / 72 * 200)).toBeLessThan(3);
+  // Ctrl+P: pages written as a list; the preview counts them and the sheets, and shows the sheet's pages
+  await page.keyboard.press('Control+KeyP');
+  await page.locator('#prPages').fill('3-5, 1');
+  await expect(page.locator('#prSum')).toContainText('4 עמודים · 4 דפים');
+  await expect(page.locator('#prSheet img')).toHaveCount(1);
+  // under עוד: two pages a sheet, and only the odd ones
+  await page.locator('#prMore summary').click();
+  await page.locator('#prPer').selectOption('2');
+  await expect(page.locator('#prSum')).toContainText('4 עמודים · 2 דפים');
+  await expect(page.locator('#prSheet img')).toHaveCount(2);
+  await page.locator('#prParity').selectOption('odd');
+  await expect(page.locator('#prSum')).toContainText('3 עמודים · 2 דפים');
+  // a page that is not in the book: nothing to print, said at once
+  await page.locator('#prPages').fill('3-5, 99');
+  await expect(page.locator('#prGo')).toBeDisabled();
+  await page.locator('#prPages').fill('3-5');
+  await page.locator('#prGo').click();
+  await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.from)).toBe(3);
+  expect(await page.evaluate(() => [PDFV.lastPrint.to, PDFV.lastPrint.pages, PDFV.lastPrint.sheets])).toEqual([5, 2, 1]);
+  // the choices are kept for next time
+  expect(await page.evaluate(() => [S.pdfPrint.per, S.pdfPrint.parity])).toEqual([2, 'odd']);
+  expect(await page.evaluate(() => pdfParsePages('2-4, 6, 4, 9-8', 10).list)).toEqual([2, 3, 4, 6, 9, 8]);
 });
 
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {
   await openDoc(page, mode);
-  await page.locator('#pRot').click();
+  await expect(page.locator('#pRot')).toHaveCount(0); // (in the menu ⋯ only)
+  await page.locator('#pViewMenu').click(); await page.locator('#pdfMenu [data-pm="r:90"]').click();
   await page.waitForFunction(() => { const t = PDFV.pages[PDFV.cur - 1].querySelector('.textLayer'); return t && t.getAttribute('data-main-rotation') === '90'; });
   expect(await page.evaluate(() => PDFV.rot)).toBe(90);
   const path = await page.evaluate(() => LIB.files[ST.bookId].path);
@@ -225,7 +355,7 @@ test(mode + ': ' + 'find in the document: the engine finds the pages, Enter goes
 test(mode + ': ' + 'the hand drags the page, the area picture is copied, the details of the document', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await openDoc(page, mode);
-  await page.locator('#pZoom').selectOption('200');
+  await zoomTo(page, '200');
   await page.locator('#pTool-hand').click();
   await expect(page.locator('#pdfv')).toHaveClass(/tool-hand/);
   const y0 = await page.evaluate(() => $('#main').scrollTop);
@@ -267,6 +397,24 @@ test(mode + ': ' + 'the bar: under the pages by default, above them by the setti
 });
 }
 
+test('the book\'s menu ⋯ in the text view: only what the owner kept, and ייצוא with its arrow', async ({ page }) => {
+  await openDoc(page, 'engine');
+  await page.locator('#nvTools #pText').click();
+  await expect(page.locator('#nvTools #bMore5')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#bMore5').click();
+  for (const id of ['#bNewWin', '#bFind', '#bMark', '#bExp5']) await expect(page.locator('#barMore ' + id)).toBeVisible();
+  for (const id of ['#bPrevBook', '#bNextBook', '#bToc', '#bZo5', '#bZi5', '#bPrint', '#bExport', '[data-mode="par"]']) await expect(page.locator('#barMore ' + id)).toBeHidden();
+  await page.locator('#bExp5').hover();
+  await expect(page.locator('#bmSub [data-bx]')).toHaveText([/ייצוא PDF/, /הדפסה/, /ייצוא לטקסט/]);
+  // the sub-menu stands beside the menu, not over it
+  const [it, sub] = [await page.locator('#bExp5').boundingBox(), await page.locator('#bmSub').boundingBox()];
+  expect(sub.x + sub.width <= it.x + 4 || sub.x >= it.x + it.width - 4).toBe(true);
+  await page.locator('#bmSub [data-bx="text"]').click();
+  await expect(page.locator('#barMore')).not.toHaveClass(/\bopen\b/);
+  for (const id of ['#exWord', '#exTxt', '#exRaw']) await expect(page.locator(id)).toBeVisible();
+  await expect(page.locator('#ptitle')).toHaveText('ייצוא לטקסט');
+});
+
 test('the engine draws what is on the screen, not the pages scrolled past; pdf.js is not even loaded', async ({ page }) => {
   await openDoc(page, 'engine', 'מסמך ארוך', 300);
   // all the pages have their size from the start (so the scroll bar is true), and the text of the first is there
@@ -295,7 +443,7 @@ test('the engine draws what is on the screen, not the pages scrolled past; pdf.j
 
 test('at a great size the part on the screen is drawn again at the screen\'s full sharpness', async ({ page }) => {
   await openDoc(page, 'engine');
-  await page.locator('#pZoom').selectOption('800');
+  await zoomTo(page, '800');
   // the whole page at 800% is more than one picture may hold: its own picture is less sharp than the screen
   await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy; });
   const base = await page.evaluate(() => { const d = PDFV.pages[PDFV.cur - 1]; return d.querySelector('canvas:not(.pdfdet)').width / d.clientWidth; });
@@ -311,6 +459,6 @@ test('at a great size the part on the screen is drawn again at the screen\'s ful
   await page.waitForFunction(top => { const c = PDFV.pages[PDFV.cur - 1].querySelector('canvas.pdfdet'); return c && c.getBoundingClientRect().top - PDFV.pages[PDFV.cur - 1].getBoundingClientRect().top > top + 1000; }, d1.top);
   expect((await det()).covers).toBe(true);
   // back at an ordinary size the page's own picture is sharp and the extra part is gone
-  await page.locator('#pZoom').selectOption('100');
+  await zoomTo(page, '100');
   await page.waitForFunction(() => { const r = PDFV.rendered.get(PDFV.cur); return r && r.scale === PDFV.scale && !r.busy && !PDFV.pages[PDFV.cur - 1].querySelector('canvas.pdfdet'); });
 });

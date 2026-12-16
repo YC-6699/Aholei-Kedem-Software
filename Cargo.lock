@@ -3114,7 +3114,9 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "webview2-com",
  "windows 0.61.3",
+ "windows-core 0.62.2",
  "windows-sys 0.59.0",
  "winreg 0.55.0",
 ]
@@ -3130,6 +3132,7 @@ dependencies = [
  "fontdb",
  "libloading",
  "log",
+ "lopdf",
  "notify",
  "notify-debouncer-full",
  "parking_lot",

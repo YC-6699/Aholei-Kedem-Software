@@ -39,6 +39,23 @@ struct FileAccess {
     get_block: unsafe extern "C" fn(param: *mut c_void, pos: c_ulong, buf: *mut u8, size: c_ulong) -> c_int,
     param: *mut c_void,
 }
+/// PDFium's FPDF_FILEWRITE, with the bytes written after it (PDFium reads only the first two fields).
+#[repr(C)]
+struct FileWrite {
+    version: c_int,
+    write_block: unsafe extern "C" fn(this: *mut FileWrite, data: *const c_void, size: c_ulong) -> c_int,
+    buf: Vec<u8>,
+}
+unsafe extern "C" fn write_block(this: *mut FileWrite, data: *const c_void, size: c_ulong) -> c_int {
+    if this.is_null() || (data.is_null() && size > 0) {
+        return 0;
+    }
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let w = &mut *this;
+        w.buf.extend_from_slice(std::slice::from_raw_parts(data as *const u8, size as usize));
+    }));
+    r.is_ok() as c_int
+}
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct SizeF {
@@ -112,6 +129,10 @@ pdfium_api! {
     FPDFPage_GetObject: fn(Page, c_int) -> *mut c_void;
     FPDFPageObj_GetType: fn(*mut c_void) -> c_int;
     FPDFTextObj_GetTextRenderMode: fn(*mut c_void) -> c_int;
+    FPDF_CreateNewDocument: fn() -> Doc;
+    FPDF_ImportPages: fn(Doc, Doc, *const c_char, c_int) -> c_int;
+    FPDF_CopyViewerPreferences: fn(Doc, Doc) -> c_int;
+    FPDF_SaveAsCopy: fn(Doc, *mut c_void, c_ulong) -> c_int;
 }
 
 const FPDF_ANNOT: c_int = 0x01;
@@ -393,6 +414,119 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
     }
 }
 
+/// `pdf_export {path, out, from?, to?}` (pages from 1, both included): the document, or some of its pages, as a
+/// PDF of its own at `out` — a copy, not a print: the pages as they are, with the document's details and, for the
+/// pages kept, its table of contents (an entry whose page is left out is left out, its entries inside it stay).
+/// The whole document is copied byte for byte (also from inside a pack). Written through `<out>.part`.
+/// → `{pages, outline: entries kept}`
+pub fn export(data_dir: &Path, a: &Value) -> Result<Value> {
+    let path = a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?;
+    let out = PathBuf::from(a.get("out").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר המקום לשמירה"))?);
+    let n = call(data_dir, "pdf_open", &json!({ "path": path }))?["pages"].as_u64().unwrap_or(0);
+    if n == 0 {
+        bail!("אין במסמך עמודים");
+    }
+    let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, n);
+    let to = a.get("to").and_then(|v| v.as_u64()).unwrap_or(n).clamp(from, n);
+    let mut part = out.clone().into_os_string();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let done = |r: Result<Value>| -> Result<Value> {
+        match r {
+            Ok(v) => {
+                std::fs::rename(&part, &out).map_err(|e| {
+                    let _ = std::fs::remove_file(&part);
+                    anyhow!("לא ניתן לשמור את הקובץ: {e}")
+                })?;
+                Ok(v)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                Err(e)
+            }
+        }
+    };
+    if from == 1 && to == n {
+        return done((|| {
+            if let Some(rest) = path.strip_prefix(crate::okpack::FILE_PREFIX) {
+                let (id, pack) = rest.split_once(':').ok_or_else(|| anyhow!("נתיב לא תקין"))?;
+                let _ = std::fs::remove_file(&part);
+                crate::okpack::file_copy_out(pack, id.parse()?, &part)?;
+            } else {
+                std::fs::copy(path, &part)?;
+            }
+            Ok(json!({ "pages": n, "whole": true }))
+        })());
+    }
+    let bytes = match ask(data_dir, "pdf_extract", &json!({ "path": path, "from": from, "to": to }))? {
+        Out::Bytes(b) => b,
+        Out::Json(_) => bail!("not a document"),
+    };
+    let outline = call(data_dir, "pdf_outline", &json!({ "path": path })).unwrap_or(Value::Null);
+    let meta = call(data_dir, "pdf_meta", &json!({ "path": path })).unwrap_or(Value::Null);
+    done((|| {
+        let mut doc = lopdf::Document::load_mem(&bytes).map_err(|e| anyhow!("המסמך החדש לא נקרא: {e}"))?;
+        let pages = doc.get_pages(); // 1 → the first page kept
+        let mut kept = 0usize;
+        fn add(doc: &mut lopdf::Document, items: &Value, parent: Option<u32>, pages: &std::collections::BTreeMap<u32, lopdf::ObjectId>, from: u64, to: u64, kept: &mut usize) {
+            for it in items.as_array().into_iter().flatten() {
+                let p = it.get("p").and_then(|v| v.as_u64()).map(|p| p + 1);
+                let here = p.filter(|p| (from..=to).contains(p)).and_then(|p| pages.get(&((p - from + 1) as u32)).copied());
+                // an entry whose page is left out: its own entries (kept ones) stand in its place
+                let first_kid = || -> Option<lopdf::ObjectId> {
+                    fn find(items: &Value, pages: &std::collections::BTreeMap<u32, lopdf::ObjectId>, from: u64, to: u64) -> Option<lopdf::ObjectId> {
+                        for it in items.as_array().into_iter().flatten() {
+                            if let Some(p) = it.get("p").and_then(|v| v.as_u64()).map(|p| p + 1).filter(|p| (from..=to).contains(p)) {
+                                return pages.get(&((p - from + 1) as u32)).copied();
+                            }
+                            if let Some(x) = find(&it["k"], pages, from, to) {
+                                return Some(x);
+                            }
+                        }
+                        None
+                    }
+                    find(&it["k"], pages, from, to)
+                };
+                match here {
+                    Some(page) => {
+                        let title = it.get("t").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let id = doc.add_bookmark(lopdf::Bookmark::new(title, [0.0, 0.0, 0.0], 0, page), parent);
+                        *kept += 1;
+                        add(doc, &it["k"], Some(id), pages, from, to, kept);
+                    }
+                    None => {
+                        if first_kid().is_some() {
+                            add(doc, &it["k"], parent, pages, from, to, kept);
+                        }
+                    }
+                }
+            }
+        }
+        add(&mut doc, &outline, None, &pages, from, to, &mut kept);
+        if let Some(o) = doc.build_outline() {
+            let cat = doc.catalog_mut()?;
+            cat.set("Outlines", o);
+            cat.set("PageMode", lopdf::Object::Name(b"UseOutlines".to_vec()));
+        }
+        // the document's details, as they were
+        let mut info = lopdf::Dictionary::new();
+        for tag in ["Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate"] {
+            if let Some(v) = meta.get(tag).and_then(|v| v.as_str()).filter(|v| !v.is_empty()) {
+                info.set(tag, lopdf::text_string(v));
+            }
+        }
+        if !info.is_empty() {
+            let id = doc.add_object(info);
+            doc.trailer.set("Info", id);
+        }
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&part)?);
+        doc.save_to(&mut f)?;
+        use std::io::Write;
+        f.flush()?;
+        Ok(json!({ "pages": to - from + 1, "outline": kept }))
+    })())
+}
+
 /// `pdf_page {path, page, w, h, rot?, x?, y?, cw?, ch?}`: the page (from 0) drawn `w`×`h` pixels (turned `rot`
 /// quarter turns), or only the part `cw`×`ch` at (`x`, `y`) of that picture. The answer: 16 bytes (`"OKPG"`, the
 /// kind, 3 zero bytes, width, height: u32 little endian), then the pixels, by the kind: 4 = red, green, blue, 255;
@@ -537,6 +671,7 @@ impl Worker {
             }
             "pdf_outline" => self.outline().map(Out::Json),
             "pdf_meta" => self.meta().map(Out::Json),
+            "pdf_extract" => self.extract(a).map(Out::Bytes),
             _ => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
         }
     }
@@ -831,6 +966,35 @@ impl Worker {
             b = unsafe { (api.FPDFBookmark_GetNextSibling)(doc, b) };
         }
         out
+    }
+
+    /// `pdf_extract {path, from, to}` (pages from 1, both included): a new document of those very pages, copied as they
+    /// are (not drawn again: their text, pictures, fonts and links stay), with the document's viewing preferences.
+    fn extract(&mut self, a: &Value) -> Result<Vec<u8>> {
+        let d = self.docs.front().unwrap();
+        let (src, n) = (d.doc, d.n as u64);
+        let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, n.max(1));
+        let to = a.get("to").and_then(|v| v.as_u64()).unwrap_or(n).clamp(from, n.max(1));
+        let range = std::ffi::CString::new(format!("{from}-{to}")).unwrap();
+        unsafe {
+            let new = (self.api.FPDF_CreateNewDocument)();
+            if new.is_null() {
+                bail!("לא ניתן ליצור מסמך חדש");
+            }
+            if (self.api.FPDF_ImportPages)(new, src, range.as_ptr(), 0) == 0 {
+                (self.api.FPDF_CloseDocument)(new);
+                bail!("לא ניתן להעתיק את העמודים");
+            }
+            (self.api.FPDF_CopyViewerPreferences)(new, src);
+            let mut w = Box::new(FileWrite { version: 1, write_block, buf: Vec::new() });
+            const FPDF_NO_INCREMENTAL: c_ulong = 2;
+            let ok = (self.api.FPDF_SaveAsCopy)(new, &mut *w as *mut FileWrite as *mut c_void, FPDF_NO_INCREMENTAL);
+            (self.api.FPDF_CloseDocument)(new);
+            if ok == 0 {
+                bail!("לא ניתן לשמור את המסמך");
+            }
+            Ok(std::mem::take(&mut w.buf))
+        }
     }
 
     /// The document's details, as it states them: Title, Author, Subject, Keywords, Creator, Producer, CreationDate,
@@ -1240,6 +1404,35 @@ mod tests {
         assert_eq!(o.as_array().unwrap().iter().map(|x| (x["t"].as_str().unwrap().to_string(), x["p"].as_i64().unwrap())).collect::<Vec<_>>(), vec![("Part 1".to_string(), 0), ("Part 2".to_string(), 1), ("Part 3".to_string(), 2)]);
         let m = call(dir.path(), "pdf_meta", &json!({ "path": path })).unwrap();
         assert_eq!((m["Title"].as_str(), m["version"].as_str(), m["pages"].as_i64()), (Some("A test"), Some("1.4"), Some(3)));
+    }
+
+    #[test]
+    fn some_pages_exported_as_a_document_of_their_own_with_their_table_of_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        if !ready(dir.path()) {
+            return;
+        }
+        let p = dir.path().join("t.pdf");
+        std::fs::write(&p, test_pdf(&["Alpha", "Bravo", "Charlie", "Delta"], false)).unwrap();
+        let path = p.to_str().unwrap();
+        let out = dir.path().join("out.pdf");
+        let r = export(dir.path(), &json!({ "path": path, "out": out.to_str().unwrap(), "from": 2, "to": 3 })).unwrap();
+        assert_eq!((r["pages"].as_u64(), r["outline"].as_u64()), (Some(2), Some(2)));
+        assert!(!dir.path().join("out.pdf.part").exists());
+        let o = out.to_str().unwrap();
+        assert_eq!(call(dir.path(), "pdf_open", &json!({ "path": o })).unwrap()["pages"], 2);
+        // the pages themselves (their text), not pictures of them
+        let t = call(dir.path(), "pdf_text", &json!({ "path": o, "page": 1 })).unwrap();
+        assert_eq!(t["runs"][0][4], "Charlie", "{t}");
+        // the table of contents of the pages kept, pointing at them in the new document; the details as they were
+        let ol = call(dir.path(), "pdf_outline", &json!({ "path": o })).unwrap();
+        assert_eq!(ol.as_array().unwrap().iter().map(|x| (x["t"].as_str().unwrap().to_string(), x["p"].as_i64().unwrap())).collect::<Vec<_>>(), vec![("Part 2".to_string(), 0), ("Part 3".to_string(), 1)]);
+        assert_eq!(call(dir.path(), "pdf_meta", &json!({ "path": o })).unwrap()["Title"], "A test");
+        // the whole document: the very file
+        let all = dir.path().join("all.pdf");
+        let r = export(dir.path(), &json!({ "path": path, "out": all.to_str().unwrap() })).unwrap();
+        assert_eq!(r["whole"], true);
+        assert_eq!(std::fs::read(&all).unwrap(), std::fs::read(&p).unwrap());
     }
 
     #[test]

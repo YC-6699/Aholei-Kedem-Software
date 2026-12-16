@@ -783,3 +783,8 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 #nvTools .modes5 button{padding:4px 8px}
 #nvTools .modes5 button.on svg.ic{stroke:#fff}
 @media print{.mg2{display:block;height:auto!important}.mg2>section{border:0;overflow:visible}.mg2tb,.mg2cb{overflow:visible}.mg2gut,.mg2pick,.mgct{display:none}.mg2tb.grid .mgh{position:static}}
+
+/* the pressed ספרייה / חיפוש button reaches down to the panel it opened, like a tab (the owner's wish): the same light
+   shade, not the tab's full colour, run to the top row's bottom edge, over the gold line there */
+#top #tbLib.on,#top #tbSearch.on{position:relative;border-radius:7px 7px 0 0}
+#top #tbLib.on::before,#top #tbSearch.on::before{content:'';position:absolute;inset-inline:0;top:100%;height:5px;background:linear-gradient(var(--brandSoft),var(--brandSoft)),var(--top);z-index:1;pointer-events:none}

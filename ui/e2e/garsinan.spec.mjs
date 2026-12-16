@@ -221,3 +221,15 @@ test('the apparatus, the search in the witnesses, their order, the view copied a
   await expect(page.locator('.grae')).toContainText('בלילות');
   await page.evaluate(() => DESK.call('garsinan_remove', {}));
 });
+
+test('the tool\'s settings page follows a check and a download of the data by itself', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => DESK.call('garsinan_remove', {}));
+  await page.evaluate(async () => { await grStatus(); openSettings(['tools', 'tool-garsinan']); });
+  await expect(page.locator('#okSet .mkinfo')).toContainText('הנתונים עוד לא הורדו');
+  // a tool's page is a sub-page of the section כלים
+  expect(await page.evaluate(() => [SETW.cur, SETW.path])).toEqual(['tools', ['tool-garsinan']]);
+  await page.locator('#okSet button', { hasText: 'בדיקה עכשיו' }).click();
+  await expect(page.locator('#okSet .mkinfo')).toContainText('גרסה 7', { timeout: 30_000 });
+  await page.evaluate(() => DESK.call('garsinan_remove', {}));
+});

@@ -250,6 +250,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "feedback_flush" => crate::feedback::flush(&e.data_dir)?,
         "feedback_pending" => crate::feedback::pending(&e.data_dir),
         "screen_capture" => crate::feedback::capture()?,
+        "dictate" => crate::feedback::dictate()?,
         "dup_status" => crate::dups::status(),
         // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
         // corrections, explanations, translations and media, kept in <data>/yk

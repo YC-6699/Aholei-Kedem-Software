@@ -16,7 +16,7 @@ function openGlossary(){
   $('#glExp').onclick = () => downloadBlob('﻿' + 'מילה,תרגום\n' + arr.map(([k, v]) => `"${v.w}","${(v.he || '').replace(/"/g, '""')}"`).join('\n'), 'מילון אישי.csv', 'text/csv');
 }
 document.addEventListener('mouseover', ev => {
-  const el = ev.target; if (!el || !el.closest || !el.closest('.ja,.cboxb,.plain,.vtext,.bigverse')) return;
+  const el = ev.target; if (!el || !el.closest || !el.closest('.ja,.plain,.mg2tb,.mgcb')) return;
   if (!Object.keys(S.gl || {}).length) return;
   const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(ev.clientX, ev.clientY) : null; if (!r || r.startContainer.nodeType !== 3) return;
   const t = r.startContainer.nodeValue; let s = r.startOffset, e = r.startOffset; while (s > 0 && /[֐-׿'׳]/.test(t[s - 1])) s--; while (e < t.length && /[֐-׿'׳]/.test(t[e])) e++;

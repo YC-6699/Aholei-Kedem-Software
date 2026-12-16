@@ -325,11 +325,8 @@ document.addEventListener('keydown', e => { const p = $('#toolsPop'); if (e.key 
   }
 }
 
-// a click on a paragraph no longer marks it and shows no buttons beside it: the book stays whole, not cut into paragraphs
-// (the owner, Dec 13). The commentaries beside it still follow the clicked verse.
-S.vtools = false;
 // the library is shown only by its sections (the owner removed the folder view, Dec 2026): no choice of view
 S.treeMode = 'cat';
 
 // (a fix) "מקור ותרגום" was once saved as the default view of a whole corpus, so every book of it opened empty
-if (S.mode) for (const k of Object.keys(S.mode)) if (S.mode[k] === 'par' || S.mode[k] === 'syn') delete S.mode[k];
+if (S.mode) for (const k of Object.keys(S.mode)) if (S.mode[k] === 'par' || S.mode[k] === 'syn') delete S.mode[k]; else if (S.mode[k] === 'mgv') S.mode[k] = 'mg'; else if (S.mode[k] === 'verse') S.mode[k] = 'one';

@@ -205,7 +205,7 @@ function copyClean(t, inTalmud){
 function selLines(){
   const sel = window.getSelection(); if (!sel || !sel.rangeCount) return [];
   const div = document.createElement('div'); div.appendChild(sel.getRangeAt(0).cloneContents());
-  div.querySelectorAll('i.footnote,sup,.vtools,.noteic,.fnpane,.cited,.vc .who').forEach(x => x.remove());
+  div.querySelectorAll('i.footnote,sup,.noteic,.fnpane,.cited,.mgct').forEach(x => x.remove());
   if (!S.copyOpt.letters) div.querySelectorAll('.vn').forEach(x => x.remove());
   const lines = [...div.querySelectorAll('[data-i]')].filter(x => !x.parentElement.closest('[data-i]'));
   if (!lines.length) return [{ i: null, text: div.textContent }];

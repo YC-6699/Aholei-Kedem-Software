@@ -13,19 +13,24 @@
 //! of contents come from here too.
 //!
 //! PDFium is one shared library beside the program (`pdfium.dll`; `scripts/get-pdfium.mjs` brings it at build
-//! time), loaded by its full path only. It is not thread safe, so one thread (`pdfview`) owns it and serves the
-//! requests in turn; the window sends at most a few at a time and always asks first for what is on the screen.
+//! time), loaded by its full path only. It is not thread safe, so one thread owns it and serves its requests in
+//! turn. To draw several pages at once — a scanned book scrolled fast needs every core the computer can spare —
+//! there are several such threads (`workers`), each with a library of its own: the same file copied under other
+//! names (`<data>/pdfium-run/<k>-pdfium.dll`, checked byte for byte against the original before it is loaded), as
+//! a library loaded twice by the same name is one library. The first thread (`pdfview`) serves every request;
+//! the pictures of pages (`pdf_page`) go to whichever thread is free. What was learned of a page (its kind) is
+//! shared by all. The window sends a few requests at a time and always asks first for what is on the screen.
 //! When the library is not there (or a document cannot be opened by it) the window falls back to pdf.js.
 //!
 //! A document that closed the program while PDFium worked on it is not given to PDFium again (`guard`:
-//! the worker `pdfview` notes the document it works on; the note is cleared when it rests).
+//! each thread notes the document it works on, as `pdfview`, `pdfview1`, …; the note is cleared when it rests).
 
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, c_double, c_float, c_int, c_uint, c_ulong, c_void};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 type Doc = *mut c_void;
@@ -327,16 +332,21 @@ struct Open {
     pages: VecDeque<(i32, Page, TextPage)>,
     n: i32,
     sizes: Option<Vec<f64>>,
-    /// what was seen of a page when it was drawn whole: `COLOURS`, `GREY`, or `GREY_SCAN`
-    kinds: HashMap<i32, u8>,
 }
+
+/// What was seen of a document's pages when they were drawn whole — `COLOURS`, `GREY`, or `GREY_SCAN` —, by the
+/// document's path and signature, shared by all the drawing threads.
+type Kinds = Arc<Mutex<HashMap<String, HashMap<i32, u8>>>>;
 
 struct Worker {
     api: Api,
     docs: VecDeque<Open>,
     guard: crate::guard::Guard,
+    /// this thread's name in the guard's notes
+    name: String,
     noted: Option<String>,
     bad: std::collections::HashSet<String>,
+    kinds: Kinds,
 }
 
 enum Out {
@@ -346,62 +356,132 @@ enum Out {
 type Msg = (String, Value, crossbeam_channel::Sender<Result<Out>>);
 
 struct Handle {
-    tx: crossbeam_channel::Sender<Msg>,
+    /// each thread's own requests (the first serves all but the pictures; `pdf_close` goes to all)
+    ctl: Vec<crossbeam_channel::Sender<Msg>>,
+    /// the pictures of pages: taken by whichever thread is free
+    draw: crossbeam_channel::Sender<Msg>,
 }
 
 static HANDLE: OnceLock<std::result::Result<Handle, String>> = OnceLock::new();
 
+/// How many threads draw: about half the computer's cores (the window's own work and the rest of the program
+/// keep the others), at least one, at most four. `OK_PDFIUM_WORKERS` sets it (measuring, tests).
+fn workers_wanted() -> usize {
+    if let Some(n) = std::env::var("OK_PDFIUM_WORKERS").ok().and_then(|v| v.parse::<usize>().ok()) {
+        return n.clamp(1, 8);
+    }
+    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    (cores / 2).clamp(1, 4)
+}
+
+/// A copy of the library under another name, for another thread: written once, and used only while it is the
+/// very same bytes as the original (a copy left by an older version, or changed by anything, is written again).
+fn lib_copy(lib: &Path, orig: &[u8], data_dir: &Path, k: usize) -> Option<PathBuf> {
+    let dir = data_dir.join("pdfium-run");
+    let name = format!("{k}-{}", lib.file_name()?.to_string_lossy());
+    let p = dir.join(&name);
+    if std::fs::read(&p).map(|b| b == orig).unwrap_or(false) {
+        return Some(p);
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    let tmp = dir.join(format!("{name}.part"));
+    std::fs::write(&tmp, orig).ok()?;
+    if std::fs::rename(&tmp, &p).is_err() {
+        // in use by another copy of the program: that copy keeps it, and this thread is left out
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    Some(p)
+}
+
 fn handle(data_dir: &Path) -> Result<&'static Handle> {
     let h = HANDLE.get_or_init(|| {
         let lib = find_lib().ok_or_else(|| format!("{} is not beside the program", lib_name()))?;
-        let api = unsafe { Api::load(&lib) }.map_err(|e| format!("{}: {e:#}", lib.display()))?;
-        let guard = crate::guard::Guard::new(data_dir);
-        let bad = guard.bad_files().into_iter().filter_map(|k| k.strip_prefix("pdfview#").map(str::to_string)).collect();
-        let (tx, rx) = crossbeam_channel::unbounded::<Msg>();
-        std::thread::Builder::new()
-            .name("pdfview".into())
-            .spawn(move || {
-                unsafe { (api.FPDF_InitLibrary)() };
-                let mut w = Worker { api, docs: VecDeque::new(), guard, noted: None, bad };
-                let mut idle = 0u32;
-                loop {
-                    match rx.recv_timeout(Duration::from_secs(3)) {
-                        Ok((cmd, args, reply)) => {
-                            idle = 0;
-                            let _ = reply.send(w.run(&cmd, &args));
-                        }
-                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
-                            // resting: nothing of PDFium's runs now, so no document is to blame for what happens next
-                            if w.noted.take().is_some() {
-                                w.guard.doing("pdfview", &[]);
-                            }
-                            idle += 1;
-                            // five minutes with no request: the documents are closed (their memory and files are freed)
-                            if idle == 100 {
-                                w.close_all();
-                            }
-                        }
-                        Err(_) => break,
+        let mut apis = vec![unsafe { Api::load(&lib) }.map_err(|e| format!("{}: {e:#}", lib.display()))?];
+        let want = workers_wanted();
+        if want > 1 {
+            if let Ok(orig) = std::fs::read(&lib) {
+                for k in 1..want {
+                    match lib_copy(&lib, &orig, data_dir, k).and_then(|p| unsafe { Api::load(&p) }.ok()) {
+                        Some(api) => apis.push(api),
+                        None => break,
                     }
                 }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Handle { tx })
+            }
+        }
+        let guard = crate::guard::Guard::new(data_dir);
+        let bad: std::collections::HashSet<String> = guard.bad_files().into_iter().filter_map(|k| k.strip_prefix("pdfview#").map(str::to_string)).collect();
+        let kinds: Kinds = Default::default();
+        let (draw_tx, draw_rx) = crossbeam_channel::unbounded::<Msg>();
+        let mut ctl = vec![];
+        for (k, api) in apis.into_iter().enumerate() {
+            let (tx, rx) = crossbeam_channel::unbounded::<Msg>();
+            ctl.push(tx);
+            let name = if k == 0 { "pdfview".to_string() } else { format!("pdfview{k}") };
+            let (draw_rx, bad, kinds, dir) = (draw_rx.clone(), bad.clone(), kinds.clone(), data_dir.to_path_buf());
+            std::thread::Builder::new()
+                .name(name.clone())
+                .spawn(move || {
+                    unsafe { (api.FPDF_InitLibrary)() };
+                    let mut w = Worker { api, docs: VecDeque::new(), guard: crate::guard::Guard::new(&dir), name, noted: None, bad, kinds };
+                    let mut idle = 0u32;
+                    loop {
+                        // this thread's own requests first (the window's text, the table of contents…), then a picture
+                        let got = match rx.try_recv() {
+                            Ok(m) => Ok(m),
+                            Err(_) => crossbeam_channel::select! {
+                                recv(rx) -> m => m.map_err(|_| false),
+                                recv(draw_rx) -> m => m.map_err(|_| false),
+                                default(Duration::from_secs(3)) => Err(true),
+                            },
+                        };
+                        match got {
+                            Ok((cmd, args, reply)) => {
+                                idle = 0;
+                                let _ = reply.send(w.run(&cmd, &args));
+                            }
+                            Err(true) => {
+                                // resting: nothing of PDFium's runs now, so no document is to blame for what happens next
+                                if w.noted.take().is_some() {
+                                    w.guard.doing(&w.name, &[]);
+                                }
+                                idle += 1;
+                                // five minutes with no request: the documents are closed (their memory and files are freed)
+                                if idle == 100 {
+                                    w.close_all();
+                                }
+                            }
+                            Err(false) => break,
+                        }
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(Handle { ctl, draw: draw_tx })
     });
     h.as_ref().map_err(|e| anyhow!("{e}"))
 }
 
 fn ask(data_dir: &Path, cmd: &str, a: &Value) -> Result<Out> {
     let h = handle(data_dir)?;
+    let stopped = || anyhow!("the PDF engine stopped");
+    if cmd == "pdf_close" {
+        // every thread may have the document open
+        for tx in &h.ctl[1..] {
+            let (rtx, _) = crossbeam_channel::bounded(1);
+            let _ = tx.send((cmd.to_string(), a.clone(), rtx));
+        }
+    }
     let (tx, rx) = crossbeam_channel::bounded(1);
-    h.tx.send((cmd.to_string(), a.clone(), tx)).map_err(|_| anyhow!("the PDF engine stopped"))?;
-    rx.recv().map_err(|_| anyhow!("the PDF engine stopped"))?
+    let to = if cmd == "pdf_page" { &h.draw } else { &h.ctl[0] };
+    to.send((cmd.to_string(), a.clone(), tx)).map_err(|_| stopped())?;
+    rx.recv().map_err(|_| stopped())?
 }
 
 /// Whether PDFium is here: `{ok, why?}` (the window draws PDFs with pdf.js when it is not).
 pub fn available(data_dir: &Path) -> Value {
     match handle(data_dir) {
-        Ok(_) => json!({ "ok": true }),
+        Ok(h) => json!({ "ok": true, "workers": h.ctl.len() }),
         Err(e) => json!({ "ok": false, "why": format!("{e:#}") }),
     }
 }
@@ -571,7 +651,7 @@ impl Worker {
             bail!("המסמך הזה סגר את התוכנה בעבר, ולכן הוא מוצג בדרך אחרת");
         }
         if self.noted.as_deref() != Some(path) {
-            self.guard.doing("pdfview", &[path]);
+            self.guard.doing(&self.name, &[path]);
             self.noted = Some(path.to_string());
         }
         if let Some(i) = self.docs.iter().position(|d| d.path == path) {
@@ -608,7 +688,7 @@ impl Worker {
             let old = self.docs.pop_back().unwrap();
             self.close(old);
         }
-        self.docs.push_front(Open { path: path.to_string(), sig, doc, _acc: acc, _src: src, pages: VecDeque::new(), n, sizes: None, kinds: HashMap::new() });
+        self.docs.push_front(Open { path: path.to_string(), sig, doc, _acc: acc, _src: src, pages: VecDeque::new(), n, sizes: None });
         Ok(())
     }
 
@@ -708,7 +788,8 @@ impl Worker {
         let (page, _) = self.page(n, false)?;
         let whole = x == 0 && y == 0 && cw == w && ch == h;
         let (cw, ch) = (cw as usize, ch as usize);
-        let mut kind = self.docs.front().and_then(|d| d.kinds.get(&n).copied());
+        let key = self.docs.front().map(|d| format!("{}\n{}", d.path, d.sig)).unwrap_or_default();
+        let mut kind = self.kinds.lock().ok().and_then(|k| k.get(&key).and_then(|m| m.get(&n).copied()));
         // draws the part `cw`×`ch` at (x, y) of the page's picture of w×h into `px`
         let draw = |px: &mut [u8], format: c_int, stride: usize, flags: c_int, (cw, ch, x, y, w, h): (usize, usize, i64, i64, i64, i64)| -> Result<()> {
             unsafe {
@@ -763,8 +844,12 @@ impl Worker {
                 out
             }
         };
-        if let (Some(k), Some(d)) = (learned, self.docs.front_mut()) {
-            d.kinds.insert(n, k);
+        if let (Some(k), Ok(mut all)) = (learned, self.kinds.lock()) {
+            // only the documents still open somewhere are remembered
+            if all.len() > 3 * DOCS_KEPT * 4 && !all.contains_key(&key) {
+                all.clear();
+            }
+            all.entry(key).or_default().insert(n, k);
         }
         Ok(out)
     }
@@ -1248,6 +1333,39 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&p, test_pdf(&["One", "Two", "Three", "Four", "Five"], false)).unwrap();
         assert_eq!(call(dir.path(), "pdf_open", &json!({ "path": path })).unwrap()["pages"], 5);
+        call(dir.path(), "pdf_close", &json!({ "path": path })).unwrap();
+    }
+
+    #[test]
+    fn several_threads_draw_at_once_and_draw_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        if !ready(dir.path()) {
+            return;
+        }
+        let n = available(dir.path())["workers"].as_u64().unwrap_or(0);
+        assert!(n >= 1);
+        let p = dir.path().join("many.pdf");
+        let words: Vec<String> = (0..12).map(|i| format!("Page {i}")).collect();
+        std::fs::write(&p, test_pdf(&words.iter().map(String::as_str).collect::<Vec<_>>(), false)).unwrap();
+        let path = p.to_str().unwrap().to_string();
+        call(dir.path(), "pdf_open", &json!({ "path": path })).unwrap();
+        let one = |k: i64| page(dir.path(), &json!({ "path": path, "page": k, "w": 240, "h": 360 })).unwrap();
+        let alone: Vec<Vec<u8>> = (0..12).map(one).collect();
+        // many requests at once, served by every drawing thread: each answer is the page's own picture
+        let d = dir.path().to_path_buf();
+        let together: Vec<(i64, Vec<u8>)> = std::thread::scope(|sc| {
+            let hs: Vec<_> = (0..24i64)
+                .map(|i| {
+                    let (d, path) = (d.clone(), path.clone());
+                    sc.spawn(move || (i % 12, page(&d, &json!({ "path": path, "page": i % 12, "w": 240, "h": 360 })).unwrap()))
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for (k, b) in together {
+            assert!(b == alone[k as usize], "page {k} drawn otherwise");
+        }
+        // a document closed is closed in every thread: the file saved again shows its new pages everywhere
         call(dir.path(), "pdf_close", &json!({ "path": path })).unwrap();
     }
 

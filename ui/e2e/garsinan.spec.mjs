@@ -65,7 +65,7 @@ async function open(page){
 test('downloaded at the first opening; the readings of a daf in three views, against a base of the user\'s choice', async ({ page }) => {
   await open(page);
   await page.evaluate(() => DESK.call('garsinan_remove', {}));
-  await page.evaluate(() => grStatus());
+  await page.evaluate(() => { grStatus(); S.grOrder = {}; S.grOff = []; delete S.grView; delete S.grMinor; save(); });
 
   // in the tools menu; opening it downloads the data
   await page.locator('#tbTools').click();
@@ -75,39 +75,51 @@ test('downloaded at the first opening; the readings of a daf in three views, aga
   await expect(page.locator('#grBook')).toHaveValue('0');
   await expect(page.locator('.grp')).toHaveText('ע"ב 1 - 10');
   expect(await page.evaluate(() => S.tabs[S.tabIdx].title)).toBe('הכי גרסינן – תמיד כה');
+  // the daf by amudim: this passage is all in ע"ב
+  await expect(page.locator('.gramud')).toHaveText('דף כה ע"ב');
+  expect(await page.locator('#grUnitSel').inputValue()).toMatch(/^\d+:ב$/);
 
-  // the text: the base's words, marked where Munich reads otherwise; spelling alone is not marked
-  await expect(page.locator('.grtext')).toHaveText('בשלשה מקומות הכהנים שומרים + בבית המקדש');
-  await expect(page.locator('.grtext .grw.v2')).toHaveText(['שומרים', 'בבית']);
-  await expect(page.locator('.grtext .grins')).toHaveCount(1);
-  await page.locator('.grtext .grw.v2', { hasText: 'שומרים' }).click();
-  await expect(page.locator('.grpop')).toContainText('חסר');
-  await expect(page.locator('.grpop')).toContainText('מינכן 95');
-  await page.keyboard.press('Escape');
-  await page.locator('.grtext .grins').click();
-  await expect(page.locator('.grpop')).toContainText('עומדים');
-  await page.keyboard.press('Escape');
-  // spelling shown too
+  // the apparatus (the first view): Munich by its siglum, its name and details on hover; spelling alone not listed
+  await expect(page.locator('.grbase')).toContainText('בשלשה מקומות הכהנים שומרים');
+  await expect(page.locator('.grae')).toHaveCount(1);
+  await expect(page.locator('.grae .sg').first()).toHaveText('מ95');
+  expect(await page.locator('.grae .sg').first().getAttribute('title')).toContain('מינכן 95');
+  // spelling shown too, in a colour of its own
   await page.locator('#grMinor').uncheck();
-  await expect(page.locator('.grtext .grw.v1', { hasText: 'הכהנים' })).toHaveCount(1);
+  await expect(page.locator('.grae')).toHaveCount(2);
+  await expect(page.locator('.grav.m')).toHaveCount(1);
   await page.locator('#grMinor').check();
+  // the key of the sigla
+  await page.locator('#grKey').click();
+  await expect(page.locator('.grkey')).toContainText('מ95');
+  await expect(page.locator('.grkey')).toContainText('ג1');
+  await page.keyboard.press('Escape');
 
-  // every witness: the fragment only where it is extant, its lost words neither lacking nor different
-  await page.locator('[data-view="wit"]').click();
-  await expect(page.locator('.grwn')).toHaveCount(3);
-  await expect(page.locator('.grwt').nth(1)).toContainText('עומדים');
-  await expect(page.locator('.grwt').nth(1).locator('.c2')).toHaveText('בית');
-  await expect(page.locator('.grwt').nth(2).locator('.c3')).toHaveCount(0);
+  // the whole texts side by side: the fragment only where it is extant, nothing marked as lacking
+  await page.locator('[data-view="full"]').click();
+  await expect(page.locator('.grfull th b')).toHaveText(['וי', 'מ95', 'ג1']);
+  await expect(page.locator('.grfull tbody tr:not(.grfp):not(.gramudr) td').nth(1)).toContainText('עומדים');
+  await expect(page.locator('.grfull td .c2')).toHaveText('בית');
+  await expect(page.locator('.grfull .c3')).toHaveCount(0);
+  // a witness's whole text copied
+  await page.evaluate(() => { navigator.clipboard.writeText = async t => { window.__cp = t; }; });
+  await page.locator('.grfull [data-copy]').nth(1).click();
+  await expect.poll(() => page.evaluate(() => window.__cp || '')).toContain('עומדים');
   // the details of a manuscript
-  await page.locator('.grwn', { hasText: 'מינכן 95' }).click();
+  await page.locator('.grfull th', { hasText: 'מינכן 95' }).click({ position: { x: 20, y: 30 } });
   await expect(page.locator('.grpop')).toContainText('Munich (State)');
   await page.keyboard.press('Escape');
+  // a column dragged to another place
+  await page.locator('.grfull th').nth(2).dragTo(page.locator('.grfull th').nth(1));
+  await expect.poll(() => page.evaluate(() => S.grOrder.bavli)).toEqual(['CUL: T-S F 1(1).65', 'מינכן 95']);
+  await expect(page.locator('.grfull th b')).toHaveText(['וי', 'ג1', 'מ95']);
+  await page.evaluate(() => { S.grOrder = {}; save(); });
 
   // word against word, another base
   await page.locator('[data-view="table"]').click();
   await expect(page.locator('.grtab th')).toHaveCount(3);
   await page.locator('#grBase').selectOption({ label: 'מינכן 95' });
-  await expect(page.locator('.grtab th.grb')).toHaveText('מינכן 95');
+  await expect(page.locator('.grtab th.grb')).toContainText('מינכן 95');
   expect(await page.evaluate(() => S.grBase.bavli)).toBe('מינכן 95');
   await page.locator('#grBase').selectOption({ label: 'וילנא' });
 
@@ -122,12 +134,13 @@ test('downloaded at the first opening; the readings of a daf in three views, aga
   await page.keyboard.press('Escape');
 
   // the Rambam: aligned to Frankel, the halacha's number left out
-  await page.locator('[data-view="text"]').click();
+  await page.locator('[data-view="app"]').click();
   await page.locator('[data-corp="rambam"]').click();
   await expect(page.locator('.grp')).toHaveText('א');
   await expect(page.locator('#grBase')).toHaveValue('1');
-  await expect(page.locator('.grtext')).toHaveText('יסוד היסודות ועמוד החכמה');
-  await expect(page.locator('.grtext .grw.v2')).toHaveText('החכמה');
+  await expect(page.locator('.grbase')).toContainText('יסוד היסודות ועמוד החכמה');
+  await expect(page.locator('.grae')).toContainText('החכמה');
+  await expect(page.locator('.gramud')).toHaveCount(0);
 });
 
 test('from a daf open in the reader: its readings beside the text, and in the tool\'s tab', async ({ page }) => {
@@ -157,7 +170,7 @@ test('the apparatus, the search in the witnesses, their order, the view copied a
   await expect(page.locator('.grae')).toHaveCount(1);
   await expect(page.locator('.grae').first()).toContainText('שומרים בבית');
   await expect(page.locator('.grae').first()).toContainText('עומדים בית');
-  await expect(page.locator('.grae').first()).toContainText('מינכן 95');
+  await expect(page.locator('.grae .sg', { hasText: 'מ95' })).toHaveCount(1);
   // spelling too: one more place
   await page.locator('#grMinor').uncheck();
   await expect(page.locator('.grae')).toHaveCount(2);
@@ -168,8 +181,8 @@ test('the apparatus, the search in the witnesses, their order, the view copied a
   await page.locator('#grQ').fill('עומדים');
   await page.locator('#grQ').press('Enter');
   await expect(page.locator('#grQn')).toHaveText('1 מקומות');
-  await page.locator('[data-view="wit"]').click();
-  await expect(page.locator('.grwt .grhit')).toHaveText('עומדים');
+  await page.locator('[data-view="full"]').click();
+  await expect(page.locator('.grfull .grhit')).toHaveText('עומדים');
   await page.locator('#grQAll').click();
   await expect(page.locator('.grfind .r')).toHaveCount(1);
   await expect(page.locator('.grfind .r .s mark')).toHaveText('עומדים');
@@ -185,7 +198,7 @@ test('the apparatus, the search in the witnesses, their order, the view copied a
   await page.locator('.grwo [data-dn]').first().click();
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => S.grOrder.bavli)).toEqual(['CUL: T-S F 1(1).65', 'מינכן 95']);
-  await expect(page.locator('.grwn')).toHaveText(['וילנא', 'CUL: T-S F 1(1).65', 'מינכן 95']);
+  await expect(page.locator('.grfull th b')).toHaveText(['וי', 'ג1', 'מ95']);
 
   // the editors' marks explained; the view saved as an Excel file
   await page.locator('#grMore').click();

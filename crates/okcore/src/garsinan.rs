@@ -1010,6 +1010,94 @@ fn with_db<T>(data_dir: &Path, f: impl FnOnce(&Connection) -> Result<T>) -> Resu
     f(&g.as_ref().unwrap().1)
 }
 
+// ================================================================ sigla
+
+/// The short sign (siglum) of every witness, the same in every unit of the data: the printings and the
+/// editions by a fixed table, a whole manuscript by its city's letters and its number (מ95 = מינכן 95),
+/// and the fragments numbered in the data's order: ג12 a Geniza fragment, כ3 one from a binding, ק7 another.
+const SIG_FIXED: &[(&str, &str)] = &[
+    ("וילנא", "וי"), ("שונצינו (רמ\"ד - רמ”ט)", "דש"), ("ונציה (ר\"פ - רפ”ג)", "דו"), ("פארה (רנ\"ז בערך)", "דפא"),
+    ("פארה? (לפני רנ\"ח)", "דפא2"), ("ואד אלחגארה (ר\"מ בערך)", "דוא"), ("איטליה (רמ\"ט - רנ\"ח)", "דאי"),
+    ("פיזרו (רס\"ט - רע”ו)", "דפז"), ("קושטא (רס\"ה - רס\"ט)", "דקו"), ("פס (רע\"ו - רפ\"ב)", "דפס"),
+    ("ברקו (רנ\"ח - רנ\"ט)", "דבר"), ("טולידו? (ר\"מ - ר\"ן)", "דטו"),
+    ("דפוס רומי ר\"מ", "דר"), ("דפוס קושטא רס\"ט", "דק"), ("דפוס וינציה ש\"י-שי\"א", "דו1"), ("דפוס וינציה של\"ד", "דו2"),
+    ("דפוס ורשה-וילנה", "ור"), ("מפעל משנה תורה", "ממ\"ת"), ("רמב\"ם יד שבתי פרנקל", "פרנקל"),
+    ("רמב\"ם מדויק, הרב שילת", "שילת"), ("רמב\"ם מהדורת הרב קאפח", "קאפח"),
+    ("ששון-לונצר", "שש"), ("יד הרב הרצוג", "הר"), ("אסקוריאל", "אס"), ("נירנברג (פפנהיים)", "נר"),
+    ("קרמונה", "קרמ"), ("פרידברג", "פרד"), ("קרלסרוהה רוכלין 2", "קר2"),
+];
+/// A whole manuscript: its city (as the data name it) → letters, before its number.
+const SIG_CITY: &[(&str, &str)] = &[
+    ("פירנצה", "פ"), ("מינכן", "מ"), ("אוקספורד", "א"), ("פריס", "פר"), ("וטיקן", "ות"), ("אנלאו", "אנ"),
+    ("קולומביה", "קו"), ("ביהמ\"ל", "בה"), ("הספריה הבריטית", "ל"), ("גטינגן", "גט"), ("המבורג", "ה"),
+    ("אראס", "אר"), ("פירקוביץ", "פי"), ("כי\"ח", "כח"),
+];
+
+fn is_geniza(name: &str, kind: &str) -> bool {
+    kind.contains("גניזה")
+        || ["CUL:", "Lewis", "BL:", "Oxford:", "JTS: ENA", "St. Peterburg", "Manchester", "AIU", "Mosseri", "HUC", "Cambridge", "Paris: AIU", "Budapest, MTA: Kaufmann"]
+            .iter()
+            .any(|p| name.starts_with(p))
+}
+
+/// id → siglum, for all the witnesses of the data (`wit` rows in id order).
+pub fn sigla_of(rows: &[(i64, String, String)]) -> HashMap<i64, String> {
+    let mut out = HashMap::new();
+    let (mut g, mut b, mut k) = (0, 0, 0);
+    let mut used: std::collections::HashSet<String> = Default::default();
+    for (id, name, kind) in rows {
+        let fixed = SIG_FIXED.iter().find(|(n, _)| n == name).map(|(_, s)| s.to_string());
+        let city = || {
+            SIG_CITY.iter().find(|(c, _)| name.starts_with(&format!("{c} "))).map(|(c, l)| {
+                // the number, with a letter after it (וטיקן 109 א → ות109א); a range keeps its first number
+                let rest: String = name[c.len()..].trim().split(['–', '-']).next().unwrap_or("").chars()
+                    .filter_map(|ch| match ch {
+                        'a' | 'A' => Some('א'),
+                        'b' | 'B' => Some('ב'),
+                        _ if ch.is_ascii_digit() || ('\u{05d0}'..='\u{05ea}').contains(&ch) => Some(ch),
+                        _ => None,
+                    })
+                    .collect();
+                format!("{l}{rest}")
+            })
+        };
+        let whole = kind.contains("שלמים") || kind.contains("מהדורות") || kind.contains("דפוסים");
+        let sig = match fixed.or_else(|| if whole || !is_geniza(name, kind) { city() } else { None }) {
+            Some(s) => s,
+            None if is_geniza(name, kind) => { g += 1; format!("ג{g}") }
+            None if kind.contains("כריכות") => { b += 1; format!("כ{b}") }
+            None => { k += 1; format!("ק{k}") }
+        };
+        // two witnesses never share a sign
+        let mut s = sig.clone();
+        let mut n = 2;
+        while !used.insert(s.clone()) { s = format!("{sig}~{n}"); n += 1; }
+        out.insert(*id, s);
+    }
+    out
+}
+
+static SIG: Mutex<Option<(PathBuf, std::sync::Arc<HashMap<i64, String>>)>> = Mutex::new(None);
+
+fn sigla(data_dir: &Path, c: &Connection) -> Result<std::sync::Arc<HashMap<i64, String>>> {
+    let path = PathBuf::from(installed(data_dir).and_then(|i| i["path"].as_str().map(String::from)).unwrap_or_default());
+    let mut g = SIG.lock();
+    if let Some((p, m)) = g.as_ref() {
+        if p == &path { return Ok(m.clone()); }
+    }
+    let mut st = c.prepare("SELECT id, name, info FROM wit ORDER BY id")?;
+    let rows: Vec<(i64, String, String)> = st
+        .query_map([], |r| {
+            let info: Option<String> = r.get(2)?;
+            let kind = info.and_then(|i| serde_json::from_str::<Value>(&i).ok()).and_then(|v| v["kind"].as_str().map(String::from)).unwrap_or_default();
+            Ok((r.get(0)?, r.get(1)?, kind))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let m = std::sync::Arc::new(sigla_of(&rows));
+    *g = Some((path, m.clone()));
+    Ok(m)
+}
+
 /// Checks that a file is a data file of this tool, of a format this version reads. → its version.
 fn check_file(path: &Path) -> Result<String> {
     let c = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| anyhow!("הקובץ אינו קובץ נתוני נוסחאות"))?;
@@ -1207,7 +1295,7 @@ fn neighbour(c: &Connection, corpus: &str, key: (i64, String, i64, String, i64, 
 }
 
 /// One unit, its words classed against the base: `{id, corpus, book, sub, label, form, prev, next,
-/// wits: [{n, info}], base, segs: [{p, r: [[word | null, …]], c: [[class, …]]}]}`. `base` = a witness's
+/// wits: [{n, s (siglum), info}], base, segs: [{p, r: [[word | null, …]], c: [[class, …]]}]}`. `base` = a witness's
 /// name (the first of `bases` the unit has, else the first witness).
 fn unit(data_dir: &Path, a: &Value) -> Result<Value> {
     let id = a.get("id").and_then(|v| v.as_i64()).ok_or_else(|| anyhow!("חסר מספר"))?;
@@ -1220,10 +1308,11 @@ fn unit(data_dir: &Path, a: &Value) -> Result<Value> {
             .ok_or_else(|| anyhow!("אין יחידה כזו"))?;
         let d: Value = serde_json::from_slice(&zstd::decode_all(data.as_slice())?)?;
         let ids: Vec<i64> = serde_json::from_value(d["w"].clone())?;
+        let sig = sigla(data_dir, c)?;
         let mut wits = vec![];
         for wid in &ids {
             let (n, info): (String, Option<String>) = c.query_row("SELECT name, info FROM wit WHERE id=?1", [wid], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            wits.push(json!({ "n": n, "info": info.and_then(|i| serde_json::from_str::<Value>(&i).ok()) }));
+            wits.push(json!({ "n": n, "s": sig.get(wid), "info": info.and_then(|i| serde_json::from_str::<Value>(&i).ok()) }));
         }
         let names: Vec<&str> = wits.iter().map(|w| w["n"].as_str().unwrap_or("")).collect();
         let mut bases: Vec<String> = vec![];
@@ -1644,6 +1733,18 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sigla_are_short_and_unique() {
+        let w = |i: i64, n: &str, k: &str| (i, n.to_string(), k.to_string());
+        let m = sigla_of(&[
+            w(1, "וילנא", "מהדורות"), w(2, "מינכן 95", "כתבי יד \"שלמים\""), w(3, "וטיקן 109 א", "כתבי יד \"שלמים\""),
+            w(4, "CUL: T-S F 1(1).65", "גניזה"), w(5, "JTS: ENA 2068/16", ""), w(6, "Bologna, AS: Fr. ebr. 5", "כריכות"),
+            w(7, "Graz, U: Cod. 608", "קטעים אחרים"), w(8, "קולומביה 294–295", "כתבי יד \"שלמים\""), w(9, "Erlangen: 1270.1", ""),
+        ]);
+        let g = |i: i64| m[&i].as_str();
+        assert_eq!([g(1), g(2), g(3), g(4), g(5), g(6), g(7), g(8), g(9)], ["וי", "מ95", "ות109א", "ג1", "ג2", "כ1", "ק1", "קו294", "ק2"]);
+    }
 
     fn row(v: &[&str]) -> Vec<Option<String>> {
         v.iter().map(|s| if *s == "-" { None } else { Some(s.to_string()) }).collect()

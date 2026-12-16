@@ -143,9 +143,9 @@ async function mgRender(f, b, token){
     ? `<button class="mg2pick" id="mg2pick" data-popkeep title="בחירת המפרש">${ICON('list')}<span>${one ? esc(mgLab(one)) : 'בחירת מפרש'}</span><span class="car">▾</span></button>`
     : `<button class="mg2pick" id="mg2pick" data-popkeep title="בחירת המפרשים">${ICON('list')}<span>מפרשים</span><b>${kids.length}</b></button>`;
   content.innerHTML = `<div class="mg2 ${L}${mgSideCls()}${single ? ' single' : ''}" id="mg2" style="--split:${mgClamp(S.mgSplit, 44)};--sidew:${mgClamp(S.mgSideW, 58)}">
-    <section class="mg2t">${inline && pick ? `<div class="mg2ch"><span class="mg2cur" id="mg2cur"></span><span class="grow"></span>${pick}</div>` : ''}<div class="mg2tb base ${S.flow && !inline ? 'flow' : ''}" id="baseText"></div></section>
+    <section class="mg2t">${inline && pick ? `<div class="mg2ch"><span class="grow"></span>${pick}</div>` : ''}<div class="mg2tb base ${S.flow && !inline ? 'flow' : ''}" id="baseText"></div></section>
     <div class="mg2gut" id="mg2gut" title="גרירה משנה את הגודל"><i></i></div>
-    <section class="mg2c"><div class="mg2ch">${inline ? '' : `<span class="mg2cur" id="mg2cur"></span><span class="grow"></span>${pick}`}</div>
+    <section class="mg2c">${inline || !pick ? '' : `<div class="mg2ch"><span class="grow"></span>${pick}</div>`}
       <div class="mg2cb" id="mg2cb"></div></section>
     <div class="mg2gut v" id="mg2vgut" title="גרירה משנה את הרוחב"><i></i></div>
     <section class="mg2low"><div class="mg2cb" id="mg2cb2"></div></section></div>`;
@@ -333,13 +333,12 @@ function mgCommsSoon(){ if (MG.soon) return; MG.soon = requestAnimationFrame(() 
 const mgWhere = k => (S.mgWhere || {})[norm(mgLab(k))] || '';
 function mgComms(){
   const box = $('#mg2cb'); if (!box || !MG.b) return;
-  if (MG.inline) { const c = $('#mg2cur'); if (c) c.textContent = MG.cur >= 0 && MG.b.E[MG.cur] ? mgPlaceName(MG.b, MG.b.E[MG.cur], MG.cur) : ''; return; }
+  if (MG.inline) return;
   const { f, b } = MG; const e = b.E[MG.cur];
   const key = e ? lineKey(b, e) : null;
   const isDaf = b.kind0 === 'daf';
   // around the text, with one commentary or none there is nothing to put below it: the text takes the whole height
   const around = $('#mg2').classList.contains('around') && !$('#mg2').classList.toggle('nolow', MG.kids.filter(k => !(mgTrSide() && mgIsTr(k))).length + (MG.notes ? 1 : 0) < 2);
-  $('#mg2cur').textContent = e && key ? mgPlaceName(b, e, MG.cur) : '';
   const parts = [], none = [], wait = [];
   const fn = MG.notes && e ? notesOf(e.html) : [];
   if (fn.length) parts.push({ key: '@notes', where: around ? (S.mgWhere || {})['@notes'] || '' : '', html: `<article class="mgc tile mgnotes" data-key="@notes"><h4 title="גרירה מזיזה את החלונית"><span class="mgcn">הערות</span></h4><div class="mgtb"><div class="mgcb">${mgNotesHtml(fn)}</div></div></article>` });
@@ -455,13 +454,6 @@ function mgMove(key, region, before, after){
     S.mgWhere[key] = region;
   }
   save(); mgComms();
-}
-function mgPlaceName(b, e, i){
-  // a line alone in its part is named by the part's own heading (a seif "ב"), never by its place in it
-  if (i != null && lineAlone(b, i)) { const u = b.units[unitIndexOfEntry(b, i)]; return u && u.title ? u.title : ''; }
-  if (b.kind0 === 'daf') return heb(e.ord);
-  if (b.depth >= 1 && lineKey(b, e)) return (b.depth === 1 && TANAKH_N && MG.f && (TANAKH_N.has(norm(MG.f.name)) || TANAKH_N.has(norm(MG.f.title))) ? 'פסוק ' : '') + heb(e.ord);
-  return '';
 }
 function mgFlashNote(mk){ const q = `.mgn[data-mk="${CSS.escape(mk)}"]`; const n = $(`#mg2 .mgnotes[data-i="${MG.cur}"] ${q}`) || $(`#mg2 .mgnotes ${q}`); if (n) mgFlash(n); }
 function mgFlash(n){

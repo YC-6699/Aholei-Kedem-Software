@@ -273,6 +273,8 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
     let colls_n: HashSet<String> = ["בבלי", "ירושלמי", "תוספתא", "משנה"].iter().map(|c| norm(c)).collect();
     let coll_named: Vec<bool> = (0..fs.len()).map(|id| colls_n.contains(&title_n[id]) || fs[id].k2.as_ref().is_some_and(|k| colls_n.contains(k))).collect();
     let names_coll = |id: usize| coll_named[id];
+    let mut sorted_titles: Vec<(&str, usize)> = title_map.iter().map(|(k, &v)| (k.as_str(), v)).collect();
+    sorted_titles.sort_unstable();
     for i in 0..fs.len() {
         if !fs[i].commish {
             continue;
@@ -288,13 +290,90 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
             let rest = on_t[1..].join(" על ");
             let nr = norm(&rest);
             let exact = title_map.get(&nr).copied().filter(|&x| x != i);
-            if !key_map.contains_key(&nr) {
+            let rest_len = tokens_of(&rest).len();
+            // in the commentaries' folder inside a book's own folder (הלכה/משנה תורה/מפרשים) "… על הלכות X" is
+            // that book's part: "משנה תורה, הלכות X" (before any other book named "הלכות X")
+            let cr = fs[i].comm_root;
+            if cr > 0 {
+                let ctx = norm(&fs[i].dirs[cr as usize - 1]);
+                // the name after the last "על" too ("קובץ על היד החזקה על משנה תורה, הלכות …")
+                let mut tries = vec![nr.clone()];
+                if on_t.len() > 2 {
+                    tries.push(norm(on_t[on_t.len() - 1]));
+                }
+                // and the plural spelled ־ין / ־ים the other way ("הלכות ערכין וחרמין" = "הלכות ערכים וחרמין")
+                let swap = |t: &String| t.split(' ').map(|w| if let Some(b) = w.strip_suffix("ינ") { format!("{b}ימ") } else if let Some(b) = w.strip_suffix("ימ") { format!("{b}ינ") } else { w.to_string() }).collect::<Vec<_>>();
+                for t in tries.clone() {
+                    let w: Vec<&str> = t.split(' ').collect();
+                    let sw = swap(&t);
+                    for j in 0..w.len() {
+                        if sw[j] != w[j] {
+                            let mut v: Vec<&str> = w.clone();
+                            v[j] = &sw[j];
+                            tries.push(v.join(" "));
+                        }
+                    }
+                }
+                for t in &tries {
+                    if hit.is_some() {
+                        break;
+                    }
+                    let k = if t.starts_with(&ctx) { t.clone() } else { format!("{ctx} {t}") };
+                    if let Some(id) = key_map.get(&k).or(title_map.get(&k)).copied().filter(|&x| x != i) {
+                        hit = Some(Hit { id, len: rest_len });
+                    } else {
+                        // or the one book there whose name begins so ("… על הלכות מגילה" → "משנה תורה, הלכות מגילה וחנוכה")
+                        let pre = format!("{k} ");
+                        let from = sorted_titles.partition_point(|(t, _)| *t < pre.as_str());
+                        let m: HashSet<usize> = sorted_titles[from..].iter().take_while(|(t, _)| t.starts_with(&pre)).map(|&(_, id)| id).filter(|&id| id != i && !fs[id].commish && fs[id].dirs.starts_with(&fs[i].dirs[..cr as usize])).collect();
+                        if m.len() == 1 {
+                            hit = Some(Hit { id: *m.iter().next().unwrap(), len: rest_len });
+                        }
+                    }
+                }
+                // else by the letters that make the words (no ו/י, no ו or ה before a word), the one book there whose
+                // name holds them in a row ("הלכות לולב" in "הלכות שופר וסוכה ולולב", "מקוואות" = "מקואות")
+                if hit.is_none() {
+                    let ctx_w: HashSet<&str> = ctx.split(' ').collect();
+                    let skel = |t: &str| -> Vec<String> {
+                        t.split(' ').filter(|w| !ctx_w.contains(w) && *w != "הלכות" && *w != "הלכת").map(|w| {
+                            let w = w.strip_prefix('ו').filter(|r| r.chars().count() > 1).unwrap_or(w);
+                            let w = w.strip_prefix('ה').filter(|r| r.chars().count() > 2).unwrap_or(w);
+                            w.chars().filter(|&c| c != 'ו' && c != 'י').collect::<String>()
+                        }).filter(|w| !w.is_empty()).collect()
+                    };
+                    let pre = format!("{ctx} ");
+                    let from = sorted_titles.partition_point(|(t, _)| *t < pre.as_str());
+                    let books: Vec<(Vec<String>, usize)> = sorted_titles[from..].iter().take_while(|(t, _)| t.starts_with(&pre)).filter(|&&(_, id)| id != i && !fs[id].commish && fs[id].dirs.starts_with(&fs[i].dirs[..cr as usize])).map(|&(t, id)| (skel(t), id)).collect();
+                    for t in tries.iter().take(if on_t.len() > 2 { 2 } else { 1 }) {
+                        let want = skel(t);
+                        if want.is_empty() {
+                            continue;
+                        }
+                        let m: HashSet<usize> = books.iter().filter(|(b, _)| b.windows(want.len()).any(|w| w == want.as_slice())).map(|&(_, id)| id).collect();
+                        if m.len() == 1 {
+                            hit = Some(Hit { id: *m.iter().next().unwrap(), len: rest_len });
+                            break;
+                        }
+                    }
+                }
+            }
+            // the whole name of the book it is on, however long (find_key looks at up to 6 words)
+            if hit.is_none() {
+                // also without the word "מסכת" ("… על משנה מסכת מדות" = "משנה מדות")
+                let nm = nr.split(' ').filter(|w| *w != "מסכת").collect::<Vec<_>>().join(" ");
+                if let Some(id) = key_map.get(&nr).or(if nm != nr { key_map.get(&nm).or(title_map.get(&nm)) } else { None }).copied().filter(|&x| x != i) {
+                    hit = Some(Hit { id, len: rest_len });
+                }
+            }
+            if hit.is_none() && !key_map.contains_key(&nr) {
                 if let Some(e) = exact {
                     hit = Some(Hit { id: e, len: 0 });
                 }
             }
             if hit.is_none() {
-                hit = find_key(&tokens_of(&rest), coll, i);
+                // a book named only like a collection ("משנה") is no base by that word alone ("… על משנה תורה")
+                hit = find_key(&tokens_of(&rest), coll, i).filter(|h| !names_coll(h.id) || title_n[h.id] == nr);
             }
             if hit.is_none() {
                 if let Some(e) = exact {
@@ -305,6 +384,7 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
                 hit = find_key(&tokens_of(&format!("{coll} {rest}")), coll, i).filter(|h| !names_coll(h.id));
             }
         }
+        let by_on = hit.is_some();
         if hit.is_none() {
             let mut tt: Vec<String> = tokens_of(&title).into_iter().filter(|t| !chain_tok.contains(t)).collect();
             if tt.is_empty() {
@@ -315,6 +395,17 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         if hit.is_none() {
             let nt: Vec<String> = tokens_of(&name).into_iter().filter(|t| !chain_tok.contains(t)).collect();
             hit = find_key(&nt, coll, i).filter(|h| !names_coll(h.id)).or_else(|| if !coll.is_empty() { find_key(&tokens_of(&format!("{coll} {name}")), coll, i).filter(|h| !names_coll(h.id)) } else { None });
+        }
+        // a book in the commentaries' folder of a base book, found by the words of its own name (no "על" in it, or
+        // what follows it found nothing): a book elsewhere in the library is not its base ("בנין יהושע" among the
+        // commentaries on משנה תורה, "חפץ חיים על הרמב"ם")
+        if !by_on && fs[i].comm_root > 0 {
+            let base = &fs[i].dirs[..fs[i].comm_root as usize];
+            if let Some((hid, hlen)) = hit.as_ref().filter(|h| !fs[h.id].dirs.starts_with(base)).map(|h| (h.id, h.len)) {
+                // "כתוב שם ברכות" in רי"ף/מפרשים found "ברכות": its base is that book's part, "רי"ף ברכות"
+                let k = norm(&format!("{} {}", base[base.len() - 1], fs[hid].title));
+                hit = key_map.get(&k).or(title_map.get(&k)).copied().filter(|&x| x != i && fs[x].dirs.starts_with(base)).map(|id| Hit { id, len: hlen });
+            }
         }
         let Some(hit) = hit else { continue };
         let mut tgt = hit.id;
@@ -688,5 +779,31 @@ mod tests {
         let r = links(&files, None).unwrap();
         assert_eq!(r["files"][1][5], 0);
         assert_eq!(r["files"][1][6], "comm");
+    }
+    #[test]
+    fn a_commentary_in_a_books_own_folder_finds_that_books_part() {
+        // the commentaries on משנה תורה name only "הלכות X", in their own words; the Bavli's tractates are no base
+        let files = json!({ "files": [
+            { "id": 0, "path": "@p/הלכה/משנה תורה/ספר זמנים/משנה תורה, הלכות מגילה וחנוכה.txt", "title": "משנה תורה, הלכות מגילה וחנוכה" },
+            { "id": 1, "path": "@p/הלכה/משנה תורה/ספר זמנים/משנה תורה, הלכות שופר וסוכה ולולב.txt", "title": "משנה תורה, הלכות שופר וסוכה ולולב" },
+            { "id": 2, "path": "@p/הלכה/משנה תורה/ספר קדושה/משנה תורה, הלכות ערכים וחרמין.txt", "title": "משנה תורה, הלכות ערכים וחרמין" },
+            { "id": 3, "path": "@p/תלמוד בבלי/סדר מועד/מגילה.txt", "title": "מגילה" },
+            { "id": 4, "path": "@p/תלמוד בבלי/סדר קדשים/ערכין.txt", "title": "ערכין" },
+            { "id": 5, "path": "@p/מדרש/משנה.txt", "title": "משנה" },
+            { "id": 6, "path": "@p/הלכה/משנה תורה/מפרשים/משנה למלך/משנה למלך על משנה תורה, הלכות מגילה.txt", "title": "משנה למלך על משנה תורה, הלכות מגילה" },
+            { "id": 7, "path": "@p/הלכה/משנה תורה/מפרשים/משנה למלך/משנה למלך על משנה תורה, הלכות לולב.txt", "title": "משנה למלך על משנה תורה, הלכות לולב" },
+            { "id": 8, "path": "@p/הלכה/משנה תורה/מפרשים/מעשה רקח/מעשה רקח על הלכות ערכין וחרמין.txt", "title": "מעשה רקח על הלכות ערכין וחרמין" },
+            { "id": 9, "path": "@p/הלכה/משנה תורה/מפרשים/קובץ על היד החזקה על משנה תורה, הלכות מגילה וחנוכה.txt", "title": "קובץ על היד החזקה על משנה תורה, הלכות מגילה וחנוכה" },
+            { "id": 10, "path": "@p/הלכה/משנה תורה/מפרשים/בנין שלמה/בנין שלמה.txt", "title": "בנין שלמה" },
+            { "id": 11, "path": "@p/מקרא/כתובים/שלמה.txt", "title": "שלמה" },
+            { "id": 12, "path": "@p/תלמוד בבלי/ראשונים/רי\"ף/רי\"ף מגילה.txt", "title": "רי\"ף מגילה" },
+            { "id": 13, "path": "@p/תלמוד בבלי/ראשונים/רי\"ף/מפרשים/כתוב שם/כתוב שם מגילה.txt", "title": "כתוב שם מגילה" },
+            { "id": 14, "path": "@p/תלמוד בבלי/ראשונים/רי\"ף/מפרשים/ר\"ן/ר\"ן על מגילה.txt", "title": "ר\"ן על מגילה" },
+        ] });
+        let r = links(&files, None).unwrap();
+        for (c, b) in [(6, 0), (7, 1), (8, 2), (9, 0), (13, 12), (14, 12)] {
+            assert_eq!(r["files"][c][5], b, "{}", files["files"][c]["title"]);
+        }
+        assert_eq!(r["files"][10][5], Value::Null);
     }
 }

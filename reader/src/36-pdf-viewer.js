@@ -181,7 +181,16 @@ function pdfTeardown(){
   const hs = $('#pdfHs'); if (hs) hs.remove();
   if (PDFV.onResize) { window.removeEventListener('resize', PDFV.onResize); PDFV.onResize = null; }
   for (const rec of PDFV.rendered.values()) pdfCancel(rec);
+  pdfFreeAll();
   PDFV.rendered.clear(); PDFV.vis.clear(); PDFV.pages = []; PDFV.thumbs.clear(); PDFV.thumbWant.clear(); PDFV.small.clear(); PDFV.smallBusy.clear(); PDFV.find = null; PDFV.sv = null; PDFV.q.ms = 0;
+}
+/** a picture's pixels given back now: WebView2 keeps a canvas's pixels (on the graphics card) until the canvas is
+    collected, and with the page's own memory small that may take long — 1.4 GB was seen in its graphics process */
+const pdfFree = c => { if (c && c.tagName === 'CANVAS') { c.width = 0; c.height = 0; } };
+function pdfFreeAll(){
+  document.querySelectorAll('.pdfv canvas, .pdfside canvas').forEach(pdfFree);
+  for (const c of PDFV.small.values()) pdfFree(c);
+  for (const r of PDFV.rendered.values()) pdfFree(r.cv);
 }
 function pdfCancel(rec){ rec.cancel = true; try { rec.task && rec.task.cancel(); } catch(e) {} try { rec.tt && rec.tt.cancel(); } catch(e) {} }
 /** opens the document for the viewer: by the engine (`PDFV.nat` = {path, n, sizes}) when it can, else by pdf.js (`PDFV.doc`) */
@@ -215,7 +224,7 @@ async function pdfOpenDoc(f){
 /* ---------- the engine draws (PDFium, pdfview.rs): what is on the screen comes first ---------- */
 const PDFN = { ok: null, workers: 1, off: new Set(), mctx: null, w: undefined, wait: new Map(), id: 0, tiny: null, pos: new Map() };
 const PDF_PIX = 16e6;  // a page's picture: at most this many pixels
-const PDF_KEEP = 64e6; // the pictures kept, in pixels (the pages on the screen are always kept)
+const PDF_KEEP = 32e6; // the pictures kept, in pixels (the pages on the screen are always kept): 128 MB
 /** whether the engine can draw PDFs here (asked once; the first question also loads its library).
     `ok-desk-pdfjs` = 1 in localStorage keeps to pdf.js (its tests use that). */
 function pdfEngineOk(){
@@ -467,7 +476,7 @@ function pdfLinksNat(div, t){
 /* ---------- the small picture of a page: ONE for the side panel and for the page itself until its sharp picture
    comes. The engine draws it in a few hundredths of a second (a scan's pictures are read at the small size), and
    a sharp picture drawn first gives it for nothing. The last ones are kept, so the panel never asks twice. ---------- */
-const PDF_SMALL_KEEP = 240;
+const PDF_SMALL_KEEP = 120; // (each page's small picture is also kept as the engine's bytes, PDFN.tiny, made into one at once)
 const pdfSmallW = () => Math.round(PDF_TW * Math.min(2, window.devicePixelRatio || 1) * 1.5);
 function pdfSmallKeep(n, cv){
   PDFV.small.delete(n); PDFV.small.set(n, cv);
@@ -483,14 +492,14 @@ function pdfShrink(src, w){
 function pdfSmallUse(n){
   const cv = PDFV.small.get(n); if (!cv) return;
   const box = $(`.pdfth[data-n="${n}"] .pdfthbox`);
-  if (box && !box.firstChild) { box.append(pdfShrink(cv, cv.width)); PDFV.thumbs.set(n, true); }
+  if (box && !box.firstChild) { box.append(pdfShrink(cv, Math.round(PDF_TW * Math.min(2, window.devicePixelRatio || 1)))); PDFV.thumbs.set(n, true); }
   const d = PDFV.pages[n - 1], rec = PDFV.rendered.get(n);
   if (d && !(rec && rec.cv) && !d.querySelector('canvas')) { const c = pdfShrink(cv, cv.width); c.className = 'pdfprev'; d.prepend(c); }
 }
 /* the small pictures of the whole book, as the engine sent them (a few tens of KB a page: a grey page in runs),
    kept while the book is the one open (also when it is opened again), up to PDF_TINY_BYTES; made into a picture
    only when the page comes near the screen */
-const PDF_TINY_BYTES = 128e6;
+const PDF_TINY_BYTES = 64e6;
 function pdfTinyStore(){
   const N = PDFV.nat; if (!N) return null;
   const key = N.path + '|' + PDFV.rot + '|' + pdfSmallW();
@@ -659,7 +668,7 @@ function pdfObserve(){
 function pdfTrim(){ // keep memory low: pages far off screen give back their pictures
   for (const c of document.querySelectorAll('.pdfv canvas.pdfprev')) { const n = +c.parentNode.dataset.n; if (!PDFV.vis.has(n)) { c.width = 0; c.remove(); } }
   let max = 16;
-  if (PDFV.nat) { const p = pdfPixOf(Math.max(0, PDFV.cur - 1)); max = Math.max(8, Math.min(48, Math.floor(PDF_KEEP / (p.w * p.h)))); }
+  if (PDFV.nat) { const p = pdfPixOf(Math.max(0, PDFV.cur - 1)); max = Math.max(6, Math.min(48, Math.floor(PDF_KEEP / (p.w * p.h)))); }
   if (PDFV.rendered.size <= max) return;
   const far = [...PDFV.rendered.keys()].filter(n => !PDFV.vis.has(n)).sort((a, b) => Math.abs(b - PDFV.cur) - Math.abs(a - PDFV.cur));
   for (const n of far) { if (PDFV.rendered.size <= max - 4) break; pdfUnrender(n); }
@@ -897,7 +906,7 @@ function pdfRotate(d){
   const keys = Object.keys(S.pdfRot); if (keys.length > 300) delete S.pdfRot[keys[0]];
   save();
   const keep = PDFV.cur; for (const n of [...PDFV.rendered.keys()]) pdfUnrender(n);
-  PDFV.token++; PDFV.thumbs.clear(); PDFV.small.clear(); PDFV.smallBusy.clear(); $$('.pdfth canvas').forEach(c => c.remove());
+  PDFV.token++; $$('.pdfth canvas').forEach(c => { pdfFree(c); c.remove(); }); for (const c of PDFV.small.values()) pdfFree(c); PDFV.thumbs.clear(); PDFV.small.clear(); PDFV.smallBusy.clear();
   PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfThumbSizes(); pdfDrawZoom(); pdfGoPage(keep); pdfObserve(); pdfThumbObserve();
 }
 /** change the page display: { two, cover, rtl, gaps } (any of them); the page in front stays in front */
@@ -990,7 +999,10 @@ function pdfThumbObserve(){
   const body = $('.pdfsidebody'); if (!body || pdfOpt().side !== 'thumbs') return;
   if (PDFV.thumbIO) PDFV.thumbIO.disconnect();
   const tok = PDFV.token;
-  PDFV.thumbIO = new IntersectionObserver(ents => { for (const en of ents) if (en.isIntersecting && tok === PDFV.token) pdfThumbRender(+en.target.dataset.n, en.target); }, { root: body, rootMargin: '400px 0px' });
+  PDFV.thumbIO = new IntersectionObserver(ents => { for (const en of ents) { if (tok !== PDFV.token) return; const n = +en.target.dataset.n;
+    if (en.isIntersecting) pdfThumbRender(n, en.target);
+    else { const c = en.target.querySelector('.pdfthbox canvas'); if (c) { pdfFree(c); c.remove(); PDFV.thumbs.delete(n); } PDFV.thumbWant.delete(n); } } },
+    { root: body, rootMargin: '400px 0px' }); // a picture far from the panel's view is given back; it comes back from the small pictures at once
   $$('.pdfth', body).forEach(t => PDFV.thumbIO.observe(t));
 }
 async function pdfThumbRender(n, el){

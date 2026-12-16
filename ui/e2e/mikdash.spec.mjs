@@ -91,6 +91,15 @@ test('off at first; turned on it is downloaded, opens in its own tab, and a new 
   await expect(page.locator('.mkinfo').first()).toContainText('גרסה 2');
   await expect(page.locator('.mkinfo').nth(1)).toContainText('גרסה 6.0.2');
   await expect(page.locator('.mklic')).toHaveCount(1);
+  // "בדיקה עכשיו" says what it does: a new version is downloaded and said so; a second check says it is the latest
+  publish(3);
+  const btn = page.locator('#okSet .setbtn.pri', { hasText: /בדיקה עכשיו|בודק|מוריד/ });
+  await btn.click();
+  await expect(page.locator('.mkinfo').first()).toContainText('הגרסה החדשה הורדה', { timeout: 20_000 });
+  await expect(page.locator('.mkinfo').first()).toContainText('גרסה 3');
+  await expect(btn).toHaveText('בדיקה עכשיו');
+  await btn.click();
+  await expect(page.locator('.mkinfo').first()).toContainText('זו הגרסה האחרונה', { timeout: 20_000 });
   await page.evaluate(async () => { for (const id of ['eshkolot', 'yoni']) await DESK.call('mikdash_remove', { id }); });
   expect(await inst('eshkolot')).toBeFalsy();
 

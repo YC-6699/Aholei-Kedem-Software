@@ -16,6 +16,27 @@ struct AppState(Arc<okcore::Engine>);
 #[derive(Default)]
 struct PendingUpdate(std::sync::Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>);
 
+/// A library file opened by a double click (tauri.conf.json → bundle.fileAssociations, app.json → packExt): Windows
+/// starts the program with its path, or a running copy gets it (`tray::second_start`); the window takes it once it
+/// is up (`open_file_arg`) and imports it, or applies it when it is an update.
+#[derive(Default)]
+pub struct OpenFile(pub std::sync::Mutex<Option<String>>);
+
+/// The library file among the program's arguments, if any: an existing file with the library files' extension
+/// (or the older .okpack / .okdelta)
+pub fn pack_file_arg(argv: &[String]) -> Option<String> {
+    argv.iter().skip(1).filter(|a| !a.starts_with("--")).find(|a| {
+        let p = std::path::Path::new(a.as_str());
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        (ext == env!("OK_PACK_EXT") || ext == "okpack" || ext == "okdelta") && p.is_file()
+    }).cloned()
+}
+
+#[tauri::command]
+fn open_file_arg(app: tauri::AppHandle) -> Option<String> {
+    app.try_state::<OpenFile>().and_then(|o| o.0.lock().ok().and_then(|mut g| g.take()))
+}
+
 /// Let the preview read files inside the chosen folders (and nothing else).
 fn allow_roots(app: &tauri::AppHandle, eng: &okcore::Engine) {
     let scope = app.asset_protocol_scope();
@@ -187,6 +208,7 @@ fn main() {
         return;
     }
     let open_cal = argv.iter().any(|a| a == tray::ARG_CAL);
+    let open_file = pack_file_arg(&argv);
     tauri::Builder::default()
         // one program: another start (a click on the taskbar's date, or opening the program again) brings this one forward
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| tray::second_start(app, &argv)))
@@ -218,6 +240,7 @@ fn main() {
             app.manage(AppState(eng));
             app.manage(PendingUpdate::default());
             app.manage(tray::OpenCal(std::sync::atomic::AtomicBool::new(open_cal)));
+            app.manage(OpenFile(std::sync::Mutex::new(open_file.clone())));
             // the window starts hidden (and opens maximized) and the page shows it once the opening screen is drawn (no white
             // flash); if the page could not, it is shown anyway after a few seconds
             if let Some(w) = app.get_webview_window("main") {
@@ -232,7 +255,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, tray::cal_tray])
+        .invoke_handler(tauri::generate_handler![call, call_bin, read_bytes, update_check, update_install, update_fetch, update_drop, print_printers, print_caps, print_now, tray::cal_tray, open_file_arg])
         .build(tauri::generate_context!())
         .expect("error while starting the app")
         .run(|app, event| {

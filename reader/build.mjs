@@ -39,6 +39,8 @@ const version = JSON.parse(read('../src-tauri/tauri.conf.json')).version;
 html = html.split('@@APP_VERSION@@').join(version);
 // where the list of the book packs that can be downloaded is published (app.json → packsIndex; empty = none yet)
 html = html.split('@@APP_PACKS_INDEX@@').join(JSON.parse(read('../app.json')).packsIndex || '');
+// the extension of the library files the user sees (app.json → packExt; a whole library and an update alike)
+html = html.split('@@PACK_EXT@@').join(JSON.parse(read('../app.json')).packExt || 'eshkolot');
 if (!process.argv.includes('--check')) {
   writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
   // PDF.js is not part of the page: it is loaded only when a PDF is shown (ensurePdfJs in 05-word-pdf.js)

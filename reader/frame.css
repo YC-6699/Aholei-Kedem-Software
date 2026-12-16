@@ -647,7 +647,9 @@ body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,1
 #tree .kids:has(.kids > .tn:hover){border-inline-start-color:color-mix(in srgb,var(--brand) 24%,transparent)}
 #tree > .tn.dir.cat:not(:first-child){margin-top:5px}
 #tree .tn.dir.open{position:sticky;background:var(--paper);z-index:4}
-#tree .tn.dir.open:hover{background:color-mix(in srgb,var(--brandSoft) 100%,var(--paper))}
+#tree .tn.dir.open:hover{background:linear-gradient(var(--brandSoft),var(--brandSoft)),var(--paper)} /* opaque: the rows under a stuck folder never show through */
+#tree .kids{position:relative}
+#tree .kids::before{content:"";position:absolute;top:0;bottom:0;inset-inline-start:-8px;width:11px;cursor:pointer}
 #tree > .tn.dir.open{top:0;z-index:8}
 #tree > .kids > .tn.dir.open{top:var(--trR);z-index:7}
 #tree > .kids > .kids > .tn.dir.open{top:calc(var(--trR)*2);z-index:6}

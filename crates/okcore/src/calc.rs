@@ -28,40 +28,13 @@ fn fmod(a: i64, b: i64) -> i64 {
     a.rem_euclid(b)
 }
 
-fn greg_leap(y: i64) -> bool {
-    fmod(y, 4) == 0 && !matches!(fmod(y, 400), 100 | 200 | 300)
-}
-pub fn fixed_from_greg(y: i64, m: i64, d: i64) -> i64 {
-    365 * (y - 1) + fdiv(y - 1, 4) - fdiv(y - 1, 100) + fdiv(y - 1, 400) + fdiv(367 * m - 362, 12)
-        + if m <= 2 { 0 } else if greg_leap(y) { -1 } else { -2 }
-        + d
-}
-fn greg_year(date: i64) -> i64 {
-    let d0 = date - 1;
-    let n400 = fdiv(d0, 146097);
-    let d1 = fmod(d0, 146097);
-    let n100 = fdiv(d1, 36524);
-    let d2 = fmod(d1, 36524);
-    let n4 = fdiv(d2, 1461);
-    let d3 = fmod(d2, 1461);
-    let n1 = fdiv(d3, 365);
-    let y = 400 * n400 + 100 * n100 + 4 * n4 + n1;
-    if n100 == 4 || n1 == 4 { y } else { y + 1 }
-}
-pub fn greg_from_fixed(date: i64) -> (i64, i64, i64) {
-    let y = greg_year(date);
-    let prior = date - fixed_from_greg(y, 1, 1);
-    let corr = if date < fixed_from_greg(y, 3, 1) { 0 } else if greg_leap(y) { 1 } else { 2 };
-    let m = fdiv(12 * (prior + corr) + 373, 367);
-    (y, m, date - fixed_from_greg(y, m, 1) + 1)
-}
-fn greg_days(y: i64, m: i64) -> i64 {
-    match m {
-        2 => if greg_leap(y) { 29 } else { 28 },
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
+// the Gregorian and the Hebrew calendars are the calendar tool's (hcal): one copy of the arithmetic
+use crate::hcal::{
+    days_in_year as heb_year_days, fixed_from_greg, fixed_from_hebrew as fixed_from_heb, greg_from_fixed, greg_month_len as greg_days,
+    hebrew_from_fixed as heb_from_fixed, is_leap as heb_leap, last_month as heb_last_month, month_len as heb_month_days,
+    month_name as heb_month_name, months_of as heb_months_in_order, new_year as heb_new_year, DAY_NAMES as DAYS, EPOCH as HEB_EPOCH,
+    GREG_MONTHS,
+};
 
 // Julian: years before 1 are counted as astronomers do here too (0 = 1 BCE)
 fn jul_leap(y: i64) -> bool {
@@ -88,90 +61,7 @@ fn reform() -> i64 {
     fixed_from_greg(1582, 10, 15)
 }
 
-/* Hebrew: months numbered from Nisan (1) to Adar (12) and Adar II (13); the year begins in Tishrei (7) */
-const HEB_EPOCH: i64 = -1373427; // fixed_from_jul(-3760, 10, 7)
-pub fn heb_leap(y: i64) -> bool {
-    fmod(7 * y + 1, 19) < 7
-}
-fn heb_last_month(y: i64) -> i64 {
-    if heb_leap(y) { 13 } else { 12 }
-}
-fn heb_elapsed(y: i64) -> i64 {
-    let months = fdiv(235 * y - 234, 19);
-    let parts = 12084 + 13753 * months;
-    let day = 29 * months + fdiv(parts, 25920);
-    if fmod(3 * (day + 1), 7) < 3 { day + 1 } else { day }
-}
-fn heb_delay(y: i64) -> i64 {
-    let (a, b, c) = (heb_elapsed(y - 1), heb_elapsed(y), heb_elapsed(y + 1));
-    if c - b == 356 { 2 } else if b - a == 382 { 1 } else { 0 }
-}
-fn heb_new_year(y: i64) -> i64 {
-    HEB_EPOCH + heb_elapsed(y) + heb_delay(y)
-}
-pub fn heb_year_days(y: i64) -> i64 {
-    heb_new_year(y + 1) - heb_new_year(y)
-}
-pub fn heb_month_days(y: i64, m: i64) -> i64 {
-    let n = heb_year_days(y);
-    let short = matches!(m, 2 | 4 | 6 | 10 | 13)
-        || (m == 12 && !heb_leap(y))
-        || (m == 8 && n % 10 != 5)
-        || (m == 9 && n % 10 == 3);
-    if short { 29 } else { 30 }
-}
-pub fn fixed_from_heb(y: i64, m: i64, d: i64) -> i64 {
-    let mut days = heb_new_year(y) + d - 1;
-    if m < 7 {
-        for k in 7..=heb_last_month(y) {
-            days += heb_month_days(y, k);
-        }
-        for k in 1..m {
-            days += heb_month_days(y, k);
-        }
-    } else {
-        for k in 7..m {
-            days += heb_month_days(y, k);
-        }
-    }
-    days
-}
-pub fn heb_from_fixed(date: i64) -> (i64, i64, i64) {
-    let approx = fdiv((date - HEB_EPOCH) * 98496, 35975351) + 1;
-    let mut y = approx - 1;
-    while heb_new_year(y + 1) <= date {
-        y += 1;
-    }
-    let start = if date < fixed_from_heb(y, 1, 1) { 7 } else { 1 };
-    let mut m = start;
-    while date > fixed_from_heb(y, m, heb_month_days(y, m)) {
-        m += 1;
-    }
-    (y, m, date - fixed_from_heb(y, m, 1) + 1)
-}
-/// the months of a year in their order, from Tishrei
-pub fn heb_months_in_order(y: i64) -> Vec<i64> {
-    let mut v: Vec<i64> = (7..=heb_last_month(y)).collect();
-    v.extend(1..7);
-    v
-}
-pub fn heb_month_name(y: i64, m: i64) -> &'static str {
-    match m {
-        1 => "ניסן",
-        2 => "אייר",
-        3 => "סיון",
-        4 => "תמוז",
-        5 => "אב",
-        6 => "אלול",
-        7 => "תשרי",
-        8 => "חשון",
-        9 => "כסלו",
-        10 => "טבת",
-        11 => "שבט",
-        12 => if heb_leap(y) { "אדר א׳" } else { "אדר" },
-        _ => "אדר ב׳",
-    }
-}
+/* Hebrew (hcal): months numbered from Nisan (1) to Adar (12) and Adar II (13); the year begins in Tishrei (7) */
 
 /* Hijri, the fixed (tabular) count: it may differ by a day or two from the months as they are seen */
 const ISL_EPOCH: i64 = 227015; // fixed_from_jul(622, 7, 16)
@@ -188,8 +78,6 @@ fn hijri_days(y: i64, m: i64) -> i64 {
     if m % 2 == 1 { 30 } else if m < 12 { 29 } else if fmod(14 + 11 * y, 30) < 11 { 30 } else { 29 }
 }
 const HIJRI_MONTHS: [&str; 12] = ["מוחרם", "צפר", "רביע אל-אוול", "רביע אל-ת׳אני", "ג׳ומאדא אל-אולא", "ג׳ומאדא אל-אח׳רה", "רג׳ב", "שעבאן", "רמדאן", "שוואל", "ד׳ו אל-קעדה", "ד׳ו אל-חג׳ה"];
-const GREG_MONTHS: [&str; 12] = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
-const DAYS: [&str; 7] = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 
 /// a year of the common count as it is written: 0 and below are before it
 fn ce_text(y: i64) -> String {

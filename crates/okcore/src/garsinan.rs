@@ -149,7 +149,7 @@ fn acronym_of(acr: &str, words: &[String]) -> bool {
             return false;
         }
         let w = &ws[wi];
-        if ci < w.len() && w[ci] == l[li] && (go(l, li + 1, ws, wi, ci + 1) || (ci + 1 <= w.len() && go(l, li + 1, ws, wi + 1, 0))) {
+        if ci < w.len() && w[ci] == l[li] && (go(l, li + 1, ws, wi, ci + 1) || (ci < w.len() && go(l, li + 1, ws, wi + 1, 0))) {
             return true;
         }
         if l[li] == 'ו' && ci == 0 && go(l, li + 1, ws, wi, 0) {
@@ -622,10 +622,9 @@ fn rambam_unit(r: &Rec) -> Option<Unit> {
     let stem = file_stem(&r.p);
     let (form, name) = if let Some(x) = stem.strip_prefix("סינופסיס בטורים_") {
         ("cols", x)
-    } else if let Some(x) = stem.strip_prefix("סינופסיס בשורות_") {
-        ("rows", x)
     } else {
-        return None;
+        let x = stem.strip_prefix("סינופסיס בשורות_")?;
+        ("rows", x)
     };
     // "רמב_ם, ספר המדע, הלכות יסודי התורה, פרק ראשון"
     let f: Vec<&str> = name.split(", ").collect();

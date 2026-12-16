@@ -317,7 +317,7 @@ pub fn apply(pack: &Path, dir: &Path) -> Result<Value> {
         let works: Vec<&String> = all
             .iter()
             .filter(|(_, w, _, _)| {
-                let parts: Vec<&str> = w.splitn(2, ':').nth(1).unwrap_or("").split('/').collect();
+                let parts: Vec<&str> = w.split_once(':').map(|x| x.1).unwrap_or("").split('/').collect();
                 parts.len() == 3 && parts[0] == "תנ״ך" && ["תורה", "נביאים", "כתובים"].contains(&parts[1]) && parts[2] == title
             })
             .map(|(_, w, _, _)| w)

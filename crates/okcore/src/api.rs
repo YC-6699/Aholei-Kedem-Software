@@ -310,7 +310,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "xlsx_read" => crate::synopsis::read_xlsx(s(a, "path")?)?,
         "align_rows" => crate::synopsis::align_rows_many(a)?,
         "align_pars" => crate::synopsis::align_pars_many(a)?,
-        "diff_words" => crate::synopsis::diff_many(a)?,
+        "text_compare" => crate::synopsis::text_compare_cmd(a)?,
         "book_parse" => {
             let text = s(a, "text")?;
             let mut b = crate::bookparse::parse(text, a.get("title").and_then(|v| v.as_str()).unwrap_or(""));

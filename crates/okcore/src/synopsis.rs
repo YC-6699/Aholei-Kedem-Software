@@ -304,58 +304,123 @@ fn cmp_norm(w: &str, plene: bool) -> String {
     }
 }
 
-/// The reader's diffWords: the two texts with the words only in the first in <del>, only in the second in <ins>.
-pub fn diff_words(a: &str, b: &str, ignore: bool, plene: bool) -> (String, String, bool) {
+/// Two texts compared word by word, the whole of them at once (Myers' diff, so a long chapter with few changes is
+/// quick): `a` and `b` are their paragraphs. The answer keeps `a`'s paragraphs as rows; each word of `b` goes into
+/// the row of the word of `a` it stands against (a word only in `b`, the row of the word before it), and a new
+/// paragraph of `b` inside a row starts a new line there. Every row: `a` and `b` with the words only in `a` in
+/// <del>, only in `b` in <ins>; `u` = one text, `a`'s words with `b`'s differences inside it; `same`.
+pub fn text_compare(pa: &[String], pb: &[String], ignore: bool, plene: bool) -> Value {
     use crate::rsearch::esc;
-    let wa = ws_words(a);
-    let wb = ws_words(b);
-    let norm = |w: &&str| if ignore { cmp_norm(w, plene) } else { w.to_string() };
-    let na: Vec<String> = wa.iter().map(norm).collect();
-    let nb: Vec<String> = wb.iter().map(norm).collect();
-    let (n, m) = (wa.len(), wb.len());
-    if n * m > 400000 {
-        let j = |v: &[&str]| v.iter().map(|w| esc(w)).collect::<Vec<_>>().join(" ");
-        return (j(&wa), j(&wb), false);
-    }
-    let mut dp = vec![vec![0u16; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for k in (0..m).rev() {
-            dp[i][k] = if na[i] == nb[k] { dp[i + 1][k + 1] + 1 } else { dp[i + 1][k].max(dp[i][k + 1]) };
+    use similar::{capture_diff_deadline, Algorithm, DiffOp};
+    let words = |ps: &[String]| -> Vec<(usize, String)> { ps.iter().enumerate().flat_map(|(i, p)| ws_words(p).into_iter().map(move |w| (i, w.to_string()))).collect() };
+    let (wa, wb) = (words(pa), words(pb));
+    let norm = |w: &String| if ignore { let n = cmp_norm(w, plene); if n.is_empty() { w.clone() } else { n } } else { w.clone() };
+    let na: Vec<String> = wa.iter().map(|x| norm(&x.1)).collect();
+    let nb: Vec<String> = wb.iter().map(|x| norm(&x.1)).collect();
+    let rows_n = pa.len().max(1);
+    #[derive(Default, Clone)]
+    struct Row { a: Vec<String>, b: Vec<String>, u: Vec<String>, bp: Option<usize>, diff: usize }
+    let mut rows = vec![Row::default(); rows_n];
+    let row_at = |i: usize| -> usize { if wa.is_empty() { 0 } else { wa[i.min(wa.len() - 1)].0 } };
+    let put_b = |rows: &mut Vec<Row>, r: usize, j: usize, html: String| {
+        let row = &mut rows[r];
+        if row.bp.is_some_and(|p| p != wb[j].0) { row.b.push("<br>".into()); }
+        row.bp = Some(wb[j].0);
+        row.b.push(html);
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut changes = 0;
+    for op in capture_diff_deadline(Algorithm::Myers, &na, 0..na.len(), &nb, 0..nb.len(), Some(deadline)) {
+        let (oi, ol, ni, nl) = match op {
+            DiffOp::Equal { old_index, new_index, len } => {
+                for k in 0..len {
+                    let (i, j) = (old_index + k, new_index + k);
+                    let r = wa[i].0;
+                    let (x, y) = (esc(&wa[i].1), esc(&wb[j].1));
+                    rows[r].a.push(x.clone());
+                    rows[r].u.push(x);
+                    put_b(&mut rows, r, j, y);
+                }
+                continue;
+            }
+            DiffOp::Delete { old_index, old_len, new_index } => (old_index, old_len, new_index, 0),
+            DiffOp::Insert { old_index, new_index, new_len } => (old_index, 0, new_index, new_len),
+            DiffOp::Replace { old_index, old_len, new_index, new_len } => (old_index, old_len, new_index, new_len),
+        };
+        changes += 1;
+        // the words only in b: in the row of a's word before them (or of the first of a's words replaced)
+        let r = if ol > 0 { row_at(oi) } else if oi > 0 { row_at(oi - 1) } else { 0 };
+        for i in oi..oi + ol {
+            let w = format!("<del>{}</del>", esc(&wa[i].1));
+            let ri = wa[i].0;
+            rows[ri].a.push(w.clone());
+            rows[ri].u.push(w);
+            rows[ri].diff += 1;
+        }
+        for j in ni..ni + nl {
+            let w = format!("<ins>{}</ins>", esc(&wb[j].1));
+            rows[r].u.push(w.clone());
+            rows[r].diff += 1;
+            put_b(&mut rows, r, j, w);
         }
     }
-    let (mut oa, mut ob) = (vec![], vec![]);
-    let (mut i, mut k, mut diff) = (0, 0, 0);
-    while i < n && k < m {
-        if na[i] == nb[k] {
-            oa.push(esc(wa[i]));
-            ob.push(esc(wb[k]));
-            i += 1;
-            k += 1;
-        } else if dp[i + 1][k] >= dp[i][k + 1] {
-            oa.push(format!("<del>{}</del>", esc(wa[i])));
-            i += 1;
-            diff += 1;
-        } else {
-            ob.push(format!("<ins>{}</ins>", esc(wb[k])));
-            k += 1;
-            diff += 1;
-        }
-    }
-    for w in &wa[i..] {
-        oa.push(format!("<del>{}</del>", esc(w)));
-        diff += 1;
-    }
-    for w in &wb[k..] {
-        ob.push(format!("<ins>{}</ins>", esc(w)));
-        diff += 1;
-    }
-    (oa.join(" "), ob.join(" "), diff == 0)
+    let join = |v: &[String]| v.join(" ").replace(" <br> ", "<br>");
+    json!({
+        "changes": changes,
+        "rows": rows.iter().map(|r| json!({ "a": join(&r.a), "b": join(&r.b), "u": join(&r.u), "same": r.diff == 0 })).collect::<Vec<_>>(),
+    })
 }
 
-/// `diff_words`: { pairs: [[a, b], …], ignore, plene } → [[a, b, same], …]
-pub fn diff_many(a: &Value) -> Result<Value> {
-    let pairs: Vec<(String, String)> = serde_json::from_value(a.get("pairs").cloned().unwrap_or_default())?;
-    let ignore = a.get("ignore").and_then(|v| v.as_bool()).unwrap_or(false);
-    let plene = a.get("plene").and_then(|v| v.as_bool()).unwrap_or(false);
-    Ok(json!(pairs.iter().map(|(x, y)| { let (p, q, s) = diff_words(x, y, ignore, plene); json!([p, q, s]) }).collect::<Vec<_>>()))
+/// `text_compare`: { a: [paragraph, …], b: [paragraph, …], ignore, plene, aligned } → { changes, rows: [{a, b, u, same}] }.
+/// `aligned`: `b` is already row against row with `a` (a book whose lines are linked to these): each row alone.
+pub fn text_compare_cmd(a: &Value) -> Result<Value> {
+    let get = |k: &str| -> Result<Vec<String>> { Ok(serde_json::from_value(a.get(k).cloned().unwrap_or_else(|| json!([])))?) };
+    let flag = |k: &str| a.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let (pa, pb) = (get("a")?, get("b")?);
+    if !flag("aligned") {
+        return Ok(text_compare(&pa, &pb, flag("ignore"), flag("plene")));
+    }
+    let mut changes = 0;
+    let mut rows = Vec::with_capacity(pa.len().max(pb.len()));
+    for i in 0..pa.len().max(pb.len()) {
+        let x = pa.get(i).cloned().unwrap_or_default();
+        let y = pb.get(i).cloned().unwrap_or_default();
+        let r = text_compare(&[x], &[y], flag("ignore"), flag("plene"));
+        changes += r["changes"].as_u64().unwrap_or(0);
+        rows.push(r["rows"][0].clone());
+    }
+    Ok(json!({ "changes": changes, "rows": rows }))
+}
+
+#[cfg(test)]
+mod compare_tests {
+    use super::text_compare;
+    fn v(x: &[&str]) -> Vec<String> { x.iter().map(|s| s.to_string()).collect() }
+    #[test]
+    fn rows_follow_the_first_text() {
+        let r = text_compare(&v(&["בראשית ברא אלהים", "והארץ היתה תהו"]), &v(&["בראשית ברא אלקים והארץ", "היתה בהו"]), false, false);
+        let rows = r["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["a"], "בראשית ברא <del>אלהים</del>");
+        assert_eq!(rows[0]["b"], "בראשית ברא <ins>אלקים</ins>");
+        assert_eq!(rows[1]["a"], "והארץ היתה <del>תהו</del>");
+        assert_eq!(rows[1]["b"], "והארץ<br>היתה <ins>בהו</ins>");
+        assert_eq!(rows[1]["u"], "והארץ היתה <del>תהו</del> <ins>בהו</ins>");
+        assert_eq!(r["changes"], 2);
+    }
+    #[test]
+    fn niqqud_and_full_spelling_can_be_ignored() {
+        let a = v(&["וַיֹּאמֶר אֱלֹהִים, יְהִי אוֹר"]);
+        let b = v(&["ויאמר אלהים יהי אור"]);
+        assert_eq!(text_compare(&a, &b, false, false)["rows"][0]["same"], false);
+        assert_eq!(text_compare(&a, &b, true, false)["rows"][0]["same"], true);
+        assert_eq!(text_compare(&v(&["כל הנביאים"]), &v(&["כול הנבאים"]), true, true)["rows"][0]["same"], true);
+    }
+    #[test]
+    fn aligned_rows_stay_in_place() {
+        let r = super::text_compare_cmd(&serde_json::json!({ "a": ["א ב", "ג ד"], "b": ["א ב ג"], "aligned": true })).unwrap();
+        assert_eq!(r["rows"][0]["b"], "א ב <ins>ג</ins>");
+        assert_eq!(r["rows"][1]["a"], "<del>ג</del> <del>ד</del>");
+        assert_eq!(r["rows"][1]["b"], "");
+    }
 }

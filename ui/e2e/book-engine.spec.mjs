@@ -280,12 +280,6 @@ test("the engine reads Excel files and aligns witnesses and paragraphs exactly a
   }, { sets, pairs });
   expect(a.rowsEng).toEqual(EXP.rows);
   expect(a.parsEng).toEqual(EXP.pars);
-  // two editions compared word by word, with every setting
-  const dpairs = sets.filter(x => x.length >= 2).map(x => [x[0], x[1]]).concat([['<b>a & "b"</b>', 'a & b'], ['', 'אחת'], [text(800), text(800)]]);
-  for (const [ig, pl] of [[false, false], [true, false], [true, true]]) {
-    const d = await page.evaluate(async ({ dpairs, ig, pl }) => { S.cmpIgnore = ig; S.cmpPlene = pl; return { eng: await diffWordsMany(dpairs) }; }, { dpairs, ig, pl });
-    expect(d.eng).toEqual(EXP['diff:' + ig + pl]);
-  }
 });
 
 test('"cited in" comes from the engine\'s index, the same places the reader\'s own index found', async ({ page }) => {

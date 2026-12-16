@@ -392,6 +392,7 @@ body.side-swap #side{overflow:hidden}
 @starting-style{body.set-open #okSet{transform:translateY(-100%)}}
 body.side-closing-float #side{display:flex;position:absolute;top:0;bottom:0;right:0;z-index:60;box-shadow:-10px 0 30px rgba(0,0,0,.16);animation:sideOutFloat .2s cubic-bezier(.4,0,.6,1) forwards}
 #wrap{overflow:hidden}
+body.side-anim #main{overflow-x:hidden}
 /* the library filter's clear button, and the reset button */
 .libfw{position:relative;width:100%}
 .libfw #libfilter{padding-left:30px}

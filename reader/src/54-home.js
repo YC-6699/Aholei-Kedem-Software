@@ -75,8 +75,8 @@ function homeSearch(text){
     hm2Fit.ro.disconnect(); hm2Fit.ro.observe($('#main'));
   };
 }
-// the home page never scrolls: the cards of the last books that do not fit are left out, a row at a time (one
-// row stays), then the logo, the civil date and the marks of the day
+// the home page never scrolls: what does not fit is left out — the logo, the civil date, the marks of the day,
+// then the cards of the last books, a row at a time (one row stays)
 function hm2Fit(){
   const page = $('#view > .hm2'); if (!page) return;
   const hide = (els, on) => els.forEach(e => e.hidden = on);
@@ -84,10 +84,11 @@ function hm2Fit(){
   hide(books, false); hide(parts, false);
   const over = () => page.scrollHeight > page.clientHeight + 1;
   if (!over()) return;
+  for (const x of parts) { if (!over()) break; x.hidden = true; }
   const cols = Math.max(1, getComputedStyle($('.hm2rec', page) || page).gridTemplateColumns.split(' ').length);
   for (let n = books.length - cols; n >= cols && over(); n -= cols) hide(books.slice(n), true);
-  for (const x of parts) { if (!over()) break; x.hidden = true; }
 }
+document.fonts && document.fonts.ready.then(() => hm2Fit());
 
 /* ---------- the large library ----------
    level after level (the owner's design, Dec 2026): a level's folders and books are squares that fill ONE screen

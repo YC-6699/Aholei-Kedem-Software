@@ -89,42 +89,56 @@ function hm2Fit(){
   for (const x of parts) { if (!over()) break; x.hidden = true; }
 }
 
-/* ---------- the large library ---------- */
-const LX = { key: '' };
+/* ---------- the large library ----------
+   shelves (the owner's choice of direction, Dec 2026): every folder of the place at hand is a shelf — its name and
+   number of books, and under it its own folders and books as small cards — so two levels are seen at once and the
+   whole library is scrolled through; a click on a shelf's name or on a folder goes in, in the same form. A filter by
+   a book's name or author, and the steps back up above. The library's own order and the user's (libKids). */
+const LX = { key: '', more: new Set() };
+const LX_SHELF = 12;   // books shown on a shelf before "עוד"
 function renderLibX(){
   markTree(); setTimeout(syncTab, 0);
-  const p = parseHash(); LX.key = p.lk || '';
-  const n = homeCounts();
-  // "by subject" is the old fixed list of subjects; with book packs the library's own sections (just below, in the
-  // library's own names and order) are the subjects, so the old list is not shown beside them
-  const packs = LIB.files.some(f => f.pack);
-  const chrono = HOME_SECTIONS.filter(s => !s.topic && n[s.id]), topic = packs ? [] : HOME_SECTIONS.filter(s => s.topic && n[s.id]);
-  const tile = s => `<button class="lxsec" data-sec="${s.id}"><b>${esc(s.name)}</b><small>${(n[s.id] || 0).toLocaleString()} ספרים</small></button>`;
-  $('#view').innerHTML = `<div class="lx">
-    <div class="lxhead"><h2>הספרייה</h2><label class="lxq">${ICON('search')}<input id="lxq" placeholder="סינון לפי שם ספר או מחבר" autocomplete="off"></label></div>
+  const p = parseHash();
+  if ((p.lk || '') !== LX.key) LX.more.clear();
+  LX.key = p.lk || '';
+  const cnt = new Map(), count = key => { if (!cnt.has(key)) { const k = libKids(key); cnt.set(key, k.files.length + k.dirs.reduce((a, d) => a + count(d.key), 0)); } return cnt.get(key); };
+  const total = LIB.files.filter(f => f.supported).length;
+  $('#view').innerHTML = `<div class="lx2">
+    <div class="lx2head"><h2>הספרייה</h2><small>${total.toLocaleString()} ספרים</small>
+      <label class="lx2q">${ICON('search')}<input id="lxq" placeholder="סינון לפי שם ספר או מחבר" autocomplete="off"></label></div>
     <div id="lxBody"></div></div>`;
+  const dirCard = d => `<button class="lx2dir" data-k="${esc(d.key)}">${ICON('folder')}<span><b>${esc(d.label)}</b><small>${count(d.key).toLocaleString()} ספרים</small></span></button>`;
+  const books = (files, key) => {
+    const all = LX.more.has(key) || files.length <= LX_SHELF + 2, show = all ? files : files.slice(0, LX_SHELF);
+    return show.map(lxBook).join('') + (all ? '' : `<button class="lx2more" data-more="${esc(key)}">עוד ${(files.length - show.length).toLocaleString()} ספרים</button>`);
+  };
+  const shelf = d => {
+    const k = libKids(d.key);
+    return `<section class="lx2shelf"><h3><button data-k="${esc(d.key)}">${esc(d.label)}</button><small>${count(d.key).toLocaleString()} ספרים</small><button class="lx2all" data-k="${esc(d.key)}">פתיחה${ICON('next')}</button></h3>
+      <div class="lx2row">${k.dirs.map(dirCard).join('')}${books(k.files, d.key)}</div></section>`;
+  };
   const draw = () => {
     const q = norm($('#lxq').value || '');
     const body = $('#lxBody');
     if (q) {
       const qt = q.split(' ');
-      const hits = LIB.files.filter(f => f.supported && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t))).slice(0, 400);
-      body.innerHTML = `<div class="lxbooks">${hits.map(lxBook).join('') || '<div class="lxnone">לא נמצא</div>'}</div>`;
+      const hits = LIB.files.filter(f => f.supported && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t)));
+      body.innerHTML = `<div class="lx2found">${hits.length ? `${hits.length > 400 ? 'נמצאו יותר מ־400 ספרים, מוצגים הראשונים' : `נמצאו ${hits.length.toLocaleString()} ספרים`}` : ''}</div><div class="lx2row">${hits.slice(0, 400).map(lxBook).join('') || '<div class="lxnone">לא נמצא ספר בשם הזה</div>'}</div>`;
     } else {
-      const trail = []; let k = LX.key;
+      const trail = []; const k = LX.key;
       if (k) { // the steps down to here, from the keys
         const parts = k.startsWith('cat:') ? (() => { const [c, sb] = k.slice(4).split('/'); return sb !== undefined ? ['cat:' + c, k] : [k]; })() : k.split('/').map((d, i, a) => a.slice(0, i + 1).join('/')).filter(x => x !== (typeof PACKS !== 'undefined' && PACKS.root));
         for (const x of parts) trail.push({ key: x, label: x.startsWith('cat:') ? (x.slice(4).split('/')[1] ?? x.slice(4)) || 'שונות' : x.split('/').pop() });
       }
       const kids = libKids(LX.key);
-      body.innerHTML = (LX.key ? '' : `${chrono.length ? `<h3 class="lxh">לפי סדר הדורות</h3><div class="lxsecs">${chrono.map(tile).join('')}</div>` : ''}${topic.length ? `<h3 class="lxh">לפי נושא</h3><div class="lxsecs">${topic.map(tile).join('')}</div>` : ''}<h3 class="lxh">כל הספרייה</h3>`)
-        + (trail.length ? `<div class="lxtrail"><button data-k="">${ICON('library')}הספרייה</button>${trail.map(t => `<span class="crsep">${ICON('sep')}</span><button data-k="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>` : '')
-        + (kids.dirs.length ? `<div class="lxdirs">${kids.dirs.map(d => `<button class="lxdir" data-k="${esc(d.key)}">${ICON('folder')}<b>${esc(d.label)}</b><small>${lxCount(d.key).toLocaleString()} ספרים</small></button>`).join('')}</div>` : '')
-        + (kids.files.length ? `<div class="lxbooks">${kids.files.map(lxBook).join('')}</div>` : '');
+      body.innerHTML = (trail.length ? `<div class="lxtrail"><button data-k="">${ICON('library')}הספרייה</button>${trail.map(t => `<span class="crsep">${ICON('sep')}</span><button data-k="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>` : '')
+        + kids.dirs.map(shelf).join('')
+        + (kids.files.length ? `<section class="lx2shelf"><h3><span>${kids.dirs.length ? 'ספרים' : esc(trail.length ? trail[trail.length - 1].label : 'ספרים')}</span><small>${kids.files.length.toLocaleString()} ספרים</small></h3><div class="lx2row">${books(kids.files, LX.key + '\u0001')}</div></section>` : '')
+        + (!kids.dirs.length && !kids.files.length ? '<div class="lxnone">אין כאן ספרים</div>' : '');
     }
-    $$('#lxBody [data-sec]').forEach(a => a.onclick = () => { const id = a.dataset.sec; if (CHZ_SEC[id]) { BSP.corp = CHZ_SEC[id]; basePanel(); } else go({ sec: id }); });
     $$('#lxBody [data-k]').forEach(a => a.onclick = () => go(a.dataset.k ? { libx: 1, lk: a.dataset.k } : { libx: 1 }));
     $$('#lxBody [data-p]').forEach(a => a.onclick = ev => openBook({ p: a.dataset.p }, ev));
+    $$('#lxBody [data-more]').forEach(a => a.onclick = () => { LX.more.add(a.dataset.more); const y = $('#view').scrollTop; draw(); $('#view').scrollTop = y; });
   };
   $('#lxq').oninput = () => { clearTimeout(draw._t); draw._t = setTimeout(draw, 150); };
   draw();
@@ -132,7 +146,7 @@ function renderLibX(){
 function lxCount(key){ const k = libKids(key); return k.files.length + k.dirs.reduce((a, d) => a + lxCount(d.key), 0); }
 function lxBook(f){
   const a = authorOf(f);
-  return `<button class="lxbook" data-p="${esc(f.path)}" title="${esc(f.title)}">${ICON('book')}<span><b>${esc(f.title)}</b>${a ? `<small>${esc(a)}</small>` : ''}</span></button>`;
+  return `<button class="lx2book" data-p="${esc(f.path)}" title="${esc(f.title + (a ? ' – ' + a : ''))}"><b>${esc(f.title)}</b>${a ? `<small>${esc(a)}</small>` : ''}</button>`;
 }
 {
   const st2 = syncTab;

@@ -37,7 +37,7 @@ if (DESK) {
         getFile: async () => { const b = await new DESK.DFileHandle(disk, name, size, mtime).getFile(); b.cloud = !!cloud; return b; } };
     });
   };
-  /** the books of the installed packs (rows [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license, own file]),
+  /** the books of the installed packs (rows [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license, own file, edition]),
       and the catalog's order of the categories */
   const packEntries = (r, out) => {
     PACKS.cat = { packs: out.packs || [], cats: out.cats || [], errors: out.errors || [] };
@@ -46,12 +46,12 @@ if (DESK) {
     PACKS.bold = new Set(PACKS.cat.cats.filter(c => c.bold).map(c => [r.name, ...c.path.map(safeSeg)].join('/')));
     const mtimes = new Map(PACKS.list.map(h => [h.path, h.mtime || 0]));
     const pk = PACKS.cat.packs.map(p => ({ path: p.path, name: (p.meta && p.meta.name) || DESK.baseName(p.path), mtime: mtimes.get(p.path) || 0 }));
-    return out.rows.map(([path, title, lines, author, pi, id, work, hash, ord, cat0, alts, source, license, own], i) => {
+    return out.rows.map(([path, title, lines, author, pi, id, work, hash, ord, cat0, alts, source, license, own, edition], i) => {
       const p = pk[pi];
       // a book whose own file (a PDF) is in the pack: shown as that file, page by page (packFileEntry, 41-packs.js)
       const name = packFileName(path.split('/').pop(), own);
       return { g: out.g0 + i, path, name, db: true, title, size: lines || 0, mtime: p.mtime, author,
-        pack: { path: p.path, id, work, name: p.name, source: source || '', license: license || '', alts: alts || [], hash: hash || '' },
+        pack: { path: p.path, id, work, name: p.name, source: source || '', license: license || '', alts: alts || [], hash: hash || '', edition: edition || null },
         packCat: cat0 || PACKS.root, ord,
         getFile: own ? packFileGet(p.path, id, name, own, p.mtime) : async () => {
           if (DESK.BAD.has('pack#' + p.path + '#' + id)) throw DESK.badErr();

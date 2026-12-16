@@ -178,6 +178,20 @@ function openBook(params, ev){
     if (fl && !e.target.closest('[data-dir]')) { const f = LIB.files[+fl.dataset.file]; if (f && f.supported) { openBook({ p: f.path }, e); return; } }
     click0.call(tree, e);
   };
+  // the long line beside an open folder's books closes it (the owner's wish: no scrolling back up to its name); the
+  // line is wider to the touch than it looks (frame.css, .kids::before), and the folder's name comes back into view
+  tree.addEventListener('click', e => {
+    const k = e.target;
+    if (!(k instanceof HTMLElement) || !k.classList.contains('kids')) return;
+    const r = k.getBoundingClientRect(), edge = getComputedStyle(k).direction === 'rtl' ? r.right : r.left;
+    if (Math.abs(e.clientX - edge) > 8) return;
+    const row = k.previousElementSibling;
+    if (!row || !row.matches('.tn.dir')) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    row.click();
+    const again = row.isConnected ? row : tree.querySelector(`.tn.dir[data-dir="${CSS.escape(row.dataset.dir || '')}"]`);
+    if (again) again.scrollIntoView({ block: 'nearest' });
+  }, true);
 }
 
 /* ---------- history and favourites in the library panel ---------- */
@@ -242,7 +256,8 @@ function libTrail(f){
 // what lies under a step of the list: {dirs:[{label,key}], files:[f]}; '' = the top of the list
 function libKids(key){
   // libShown: the pools the user chose to show (הגדרות ← ספרייה ← מאגרים, 61-settings-moved.js)
-  const sup = f => f.supported && (typeof libShown !== 'function' || libShown(f));
+  // edHidden: one row for the editions of a book (84-editions.js)
+  const sup = f => f.supported && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f));
   const packRoot = typeof PACKS !== 'undefined' ? PACKS.root : null;
   const node = p => { let n = LIB.tree; if (!n) return null; for (const d of p.split('/')) { n = n.dirs.get(d); if (!n) return null; } return n; };
   const cnt = n => n.files.filter(sup).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);

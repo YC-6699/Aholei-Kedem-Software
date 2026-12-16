@@ -222,8 +222,7 @@ if (DESK) {
     const add = () => {
       const bar = $('#bar'); if (!bar || document.getElementById('bOrig')) return; // (the book's menu may have moved it out of the bar)
       const f = ST.bookId != null ? LIB.files[ST.bookId] : null; if (!f || !deskPathOf(f)) return;
-      // a PDF's bar already opens the file in its program (#pExt): only the folder, as an icon beside it
-      if (bar.classList.contains('pdfbar')) { const x = document.getElementById('pExt'); if (!x || document.getElementById('bReveal')) return; x.insertAdjacentHTML('afterend', `<button class="bt pib" id="bReveal" title="פתיחת התיקייה, עם הקובץ מסומן">${ICON('folder')}</button>`); $('#bReveal').onclick = () => deskOpen(f, 'reveal'); return; }
+      if (bar.classList.contains('pdfbar')) return; // (a PDF's menu ⋯ has no such items: the owner's design, ייצוא instead)
       bar.insertAdjacentHTML('beforeend', `<button class="bt" id="bOrig" title="פתיחת הקובץ המקורי בתוכנה שלו (Word, PDF…)">קובץ מקורי</button><button class="bt" id="bReveal" title="פתיחת התיקייה, עם הקובץ מסומן">מיקום</button>`);
       $('#bOrig').onclick = () => deskOpen(f, f.ext === 'docx' || f.ext === 'doc' || f.ext === 'rtf' ? 'open_word' : 'open');
       $('#bReveal').onclick = () => deskOpen(f, 'reveal');

@@ -28,7 +28,7 @@ const calShabEnd = () => Array.isArray(calSet().shabEnd) ? calSet().shabEnd : CA
 const calZm = () => Array.isArray(calSet().zm) ? calSet().zm : CAL_ZM_DEF;
 const calLearn = () => Array.isArray(calSet().learn) ? calSet().learn : CAL_LEARN_DEF;
 const calEvents = () => Array.isArray(S.calEvents) ? S.calEvents : [];
-function calOpts(extra){ return Object.assign({ israel: calIsrael(), minhag: calSet().minhag || 'ash', learn: calLearn(), events: calEvents() }, extra || {}); }
+function calOpts(extra){ return Object.assign({ israel: calIsrael(), minhag: calSet().minhag || 'sef', learn: calLearn(), events: calEvents() }, extra || {}); }
 // the place for the times of the day: chosen in the settings; in Israel Jerusalem until one is chosen
 function calPlace(){
   const p = calSet().place;
@@ -52,7 +52,7 @@ function calTime(ms, tz){
 
 /* ---------- the engine ---------- */
 async function calMeta(){ if (!CAL.meta) { try { CAL.meta = await DESK.call('hcal_places', {}); } catch(e) { CAL.meta = { places: [], learn: [], zmanim: [] }; } } return CAL.meta; }
-const calKey = () => JSON.stringify([calIsrael(), calSet().minhag || 'ash', calLearn(), calEvents()]);
+const calKey = () => JSON.stringify([calIsrael(), calSet().minhag || 'sef', calLearn(), calEvents()]);
 // the days from `from`, n of them, kept while nothing that changes them changed
 async function calDays(from, n){
   const key = calKey();
@@ -459,7 +459,7 @@ function calSettings(){
   return [
     { name: 'הלוח', rows: [
       cv('seg', 'israel', 'הלוח של', 'קובע את ימי החג השני, את פרשת השבוע ואת ותן טל ומטר', { opts: [[true, 'ארץ ישראל'], [false, 'חוץ לארץ']], get: () => calIsrael() }),
-      cv('seg', 'minhag', 'מנהג', 'קובע את תחילת אמירת הסליחות ואת נוסח ספירת העומר', { opts: [['ash', 'אשכנז'], ['sef', 'ספרד ועדות המזרח']], get: () => calSet().minhag || 'ash' }),
+      cv('seg', 'minhag', 'מנהג', 'קובע את תחילת אמירת הסליחות ואת נוסח ספירת העומר', { opts: [['ash', 'אשכנז'], ['sef', 'ספרד ועדות המזרח']], get: () => calSet().minhag || 'sef' }),
       cv('seg', 'view', 'התצוגה בפתיחה', '', { opts: [['hm', 'חודש עברי'], ['gm', 'חודש לועזי']], get: () => calSet().view || 'hm' }),
     ] },
     { name: 'המקום וזמני היום', rows: [

@@ -697,6 +697,55 @@ test('the guide opens from the settings, with every chapter and every picture', 
   await expect(page.locator('#g-base')).toBeInViewport();
 });
 
+test('the guided tour: offered once when the library opens, the short tour of a book, and again from the settings', async ({ page }) => {
+  await openLibrary(page, [lib.lib]);
+  // on the test server only with ?tour=1 (the other tests never see it)
+  await expect(page.locator('#tourCard')).toHaveCount(0);
+  await page.goto(READER + '&tour=1');
+  await page.waitForFunction(() => LIB.ready);
+  await expect(page.locator('#tourCard h3')).toContainText('ברוכים הבאים', { timeout: 10000 });
+  // step by step: the library button, then its panel (opened by the tour itself), each lit up
+  await page.locator('#tourCard .tournext').click();
+  await expect(page.locator('#tourCard h3')).toHaveText('ספרייה');
+  await expect(page.locator('#tourHole')).toBeVisible();
+  await page.locator('#tourCard .tournext').click();
+  await expect(page.locator('#tourCard h3')).toHaveText('רשימת הספרים');
+  await expect(page.locator('#side')).toBeVisible();
+  await page.locator('#tourCard .tourprev').click();
+  await expect(page.locator('#tourCard h3')).toHaveText('ספרייה');
+  // Esc ends it, and it is not offered again
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#tourCard')).toHaveCount(0);
+  expect(await page.evaluate(() => S.tourSeen && S.tourSeen.main)).toBe(true);
+  // the first book opened: its short tour, to the last step
+  await page.evaluate(() => go({ p: LIB.files.find(f => f.supported && !/\.pdf$/i.test(f.path)).path }));
+  await expect(page.locator('#tourCard h3')).toHaveText('שורת המקום', { timeout: 10000 });
+  for (let k = 0; k < 15 && await page.locator('#tourCard .tournext').count(); k++) {
+    const last = (await page.locator('#tourCard .tournext').textContent()) === 'סיום';
+    await page.locator('#tourCard .tournext').click();
+    if (last) break;
+  }
+  await expect(page.locator('#tourCard')).toHaveCount(0);
+  await page.reload();
+  await page.waitForFunction(() => LIB.ready);
+  await page.waitForTimeout(2000);
+  await expect(page.locator('#tourCard')).toHaveCount(0);
+  // the settings: start it again, turn the short ones off, offer them all again
+  await page.locator('#tbSet').click();
+  await page.locator('#okSet .setnav button[data-sec="sys"]').click();
+  await page.locator('#okSet .setrow', { hasText: 'סיור בתוכנה' }).getByRole('button').click();
+  await expect(page.locator('body')).not.toHaveClass(/set-open/);
+  await expect(page.locator('#tourCard h3')).toContainText('ברוכים הבאים');
+  await page.locator('#tourCard .tourx').click();
+  await expect(page.locator('#tourCard')).toHaveCount(0);
+  await page.locator('#tbSet').click();
+  await page.locator('#okSet .setnav button[data-sec="sys"]').click();
+  await page.locator('#okSet .setrow', { hasText: 'סיורים קצרים' }).locator('.setsw').click();
+  expect(await page.evaluate(() => S.tourHints)).toBe(false);
+  await page.locator('#okSet .setrow', { hasText: 'הצגת הסיורים מחדש' }).getByRole('button').click();
+  expect(await page.evaluate(() => JSON.stringify(S.tourSeen))).toBe('{}');
+});
+
 test("the program's own dialogs: confirm and prompt in its look, the update window, the quiet notice", async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready);

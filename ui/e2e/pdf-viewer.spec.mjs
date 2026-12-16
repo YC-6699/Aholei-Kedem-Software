@@ -248,14 +248,30 @@ test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, th
   await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.pages)).toBe(1);
   expect(await page.evaluate(() => PDFV.lastPrint.from)).toBe(2);
   // the sheets are as sharp as a printer needs (200 dpi): a page of 400 pt is about 1111 pixels wide
-  const w = await page.evaluate(() => document.querySelector('#pdfPrintFrame').contentDocument.images[0].naturalWidth);
+  const w = await page.evaluate(() => PDFV.lastPrint.w);
   expect(Math.abs(w - 400 / 72 * 200)).toBeLessThan(3);
-  // Ctrl+P: a range
+  // Ctrl+P: pages written as a list; the preview counts them and the sheets, and shows the sheet's pages
   await page.keyboard.press('Control+KeyP');
-  await page.locator('#prFrom').fill('3'); await page.locator('#prTo').fill('5');
+  await page.locator('#prPages').fill('3-5, 1');
+  await expect(page.locator('#prSum')).toContainText('4 עמודים · 4 דפים');
+  await expect(page.locator('#prSheet img')).toHaveCount(1);
+  // under עוד: two pages a sheet, and only the odd ones
+  await page.locator('#prMore summary').click();
+  await page.locator('#prPer').selectOption('2');
+  await expect(page.locator('#prSum')).toContainText('4 עמודים · 2 דפים');
+  await expect(page.locator('#prSheet img')).toHaveCount(2);
+  await page.locator('#prParity').selectOption('odd');
+  await expect(page.locator('#prSum')).toContainText('3 עמודים · 2 דפים');
+  // a page that is not in the book: nothing to print, said at once
+  await page.locator('#prPages').fill('3-5, 99');
+  await expect(page.locator('#prGo')).toBeDisabled();
+  await page.locator('#prPages').fill('3-5');
   await page.locator('#prGo').click();
   await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.from)).toBe(3);
-  expect(await page.evaluate(() => [PDFV.lastPrint.to, PDFV.lastPrint.pages])).toEqual([5, 3]);
+  expect(await page.evaluate(() => [PDFV.lastPrint.to, PDFV.lastPrint.pages, PDFV.lastPrint.sheets])).toEqual([5, 2, 1]);
+  // the choices are kept for next time
+  expect(await page.evaluate(() => [S.pdfPrint.per, S.pdfPrint.parity])).toEqual([2, 'odd']);
+  expect(await page.evaluate(() => pdfParsePages('2-4, 6, 4, 9-8', 10).list)).toEqual([2, 3, 4, 6, 9, 8]);
 });
 
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {

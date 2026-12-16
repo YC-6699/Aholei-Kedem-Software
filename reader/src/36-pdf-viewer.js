@@ -1049,83 +1049,7 @@ queueMicrotask(() => { // (after every file has set its own syncTab)
   syncTab = function(){ st0(); if (ST.mode === 'pdf' && $('#pdfv') && ST.bookId != null) pdfNavTools(LIB.files[ST.bookId]); };
 });
 
-/* ---------- printing, straight from the program (the owner's wish: no other program): the pages chosen are drawn at
-   print sharpness (200 dpi) — by the engine, or by pdf.js — into a hidden page of pictures, one a sheet, and the
-   window's own print dialog prints it ---------- */
-const PDF_PRINT_DPI = 200;
-async function pdfPrintPage(n){
-  const s = pdfSz(n - 1); let k = PDF_PRINT_DPI / 72;
-  if (s.w * k * s.h * k > 9e6) k = Math.sqrt(9e6 / (s.w * s.h)); // a huge page: not more than 9 million pixels
-  if (PDFV.nat) {
-    const buf = await DESK.callBin('pdf_page', { path: PDFV.nat.path, page: n - 1, w: Math.round(s.w * k), h: Math.round(s.h * k), rot: PDFV.rot / 90 });
-    return pdfCanvasOf(buf);
-  }
-  const page = await PDFV.doc.getPage(n);
-  const vp = page.getViewport({ scale: k, rotation: pdfRotOf(page) });
-  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-  await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp }).promise;
-  return cv;
-}
-function pdfPrintGone(){ const fr = $('#pdfPrintFrame'); if (fr) { (fr._urls || []).forEach(u => URL.revokeObjectURL(u)); fr.remove(); } }
-function pdfPrint(){
-  const f = LIB.files[ST.bookId]; if (!f || !$('#pdfv')) return;
-  const N = PDFV.pages.length, cur = PDFV.cur;
-  const body = openPanel('הדפסה', `<div class="pdfprint">
-    <label><input type="radio" name="pdfpr" value="all" checked> כל המסמך (${N.toLocaleString()} עמודים)</label>
-    <label><input type="radio" name="pdfpr" value="cur"> העמוד הזה (${cur})</label>
-    <label><input type="radio" name="pdfpr" value="rng"> העמודים <input type="number" id="prFrom" min="1" max="${N}" value="${cur}"> עד <input type="number" id="prTo" min="1" max="${N}" value="${Math.min(N, cur + 9)}"></label>
-    <div class="pdfprbtns"><button class="bt pbtn pri" id="prGo">הדפסה</button><button class="bt" id="prStop" hidden>עצירה</button></div>
-    <div id="prProg" hidden><div class="pdfprbar"><i></i></div><small></small></div></div>`);
-  const rng = $('input[value="rng"]', body);
-  for (const id of ['#prFrom', '#prTo']) { const i = $(id, body); i.onfocus = () => { rng.checked = true; i.select(); }; }
-  let stop = false;
-  $('#prStop', body).onclick = () => { stop = true; };
-  $('#prGo', body).onclick = async () => {
-    const how = $('input[name="pdfpr"]:checked', body).value;
-    let a = 1, z = N;
-    if (how === 'cur') a = z = cur;
-    else if (how === 'rng') { a = Math.max(1, Math.min(N, +$('#prFrom', body).value || 1)); z = Math.max(1, Math.min(N, +$('#prTo', body).value || N)); if (z < a) [a, z] = [z, a]; }
-    const tok = PDFV.token, urls = [], land = [];
-    $('#prGo', body).disabled = true; $('#prStop', body).hidden = false; $('#prProg', body).hidden = false;
-    const bar = $('.pdfprbar i', body), note = $('#prProg small', body);
-    pdfPrintGone();
-    try {
-      // the next page is drawn while the last is still being packed (the packing runs off the window's thread);
-      // at most three are packed at a time, so a long book never fills the memory
-      const packs = [], T = z - a + 1; let done = 0;
-      for (let n = a; n <= z; n++) {
-        if (stop || tok !== PDFV.token) throw 0;
-        note.textContent = `מכין את עמוד ${n - a + 1} מתוך ${T}`;
-        const cv = await pdfPrintPage(n), k = n - a;
-        land[k] = cv.width > cv.height;
-        packs[k] = new Promise(r => cv.toBlob(r, 'image/png')).then(blob => { cv.width = 0; if (!blob) throw new Error('blob'); urls[k] = URL.createObjectURL(blob); bar.style.width = Math.round(++done / T * 100) + '%'; });
-        if (k >= 2) await packs[k - 2];
-      }
-      await Promise.all(packs);
-      if (stop || tok !== PDFV.token) throw 0;
-    } catch(e) {
-      urls.forEach(u => URL.revokeObjectURL(u));
-      if (e) { console.warn('pdf print', e); toast('לא ניתן היה להכין את העמודים להדפסה'); }
-      closePanel(); return;
-    }
-    note.textContent = 'פותח את חלון ההדפסה…';
-    const fr = document.createElement('iframe'); fr.id = 'pdfPrintFrame'; fr._urls = urls;
-    fr.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-    fr.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(f.title || f.name || '')}</title><style>@page{margin:0}@page land{size:landscape}html,body{margin:0;padding:0}
-      .s{height:100vh;width:100vw;display:flex;align-items:center;justify-content:center;overflow:hidden;break-after:page}.s.l{page:land}.s:last-child{break-after:auto}
-      img{max-width:100%;max-height:100%;object-fit:contain}</style></head><body>${urls.map((u, k) => `<div class="s${land[k] ? ' l' : ''}"><img src="${u}"></div>`).join('')}</body></html>`;
-    const loaded = new Promise(r => { fr.onload = r; });
-    document.body.appendChild(fr);
-    await loaded;
-    const w = fr.contentWindow;
-    await Promise.all([...w.document.images].map(i => i.decode().catch(() => {})));
-    closePanel();
-    PDFV.lastPrint = { from: a, to: z, pages: w.document.images.length };
-    w.addEventListener('afterprint', () => setTimeout(pdfPrintGone, 1000));
-    w.print(); window.focus(); // the keys go on to the program, not to the hidden page
-  };
-  $('#prGo', body).focus();
-}
+/* (printing: 37-pdf-print.js) */
 /* ---------- the menu "תצוגה": every way of showing the document, in one place ---------- */
 function pdfViewMenu(btn){
   const old = $('#pdfMenu'); if (old) { old.remove(); if (old.dataset.of !== 'more') return; }
@@ -1206,7 +1130,8 @@ async function renderPdfView(f, token){
     <span class="grow"></span>
     <span class="pdfgrp pdfnav">${b('pFirst', 'pfirst', 'העמוד הראשון (Home)')}${b('pPrev', 'prev', 'העמוד הקודם (→)')}<span class="pdfpg" dir="ltr"><input id="pdfPg" type="number" min="1" max="${n}" value="${pg}" title="מעבר לעמוד"><span class="pdfpgn">/ ${n.toLocaleString()}</span></span>${b('pNext', 'next', 'העמוד הבא (←)')}${b('pLast', 'plast', 'העמוד האחרון (End)')}</span>
     <span class="grow"></span>
-    <span class="pdfgrp pdfzoom">${b('pZo', 'minus', 'הקטנה (Ctrl+−)')}<span class="pdfzin" dir="ltr" title="גודל התצוגה באחוזים: הקלדה ו־Enter"><input id="pZoom" inputmode="numeric" autocomplete="off" spellcheck="false"><span>%</span></span>${b('pZi', 'plus', 'הגדלה (Ctrl++)')}<span class="pdfzm">${b('pZ-fit', 'zfitw', 'התאמה לרוחב (Ctrl+2)')}${b('pZ-page', 'zfitp', 'עמוד שלם בגובה החלון (Ctrl+0)')}<button class="bt pib" id="pZ-actual" title="גודל אמיתי: כגודל הדף המודפס (Ctrl+1)">100%</button></span></span>
+    <span class="pdfgrp pdfzoom">${b('pZo', 'minus', 'הקטנה (Ctrl+−)')}<span class="pdfzin" dir="ltr" title="גודל התצוגה באחוזים: הקלדה ו־Enter"><input id="pZoom" inputmode="numeric" autocomplete="off" spellcheck="false"><span>%</span></span>${b('pZi', 'plus', 'הגדלה (Ctrl++)')}<span class="pdfzm"><button class="bt pib" id="pZ-actual" title="גודל אמיתי: כגודל הדף המודפס (Ctrl+1)">100%</button>${b('pZ-fit', 'zfitw', 'התאמה לרוחב (Ctrl+2)')}${b('pZ-page', 'zfitp', 'עמוד שלם בגובה החלון (Ctrl+0)')}</span></span>
+    <span class="grow"></span>
     <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}</span>
     <button class="bt" id="pViewMenu" title="עוד אפשרויות: סיבוב, צבעי העמוד, כלים, מסך מלא, מאפייני המסמך">⋯</button>
     <span class="pdffind" id="pFindBox" hidden><input id="pFind" type="search" placeholder="חיפוש במסמך" title="Enter: העמוד הבא שבו המילים. Esc: סגירה">${b('pFindUp', 'pup', 'הקודם (Shift+Enter)')}${b('pFindDn', 'pdown', 'הבא (Enter)')}<small id="pFindN"></small>${b('pFindX', 'close', 'סגירה (Esc)')}</span>

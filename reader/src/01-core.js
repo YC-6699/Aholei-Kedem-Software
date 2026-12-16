@@ -16,7 +16,7 @@ function toast(msg, ms = 2200){ const t = $('#toast'); t.textContent = msg; t.st
 const DEF = {
   fs: 22, cfs: 17, lh: 1.75, font: '', theme: 'light', mgcols: 3,
   nikud: true, teamim: true, vn: true, fn: true, fninline: false, abb: false, emnm: true, aliyah: true,
-  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, cmpA: null, cmpB: null, shva: false, dagesh: false, censor: false, flow: false, sync: true,
+  par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, shva: false, dagesh: false, censor: false, flow: false, sync: true,
   mode: {}, sel: {}, bookmarks: [], history: [], overrides: {}, libOpen: true, lastPlace: null
 };
 let S = Object.assign({}, DEF);
@@ -426,7 +426,7 @@ async function showBook(){
   if (ST.unit >= b.units.length) ST.unit = b.units.length - 1;
   if (ST.unit < 0) ST.unit = 0;
   const hasMG = (b.depth > 0 && (f.children.length || f.versions.length || synInfoFor(f, b, b.units[Math.min(ST.unit, b.units.length - 1)]))) || bookHasNotes(b); // bookHasNotes: 82-mg-view.js
-  if (!hasMG && !['plain', 'par', 'syn'].includes(ST.mode)) ST.mode = 'plain';
+  if (!hasMG && !['plain', 'par', 'syn', 'cmp'].includes(ST.mode)) ST.mode = 'plain';
   pushHistory(f, b);
   renderBar(f, b, hasMG);
   if (ST.mode === 'plain') renderPlain(f, b);
@@ -463,7 +463,7 @@ function renderBar(f, b, hasMG){
     <button class="bt" id="uNext" title="הבא (←)">הבא ›</button>
     ${parsha}
     <span class="grow"></span>
-    ${hasMG ? `    <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת נוסחים ומפרשים – ההבדלים מסומנים">השוואה</button>` : ''}
+    <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת הטקסט לטקסט אחר מהספרייה – ההבדלים מסומנים">השוואה</button>
     <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
     ${synInfoFor(f, b, b.units[ST.unit]) || (typeof grBookOk === 'function' && grBookOk(f, b)) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}

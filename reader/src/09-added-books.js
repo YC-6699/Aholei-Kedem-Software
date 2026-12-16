@@ -38,12 +38,15 @@ function openAddBooks(preFiles){
 }
 function afterScanQuiet(){ refsRefresh(); buildSynIndex(); loadIndex(); }
 document.addEventListener('dragover', ev => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
-// a library file (.okpack) or a library update (.okdelta) is never a book: dropped anywhere, it goes to the library's import
+// a library file (app.json → packExt, ".eshkolot": a whole library or an update to one, told apart by what is inside;
+// the older .okpack / .okdelta are still taken) is never a book: dropped anywhere, it goes to the library's import
 // (the window gets no path for a dropped file, so the user picks it once more in the import's own file window)
-const PACK_FILE_RE = /\.(okpack|okdelta)$/i;
+const PACK_EXT = '@@PACK_EXT@@';
+const PACK_EXTS = [PACK_EXT, 'okpack', 'okdelta'];
+const PACK_FILE_RE = new RegExp('\\.(' + PACK_EXTS.join('|') + ')$', 'i');
 function packFilesSplit(list){ const all = [...(list || [])]; return { packs: all.filter(f => PACK_FILE_RE.test(f.name)), books: all.filter(f => !PACK_FILE_RE.test(f.name)) }; }
 async function packFilesDropped(packs){
-  const f = packs[0], upd = /\.okdelta$/i.test(f.name), nm = f.name.replace(PACK_FILE_RE, '');
+  const f = packs[0], upd = /\.okdelta$/i.test(f.name) || /^עדכון/.test(f.name), nm = f.name.replace(PACK_FILE_RE, '');
   if (typeof DESK === 'undefined' || !DESK.pick) { toast('קובץ ספרייה מוסיפים בתוכנה עצמה, בהגדרות ← מקומות הספרייה', 6000); return; }
   const size = f.size >= 1073741824 ? (f.size / 1073741824).toFixed(1) + ' ג׳יגה' : Math.max(1, Math.round(f.size / 1048576)) + ' מגה';
   const ok = await okConfirm(upd

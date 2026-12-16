@@ -74,12 +74,33 @@ window.addEventListener('keydown', e => {
   if (e.repeat && !a.rep) return;
   a.run(e);
 }, true);
+// a page shown inside the window (the files search, a tool's page) keeps the keyboard while it has the
+// focus: the keys of the tabs (Ctrl/Alt with a key: next / previous tab, new, close, back…) still work
+// there, and Ctrl+Tab never moves the focus out of the program instead
+document.addEventListener('load', ev => {
+  const f = ev.target; if (!f || f.tagName !== 'IFRAME') return;
+  let w; try { w = f.contentWindow; if (!w || !w.document || w.KEYS_FRAME) return; w.KEYS_FRAME = 1; } catch(_) { return; } // another origin
+  w.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey || e.altKey) || KEYS.rec || e.isComposing) return;
+    const a = KEYS.index().get(keyCombo(e)); if (!a || a.g !== 'tabs') return;
+    if (document.querySelector('.okdlg-bg') || document.body.classList.contains('set-open')) return;
+    if (a.when && !a.when()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat && !a.rep) return;
+    a.run(e);
+  }, true);
+}, true);
 
 /* ---------- the actions ---------- */
 {
   const book = () => ST.bookId != null;
   const sideShow = v => { if (document.body.classList.contains('set-open')) setClose(); S.side = 'lib'; S.sideView = v; save(); frameApply(); if (v === 'tree') $('#libfilter').focus(); else sideDraw(); };
-  const tabTo = d => { const n = (S.tabs || []).length; if (n < 2) return; const t = $(`#tabs .tab[data-t="${(S.tabIdx + d + n) % n}"]`); if (t) t.click(); };
+  // next / previous, and round from the last tab to the first and back, as in Chrome
+  const tabTo = d => {
+    const n = (S.tabs || []).length; if (n < 2) return;
+    const i = ((+S.tabIdx || 0) + d + n) % n, t = $(`#tabs .tab[data-t="${i}"]`);
+    if (t) t.click(); else { S.tabIdx = i; save(); ST.hl = null; go(S.tabs[i].params || {}); }
+  };
   const selIn = () => { const si = selInfo(), an = window.getSelection().anchorNode; return si && an && an.parentElement && an.parentElement.closest('#view') ? si : null; };
   const A = (id, g, name, keys, run, o = {}) => KEYS.add(Object.assign({ id, g, name, keys, run }, o));
   A('lib', 'app', 'הספרייה, עם הסינון לפי שם', ['KeyL'], () => sideShow('tree'));

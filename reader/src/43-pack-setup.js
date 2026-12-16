@@ -30,7 +30,7 @@ if (DESK) {
   const tokenFor = id => tokens()[id] || null;
   // the keys to try for a pack, in order: the one the user typed for it, the token the pack carries inside (read only,
   // set by whoever made it). There is no library key any more (the owner's decision): a private library is sent as a
-  // file and added with "קובץ ספרייה", and its updates come the same way (.okdelta)
+  // file and added with "קובץ ספרייה", and its updates come the same way (one extension for both, PACK_EXT)
   const tokensOf = v => [...new Set([tokenFor(v.id), v.update_token].filter(Boolean))];
   if (DESK.store.get('libKey')) DESK.store.set('libKey', ''); // a key typed in an older version is forgotten
   // a whole pack file of a manifest: one url, or parts joined in their order
@@ -38,6 +38,8 @@ if (DESK) {
   const fileOk = f => f && (f.url || (Array.isArray(f.parts) && f.parts.length)) && f.sha256;
   const setToken = (id, t) => { const all = tokens(); if (t) all[id] = t; else delete all[id]; DESK.store.set('packTokens', all); };
   const needsToken = url => /api\.github\.com/.test(url || '');
+  // the progress bar beside a pack on the places screen (when it is drawn)
+  const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
 
   async function pksLoadIndex(){
     const url = PKS_INDEX_URL();
@@ -312,6 +314,25 @@ if (DESK) {
   PKS.updateFromFile = pksUpdateFromFile; // the tests use it
 
   // packs added by an earlier version were used where the user kept them: they are imported now, once
+  // a library file the user chose or opened by a double click: a whole library is imported, an update (the same
+  // extension; told apart by what is inside, its meta delta_from) is applied to the installed library it was made from
+  async function pksAddFile(p){
+    let v = null;
+    try { v = await DESK.call('pack_version', { path: p }); } catch(e) { toast('הקובץ אינו קובץ ספרייה של התוכנה', 7000); return; }
+    if (v && (v.delta_from || v.delta_from_hash)) { await pksUpdateFromFile(p); fxRedraw(); return; }
+    if (PACKS.list.some(h => h.path === p)) { toast('הקובץ כבר בספרייה'); return; }
+    const b = $('#pkAddFile'); if (b) { b.disabled = true; b.textContent = 'מעתיק…'; }
+    PKS.jobs.set('import', { done: 0, total: 0 }); tickOf('import')({ done: 0, total: 0 });
+    try {
+      const r = await pksImport(p, J => { PKS.jobs.set('import', J); tickOf('import')(J); });
+      const info = await DESK.call('pack_open', { path: r.h.path });
+      if (r.already) toast(`הספרייה ${info.meta.name || r.h.name} כבר בתוכנה, באותה גרסה`, 5000);
+      else { toast(`יובאה הספרייה ${info.meta.name || r.h.name}: ${info.books.length.toLocaleString()} ספרים. הקובץ שבחרתם אינו נחוץ עוד לתוכנה.`, 7000); if (LIB.ready) await pksReload(); }
+    } catch(e) { toast('הייבוא נכשל: ' + (e.message || e), 8000); }
+    PKS.jobs.delete('import');
+    fxRedraw();
+  }
+  window.pksAddFile = pksAddFile;
   async function pksAdopt(){
     const moved = [];
     for (const h of PACKS.list.slice()) {
@@ -415,14 +436,13 @@ if (DESK) {
      ${noOffer && PKS.indexErr ? `<div class="lbnote" id="pkSoon" title="${esc(PKS.indexErr)}">אין כרגע חיבור לרשימת הספריות</div>` : ''}
      <div class="lblabel">הוספה</div>
      <div class="lbtiles">
-       <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.okpack)‎ שקיבלתם, או קובץ עדכון ‎(.okdelta)‎ לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה<small>ספרייה או עדכון שקיבלתם</small></span></button>
+       <button class="lbtile" id="pkAddFile" title="קובץ ספרייה ‎(.${PACK_EXT})‎ שקיבלתם: ספרייה שלמה, או עדכון לספרייה שכבר מותקנת. התוכנה שומרת עותק משלה ומעדכנת אותו." ${job('import') ? 'disabled' : ''}>${ICON('file')}<span>קובץ ספרייה<small>ספרייה או עדכון שקיבלתם</small></span></button>
        <button class="lbtile" id="fxAdd" title="Word, PDF וטקסט מהמחשב. התוכנה רק קוראת, ולא משנה שום קובץ.">${ICON('folder')}<span>תיקייה מהמחשב<small>Word, PDF וטקסט</small></span></button>
      </div>
      ${bar('import', job('import'))}
      ${first ? `<button class="lbgo" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button>` : ''}</div>`;
     pksIxButtons(); if ([...PKS.ix.values()].some(ixBusy)) pksIxWatchRun();
     $$('[data-fxgone]').forEach(b => b.onclick = async () => { FX.gone.splice(+b.dataset.fxgone, 1); await fxSave(); fxRedraw(); });
-    const tickOf = id => J => { const el = document.getElementById('pkbar-' + id); if (!el) return; el.hidden = false; el.querySelector('.pkfill').style.width = (J.total ? Math.round(100 * J.done / J.total) : 0) + '%'; el.querySelector('span').textContent = J.total ? Math.round(100 * J.done / J.total) + '%' : fmtSize(J.done); };
     $$('[data-pkget]').forEach(b => b.onclick = async () => {
       const p = offer.find(x => x.id === b.dataset.pkget); b.disabled = true; b.textContent = 'מוריד…';
       try { const h = await pksDownloadNew(p, tickOf(p.id)); toast(`הורדה הושלמה: ${(PKS.info.get(h.path) || {}).name || p.name}`, 5000); if (LIB.ready) await pksReload(); }
@@ -446,19 +466,7 @@ if (DESK) {
       if (said) pksUpdSaid(h.path, said);
     });
     $('#pkAddFile').onclick = async () => {
-      const p = await DESK.pick(false, 'ייבוא קובץ ספרייה או קובץ עדכון', ['okpack', 'okdelta']); if (!p) return;
-      if (/\.okdelta$/i.test(p)) { await pksUpdateFromFile(p); fxRedraw(); return; }
-      if (PACKS.list.some(h => h.path === p)) { toast('הקובץ כבר בספרייה'); return; }
-      const b = $('#pkAddFile'); b.disabled = true; b.textContent = 'מעתיק…';
-      PKS.jobs.set('import', { done: 0, total: 0 }); tickOf('import')({ done: 0, total: 0 });
-      try {
-        const r = await pksImport(p, J => { PKS.jobs.set('import', J); tickOf('import')(J); });
-        const info = await DESK.call('pack_open', { path: r.h.path });
-        if (r.already) toast(`הספרייה ${info.meta.name || r.h.name} כבר בתוכנה, באותה גרסה`, 5000);
-        else { toast(`יובאה הספרייה ${info.meta.name || r.h.name}: ${info.books.length.toLocaleString()} ספרים. הקובץ שבחרתם אינו נחוץ עוד לתוכנה.`, 7000); if (LIB.ready) await pksReload(); }
-      } catch(e) { toast('הייבוא נכשל: ' + (e.message || e), 8000); }
-      PKS.jobs.delete('import');
-      fxRedraw();
+      const p = await DESK.pick(false, 'ייבוא קובץ ספרייה או קובץ עדכון', PACK_EXTS); if (p) await pksAddFile(p);
     };
     $$('[data-pkrm2]').forEach(b => b.onclick = async () => {
       const h = PACKS.list[+b.dataset.pkrm2]; if (!h) return;
@@ -476,7 +484,7 @@ if (DESK) {
       const h = PACKS.list[+b.dataset.pkexp]; if (!h) return;
       const v = PKS.info.get(h.path) || {};
       const nm = String(v.name || h.name || 'מאגר').replace(/[\\/:*?"<>|]+/g, ' ').trim();
-      const dest = await DESK.saveAs(`${nm}${v.version ? ' ' + v.version : ''}.okpack`); if (!dest) return;
+      const dest = await DESK.saveAs(`${nm}${v.version ? ' ' + v.version : ''}.${PACK_EXT}`); if (!dest) return;
       const key = 'export:' + h.path, tick = tickOf(v.id || h.path);
       b.disabled = true;
       try {

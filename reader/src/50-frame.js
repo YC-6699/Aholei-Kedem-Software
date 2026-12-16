@@ -178,6 +178,20 @@ function openBook(params, ev){
     if (fl && !e.target.closest('[data-dir]')) { const f = LIB.files[+fl.dataset.file]; if (f && f.supported) { openBook({ p: f.path }, e); return; } }
     click0.call(tree, e);
   };
+  // the long line beside an open folder's books closes it (the owner's wish: no scrolling back up to its name); the
+  // line is wider to the touch than it looks (frame.css, .kids::before), and the folder's name comes back into view
+  tree.addEventListener('click', e => {
+    const k = e.target;
+    if (!(k instanceof HTMLElement) || !k.classList.contains('kids')) return;
+    const r = k.getBoundingClientRect(), edge = getComputedStyle(k).direction === 'rtl' ? r.right : r.left;
+    if (Math.abs(e.clientX - edge) > 8) return;
+    const row = k.previousElementSibling;
+    if (!row || !row.matches('.tn.dir')) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    row.click();
+    const again = row.isConnected ? row : tree.querySelector(`.tn.dir[data-dir="${CSS.escape(row.dataset.dir || '')}"]`);
+    if (again) again.scrollIntoView({ block: 'nearest' });
+  }, true);
 }
 
 /* ---------- history and favourites in the library panel ---------- */

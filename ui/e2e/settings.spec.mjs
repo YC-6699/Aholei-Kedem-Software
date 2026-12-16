@@ -452,15 +452,16 @@ test('קיצורי מקשים: every action has keys the user may choose, one ke
   await expect(row('הפרק \\(הדף\\) הבא').locator('.keynone')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('body')).not.toHaveClass(/set-open/);
-  // now the keys do what was chosen: T opens the table of contents, L adds a bookmark, the left arrow rests
+  // now the keys do what was chosen: T opens the book's contents (its side panel), L adds a bookmark, the left arrow rests
   const marks = await page.evaluate(() => (S.bookmarks || []).length);
   await page.keyboard.press('KeyL');
   expect(await page.evaluate(() => (S.bookmarks || []).length)).toBe(marks + 1);
   await page.keyboard.press('ArrowLeft');
   expect(await unit()).toBe(0);
   await page.keyboard.press('KeyT');
-  await expect(page.locator('#panel')).toHaveClass(/open/);
-  await page.keyboard.press('Escape');
+  await expect(page.locator('#tocSide')).toBeVisible();
+  await page.keyboard.press('KeyT');
+  await expect(page.locator('#tocSide')).toBeHidden();
   // the usual key of one action comes back, except a key another action took; then all of them
   await page.evaluate(() => openSettings('keys'));
   await row('הפרק \\(הדף\\) הבא').locator('.keyrst').click();

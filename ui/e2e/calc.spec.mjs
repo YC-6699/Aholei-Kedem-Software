@@ -45,6 +45,21 @@ test('one tab, opened again goes to it; dates: a day in all the calendars, betwe
   await expect(page.locator('#cxR1')).toContainText('ו׳ טבת ה׳תשפ״ז');
   await expect(page.locator('#cxR1')).toContainText('15 בדצמבר 2026');
   await expect(page.locator('#cxR1 .cxdow')).toHaveText('יום שלישי בערב, ליל יום רביעי');
+  await page.locator('#cxEve').uncheck();
+  // more calendars, as fourmilab's converter shows them (a user's request): folded, and opened stays open
+  await page.locator('#cxR1 .cxmore summary').click();
+  await expect(page.locator('#cxR1 .cxmore')).toContainText('24 באאד׳ר 1405');
+  await expect(page.locator('#cxR1 .cxmore')).toContainText('2026-W51-2');
+  await expect(page.locator('#cxR1 .cxmore')).toContainText('2461390');
+  expect(await page.evaluate(() => S.calcMore)).toBe(true);
+  // a Persian day in, the same day out: 1 Farvardin 1403 = 20 March 2024
+  await p.locator('.cxcal').selectOption('p');
+  await p.locator('.cxy').fill('1403'); await p.locator('.cxm').selectOption('1'); await p.locator('.cxd').selectOption('1');
+  await expect(page.locator('#cxR1')).toContainText('20 במרץ 2024');
+  await expect(page.locator('#cxR1 .cxmore')).toHaveAttribute('open', '');
+  await p.locator('.cxcal').selectOption('g');
+  await p.locator('.cxy').fill('2026'); await p.locator('.cxm').selectOption('12'); await p.locator('.cxd').selectOption('15');
+  await page.locator('#cxEve').check();
   await shot(page, 'calc-dates');
   // between two days, and adding
   const a = page.locator('#cxPa'), b = page.locator('#cxPb');

@@ -13,7 +13,7 @@
 const CALC_NAME = 'חשבון ושיעורים';
 const CALC = { tab: null, today: null, find: null };
 const CALC_SECS = [['dates', 'תאריכים', 'calendar'], ['years', 'שנים ומניינים', 'history'], ['gem', 'גימטריה', 'gem'], ['meas', 'מידות ושיעורים', 'ruler']];
-const CALC_CALS = [['h', 'עברי'], ['g', 'לועזי'], ['j', 'יוליאני'], ['i', 'הג׳רי']];
+const CALC_CALS = [['h', 'עברי'], ['g', 'לועזי'], ['j', 'יוליאני'], ['i', 'הג׳רי'], ['p', 'פרסי']];
 const CALC_ERAS = [['briah', 'לבריאת העולם'], ['ce', 'למניינם'], ['shtarot', 'לשטרות'], ['churban2', 'לחורבן הבית השני'], ['churban1', 'לחורבן הבית הראשון'], ['yetzia', 'ליציאת מצרים'], ['hijri', 'להג׳רה']];
 const calcCall = (cmd, a) => DESK.call(cmd, a);
 const calcErr = e => `<div class="cxerr">${esc(String((e && e.message) || e || '').replace(/^Error:\s*/, ''))}</div>`;
@@ -89,7 +89,7 @@ if (DESK) {
         <select class="cxcal" aria-label="לוח">${CALC_CALS.map(([k, n]) => `<option value="${k}" ${k === st.cal ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <select class="cxd" aria-label="יום">${Array.from({ length: days }, (_, i) => `<option value="${i + 1}" ${i + 1 === st.d ? 'selected' : ''}>${dayTxt(i + 1)}</option>`).join('')}</select>
         <select class="cxm" aria-label="חודש">${ms.map(([m, n]) => `<option value="${m}" ${m === st.m ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
-        <input class="cxy" aria-label="שנה" value="${esc(st.cal === 'h' && st.yt ? st.yt : st.y)}" title="${st.cal === 'h' ? 'שנה במספר (5787) או באותיות (תשפ״ז)' : st.cal === 'i' ? 'שנה להג׳רה' : 'שנה; לפני הספירה: מספר שלילי (0 = שנה אחת לפנה״ס)'}">
+        <input class="cxy" aria-label="שנה" value="${esc(st.cal === 'h' && st.yt ? st.yt : st.y)}" title="${st.cal === 'h' ? 'שנה במספר (5787) או באותיות (תשפ״ז)' : st.cal === 'i' ? 'שנה להג׳רה' : st.cal === 'p' ? 'שנה בלוח הפרסי (1–3177)' : 'שנה; לפני הספירה: מספר שלילי (0 = שנה אחת לפנה״ס)'}">
         <button class="cxnow" title="היום">היום</button></div>`;
       $('.cxcal', host).onchange = async e => {
         // the same day in the other calendar
@@ -139,7 +139,8 @@ if (DESK) {
     if (r.i) rows.push(['הג׳רי', r.i.text + ' <small>(לפי החשבון הקבוע)</small>']);
     return `<div class="cxday ${big ? 'big' : ''}"><div class="cxdow">${esc(r.dowName)}</div>
       ${rows.map(([k, v]) => `<div class="cxrow"><span>${k}</span><b>${k === 'עברי' ? esc(v) : v}</b></div>`).join('')}
-      <div class="cxsub">${r.h.leap ? 'שנה מעוברת' : 'שנה פשוטה'}, ${r.h.yearDays} ימים</div></div>`;
+      <div class="cxsub">${r.h.leap ? 'שנה מעוברת' : 'שנה פשוטה'}, ${r.h.yearDays} ימים</div>
+      ${big && r.more && r.more.length ? `<details class="cxmore" ${S.calcMore ? 'open' : ''}><summary>לוחות וספירות נוספים</summary>${r.more.map(([k, v, n]) => `<div class="cxrow"><span>${esc(k)}</span><b dir="auto">${esc(v)}</b>${n ? ` <small>${esc(n)}</small>` : ''}</div>`).join('')}</details>` : ''}</div>`;
   }
 
   /* ---------- תאריכים ---------- */
@@ -158,6 +159,7 @@ if (DESK) {
     const one = async () => {
       $('#cxEveL').style.display = p1.cal === 'h' ? 'none' : '';
       try { $('#cxR1').innerHTML = calcDayHtml(await calcCall('cal_info', Object.assign({ eve: $('#cxEve').checked }, p1)), true); } catch(e) { $('#cxR1').innerHTML = calcErr(e); }
+      const mo = $('#cxR1 .cxmore'); if (mo) mo.ontoggle = () => { S.calcMore = mo.open; save(); };
     };
     const two = async () => {
       try {
@@ -335,6 +337,8 @@ if (DESK) {
 .cxday.big .cxrow:first-of-type b,.cxbig b{font-size:26px;color:var(--brand)}
 .cxbig{font-size:20px;margin:2px 0 6px}
 .cxsub{font-size:13.5px;color:var(--muted);margin-top:6px}
+.cxmore{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}.cxmore summary{cursor:pointer;color:var(--brand);font-size:14px;padding:3px 0}
+.cxday.big .cxmore .cxrow b{font-size:inherit;color:inherit}.cxmore .cxrow{font-size:15px}.cxmore .cxrow small{flex-basis:auto}
 .cxerr{color:#b03a2e;font-size:15px}
 .cxtab{width:100%;border-collapse:collapse;font-size:16px}
 .cxtab th{text-align:start;font-weight:600;color:var(--muted);padding:6px 4px;white-space:nowrap;width:6.5em}

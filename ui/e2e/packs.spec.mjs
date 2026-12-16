@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync as readExp } from 'node:fs';
 // what the window's own search code found, recorded before it was removed (the engine must find the same)
 const EXP = JSON.parse(readExp(new URL('./expected/search.json', import.meta.url), 'utf8'));
-import { readFileSync } from 'node:fs';
+import { readFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const lib = JSON.parse(process.env.OK_E2E);
@@ -281,8 +281,11 @@ test('an update file received by hand updates the installed library; one for ano
   await page.evaluate(p => PKS.updateFromFile(p), lib.folderDelta23);
   await expect(page.locator('#toast')).toContainText('מגרסה 2 לגרסה 3');
   await expect(page.locator('#toast')).toContainText('גרסה 1');
-  // the right one
-  await page.evaluate(p => PKS.updateFromFile(p), lib.folderDelta12);
+  // the right one, as the user gets it: the library files' one extension, opened as a library file
+  // (told apart from a whole library by what is inside it, as a double click on it does)
+  const asFile = join(lib.base, 'עדכון למאגר שלי 2.eshkolot');
+  copyFileSync(lib.folderDelta12, asFile);
+  await page.evaluate(p => pksAddFile(p), asFile);
   await expect(page.locator('#toast')).toContainText('עודכנה');
   await page.waitForFunction(async () => { const f = LIB.files.find(x => x.title === 'הערות'); return f && (await getBookText(f)).includes('פטלית'); }, null, { timeout: 30_000 });
   // the PDF, which did not change, is still there, whole

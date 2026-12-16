@@ -1,5 +1,5 @@
 /* =====================================================================
-   חבילות ספרים (‎.okpack‎): הפורמט של התוכנה עצמה.
+   חבילות ספרים (‎.eshkolot‎, PACK_EXT): הפורמט של התוכנה עצמה.
    החבילה קובעת את העץ, את הסדר, את השמות ואת פרטי כל ספר – לא הקוד.
    כמה חבילות מוצגות יחד כספרייה אחת: ספר שנמצא בשתי חבילות מוצג
    מהחבילה שהעדיפות שלה גבוהה יותר (למשל ספר יסוד מדויק במקום אוצריא).
@@ -116,7 +116,7 @@ if (DESK) {
   };
   // ---- the packs on the "מקומות הספרייה" screen
   async function packAdd(){
-    const p = await DESK.pick(false, 'בחירת חבילת ספרים', ['okpack']); if (!p) return;
+    const p = await DESK.pick(false, 'בחירת חבילת ספרים', PACK_EXTS); if (!p) return;
     if (PACKS.list.some(h => h.path === p)) { toast('החבילה כבר בספרייה'); return; }
     let info;
     try { toast('בודק את החבילה…'); info = await DESK.call('pack_open', { path: p }); }
@@ -133,7 +133,7 @@ if (DESK) {
     const rows = PACKS.list.map((h, i) => `<tr><td><b>${esc(h.name)}</b><br><small><bdi dir="ltr">${esc(h.path)}</bdi></small></td><td><button class="pbtn" data-pkrm="${i}">הסרה</button></td></tr>`).join('')
       + PACKS.gone.map((p, i) => `<tr><td style="color:var(--muted)"><b>${esc(DESK.baseName(p))}</b> – לא נמצאה כרגע<br><small><bdi dir="ltr">${esc(p)}</bdi></small></td><td><button class="pbtn" data-pkgone="${i}">הסרה</button></td></tr>`).join('');
     go.closest('.row').insertAdjacentHTML('beforebegin', `<h3>חבילות ספרים <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
-      <p style="font-size:13px;color:var(--muted);margin:0 0 6px">ספרייה מוכנה בפורמט של התוכנה (קובץ ‎.okpack‎). אפשר לצרף כמה חבילות; ספר שנמצא בשתיים מוצג מהחבילה בעלת העדיפות הגבוהה.</p>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 6px">ספרייה מוכנה בפורמט של התוכנה (קובץ ‎.${PACK_EXT}‎). אפשר לצרף כמה חבילות; ספר שנמצא בשתיים מוצג מהחבילה בעלת העדיפות הגבוהה.</p>
       <table class="links" id="fxPacks">${rows || '<tr><td style="color:var(--muted)">לא נבחרה חבילה</td></tr>'}</table>
       <div class="row"><button class="big sec" id="fxPackAdd">הוספת חבילה</button></div>`);
     $('#fxPackAdd').onclick = packAdd;

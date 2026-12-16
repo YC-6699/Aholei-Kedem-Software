@@ -292,6 +292,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   c.bundle.copyright = a.makerEn || a.nameEn;
   c.bundle.shortDescription = `${a.nameEn} - Torah library reader and Hebrew full-text search`;
   c.bundle.windows.nsis.installerHooks = './windows/installer-hooks.nsh';
+  // a library file (app.json → packExt) opens in the program with a double click: Windows starts it with the file's path
+  // (main.rs → OpenFile; a running copy gets it through the single-instance plugin) and the window imports it
+  const ext = (a.packExt || '').replace(/^\./, '');
+  if (ext && !/^[a-z0-9]+$/.test(ext)) throw new Error('app.json: "packExt" may hold only lower-case English letters and digits');
+  if (ext) c.bundle.fileAssociations = [{ ext: [ext], name: `${a.nameEn} Library`, description: `${a.nameEn} library`, role: 'Viewer' }];
+  else delete c.bundle.fileAssociations;
   // the installer speaks Hebrew, right to left, with our own texts (installerHebrew above)
   c.bundle.windows.nsis.languages = ['Hebrew'];
   c.bundle.windows.nsis.customLanguageFiles = { Hebrew: './windows/hebrew.nsh' };

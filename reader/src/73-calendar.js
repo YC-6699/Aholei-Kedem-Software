@@ -285,8 +285,8 @@ async function calDrawDay(){
   const pl = $('#cdPlace', side); if (pl) pl.onclick = () => openSettings(['tools', 'tool-cal']);
 }
 
-// a place of daily learning in the library: the book, its chapter or daf, and the mishna
-async function calOpenLearn(o, ev){
+// a place of daily learning in the library: the book, its chapter or daf, and the mishna (in a new tab; here = in this one: the home page)
+async function calOpenLearn(o, ev, here){
   if (!o || !LIB.ready) return;
   const corp = { bavli: 'בבלי', yerushalmi: 'ירושלמי', mishna: 'משנה', tanakh: 'tanakh', rambam: 'rambam' }[o.kind];
   let f = null;
@@ -309,7 +309,7 @@ async function calOpenLearn(o, ev){
   let k = null;
   if (o.v && u >= 0) { const e = unitLineIdx(b, b.units[u]).map(i => b.E[i]).find(e => e.ord === o.v); if (e) k = lineKey(b, e); }
   const prm = { p: f.path, u: Math.max(0, u) }; if (k) prm.k = k;
-  openInNewTab(prm);
+  here ? go(prm) : openInNewTab(prm);
 }
 
 /* ---------- a small window of the tool ---------- */

@@ -62,9 +62,9 @@ function feedbackPanel(){
       <p class="fblead">נשמח לשמוע מכם: תקלה שמצאתם, פונקציה שחסרה לכם, טעות בספר, או כל דבר אחר. כל הודעה נקראת.</p>
       <div class="fbseg" role="radiogroup">${FB_KINDS.map(([k, n]) => `<button data-k="${k}" role="radio">${n}</button>`).join('')}</div>
       <textarea class="fbin" id="fbText" placeholder="כתבו כאן…"></textarea>
-      <div><div class="fblbl">צילום מסך (לא חובה)</div>
+      <div><div class="fblbl">צילום מסך (מומלץ)</div>
         <div class="fbshots" id="fbShots"></div></div>
-      <div><div class="fblbl">מייל, אם נצטרך לברר פרטים (לא חובה)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">המייל נשמר, ובפעם הבאה הוא כבר יופיע כאן.</div></div>
+      <div><div class="fblbl">מייל, אם נצטרך לברר פרטים (רצוי)</div><input type="email" class="fbin" id="fbMail" dir="ltr" autocomplete="email" placeholder="name@example.com"><div class="fbhint" style="margin-top:5px">המייל נשמר, ובפעם הבאה הוא כבר יופיע כאן.</div></div>
     </div>
     <div class="fbfoot"><span class="fbmsg" id="fbMsg">יצורפו גם מספר הגרסה וסוג מערכת ההפעלה.</span><button class="setbtn" id="fbCancel">ביטול</button><button class="setbtn pri" id="fbSend">שליחה</button></div></div>`;
   document.body.appendChild(p);

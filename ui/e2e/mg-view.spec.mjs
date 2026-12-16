@@ -13,9 +13,9 @@ test.beforeAll(() => {
   mkdirSync(join(dir, 'תורה'), { recursive: true });
   writeFileSync(join(dir, 'תורה', 'בראשית.txt'),
     '<h1>בראשית</h1>\n<h2>פרק א</h2>\nבראשית ברא אלהים את השמים ואת הארץ\nוהארץ היתה תהו ובהו\nויאמר אלהים יהי אור\n');
-  writeFileSync(join(dir, 'תורה', 'רש"י על בראשית.txt'),
+  writeFileSync(join(dir, 'תורה', 'רשי על בראשית.txt'),
     '<h1>רש"י על בראשית</h1>\n<h2>פרק א</h2>\n<h3>פסוק א</h3>\n<b>בראשית.</b> פירוש ראשון של המפרש הראשון\n<h3>פסוק ג</h3>\n<b>יהי אור.</b> פירוש שלישי של המפרש הראשון\n');
-  writeFileSync(join(dir, 'תורה', 'רמב"ן על בראשית.txt'),
+  writeFileSync(join(dir, 'תורה', 'רמבן על בראשית.txt'),
     '<h1>רמב"ן על בראשית</h1>\n<h2>פרק א</h2>\n<h3>פסוק ב</h3>\n<b>והארץ.</b> פירוש שני של המפרש השני\n');
   writeFileSync(join(dir, 'ספר עם הערות.txt'),
     '<h1>ספר עם הערות</h1>\n<h2>סימן א</h2>\nשורה ראשונה<sup class="footnote-marker">א</sup><i class="footnote">הערה ראשונה לשורה</i> של הספר\nשורה שנייה בלי הערה\nשורה שלישית<sup class="footnote-marker">ב</sup><i class="footnote">הערה שנייה לשורה</i>\n');

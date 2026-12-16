@@ -6,6 +6,9 @@
    המהדורה שמוצגת: מה שהמשתמש בחר (S.edPick, לפי התיקייה והשם), אחרת
    זו שסומנה first (של אוצריא, לפי בחירת הבעלים), אחרת הראשונה.
    ספר שאינו מוצג נשאר בספרייה: קישורים, חיפוש לפי שם ומפרשים מגיעים אליו.
+   ספר של מאגר אחר שלא סומן (ספר של המאגרים הפתוחים, כשמאגר פרטי סימן את
+   הספר שלו כמהדורה של אותו ספר באותה תיקייה) מצטרף לקבוצה, בשם המאגר שלו,
+   והוא המוצג כברירת מחדל: מאגר פרטי מסמן רק את ספריו שלו.
    ===================================================================== */
 const EDS = { n: '', groups: new Map() };
 function edKey(f){ return (f.dirs || []).join('/') + '|' + norm(f.title || f.name); }
@@ -13,27 +16,31 @@ function edIndex(){
   const n = LIB.files.length + ':' + (LIB.scanN || 0);
   if (EDS.n === n) return EDS.groups;
   EDS.n = n; EDS.groups = new Map();
-  for (const f of LIB.files) {
-    if (!f.pack || !f.pack.edition) continue;
-    const k = edKey(f); let g = EDS.groups.get(k); if (!g) EDS.groups.set(k, g = []); g.push(f);
+  // the keys some marked edition has; then every pack book of such a key joins its group, marked or not
+  const keys = new Set();
+  for (const f of LIB.files) if (f.pack && f.pack.edition) keys.add(edKey(f));
+  if (keys.size) for (const f of LIB.files) {
+    if (!f.pack) continue;
+    const k = edKey(f); if (!keys.has(k)) continue;
+    let g = EDS.groups.get(k); if (!g) EDS.groups.set(k, g = []); g.push(f);
   }
   for (const [k, g] of EDS.groups) if (g.length < 2) EDS.groups.delete(k);
   return EDS.groups;
 }
 /** the editions of a book that can be shown now (their pools are shown), the book itself among them; [] = none */
 function edsOf(f){
-  if (!f || !f.pack || !f.pack.edition) return [];
+  if (!f || !f.pack) return [];
   const g = edIndex().get(edKey(f)); if (!g) return [];
   return g.filter(x => x.supported && (typeof libShown !== 'function' || libShown(x)));
 }
 /** the edition that stands for its group in the lists */
 function edShown(g){
   const pick = (S.edPick || {})[edKey(g[0])];
-  return g.find(x => x.pack.work === pick) || g.find(x => x.pack.edition.first) || g[0];
+  return g.find(x => x.pack.work === pick) || g.find(x => x.pack.edition && x.pack.edition.first) || g.find(x => !x.pack.edition) || g[0];
 }
 /** a book that the lists leave out, as another edition of it stands for them */
 function edHidden(f){
-  if (!f || !f.pack || !f.pack.edition) return false;
+  if (!f || !f.pack) return false;
   const g = edsOf(f); return g.length > 1 && edShown(g) !== f;
 }
 function edName(f){ return (f.pack && f.pack.edition && f.pack.edition.name) || (f.pack && f.pack.name) || ''; }

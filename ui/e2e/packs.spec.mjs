@@ -306,6 +306,20 @@ test('an update file received by hand updates the installed library; one for ano
   expect(v.books_hash).toBe((await page.evaluate(p => DESK.call('pack_version', { path: p }), lib.folderPack2)).books_hash);
 });
 
+test('a private pool that marks its copy of an open book as an edition joins that book: one row, the open book shown first', async ({ page }) => {
+  await openPacks(page, [lib.editionsPack, lib.edPrivPack]);
+  const shown = () => page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר' && !edHidden(f)).map(f => f.pack.name));
+  expect(await shown()).toEqual(['חבילת מהדורות']);
+  const path = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר אחר' && !edHidden(f)).path);
+  await page.goto(READER + '#p=' + encodeURIComponent(path));
+  await expect(page.locator('#crEd')).toHaveText('חבילת מהדורות');
+  await page.locator('#crEd').click();
+  await expect(page.locator('#crPop [data-e]')).toHaveCount(2);
+  await page.locator('#crPop [data-e]', { hasText: 'נוסח פרטי' }).click();
+  await expect(page.locator('#view')).toContainText('תאנית');
+  expect(await shown()).toEqual(['מאגר פרטי']);
+});
+
 test('two editions of a book are one row in the list; its path chooses the edition, and the choice is kept', async ({ page }) => {
   await openPacks(page, [lib.editionsPack]);
   await page.evaluate(() => { S.treeMode = 'cat'; drawTree(); });

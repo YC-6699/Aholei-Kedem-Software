@@ -231,7 +231,6 @@ function sideDraw(){
   $$('[data-db]', box).forEach(x => x.onclick = () => { S.bookmarks.splice(+x.dataset.db, 1); save(); sideDraw(); });
 }
 // the old "bookmarks and history" panel is now the favourites view
-openBookmarks = function(){ S.side = 'lib'; S.sideView = 'fav'; save(); sideDraw(); };
 {
   const ab0 = addBookmark;
   addBookmark = function(){ ab0(); if (S.side === 'lib' && S.sideView === 'fav') sideDraw(); };

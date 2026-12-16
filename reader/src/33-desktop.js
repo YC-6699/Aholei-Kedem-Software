@@ -20,7 +20,7 @@ const DESK = (() => {
     if (Q.q.length && !Q.t) Q.t = setTimeout(() => { Q.t = 0; pump(); }, 400);
   };
   const sched = fn => fg() ? fn() : new Promise((res, rej) => { Q.q.push([fn, res, rej]); pump(); });
-  const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text', 'book_refs']);
+  const HEAVY = new Set(['otzdb_book', 'pack_book', 'fs_heads', 'text', 'otz_pairs', 'book_text', 'book_refs', 'book_lines_many']);
   const call = (cmd, args) => HEAVY.has(cmd) ? sched(() => call0(cmd, args)) : call0(cmd, args);
   // a command that answers bytes (a page of a PDF as a picture): an ArrayBuffer, never through JSON
   const callBin = T ? async (cmd, args) => { const r = await T.invoke('call_bin', { cmd, args: args || {} }); return r instanceof ArrayBuffer ? r : new Uint8Array(r).buffer; }

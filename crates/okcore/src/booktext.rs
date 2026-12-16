@@ -79,7 +79,7 @@ pub fn is_structured(text: &str) -> bool {
         }
         n += 1;
     }
-    let b = text[..cut].as_bytes();
+    let b = &text.as_bytes()[..cut];
     (0..b.len().saturating_sub(3)).any(|i| b[i] == b'<' && (b[i + 1] == b'h' || b[i + 1] == b'H') && (b'1'..=b'6').contains(&b[i + 2]) && (b[i + 3] == b'>' || b[i + 3].is_ascii_whitespace() || b[i + 3] == 0x0B))
 }
 

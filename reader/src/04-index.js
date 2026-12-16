@@ -36,11 +36,5 @@ async function openSources(f, b, e){
   $$('#srcl .res').forEach(d => d.onclick = () => go({ p: d.dataset.p, l: d.dataset.l }));
   $('#srcf').oninput = ev => { const q = norm(ev.target.value); $$('#srcl .res').forEach(d => d.style.display = !q || d.dataset.n.includes(q) ? '' : 'none'); };
 }
-function updateLibStat(){
-  if (INDEX.building) return;
-  const nb = LIB.files.filter(f => f.supported).length, nc = LIB.files.filter(f => f.target != null).length;
-  let s = `${nb.toLocaleString()} ספרים · ${nc.toLocaleString()} מקושרים`;
-  if (INDEX.ready) s += ` · אינדקס ✓${INDEX.stale ? ` (${INDEX.stale} לא מעודכנים)` : ''}`;
-  $('#libstat').innerHTML = s;
-}
+let updateLibStat; // set in 68-pool-filter.js
 

@@ -181,13 +181,6 @@ function torahLoc(f, b, idx){
   const locus0 = locusOf;
   locusOf = function(f, b, idx){ const t = torahLoc(f, b, idx); if (!t) return locus0(f, b, idx); return (t.label && f.title.includes(t.name) ? '' : t.name + ' ') + t.loc; };
 }
-copyVerse = function(v){
-  const f = LIB.files[ST.bookId]; const b = CACHE.get(ST.bookId); const idx = +v.dataset.i; const e = b.E[idx];
-  const txt = stripTags(render(e.html, { links: false }).replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, '')).replace(/\s+/g, ' ').trim();
-  const ref = '(' + citeOf(f, b, idx) + ')';
-  navigator.clipboard.writeText(txt + ' ' + ref).then(() => toast('הועתק: ' + ref));
-};
-
 /* ---------- home page: everything on one screen ---------- */
 (function(){
   const want = ['mikra', 'targum', 'mishna', 'bavli', 'tosefta', 'yerushalmi', 'midrashH', 'midrash', 'bayit2', 'geonim', 'rishonim', 'acharonim', 'modern'];
@@ -372,9 +365,6 @@ function transOf(k){
 const isTransName = k => /תרגום( עברי)?\s*$|\(עברית\)\s*$/.test(k.title || '');
 function commList(f){ const kids = childMetas(f).slice().sort((a, c) => chronoKey(a) - chronoKey(c)); return kids.filter(k => !(isTransName(k) && kids.some(o => o !== k && transOf(o) === k))); }
 function blockHtml(c, bl){ return bl.idx.map(i => render(c.E[i].html)).join('<br>'); }
-/* ---------- Mikraot Gedolot: the commentaries' chooser and the view itself are in 82-mg-view.js ---------- */
-let openCommChooser; // set in 82-mg-view.js
-openCommPicker = function(f){ openCommChooser(null, f); };
 
 /* ---------- footnotes at the bottom of every text, with their own scrolling ---------- */
 let FN5 = 0;
@@ -429,7 +419,6 @@ window.addEventListener('click', e => {
 /* (selecting text opens the menu: 56-context.js) */
 
 /* ---------- settings menu, search window explanation, wiping the program's library ---------- */
-let openSettings5; // set in 39-settings.js
 async function wipeLibrary(){
   const body = openPanel('מחיקת האינדקס והספרים מהתוכנה', `<div class="notice">הפעולה מוחקת מתוך התוכנה בלבד:
     <ul><li>את האינדקס (של החיפוש בספרייה ושל החיפוש בקבצים)</li><li>את רשימת הספרים והתיקיות שבתוכנה, וטקסטים מומרים שנשמרו</li><li>ספרים שהוספתם לתוכנה בכפתור "הוספת ספרים" (עותקים פנימיים)</li></ul>
@@ -452,17 +441,6 @@ async function wipeLibrary(){
     if (typeof INDEX !== 'undefined') { INDEX.ready = false; INDEX.blooms && INDEX.blooms.clear && INDEX.blooms.clear(); }
     closePanel(); toast('האינדקס והספרים נמחקו מהתוכנה. הקבצים במחשב לא נגעו.', 6000);
     setTimeout(() => location.reload(), 900);
-  };
-}
-// one search button (top bar); the files search is offered on the search page
-{
-  const rsp0 = renderSearchPage;
-  renderSearchPage = function(run){
-    rsp0(run);
-    if (!DESK || $('#fs5')) return;
-    const v = $('#view').firstElementChild; if (!v) return;
-    v.insertAdjacentHTML('afterbegin', `<div class="notice" id="fs5" style="display:flex;align-items:center;gap:10px">החיפוש כאן הוא בספרי הספרייה. לחיפוש מלא בתוך כל קובצי ה־Word וה־PDF שבתיקיות (גם קבצים שאינם ספרים, כולל סריקות):<button class="pbtn pri" id="fs5b">חיפוש בקבצים</button></div>`);
-    $('#fs5b').onclick = () => deskSearchWindow();
   };
 }
 $('#bSearch').textContent = 'חיפוש';

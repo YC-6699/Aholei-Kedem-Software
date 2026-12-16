@@ -243,7 +243,6 @@ function grKind(w){
   return 'm';
 }
 const GR_KINDS = { p: 'דפוסים', m: 'כתבי יד', g: 'קטעי גניזה', e: 'מהדורות מחקר' };
-const grFrag = (u, j) => { const w = u.wits[j]; if (w.fr == null) w.fr = grKind(w) === 'g'; return w.fr; };
 const grShown = (u, j) => j === u.base || !S.grOff.includes(u.wits[j].n);
 // the witnesses that have any text in a passage
 const grHas = (s, j) => s.r.some(r => r[j] != null && r[j] !== '');

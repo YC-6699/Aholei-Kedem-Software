@@ -146,11 +146,6 @@ let libKidsU = null;   // the list's steps with the user's order, hidden categor
     return { dirs: r.dirs.filter(d => !libUserHidden(d.key)), files: r.files };
   };
   // the side panel's tree: the user's (not search-only) מאגרים are sections of it too
-  const kidsHtml = key => {
-    const k = libKids(key); let x = '';
-    for (const d of k.dirs) { const o = openDirs.has(d.key); x += `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(d.key)}">${esc(d.label)} <span class="badge">${lxCount(d.key)}</span></div>`; if (o) x += `<div class="kids">${kidsHtml(d.key)}</div>`; }
-    return x + k.files.map(f => fileNode(f)).join('');
-  };
   const dct = drawCatTree;
   drawCatTree = function(){
     const r = dct.apply(this, arguments);
@@ -159,7 +154,7 @@ let libKidsU = null;   // the list's steps with the user's order, hidden categor
       if ((S.libShow.off || []).includes('set:' + s.id)) continue;
       const key = 'set:' + s.id, n = lxCount(key); if (!n) continue;
       const o = openDirs.has(key);
-      tree.insertAdjacentHTML('beforeend', `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(key)}">${esc(s.name)} <span class="badge">${n}</span></div>${o ? `<div class="kids">${kidsHtml(key)}</div>` : ''}`);
+      tree.insertAdjacentHTML('beforeend', `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(key)}">${esc(s.name)} <span class="badge">${n}</span></div>${o ? `<div class="kids">${libTreeHtml(key)}</div>` : ''}`);
     }
     return r;
   };

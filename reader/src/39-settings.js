@@ -396,9 +396,6 @@ document.addEventListener('keydown', e => {
 }, true);
 
 // every way into the settings opens this window
-openSettings5 = () => openSettings();
-openView = () => openSettings('text');
-openLibSettings = () => openSettings('lib');
 
 /* ---------- the look of the sub-pages and of the new kinds of rows ---------- */
 {

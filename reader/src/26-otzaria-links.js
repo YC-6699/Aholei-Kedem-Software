@@ -4,7 +4,6 @@
 const OTZ = { ready: false, pairs: [], bySrc: new Map(), byTgt: new Map(), stat: null, valid: new Map() };
 const OTZ_TYPES = ['commentary', 'targum', 'source', 'footnotes', 'reference', 'other'];
 const OTZ_TYPE_HE = { commentary: 'פירוש', targum: 'תרגום', source: 'מקור', footnotes: 'הערות', reference: 'הפניה', other: 'קישור' };
-const otzBase = s => String(s || '').split(/[\\/]/).pop().replace(/\.(txt|docx?|pdf|json)$/i, '').replace(/_links$/, '').trim();
 function otzIndexPairs(){
   OTZ.bySrc = new Map(); OTZ.byTgt = new Map();
   for (const p of OTZ.pairs) {

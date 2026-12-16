@@ -443,14 +443,24 @@ impl Writer {
 // reading
 // ------------------------------------------------------------------------------------------
 
+/// An open pack: its connections and its prepared dictionary. Reading a book takes a connection of its own,
+/// so books of the same pack are read side by side (the view of many texts reads dozens at once, the search
+/// and the index read meanwhile), and the decompression runs with no lock held.
 struct Pack {
-    conn: Connection,
-    dict: Vec<u8>,
     sig: (u64, i64),
+    dict: Option<zstd::dict::DecoderDictionary<'static>>,
+    idle: Mutex<Vec<Connection>>,
 }
+/// What a reading gets: one connection, and the pack's dictionary.
+struct PackConn<'a> {
+    conn: &'a Connection,
+    dict: Option<&'a zstd::dict::DecoderDictionary<'static>>,
+}
+/// connections kept open per pack, beyond those in use
+const IDLE_CONNS: usize = 6;
 
-fn packs() -> &'static Mutex<HashMap<String, Pack>> {
-    static P: OnceLock<Mutex<HashMap<String, Pack>>> = OnceLock::new();
+fn packs() -> &'static Mutex<HashMap<String, std::sync::Arc<Pack>>> {
+    static P: OnceLock<Mutex<HashMap<String, std::sync::Arc<Pack>>>> = OnceLock::new();
     P.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -460,7 +470,7 @@ fn sig_of(path: &str) -> (u64, i64) {
         .unwrap_or((0, 0))
 }
 
-fn connect(path: &str) -> Result<Pack> {
+fn connect(path: &str) -> Result<(Pack, Connection)> {
     // read-only and immutable: a pack is never changed in place (an update replaces the whole file)
     let conn = plain_conn(Path::new(path))?;
     let format: Option<String> = conn.query_row("SELECT value FROM pack WHERE key = 'format'", [], |r| r.get(0)).optional().map_err(|_| anyhow!("הקובץ אינו חבילת ספרים"))?;
@@ -469,7 +479,8 @@ fn connect(path: &str) -> Result<Pack> {
         bail!("החבילה נוצרה בגרסה חדשה יותר של התוכנה. יש לעדכן את התוכנה כדי לקרוא אותה.");
     }
     let dict: Vec<u8> = conn.query_row("SELECT data FROM dict WHERE id = 1", [], |r| r.get(0)).optional()?.unwrap_or_default();
-    Ok(Pack { conn, dict, sig: sig_of(path) })
+    let dict = if dict.is_empty() { None } else { Some(zstd::dict::DecoderDictionary::try_copy(&dict).map_err(|e| anyhow!("מילון החבילה פגום: {e}"))?) };
+    Ok((Pack { sig: sig_of(path), dict, idle: Mutex::new(vec![]) }, conn))
 }
 
 /// Puts a new version of a pack in place of the old one (the update): no reading of the pack
@@ -550,16 +561,33 @@ pub fn finish_pending(dir: &Path) {
     }
 }
 
-fn with_pack<T>(path: &str, f: impl FnOnce(&Pack) -> Result<T>) -> Result<T> {
-    let mut g = packs().lock();
-    let fresh = g.get(path).map(|p| p.sig == sig_of(path)).unwrap_or(false);
-    if !fresh {
-        g.insert(path.to_string(), connect(path)?);
+fn with_pack<T>(path: &str, f: impl FnOnce(&PackConn) -> Result<T>) -> Result<T> {
+    let sig = sig_of(path);
+    let (pk, conn) = {
+        let mut g = packs().lock();
+        match g.get(path).filter(|p| p.sig == sig) {
+            Some(p) => (p.clone(), None),
+            None => {
+                let (p, c) = connect(path)?;
+                let p = std::sync::Arc::new(p);
+                g.insert(path.to_string(), p.clone());
+                (p, Some(c))
+            }
+        }
+    };
+    let conn = match conn.or_else(|| pk.idle.lock().pop()) {
+        Some(c) => c,
+        None => plain_conn(Path::new(path))?,
+    };
+    let r = f(&PackConn { conn: &conn, dict: pk.dict.as_ref() });
+    let mut idle = pk.idle.lock();
+    if idle.len() < IDLE_CONNS {
+        idle.push(conn);
     }
-    f(g.get(path).expect("just opened"))
+    r
 }
 
-fn meta_of(p: &Pack) -> Result<serde_json::Map<String, Value>> {
+fn meta_of(p: &PackConn) -> Result<serde_json::Map<String, Value>> {
     let mut m = serde_json::Map::new();
     let mut st = p.conn.prepare("SELECT key, value FROM pack")?;
     for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.flatten() {
@@ -639,7 +667,7 @@ pub fn open(path: &str) -> Result<Value> {
 /// The lines of one book, as they were written (headings as `<hN>` lines).
 pub fn book_lines(path: &str, id: i64) -> Result<Vec<String>> {
     with_pack(path, |p| {
-        let mut d = if p.dict.is_empty() { zstd::bulk::Decompressor::new()? } else { zstd::bulk::Decompressor::with_dictionary(&p.dict)? };
+        let mut d = match p.dict { Some(dd) => zstd::bulk::Decompressor::with_prepared_dictionary(dd)?, None => zstd::bulk::Decompressor::new()? };
         let mut st = p.conn.prepare_cached("SELECT data FROM chunk WHERE book = ?1 ORDER BY n")?;
         let mut out = vec![];
         for blob in st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0))? {

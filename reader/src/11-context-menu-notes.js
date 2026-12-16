@@ -75,10 +75,6 @@ async function openDict(word){
   $$('#dictb [data-p]').forEach(a => a.onclick = ev => { ev.preventDefault(); go({ p: a.dataset.p, l: a.dataset.l }); });
 }
 document.addEventListener('dblclick', ev => { if (!S.dictClick || !ev.target.closest('#content')) return; const s = window.getSelection().toString().trim(); if (s && s.length < 30) openDict(s); });
-async function openAbout(k){
-  let head = ''; try { const t = await getBookText(k); head = t.split(/\r?\n/).filter(l => l.trim() && !/^<h1/.test(l)).slice(0, 6).map(l => render(l, { links: false })).join('<br>'); } catch(e) {}
-  openPanel('אודות – ' + k.label, `<table class="links"><tr><td>שם הספר</td><td>${esc(k.title)}</td></tr><tr><td>מיקום</td><td>${esc(k.path)}</td></tr><tr><td>גודל</td><td>${Math.round((k.size || 0) / 1024).toLocaleString()} KB</td></tr><tr><td>סוג</td><td>${k.role === 'version' ? 'נוסח מקביל' : k.role === 'trans' ? 'תרגום' : 'פירוש'}</td></tr><tr><td>על</td><td>${k.target != null ? esc(LIB.files[k.target].title) : '—'}</td></tr></table><h4>תחילת הספר</h4><div class="vcpanel" style="font-family:var(--cfont)">${head}</div>`);
-}
 /* footnotes collected at the bottom of each box / verse */
 function footnotesToBottom(root){
   if (S.fnMode !== 'bottom') return;

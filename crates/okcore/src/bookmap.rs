@@ -554,6 +554,29 @@ pub fn lines(data_dir: &Path, a: &Value) -> Result<Value> {
     Ok(json!({ "n": c.e.len(), "lines": out, "biling": n > 0 && t * 5 >= n, "refs": crate::refs::of_book(&text) }))
 }
 
+/// `book_lines_many`: { items: [{c, idx}, …] } → [the answer of `book_lines` | {error}, …] in the same order: the
+/// books read and parsed side by side, on threads below normal priority, as this serves work done ahead of the
+/// user (the view of many texts makes the next chapter ready while the user reads this one).
+pub fn lines_many(data_dir: &Path, a: &Value) -> Result<Value> {
+    let items: &[Value] = a.get("items").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[]);
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4).min(items.len().max(1));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out: Vec<Mutex<Value>> = items.iter().map(|_| Mutex::new(Value::Null)).collect();
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                crate::platform::background_thread();
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(it) = items.get(i) else { break };
+                    *out[i].lock() = lines(data_dir, it).unwrap_or_else(|e| json!({ "error": format!("{e:#}") }));
+                }
+            });
+        }
+    });
+    Ok(Value::Array(out.into_iter().map(|m| m.into_inner()).collect()))
+}
+
 /// `otz_lines`: { b: a book (source + title), names: [name, title], otz: the links folder } → the reader's
 /// otzLinksFor for every line of the book at once: { n: [names], by: { entry: [["t", commentary, its line, type] |
 /// ["s", commentary, base text, line there, type, heRef], …] } } — books as their numbers in `n` (a book like
@@ -609,6 +632,28 @@ pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_books_lines_at_once_are_each_book_s_own_answer() {
+        let dir = std::env::temp_dir().join(format!("ok-lines-many-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut items = vec![];
+        for k in 0..7 {
+            let p = dir.join(format!("ספר {k}.txt"));
+            std::fs::write(&p, format!("<h1>ספר {k}</h1>\n<h2>פרק א</h2>\nשורה ראשונה {k}\nשורה שנייה {k}\n<h2>פרק ב</h2>\nשורה שלישית {k}\n")).unwrap();
+            items.push(json!({ "c": { "path": p.to_string_lossy(), "title": format!("ספר {k}") }, "idx": [2, 5] }));
+        }
+        items.push(json!({ "c": { "path": dir.join("אין.txt").to_string_lossy() }, "idx": [0] }));
+        let all = lines_many(&dir, &json!({ "items": items })).unwrap();
+        let all = all.as_array().unwrap();
+        assert_eq!(all.len(), 8);
+        for (k, it) in items.iter().take(7).enumerate() {
+            assert_eq!(all[k], lines(&dir, it).unwrap());
+            assert!(all[k]["lines"][1][1]["html"].as_str().unwrap().contains(&format!("שלישית {k}")));
+        }
+        assert!(all[7]["error"].is_string());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_commentary_on_a_daf_goes_line_by_line_by_its_opening_words() {

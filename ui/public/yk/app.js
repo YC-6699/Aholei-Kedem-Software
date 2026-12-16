@@ -437,7 +437,8 @@ function openNote(id, edit = false) {
   span.classList.add('current');
   curId = id;
   const n = cur.notes[id] || (cur.notes[id] = { html: '', images: [] });
-  panelWord.textContent = stripMarks(span.textContent) === span.textContent ? span.textContent : (TF.fullHTML(span).replace(/<[^>]+>/g, '') || span.textContent);
+  // the explained words at the head of the panel: always without niqqud (the owner's wish), punctuation as in the text
+  panelWord.textContent = (TF.fullHTML(span).replace(/<[^>]+>/g, '') || span.textContent).replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g, ''); // the maqaf and sof pasuq stay
   noteText.innerHTML = n.html || '';
   renderMedia();
   if (!body.classList.contains('notes-open')) keepPlaceAround(() => { body.classList.remove('model-open'); body.classList.add('notes-open'); }); // replaces the 3D model if it is shown
@@ -739,23 +740,27 @@ $('addNoteBtn').onclick = () => {
    The settings only say whether its button is shown (modelBtn). */
 const Model = (() => {
   const win = $('modelWin'), frame = $('modelFrame'), pick = $('modelPick');
-  frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
-  let loaded = false, list = [], name = '';
-  const title = n => n.replace(/\.html?$/i, '').replace(/[_-]+/g, ' ');
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-pointer-lock');
+  // the models are those of the tool מודל בית המקדש only, in their newest installed version (the owner's wish: no old
+  // copy of a model is kept here; model files an older version kept in the tool's folder are removed)
+  let loaded = false, mk = [], list = [], name = '';
   function setList(l) {
-    list = l || []; body.classList.toggle('no-model', !list.length || settings.modelBtn === false);
-    if (!list.includes(name)) { name = list[0] || ''; loaded = false; }
+    for (const n of l || []) Host.removeModel(n);
+    list = mk.map(m => ({ key: 'mk:' + m.id, t: m.name, url: m.url }));
+    body.classList.toggle('no-model', settings.modelBtn === false);
+    if (!list.some(m => m.key === name)) { name = list.length ? list[0].key : ''; loaded = false; }
     pick.hidden = list.length < 2;
-    pick.innerHTML = list.map(n => `<option value="${esc(n)}" ${n === name ? 'selected' : ''}>${esc(title(n))}</option>`).join('');
-    $('modelTitle').textContent = list.length > 1 ? 'מודל:' : (name ? title(name) : 'מודל תלת־ממדי');
-    if (!list.length && body.classList.contains('model-open')) close();
+    pick.innerHTML = list.map(m => `<option value="${esc(m.key)}" ${m.key === name ? 'selected' : ''}>${esc(m.t)}</option>`).join('');
+    $('modelTitle').textContent = list.length > 1 ? 'מודל:' : (list.length ? list[0].t : 'מודל תלת־ממדי');
   }
+  async function refreshMk() { mk = await Host.mikdash().catch(() => []) || []; setList(); }
   pick.onchange = () => { name = pick.value; load(); };
   async function load() {
-    const rel = 'user/models/' + name;
-    const ok = !!name && await Host.exists(rel);
-    win.classList.toggle('missing', !ok);
-    if (ok) { frame.src = 'about:blank'; frame.src = Host.url(rel); loaded = true; } // always the current copy of the file
+    await refreshMk(); // a newer version installed meanwhile is shown at once
+    const m = list.find(x => x.key === name);
+    win.classList.toggle('missing', !m);
+    // the model keeps its own settings, as in its tool (its own origin: the asset protocol's)
+    if (m) { frame.src = 'about:blank'; frame.src = m.url; loaded = true; } // always the current copy of the file
   }
   function setMax(on) {
     win.classList.toggle('max', on);
@@ -763,6 +768,8 @@ const Model = (() => {
   }
   async function open() {
     if (body.classList.contains('model-open')) return;
+    await refreshMk();
+    if (!list.length) { Host.openMikdash(); return; } // not installed: the settings where the tool is turned on
     if (body.classList.contains('notes-open')) { // the model takes the explanation's place
       commitNoteText();
       noteImgs.querySelectorAll('video').forEach(v => v.pause());
@@ -783,6 +790,7 @@ const Model = (() => {
   $('modelReload').onclick = load;
   $('modelMax').onclick = () => setMax(!win.classList.contains('max'));
   $('modelHead').addEventListener('dblclick', e => { if (!e.target.closest('button')) setMax(!win.classList.contains('max')); });
+  refreshMk();
   return { open, close, setList, get isOpen() { return body.classList.contains('model-open'); } };
 })();
 

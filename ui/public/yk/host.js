@@ -11,6 +11,8 @@ const Host = (() => {
     settings: () => P ? P.settings() : {},
     saveSettings: s => { if (P) P.saveSettings(s); },
     openSettings: () => { if (P) P.openSettings(); },
+    openMikdash: () => { if (P && P.openMikdash) P.openMikdash(); },
+    removeModel: name => call('yk_remove_model', { name }).catch(() => false),
     openLibrary: () => { if (P) P.openLibrary(); },
     confirm: (msg, ok) => P ? P.confirm(msg, ok) : Promise.resolve(false),
     started: () => { if (P) P.started(); },
@@ -34,6 +36,8 @@ const Host = (() => {
     writeJSON(rel, obj) { return this.write(rel, JSON.stringify(obj, null, 1)); },
     writeBase64: (rel, b64) => call('yk_write_b64', { rel, b64 }),
     exists: rel => call('yk_exists', { rel }).catch(() => false),
+    // the Temple models of the tool מודל בית המקדש that are installed and in use, newest version: [{id, name, url}]
+    mikdash: () => P && P.mikdash ? P.mikdash() : Promise.resolve([]),
     list: rel => call('yk_list', { rel }).catch(() => []),
     removeMedia: rel => call('yk_remove_media', { rel }).catch(() => false),
     // pictures and videos chosen by the user are copied into the tool's media folder

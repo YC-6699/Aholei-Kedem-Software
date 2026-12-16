@@ -74,6 +74,9 @@ body.editing #noteText:empty::before { content: attr(data-empty); color: #999; f
 #noteDelBtn { display: none; }
 body.editing #noteDelBtn { display: inline-block; }
 .imgs { margin-top: 18px; display: flex; flex-direction: column; gap: 14px; }
+/* an explanation with no words: the picture comes right under the head of the panel, without an empty line above it */
+body:not(.editing) #noteText:empty { display: none; }
+body:not(.editing) #noteText:empty + .imgs { margin-top: 0; }
 .imgs figure { margin: 0; position: relative; }
 .imgs img { max-width: 100%; display: block; margin: 0 auto; border-radius: 6px; cursor: zoom-in; background: #fff; }
 #noteEditTools { display: none; margin-top: 18px; gap: 8px; flex-wrap: wrap; align-items: center; font-family: var(--ui); font-size: 16px; color: var(--muted); }

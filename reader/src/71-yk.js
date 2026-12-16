@@ -34,6 +34,8 @@ if (DESK) {
     // the keyboard leaves the frame with it, so Esc closes the settings
     openSettings: () => { if (YK.frame) YK.frame.blur(); window.focus(); openSettings(['tools', 'tool-yk']); },
     openLibrary: () => openSettings(['lib', 'places']),
+    // the model button with no model installed: the place to turn on the tool מודל בית המקדש
+    openMikdash: () => { if (YK.frame) YK.frame.blur(); window.focus(); openSettings(['tools', 'tool-mikdash']); },
     openMeasures: () => measOpen(),   // the measures: the tab of חשבון ושיעורים (73-calc.js)
     confirm: (msg, ok) => okConfirm(msg, { ok: ok || 'אישור', danger: true }),
     started(){ ykLookSoon(); },
@@ -51,6 +53,14 @@ if (DESK) {
       }
     },
     fileUrl: p => DESK.T ? DESK.T.convertFileSrc(p) : '/file?path=' + encodeURIComponent(p),
+    // the models of the tool מודל בית המקדש (73-mikdash.js): the model button shows the version installed there
+    async mikdash(){
+      try {
+        const st = await DESK.call('mikdash_status', {}), off = Array.isArray(S.mikdashOff) ? S.mikdashOff : [];
+        return (st.models || []).filter(m => m.installed && m.installed.path && !off.includes(m.id))
+          .map(m => ({ id: m.id, name: m.name || m.id, url: YKHOST.fileUrl(m.installed.path) }));
+      } catch(e) { return []; }
+    },
     async pickMedia(){
       const exts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'mp4', 'webm', 'mov', 'mkv', 'm4v', 'avi', 'ogv'];
       if (!DESK.T) { const p = await DESK.pick(false, 'תמונות וסרטונים', exts); return p ? [p] : null; }
@@ -253,7 +263,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}bo
       { name: 'מסך', rows: [
         ysw('awakeOnFull', 'במסך מלא המסך לא נכבה', 'כשהאפשרות כבויה מופיע בסרגל הכלי הכפתור "מסך דולק", ואפשר להשאיר את המסך דולק גם שלא במסך מלא'),
       ] },
-      { name: 'מודל תלת־ממדי', rows: [ysw('modelBtn', 'כפתור המודל בסרגל', 'לחיצה עליו פותחת את המודל בחלונית שבצד')] },
+      { name: 'מודל תלת־ממדי', rows: [ysw('modelBtn', 'כפתור המודל בסרגל', 'לחיצה עליו פותחת בחלונית שבצד את המודל המעודכן של הכלי "מודל בית המקדש"')] },
     ];
     groups.push({ name: 'גיבוי והעברה', rows: [
       act('גיבוי', 'הנתונים של הכלי נכללים בגיבוי של התוכנה: פעם ביום, ולפני כל טעינה או איפוס', 'אל הגיבויים', () => openSettings(['backup']), { kw: 'שחזור' }),

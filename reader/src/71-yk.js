@@ -34,6 +34,8 @@ if (DESK) {
     // the keyboard leaves the frame with it, so Esc closes the settings
     openSettings: () => { if (YK.frame) YK.frame.blur(); window.focus(); openSettings(['tools', 'tool-yk']); },
     openLibrary: () => openSettings(['lib', 'places']),
+    // the model button with no model installed: the place to turn on the tool מודל בית המקדש
+    openMikdash: () => { if (YK.frame) YK.frame.blur(); window.focus(); openSettings(['tools', 'tool-mikdash']); },
     openMeasures: () => measOpen(),   // the measures: the tab of חשבון ושיעורים (73-calc.js)
     confirm: (msg, ok) => okConfirm(msg, { ok: ok || 'אישור', danger: true }),
     started(){ ykLookSoon(); },
@@ -51,6 +53,14 @@ if (DESK) {
       }
     },
     fileUrl: p => DESK.T ? DESK.T.convertFileSrc(p) : '/file?path=' + encodeURIComponent(p),
+    // the models of the tool מודל בית המקדש (73-mikdash.js): the model button shows the version installed there
+    async mikdash(){
+      try {
+        const st = await DESK.call('mikdash_status', {}), off = Array.isArray(S.mikdashOff) ? S.mikdashOff : [];
+        return (st.models || []).filter(m => m.installed && m.installed.path && !off.includes(m.id))
+          .map(m => ({ id: m.id, name: m.name || m.id, url: YKHOST.fileUrl(m.installed.path) }));
+      } catch(e) { return []; }
+    },
     async pickMedia(){
       const exts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'mp4', 'webm', 'mov', 'mkv', 'm4v', 'avi', 'ogv'];
       if (!DESK.T) { const p = await DESK.pick(false, 'תמונות וסרטונים', exts); return p ? [p] : null; }
@@ -89,6 +99,7 @@ if (DESK) {
   const st = document.createElement('style');
   st.textContent = `body.yk #main{position:relative;overflow:hidden}body.yk #view{display:none}
 #ykFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+#ykFrame.ykoff{position:fixed;inset:auto;left:0;top:0;visibility:hidden;pointer-events:none;z-index:-1}
 body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}body.ykfull #okSet{inset:0}
 .ykkeys{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;width:100%}.ykkeys h4{grid-column:1/-1;margin:10px 0 2px;color:var(--brand);font-size:inherit}.ykkeys kbd{font:inherit;border:1px solid var(--line);border-radius:5px;padding:0 6px}
 `;
@@ -118,12 +129,22 @@ body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}bo
     setTimeout(syncTab, 0);
   }
   // the frame is shown only in its own tab; when that tab is closed, what was changed is kept and the frame goes
+  // in another tab the frame is only hidden, keeping its size: never display:none, which leaves its page without a size
+  // and without a layout, so that its place could be lost (the owner's bug report: the tab came back at its start)
+  function ykHide(on){
+    const fr = YK.frame; if (!fr) return;
+    if (on) { if (fr.classList.contains('ykoff')) { fr.classList.remove('ykoff'); fr.style.width = fr.style.height = ''; } fr.style.display = ''; return; }
+    if (fr.classList.contains('ykoff')) return;
+    const r = fr.getBoundingClientRect();
+    if (r.width && r.height) { fr.style.width = r.width + 'px'; fr.style.height = r.height + 'px'; }
+    fr.classList.add('ykoff');
+  }
   function ykSync(){
     const on = !!parseHash().yk;
+    ykHide(on);
     document.body.classList.toggle('yk', on);
     if (!on) { document.body.classList.remove('ykfull'); if (YK.full) { ykFullscreen(false); const w = ykWin(); if (w && w.ykFull) w.ykFull(false); } }
     if (!YK.frame) return;
-    YK.frame.style.display = on ? '' : 'none';
     if (on) { try { YK.frame.contentWindow.focus(); } catch(e) {} return; }
     const w = ykWin();
     if (ykTabIdx() < 0) {
@@ -253,7 +274,7 @@ body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}bo
       { name: 'מסך', rows: [
         ysw('awakeOnFull', 'במסך מלא המסך לא נכבה', 'כשהאפשרות כבויה מופיע בסרגל הכלי הכפתור "מסך דולק", ואפשר להשאיר את המסך דולק גם שלא במסך מלא'),
       ] },
-      { name: 'מודל תלת־ממדי', rows: [ysw('modelBtn', 'כפתור המודל בסרגל', 'לחיצה עליו פותחת את המודל בחלונית שבצד')] },
+      { name: 'מודל תלת־ממדי', rows: [ysw('modelBtn', 'כפתור המודל בסרגל', 'לחיצה עליו פותחת בחלונית שבצד את המודל המעודכן של הכלי "מודל בית המקדש"')] },
     ];
     groups.push({ name: 'גיבוי והעברה', rows: [
       act('גיבוי', 'הנתונים של הכלי נכללים בגיבוי של התוכנה: פעם ביום, ולפני כל טעינה או איפוס', 'אל הגיבויים', () => openSettings(['backup']), { kw: 'שחזור' }),

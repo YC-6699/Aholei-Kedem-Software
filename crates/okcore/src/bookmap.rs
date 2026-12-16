@@ -15,8 +15,9 @@ use std::sync::{Arc, OnceLock};
 
 // ---------------------------------------------------------------- the books the engine opened
 
-/// at most this many books, and this much text (UTF-16 units), are kept
-const KEEP: usize = 24;
+/// at most this many books, and this much text (UTF-16 units), are kept (a chapter of the Torah may have some
+/// 80 commentaries beside it, and the base text must stay while they are mapped onto it)
+const KEEP: usize = 160;
 const KEEP_SIZE: usize = 80_000_000;
 
 static OPENED: Mutex<Vec<(String, Arc<Parsed>)>> = Mutex::new(Vec::new());
@@ -41,8 +42,15 @@ fn book(data_dir: &Path, a: &Value) -> Result<Arc<Parsed>> {
     let src = crate::booktext::Src::from_args(a)?;
     let title = a.get("title").and_then(|v| v.as_str()).unwrap_or("");
     let k = key_of(&src, title);
-    if let Some(p) = OPENED.lock().iter().find(|(x, _)| *x == k).map(|(_, p)| p.clone()) {
-        return Ok(p);
+    {
+        // the one used last goes to the end: the base text, used for every commentary, is never the first thrown away
+        let mut o = OPENED.lock();
+        if let Some(i) = o.iter().position(|(x, _)| *x == k) {
+            let it = o.remove(i);
+            let p = it.1.clone();
+            o.push(it);
+            return Ok(p);
+        }
     }
     let bt = crate::booktext::get(data_dir, &src)?;
     let p = Arc::new(crate::bookparse::parse_book(&bt.text, title));
@@ -509,6 +517,41 @@ pub fn map(data_dir: &Path, a: &Value) -> Result<Value> {
         }
     }
     Ok(json!({ "res": r.to_json(), "otz": false }))
+}
+
+/// `book_lines`: { c: a book (source + title), idx: [entry, …] } → { n: its number of entries, lines: [[entry, the
+/// entry as book_open gives it], …], biling } — only the lines a commentary says on the chapter at hand, so the
+/// window need not receive the whole book to show it beside another (תצוגת טקסטים מרובים); `biling` = the book
+/// keeps a source line and a translation line `<small>תרגום:</small>` (the window's mgBiling); `refs` = the references
+/// written in these lines.
+pub fn lines(data_dir: &Path, a: &Value) -> Result<Value> {
+    let c = book(data_dir, &a["c"])?;
+    let mut out = Vec::new();
+    let mut text = String::new();
+    if let Some(ix) = a.get("idx").and_then(|v| v.as_array()) {
+        for i in ix.iter().filter_map(|v| v.as_u64()) {
+            if let Some(e) = c.e.get(i as usize) {
+                out.push(json!([i, e]));
+                text.push_str(&e.html);
+                text.push('\n');
+            }
+        }
+    }
+    static TR: OnceLock<Regex> = OnceLock::new();
+    let tr = TR.get_or_init(|| Regex::new(r"^\s*(?:<[^>]+>\s*)?<small>\s*תרגום[^<]{0,12}</small>").unwrap());
+    let (mut n, mut t) = (0usize, 0usize);
+    for e in c.e.iter().filter(|e| e.h.is_none()) {
+        n += 1;
+        if n > 400 {
+            n -= 1;
+            break;
+        }
+        if tr.is_match(&e.html) {
+            t += 1;
+        }
+    }
+    // the references written in these lines, as book_open gives them for the whole book (the window links only these)
+    Ok(json!({ "n": c.e.len(), "lines": out, "biling": n > 0 && t * 5 >= n, "refs": crate::refs::of_book(&text) }))
 }
 
 /// `otz_lines`: { b: a book (source + title), names: [name, title], otz: the links folder } → the reader's

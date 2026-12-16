@@ -306,7 +306,7 @@ test('"cited in" comes from the engine\'s index, the same places the reader\'s o
     for (const f of F) { const m = await DESK.call('refs_to', { path: f.path }); for (const [place, list] of Object.entries(m)) eng[f.path + '|' + place] = list; }
     const sorted = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
     // and the reader shows it next to the verse
-    const g = F.find(f => f.name === 'בראשית'); const b = await loadBook(g.id);
+    const g = F.find(f => f.name === 'בראשית'); const b = await loadBook(g.id); await BOOKENG.citedLoad(g); // the book is shown at once, its citations come after it
     const e = b.E.find(e => !e.h && e.addr && e.addr[0] === 1 && e.ord === 3);
     return { eng: sorted(eng), n: Object.keys(eng).length, shown: refsFor(g, b, e).map(([id, raw]) => LIB.files[id].name + ':' + raw).sort() };
   });

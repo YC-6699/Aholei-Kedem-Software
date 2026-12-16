@@ -13,7 +13,7 @@
    S.mikdashSeen = the tool was offered once (it starts off); S.mikdashAuto === false = no automatic checks;
    S.mikdashCur = the model the tab shows. localStorage['ok-desk-mikdashSource'] = {id: another source}, for tests.
    ===================================================================== */
-const MK = { frame: null, st: null, poll: 0, shown: null, checking: false };
+const MK = { frame: null, st: null, poll: 0, shown: null, checking: false, asking: false, res: {} };
 const MK_NAME = 'מודל בית המקדש';
 ICONS.cube = '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>';
 
@@ -36,7 +36,7 @@ body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
 #mkMsg .pkbar{width:280px}
 #mkNew{position:absolute;bottom:14px;left:14px;display:flex;gap:10px;align-items:center;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 12px;box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:13.5px}
 #mkNew[hidden]{display:none}
-.mkinfo{display:grid;gap:4px;width:100%}.mkinfo small{color:var(--muted)}`;
+.mkinfo{display:grid;gap:4px;width:100%}.mkinfo small{color:var(--muted)}.mkinfo small.mknow{color:var(--brand);font-weight:600}.mkinfo .pkbar{display:block;height:6px;padding:0;border-radius:3px;background:var(--line);overflow:hidden;max-width:320px}.mkinfo .pkfill{height:100%;background:var(--brand);transition:width .3s}`;
   document.head.appendChild(st);
 
   const mkPct = b => b && b.total ? Math.floor(100 * b.done / b.total) + '%' : (b ? fmtSize(b.done) : '');
@@ -55,6 +55,7 @@ body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
       const s = await mkStatus();
       const busy = s.models.some(m => m.busy);
       MK.poll = busy ? setTimeout(step, 1000) : 0;
+      for (const m of s.models) if (MK.res[m.id] === 'down' && !m.busy) MK.res[m.id] = m.error ? 'err' : 'done';
       mkDraw();
       if (!busy) MK.checking = false;
     };
@@ -68,15 +69,19 @@ body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
     const list = ids || mkInUse().map(m => m.id);
     const said = [];
     let busy = false;
+    // the user asked: the settings show at once that it is checking, and then what came of it (the owner's wish)
+    if (loud) { MK.asking = true; for (const id of list) delete MK.res[id]; mkDraw(); }
     for (const id of list) {
       const m = mkModel(id), name = m ? m.name : id;
       try {
         const r = await DESK.call('mikdash_check', src[id] ? { id, source: src[id] } : { id });
+        if (loud) MK.res[id] = r.busy ? 'down' : 'ok';
         if (r.busy) { busy = true; said.push('מוריד את ' + name); }
         else said.push(name + ': ' + (r.installed ? 'מעודכן' + (r.installed.version != null ? ` (גרסה ${r.installed.version})` : '') : 'לא הורד'));
-      } catch(e) { said.push(name + ': הבדיקה נכשלה – ' + (e.message || e)); }
+      } catch(e) { if (loud) MK.res[id] = 'err'; said.push(name + ': הבדיקה נכשלה – ' + (e.message || e)); }
     }
     await mkStatus();
+    MK.asking = false;
     if (busy) { MK.checking = true; mkWatch(); }
     if (loud && said.length) toast(said.join(' · '), 6000);
     mkDraw();
@@ -126,7 +131,7 @@ body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
   }
   // what the tab shows: the chosen model, or why it is not there yet
   function mkDraw(){
-    if (document.body.classList.contains('set-open') && SETW.cur === 'tool-mikdash') setRedraw();
+    if (document.body.classList.contains('set-open') && SETW.cur === 'tools' && SETW.path.includes('tool-mikdash')) setRedraw();
     if (!parseHash().mikdash && !MK.frame) return;
     const cur = mkCur(), inst = cur && cur.installed;
     const here = !!parseHash().mikdash;
@@ -223,11 +228,15 @@ body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
         const s = mkModel(id);
         if (!s) return '<span class="setmuted">בודק…</span>';
         const i = s.installed;
-        const busy = s.busy ? `<small>מוריד${i ? ' גרסה חדשה' : ''}… ${mkPct(s.busy)}</small>` : '';
+        const busy = s.busy ? `<small class="mknow">מוריד${i ? ' גרסה חדשה' : ''}… ${mkPct(s.busy)}</small><div class="pkbar"><div class="pkfill" style="width:${s.busy.total ? Math.round(100 * s.busy.done / s.busy.total) : 0}%"></div></div>` : '';
         const err = s.error ? `<small>הבדיקה האחרונה נכשלה: ${esc(s.error)}</small>` : '';
-        if (!i) return `<div class="mkinfo"><span>${s.busy ? 'מוריד את המודל' : 'המודל עוד לא הורד'}</span>${busy}${err}</div>`;
+        const res = MK.res[id];
+        const now = s.busy ? '' : MK.asking && !res ? '<small class="mknow">בודק אם יש גרסה חדשה…</small>'
+          : res === 'ok' ? '<small class="mknow">נבדק עכשיו: זו הגרסה האחרונה</small>'
+          : res === 'done' ? '<small class="mknow">הגרסה החדשה הורדה</small>' : '';
+        if (!i) return `<div class="mkinfo"><span>${s.busy ? 'מוריד את המודל' : 'המודל עוד לא הורד'}</span>${busy}${now}${err}</div>`;
         return `<div class="mkinfo"><span>${i.version != null ? 'גרסה ' + esc(String(i.version)) : 'מותקן'}${i.date ? ' · ' + esc(String(i.date)) : ''}${i.size ? ' · ' + fmtSize(i.size) : ''}</span>`
-          + (i.notes ? `<small>${esc(String(i.notes))}</small>` : '') + busy + err + '</div>';
+          + (i.notes ? `<small>${esc(String(i.notes))}</small>` : '') + busy + now + err + '</div>';
       } };
   }
   function mkModelGroup(m){
@@ -252,7 +261,8 @@ body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
     return [
       ...mkModels().filter(m => m.known).map(mkModelGroup),
       { name: 'עדכונים', rows: [
-        act('בדיקת עדכון', 'כל מודל מתעדכן בנפרד מהתוכנה: גרסה חדשה שלו מורדת מיד, בלי לחכות לגרסה חדשה של התוכנה', 'בדיקה עכשיו', () => mkCheck(true), { pri: true }),
+        act('בדיקת עדכון', 'כל מודל מתעדכן בנפרד מהתוכנה: גרסה חדשה שלו מורדת מיד, בלי לחכות לגרסה חדשה של התוכנה', MK.asking || mkModels().some(m => m.busy) ? (MK.asking ? 'בודק…' : 'מוריד…') : 'בדיקה עכשיו',
+          () => { if (!MK.asking && !mkModels().some(m => m.busy)) mkCheck(true); }, { pri: true }),
         { kind: 'toggle', k: 'mikdashAuto', t: 'בדיקת עדכון אוטומטית', d: 'בפתיחת התוכנה ובכל פתיחה של הכלי', on: () => S.mikdashAuto !== false, set: v => { S.mikdashAuto = v; } },
       ] },
       { name: 'אודות', rows: [{ kind: 'html', t: '', d: '', wideRow: true,

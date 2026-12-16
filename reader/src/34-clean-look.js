@@ -5,6 +5,8 @@
    ===================================================================== */
 const K5 = { pops: [], selTimer: null };
 if (!S.v5) { S.v5 = 1; S.fnMode = 'pane'; save(); }
+// the text view shows the text: a note is its mark, and the mark shows it (the owner's wish, Dec 2026); under the paragraph is still a choice in the settings
+if (!S.fnV6) { S.fnV6 = 1; if (S.fnMode === 'pane') S.fnMode = 'popup'; save(); }
 if (S.chzVerse == null) S.chzVerse = false;
 
 /* ---------- styles ---------- */
@@ -405,7 +407,7 @@ window.addEventListener('click', e => {
 }, true);
 {
   const ftb0 = footnotesToBottom;
-  footnotesToBottom = function(root){ if (S.fnMode === 'pane' || !S.fnMode) { fnPanes(root); return; } ftb0(root); };
+  footnotesToBottom = function(root){ if (S.fnMode === 'pane') { fnPanes(root); return; } ftb0(root); };
   const as0 = applySettings;
   applySettings = function(){ as0(); document.body.classList.toggle('fnhide', !!S.fnHide); };
 }

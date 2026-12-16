@@ -204,18 +204,23 @@ function grWatch(){
     if (s.busy && grDlTick(s.busy)) return;
     if (!s.busy) { GR.toc = null; GR.cache.clear(); }
     grRedraw();
-    if (document.body.classList.contains('set-open') && SETW.cur === 'tool-garsinan') setRedraw();
+    grSetRedraw();
   };
   GR.poll = setTimeout(step, 600);
 }
+// the tool's page of the settings, when it is the one open (a tool's page is a sub-page of the section כלים: SETW.cur is 'tools')
+function grSetOpen(){ return document.body.classList.contains('set-open') && SETW.cur === 'tools' && SETW.path.includes('tool-garsinan'); }
+function grSetRedraw(){ if (grSetOpen()) setRedraw(); }
 // reads the manifest and downloads newer data; `loud`: the user asked, so the answer is said
 async function grCheck(loud){
   let r;
+  GR.checking = true; grSetRedraw();
   try { r = GR.st = await grCall('garsinan_check', { url: localStorage['ok-desk-garsinanManifest'] || '' }); }
-  catch(e) { await grStatus(); grRedraw(); if (loud) toast('בדיקת העדכון נכשלה: ' + (e.message || e), 6000); return; }
+  catch(e) { GR.checking = false; await grStatus(); grRedraw(); grSetRedraw(); if (loud) toast('בדיקת העדכון נכשלה: ' + (e.message || e), 6000); return; }
+  GR.checking = false;
   if (r.busy) { grWatch(); if (loud) toast('מוריד את הנתונים…', 3000); }
   else if (loud) toast(r.installed ? 'נתוני הנוסחאות מעודכנים' : 'הנתונים לא הורדו');
-  grRedraw();
+  grRedraw(); grSetRedraw();
 }
 async function grToc(){ if (!GR.toc) GR.toc = await grCall('garsinan_toc'); return GR.toc; }
 async function grUnit(id){
@@ -858,9 +863,9 @@ function grSettings(){
     html: () => {
       if (!GR.st) { grStatus().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); }); return '<span class="setmuted">בודק…</span>'; }
       const s = GR.st, i = s.installed;
-      const busy = s.busy ? grDlHtml(s.busy) : '';
+      const busy = s.busy ? grDlHtml(s.busy) : GR.checking ? '<small>בודק אם יש גרסה חדשה…</small>' : '';
       const err = s.error ? `<small>הבדיקה האחרונה נכשלה: ${esc(s.error)}</small>` : '';
-      if (!i) return `<div class="mkinfo"><span>${s.busy ? 'מוריד את הנתונים' : 'הנתונים עוד לא הורדו'}</span>${busy}${err}</div>`;
+      if (!i) return `<div class="mkinfo"><span>${s.busy ? 'מוריד את הנתונים' : GR.checking ? 'בודק…' : 'הנתונים עוד לא הורדו'}</span>${busy}${err}</div>`;
       return `<div class="mkinfo"><span>${i.version != null ? 'גרסה ' + esc(String(i.version)) : 'מותקן'}${i.date ? ' · ' + esc(String(i.date)) : ''}${i.size ? ' · ' + fmtSize(i.size) : ''}</span>${i.notes ? `<small>${esc(String(i.notes))}</small>` : ''}${busy}${err}</div>`;
     } };
   return [

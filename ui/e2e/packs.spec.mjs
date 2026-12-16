@@ -254,7 +254,7 @@ test('a library built from a folder keeps a PDF whole: shown page by page from i
   // the pages themselves, drawn from the file inside the pack
   await page.waitForFunction(() => document.querySelectorAll('.pdfv canvas').length >= 1 && (PDFV.nat || PDFV.doc) && PDFV.n === 2, null, { timeout: 30_000 });
   // its text (from the text layer): the text view, and the library search
-  await page.locator('#pText').click();
+  await page.locator('#nvTools #pText').click();
   await expect(page.locator('#view')).toContainText('Zebrafinch');
   // the text is only by that button: the book itself is a click away in the row under the tabs, and opening the
   // book again (from the list, history, a tab) always shows its pages
@@ -264,7 +264,7 @@ test('a library built from a folder keeps a PDF whole: shown page by page from i
   await page.waitForFunction(() => ST.mode === 'pdf' && document.querySelector('.pdfv canvas'), null, { timeout: 30_000 });
   await page.evaluate(p => go({ p, m: 'plain' }), f.path);
   await page.waitForFunction(() => ST.mode === 'pdf' && document.querySelector('.pdfv'), null, { timeout: 30_000 });
-  await page.locator('#pText').click();
+  await page.locator('#nvTools #pText').click();
   await expect(page.locator('#view')).toContainText('Zebrafinch');
   expect(await page.evaluate(() => S.history[0].params.m)).toBe('pdf');
   expect(await page.evaluate(async () => (await getBookText(LIB.files.find(x => x.title === 'ספר מודפס'))).includes('Kingfisher'))).toBe(true);

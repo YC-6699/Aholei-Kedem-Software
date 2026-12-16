@@ -89,11 +89,19 @@
 @keyframes pdfSideOut{to{opacity:0;transform:translateX(28px)}}
 .pdfbar .pib{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:28px}
 .pdfbar .pib svg,.pdfbar #pViewMenu svg{width:17px;height:17px}
-.pdfbar #pViewMenu{display:inline-flex;align-items:center;gap:4px}
+.pdfbar #pViewMenu{display:inline-flex;align-items:center;justify-content:center;min-width:32px;font-size:16px;line-height:1;letter-spacing:1px}
+.pdfmenu hr{border:0;border-top:1px solid var(--line);margin:5px 8px}
 .pdfbar .bt.on{background:var(--accent-soft,rgba(80,140,255,.15))}
 .pdffind input{width:130px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font-family:var(--ui)}
 .pdffind #pFindN{color:var(--muted);font-size:12px;min-width:3em;white-space:nowrap}
 .pdffind #pFindN.notext{color:var(--accent);white-space:normal;max-width:260px;line-height:1.3}
+.pdfprint{display:flex;flex-direction:column;gap:10px;min-width:320px;font-family:var(--ui)}
+.pdfprint label{display:flex;align-items:center;gap:6px}
+.pdfprint input[type=number]{width:64px;padding:3px 4px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);text-align:center}
+.pdfprint .pdfprbtns{display:flex;gap:8px;justify-content:flex-start;margin-top:4px}
+.pdfprint .pdfprbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.pdfprint .pdfprbar i{display:block;height:100%;width:0;background:var(--brand,#005873);transition:width .15s}
+.pdfprint small{color:var(--muted)}
 .pdfmenu{position:fixed;z-index:9000;min-width:250px;max-height:80vh;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:6px;font-family:var(--ui);font-size:13px}
 .pdfmenu h5{margin:8px 8px 3px;font-size:11.5px;color:var(--muted);font-weight:600}
 .pdfmenu button{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;color:inherit;padding:5px 8px;border-radius:6px;cursor:pointer;font:inherit;text-align:start}
@@ -981,18 +989,142 @@ async function pdfProps(f){
     .filter(([, v]) => v);
   openPanel('מאפייני המסמך', `<table class="pdfprops">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(String(v))}</td></tr>`).join('')}</table>`);
 }
+/* ---------- the row under the tabs: the star and the book's menu ⋯ (print, the computer's PDF program, the folder) ---------- */
+function pdfNavTools(f){
+  const tools = $('#nvTools'); if (!tools || !$('#pdfv') || !f) return;
+  tools.innerHTML = ''; // (what a text view of the book left there does not belong to its pages)
+  const star = document.createElement('button'); star.className = 'nvb'; star.id = 'nvStar'; star.innerHTML = ICON('star'); star.onclick = () => favToggle(NAV.f || f);
+  // the book as text (its OCR layer), where the text view has "הספר ב־PDF": one place, the button turning over (the owner's design)
+  const tx = document.createElement('button'); tx.className = 'bt'; tx.id = 'pText'; tx.title = 'הספר כטקסט: הטקסט שבשכבת החיפוש של המסמך (OCR)'; tx.textContent = 'טקסט ה־OCR';
+  tx.onclick = async () => {
+    toast('טוען את הטקסט…'); let b; try { b = await loadBook(f.id); } catch(e) { toast('לא ניתן לקרוא את הטקסט'); return; }
+    let u = 0; b.units.forEach((x, k) => { const v = /^\d+$/.test(String(x.val)) ? +x.val : pdfPageOfUnitTitle(x); if (v && v <= PDFV.cur) u = k; });
+    go({ p: f.path, u, m: 'plain', ocr: 1 });
+  };
+  const more = document.createElement('button'); more.className = 'bt'; more.id = 'pMore'; more.title = 'עוד פעולות'; more.textContent = '⋯';
+  more.onclick = e => { e.stopPropagation(); pdfMoreMenu(more, f); };
+  tools.append(star, tx, more);
+  if (typeof navStar === 'function') navStar();
+}
+function pdfMoreMenu(btn, f){
+  const old = $('#pdfMenu'); if (old) { old.remove(); if (old.dataset.of === 'more') return; }
+  const it = (id, label, key) => `<button data-pm="${id}">${ICON('check') || ''}<span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+  const local = DESK && typeof deskPathOf === 'function' && deskPathOf(f);
+  pdfMenuAt(btn, 'more', it('print', 'הדפסה', 'Ctrl+P') + it('ext', 'פתיחה בתוכנת ה־PDF של המחשב') + (local ? it('reveal', 'פתיחת התיקייה, עם הקובץ מסומן') : ''), k => {
+    if (k === 'print') pdfPrint();
+    else if (k === 'ext') pdfOpenExternal(f);
+    else if (k === 'reveal') deskOpen(f, 'reveal');
+  });
+}
+/** a small menu under (or above) a button, closed by a click elsewhere */
+function pdfMenuAt(btn, of, html, pick){
+  const m = document.createElement('div'); m.id = 'pdfMenu'; m.className = 'pdfmenu'; m.dataset.of = of; m.innerHTML = html;
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect();
+  if (r.top > innerHeight / 2) { m.style.bottom = innerHeight - r.top + 4 + 'px'; m.style.maxHeight = Math.max(200, r.top - 14) + 'px'; }
+  else { m.style.top = r.bottom + 4 + 'px'; m.style.maxHeight = Math.max(200, innerHeight - r.bottom - 14) + 'px'; }
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', out, true); };
+  const out = e => { if (!m.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); };
+  document.addEventListener('pointerdown', out, true);
+  $$('[data-pm]', m).forEach(b => b.onclick = () => { close(); pick(b.dataset.pm); });
+}
+queueMicrotask(() => { // (after every file has set its own syncTab)
+  const st0 = syncTab;
+  syncTab = function(){ st0(); if (ST.mode === 'pdf' && $('#pdfv') && ST.bookId != null) pdfNavTools(LIB.files[ST.bookId]); };
+});
+
+/* ---------- printing, straight from the program (the owner's wish: no other program): the pages chosen are drawn at
+   print sharpness (200 dpi) — by the engine, or by pdf.js — into a hidden page of pictures, one a sheet, and the
+   window's own print dialog prints it ---------- */
+const PDF_PRINT_DPI = 200;
+async function pdfPrintPage(n){
+  const s = pdfSz(n - 1); let k = PDF_PRINT_DPI / 72;
+  if (s.w * k * s.h * k > 9e6) k = Math.sqrt(9e6 / (s.w * s.h)); // a huge page: not more than 9 million pixels
+  if (PDFV.nat) {
+    const buf = await DESK.callBin('pdf_page', { path: PDFV.nat.path, page: n - 1, w: Math.round(s.w * k), h: Math.round(s.h * k), rot: PDFV.rot / 90 });
+    return pdfCanvasOf(buf);
+  }
+  const page = await PDFV.doc.getPage(n);
+  const vp = page.getViewport({ scale: k, rotation: pdfRotOf(page) });
+  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp }).promise;
+  return cv;
+}
+function pdfPrintGone(){ const fr = $('#pdfPrintFrame'); if (fr) { (fr._urls || []).forEach(u => URL.revokeObjectURL(u)); fr.remove(); } }
+function pdfPrint(){
+  const f = LIB.files[ST.bookId]; if (!f || !$('#pdfv')) return;
+  const N = PDFV.pages.length, cur = PDFV.cur;
+  const body = openPanel('הדפסה', `<div class="pdfprint">
+    <label><input type="radio" name="pdfpr" value="all" checked> כל המסמך (${N.toLocaleString()} עמודים)</label>
+    <label><input type="radio" name="pdfpr" value="cur"> העמוד הזה (${cur})</label>
+    <label><input type="radio" name="pdfpr" value="rng"> העמודים <input type="number" id="prFrom" min="1" max="${N}" value="${cur}"> עד <input type="number" id="prTo" min="1" max="${N}" value="${Math.min(N, cur + 9)}"></label>
+    <div class="pdfprbtns"><button class="bt pbtn pri" id="prGo">הדפסה</button><button class="bt" id="prStop" hidden>עצירה</button></div>
+    <div id="prProg" hidden><div class="pdfprbar"><i></i></div><small></small></div></div>`);
+  const rng = $('input[value="rng"]', body);
+  for (const id of ['#prFrom', '#prTo']) { const i = $(id, body); i.onfocus = () => { rng.checked = true; i.select(); }; }
+  let stop = false;
+  $('#prStop', body).onclick = () => { stop = true; };
+  $('#prGo', body).onclick = async () => {
+    const how = $('input[name="pdfpr"]:checked', body).value;
+    let a = 1, z = N;
+    if (how === 'cur') a = z = cur;
+    else if (how === 'rng') { a = Math.max(1, Math.min(N, +$('#prFrom', body).value || 1)); z = Math.max(1, Math.min(N, +$('#prTo', body).value || N)); if (z < a) [a, z] = [z, a]; }
+    const tok = PDFV.token, urls = [], land = [];
+    $('#prGo', body).disabled = true; $('#prStop', body).hidden = false; $('#prProg', body).hidden = false;
+    const bar = $('.pdfprbar i', body), note = $('#prProg small', body);
+    pdfPrintGone();
+    try {
+      // the next page is drawn while the last is still being packed (the packing runs off the window's thread);
+      // at most three are packed at a time, so a long book never fills the memory
+      const packs = [], T = z - a + 1; let done = 0;
+      for (let n = a; n <= z; n++) {
+        if (stop || tok !== PDFV.token) throw 0;
+        note.textContent = `מכין את עמוד ${n - a + 1} מתוך ${T}`;
+        const cv = await pdfPrintPage(n), k = n - a;
+        land[k] = cv.width > cv.height;
+        packs[k] = new Promise(r => cv.toBlob(r, 'image/png')).then(blob => { cv.width = 0; if (!blob) throw new Error('blob'); urls[k] = URL.createObjectURL(blob); bar.style.width = Math.round(++done / T * 100) + '%'; });
+        if (k >= 2) await packs[k - 2];
+      }
+      await Promise.all(packs);
+      if (stop || tok !== PDFV.token) throw 0;
+    } catch(e) {
+      urls.forEach(u => URL.revokeObjectURL(u));
+      if (e) { console.warn('pdf print', e); toast('לא ניתן היה להכין את העמודים להדפסה'); }
+      closePanel(); return;
+    }
+    note.textContent = 'פותח את חלון ההדפסה…';
+    const fr = document.createElement('iframe'); fr.id = 'pdfPrintFrame'; fr._urls = urls;
+    fr.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    fr.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(f.title || f.name || '')}</title><style>@page{margin:0}@page land{size:landscape}html,body{margin:0;padding:0}
+      .s{height:100vh;width:100vw;display:flex;align-items:center;justify-content:center;overflow:hidden;break-after:page}.s.l{page:land}.s:last-child{break-after:auto}
+      img{max-width:100%;max-height:100%;object-fit:contain}</style></head><body>${urls.map((u, k) => `<div class="s${land[k] ? ' l' : ''}"><img src="${u}"></div>`).join('')}</body></html>`;
+    const loaded = new Promise(r => { fr.onload = r; });
+    document.body.appendChild(fr);
+    await loaded;
+    const w = fr.contentWindow;
+    await Promise.all([...w.document.images].map(i => i.decode().catch(() => {})));
+    closePanel();
+    PDFV.lastPrint = { from: a, to: z, pages: w.document.images.length };
+    w.addEventListener('afterprint', () => setTimeout(pdfPrintGone, 1000));
+    w.print(); window.focus(); // the keys go on to the program, not to the hidden page
+  };
+  $('#prGo', body).focus();
+}
 /* ---------- the menu "תצוגה": every way of showing the document, in one place ---------- */
 function pdfViewMenu(btn){
-  const old = $('#pdfMenu'); if (old) { old.remove(); return; }
+  const old = $('#pdfMenu'); if (old) { old.remove(); if (old.dataset.of !== 'more') return; }
   const o = pdfOpt(); const z = String(S.pdfZoom || 'fit');
   const it = (id, label, on, key) => `<button data-pm="${id}" class="${on ? 'on' : ''}">${ICON('check') || ''}<span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
   const m = document.createElement('div'); m.id = 'pdfMenu'; m.className = 'pdfmenu';
-  m.innerHTML = `<h5>תצוגת העמודים</h5>${it('l:two', 'שני עמודים זה ליד זה', o.two)}${o.two ? it('l:cover', 'עמוד השער לבדו', o.cover) + it('l:ltr', 'משמאל לימין (ספר לועזי)', !o.rtl) + it('l:gaps', 'רווח בין העמודים', o.gaps) : ''}
-    <h5>גודל</h5>${it('z:fit', 'התאמה לרוחב', z === 'fit', 'Ctrl+2')}${it('z:page', 'עמוד שלם', z === 'page', 'Ctrl+0')}${it('z:actual', 'גודל אמיתי', z === 'actual', 'Ctrl+1')}
-    <h5>סיבוב</h5>${it('r:90', 'סיבוב ימינה', false, 'Ctrl+Shift+ +')}${it('r:-90', 'סיבוב שמאלה', false, 'Ctrl+Shift+ −')}
+  // what the bar shows is not repeated here (the owner's rule); what a narrow bar folded away (pdfBarFit) is
+  const bar = $('#bar.pdfbar'), fold = c => !!bar && bar.classList.contains(c);
+  m.innerHTML = (fold('fit1') ? `<h5>תצוגת העמודים</h5>${it('l:two', 'שני עמודים זה ליד זה', o.two)}${o.two ? it('l:cover', 'עמוד השער לבדו', o.cover) + it('l:ltr', 'משמאל לימין (ספר לועזי)', !o.rtl) + it('l:gaps', 'רווח בין העמודים', o.gaps) : ''}` : '')
+    + (fold('fit5') ? `<h5>גודל</h5>${it('z:fit', 'התאמה לרוחב', z === 'fit', 'Ctrl+2')}${it('z:page', 'עמוד שלם', z === 'page', 'Ctrl+0')}${it('z:actual', 'גודל אמיתי', z === 'actual', 'Ctrl+1')}` : '')
+    + `<h5>סיבוב</h5>${it('r:90', 'סיבוב ימינה', false, 'Ctrl+Shift+ +')}${it('r:-90', 'סיבוב שמאלה', false, 'Ctrl+Shift+ −')}
     <h5>צבעי העמוד</h5>${it('c:auto', 'לפי ערכת הצבעים של התוכנה', o.colors === 'auto')}${it('c:normal', 'כמו במסמך', o.colors === 'normal')}${it('c:dark', 'כהים (לילה)', o.colors === 'dark')}${it('c:sepia', 'נייר חם', o.colors === 'sepia')}
     <h5>כלים</h5>${it('t:select', 'בחירת טקסט', o.tool === 'select')}${it('t:hand', 'יד (גרירת העמוד)', o.tool === 'hand')}${it('t:snap', 'צילום אזור (מועתק כתמונה)', o.tool === 'snap')}
-    <h5>עוד</h5>${it('s:thumbs', 'תמונות העמודים בצד', o.side === 'thumbs')}${it('s:outline', 'תוכן העניינים של המסמך', o.side === 'outline')}${it('full', 'מסך מלא', !!document.fullscreenElement, 'F11')}${it('props', 'מאפייני המסמך')}`;
+    <hr>${fold('fit2') ? it('full', 'מסך מלא', !!document.fullscreenElement, 'F11') : ''}${it('props', 'מאפייני המסמך')}`;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   // opens toward the page: under the button, or above it when the bar is at the bottom (right-aligned to it, as a Hebrew menu)
@@ -1066,14 +1198,13 @@ async function renderPdfView(f, token){
   const bar = document.createElement('div'); bar.id = 'bar'; bar.className = 'pdfbar';
   const b = (id, ic, title, txt) => `<button class="bt pib" id="${id}" title="${title}">${ICON(ic)}${txt ? `<span>${txt}</span>` : ''}</button>`;
   bar.innerHTML = `<span class="pdfgrp">${b('pSide', 'sidebar', 'תמונות העמודים ותוכן העניינים')}</span>
-    <span class="pdfgrp"><button class="bt" id="pText" title="הספר כטקסט: הטקסט שבשכבת החיפוש של המסמך (OCR)">טקסט ה־OCR</button>${b('pExt', 'openext', 'פתיחה בתוכנת ה־PDF של המחשב (להדפסה ולשמירה)')}</span>
     <span class="grow"></span>
     <span class="pdfgrp pdfnav">${b('pFirst', 'pfirst', 'העמוד הראשון (Home)')}${b('pPrev', 'prev', 'העמוד הקודם (→)')}<span class="pdfpg" dir="ltr"><input id="pdfPg" type="number" min="1" max="${n}" value="${pg}" title="מעבר לעמוד"><span class="pdfpgn">/ ${n.toLocaleString()}</span></span>${b('pNext', 'next', 'העמוד הבא (←)')}${b('pLast', 'plast', 'העמוד האחרון (End)')}</span>
     <span class="grow"></span>
     <span class="pdfgrp pdfzoom">${b('pZo', 'minus', 'הקטנה (Ctrl+−)')}<span class="pdfzin" dir="ltr" title="גודל התצוגה באחוזים: הקלדה ו־Enter"><input id="pZoom" inputmode="numeric" autocomplete="off" spellcheck="false"><span>%</span></span>${b('pZi', 'plus', 'הגדלה (Ctrl++)')}<span class="pdfzm">${b('pZ-fit', 'zfitw', 'התאמה לרוחב (Ctrl+2)')}${b('pZ-page', 'zfitp', 'עמוד שלם בגובה החלון (Ctrl+0)')}<button class="bt pib" id="pZ-actual" title="גודל אמיתי: כגודל הדף המודפס (Ctrl+1)">100%</button></span></span>
     <span class="pdfgrp pdflay${o.two ? ' open' : ''}" role="group" aria-label="תצוגת העמודים">${b('pLay-two', PDF_LAY[0][1], PDF_LAY[0][2])}<span class="pdflaymore"${o.two ? '' : ' inert'}>${PDF_LAY.slice(1).map(([id, ic, t]) => b('pLay-' + id, ic, t)).join('')}</span></span>
-    <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}${b('pRot', 'rotate', 'סיבוב ימינה (Ctrl+Shift++)')}${b('pFull', 'expand', 'מסך מלא (F11)')}</span>
-    <button class="bt" id="pViewMenu" title="כל אפשרויות התצוגה">${ICON('eye')}<span>תצוגה</span></button>
+    <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}${b('pFull', 'expand', 'מסך מלא (F11)')}</span>
+    <button class="bt" id="pViewMenu" title="עוד אפשרויות: סיבוב, צבעי העמוד, כלים, מאפייני המסמך">⋯</button>
     <span class="pdffind" id="pFindBox" hidden><input id="pFind" type="search" placeholder="חיפוש במסמך" title="Enter: העמוד הבא שבו המילים. Esc: סגירה">${b('pFindUp', 'pup', 'הקודם (Shift+Enter)')}${b('pFindDn', 'pdown', 'הבא (Enter)')}<small id="pFindN"></small>${b('pFindX', 'close', 'סגירה (Esc)')}</span>
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)" hidden></button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)" hidden></button>`;
   view.innerHTML = ''; view.appendChild(bar);
@@ -1112,15 +1243,8 @@ async function renderPdfView(f, token){
   for (const z of ['fit', 'page', 'actual']) $('#pZ-' + z).onclick = () => pdfSetZoom(z);
   for (const t of ['select', 'hand']) $('#pTool-' + t).onclick = () => pdfSetTool(t);
   $('#pSide').onclick = () => pdfSideOpen(pdfOpt().side || 'thumbs');
-  $('#pRot').onclick = () => pdfRotate(90);
   $('#pFull').onclick = pdfFullScreen;
   $('#pViewMenu').onclick = e => pdfViewMenu(e.currentTarget);
-  $('#pText').onclick = async () => {
-    toast('טוען את הטקסט…'); let b; try { b = await loadBook(f.id); } catch(e) { toast('לא ניתן לקרוא את הטקסט'); return; }
-    let u = 0; b.units.forEach((x, k) => { const v = /^\d+$/.test(String(x.val)) ? +x.val : pdfPageOfUnitTitle(x); if (v && v <= PDFV.cur) u = k; });
-    go({ p: f.path, u, m: 'plain', ocr: 1 });
-  };
-  $('#pExt').onclick = () => pdfOpenExternal(f);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
   // Ctrl + the wheel, and the touchpad's pinch (which the browser sends as Ctrl + the wheel, many small steps): zoom
   // around the mouse. A notch of the wheel (100 or more at once, whatever the system's settings) is one gentle step
@@ -1161,7 +1285,7 @@ async function renderPdfView(f, token){
   PDFV.onResize = () => { clearTimeout(PDFV._rz); PDFV._rz = setTimeout(() => { pdfSideHeight(); const z = S.pdfZoom || 'fit'; if (z === 'fit' || z === 'page') pdfSetZoom(z); }, 150); };
   window.addEventListener('resize', PDFV.onResize);
   main.onscroll = null;
-  pdfSideDraw();
+  pdfSideDraw(); pdfNavTools(f);
   if (o.side) { PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfDrawZoom(); }
   pdfGoPage(pg);
   pdfObserve();

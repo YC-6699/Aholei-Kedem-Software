@@ -143,21 +143,26 @@ test(mode + ': ' + 'page display: one page or two (right to left, the cover alon
   const [a3, b3] = [await box(page, 1), await box(page, 2)];
   expect(Math.abs(b3.x + b3.w - a3.x)).toBeLessThanOrEqual(1);
   await lay('gaps').click();
-  // a narrow window: the bar stays one row, and the page display buttons are left to the menu
+  // the menu ⋯ has nothing the bar shows (the owner's rule)
+  await page.locator('#pViewMenu').click();
+  await expect(page.locator('#pdfMenu [data-pm="r:90"]')).toBeVisible();
+  await expect(page.locator('#pdfMenu [data-pm^="l:"], #pdfMenu [data-pm^="z:"], #pdfMenu [data-pm^="s:"], #pdfMenu [data-pm="full"]')).toHaveCount(0);
+  await page.locator('#pViewMenu').click();
+  // a narrow window: the bar stays one row, and the buttons it folds away come into the menu, the three only with two pages
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(lay('two')).toBeHidden();
   expect(await page.evaluate(() => { const b = document.querySelector('#bar'); return b.scrollWidth <= b.clientWidth + 1; })).toBe(true);
-  await page.setViewportSize({ width: 1400, height: 900 });
-  await expect(lay('two')).toBeVisible();
-  // the menu has them too, the three only with two pages
   await page.locator('#pViewMenu').click();
   await expect(page.locator('#pdfMenu [data-pm="l:cover"]')).toBeVisible();
   await page.locator('#pdfMenu [data-pm="l:two"]').click();
   expect(await page.locator('.pdfrow').count()).toBe(0);
-  for (const id of ['cover', 'ltr', 'gaps']) await expect(lay(id)).toBeHidden();
   await page.locator('#pViewMenu').click();
+  await expect(page.locator('#pdfMenu [data-pm="l:two"]')).toBeVisible();
   await expect(page.locator('#pdfMenu [data-pm="l:cover"]')).toHaveCount(0);
   await page.locator('#pViewMenu').click();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await expect(lay('two')).toBeVisible();
+  for (const id of ['cover', 'ltr', 'gaps']) await expect(lay(id)).toBeHidden();
   // kept for next time; an older choice (layout, or the whole-page mode that was removed) becomes the new ones
   expect(await page.evaluate(() => { const o = S.pdfv; return [o.two, o.cover, o.rtl, o.gaps]; })).toEqual([false, false, true, true]);
   expect(await page.evaluate(() => { S.pdfv = { layout: 'twoCover' }; const o = pdfOpt(); return [o.two, o.cover, 'layout' in o]; })).toEqual([true, true, false]);
@@ -186,9 +191,32 @@ test(mode + ': ' + 'zoomed wider than the window: our sideways scroll bar sits a
   await expect(page.locator('#pdfHs')).toBeHidden();
 });
 
+test(mode + ': ' + 'printing straight from the program: the book\'s menu ⋯, the pages chosen, drawn sharp for the printer', async ({ page }) => {
+  await openDoc(page, mode);
+  await expect(page.locator('#pExt')).toHaveCount(0);
+  await page.locator('#pdfPg').fill('2'); await page.locator('#pdfPg').press('Enter');
+  await page.locator('#nvTools #pMore').click();
+  await expect(page.locator('#pdfMenu [data-pm="ext"]')).toBeVisible();
+  await page.locator('#pdfMenu [data-pm="print"]').click();
+  await page.locator('#panelbody input[value="cur"]').check();
+  await page.locator('#prGo').click();
+  await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.pages)).toBe(1);
+  expect(await page.evaluate(() => PDFV.lastPrint.from)).toBe(2);
+  // the sheets are as sharp as a printer needs (200 dpi): a page of 400 pt is about 1111 pixels wide
+  const w = await page.evaluate(() => document.querySelector('#pdfPrintFrame').contentDocument.images[0].naturalWidth);
+  expect(Math.abs(w - 400 / 72 * 200)).toBeLessThan(3);
+  // Ctrl+P: a range
+  await page.keyboard.press('Control+KeyP');
+  await page.locator('#prFrom').fill('3'); await page.locator('#prTo').fill('5');
+  await page.locator('#prGo').click();
+  await expect.poll(() => page.evaluate(() => PDFV.lastPrint && PDFV.lastPrint.from)).toBe(3);
+  expect(await page.evaluate(() => [PDFV.lastPrint.to, PDFV.lastPrint.pages])).toEqual([5, 3]);
+});
+
 test(mode + ': ' + 'turning the document, kept for that document; page colours', async ({ page }) => {
   await openDoc(page, mode);
-  await page.locator('#pRot').click();
+  await expect(page.locator('#pRot')).toHaveCount(0); // (in the menu ⋯ only)
+  await page.locator('#pViewMenu').click(); await page.locator('#pdfMenu [data-pm="r:90"]').click();
   await page.waitForFunction(() => { const t = PDFV.pages[PDFV.cur - 1].querySelector('.textLayer'); return t && t.getAttribute('data-main-rotation') === '90'; });
   expect(await page.evaluate(() => PDFV.rot)).toBe(90);
   const path = await page.evaluate(() => LIB.files[ST.bookId].path);

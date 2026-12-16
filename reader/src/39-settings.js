@@ -128,14 +128,15 @@ function setSections(){
         sw('infinite', 'גלילה רציפה', 'בסוף הפרק נטען הפרק הבא, בלי ללחוץ'),
         page('mg', 'מקראות גדולות והערות', 'הטקסט, ועליו המפרשים וההערות', [
           { name: 'הפריסה', rows: [
-            Object.assign(seg('mgPos', 'מקום המפרשים וההערות', 'גודל החלקים: בגרירת הקו שביניהם', [['below', 'מתחת לטקסט'], ['side', 'לצד הטקסט']]), { get: () => S.mgPos === 'side' ? 'side' : 'below', redraw: true }),
-            rng('mgcols', 'טורים לכל היותר', 'כשיש מקום; בחלון צר פחות', 1, 4),
+            Object.assign(seg('mgPos', 'מקום המפרשים וההערות', 'מסביב: גם לצד הטקסט וגם מתחתיו (וכל מפרש אפשר להעביר בכפתור שליד שמו). גודל החלקים: בגרירת הקווים שביניהם', [['around', 'מסביב לטקסט'], ['side', 'לצד הטקסט'], ['below', 'מתחת לטקסט']]), { get: () => S.mgPos || 'around', redraw: true }),
+            Object.assign(sw('mgTr', 'תרגומים לצד הטקסט', 'כל תרגום בטור משלו, פסוק מול פסוק; תרגום עם מקור – המקור והתרגום בשני טורים'), { on: () => S.mgTr !== false, redraw: true }),
+            rng('mgcols', 'טורים לכל היותר', 'בכל חלק; כשיש מקום. בחלון צר פחות', 1, 4),
             Object.assign(sw('sync', 'עוקבים אחרי הקריאה', 'בגלילת הטקסט מוצגים המפרשים של מה שבראש המסך'), { on: () => S.sync !== false }),
           ] },
           { name: 'סדר המפרשים', rows: [
             Object.assign(sw('sortChrono', 'לפי סדר הדורות', 'כבוי: בסדר שבו נבחרו'), { on: () => S.sortChrono !== false, redraw: true }),
           ] },
-        ], { val: () => (S.mgPos === 'side' ? 'לצד הטקסט' : 'מתחת לטקסט') + ' · עד ' + Math.min(4, S.mgcols) + ' טורים', kw: 'מקראות גדולות מפרשים הערות טורים פריסה צד מתחת', reset: () => { Object.assign(S, { mgPos: 'below', mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44 }); } }),
+        ], { val: () => ({ side: 'לצד הטקסט', below: 'מתחת לטקסט' }[S.mgPos] || 'מסביב לטקסט') + ' · עד ' + Math.min(4, S.mgcols) + ' טורים', kw: 'מקראות גדולות מפרשים הערות טורים פריסה צד מתחת מסביב תרגום מקור', reset: () => { Object.assign(S, { mgPos: 'around', mgTr: true, mgcols: DEF.mgcols, sync: true, sortChrono: true, mgSplit: 44, mgSideW: 58, mgWhere: {}, mgSrc: {} }); } }),
       ] },
     ] },
     { id: 'ctx', name: 'תפריט ההקשר', icon: 'list', groups: [

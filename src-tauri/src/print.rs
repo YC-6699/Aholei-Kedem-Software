@@ -179,17 +179,3 @@ pub fn start(
     }
     Ok(())
 }
-
-/// Lets a touchpad's pinch reach the page (the PDF viewer zooms by it). WebView2 sends it as Ctrl + wheel only
-/// while its own pinch is allowed, which the window glue turns off with the zoom keys; the page itself cancels
-/// every Ctrl + wheel it does not use, so nothing but the PDF viewer ever zooms (`36-pdf-viewer.js`).
-#[cfg(windows)]
-pub fn pinch_to_page(ctl: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    use windows_core::Interface;
-    unsafe {
-        if let Ok(s5) = ctl.CoreWebView2().and_then(|w| w.Settings()).and_then(|s| s.cast::<ICoreWebView2Settings5>()) {
-            let _ = s5.SetIsPinchZoomEnabled(true);
-        }
-    }
-}

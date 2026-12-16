@@ -13,6 +13,15 @@
 .pdfwrap{display:flex;align-items:flex-start;gap:12px;position:relative}
 .pdfwrap>.pdfv{flex:1;min-width:0;isolation:isolate}
 .pdfrow{display:flex;gap:14px;justify-content:center;align-items:flex-start}
+/* a page wider than the window keeps its start (the right edge, in a Hebrew window) in reach: centred only while it fits,
+   else it runs over to the left only, where the scroll bar reaches it (a centred page lost its right edge, and with the side
+   panel open the panel lay over it) */
+.pdfv{align-items:safe center}.pdfrow{justify-content:safe center}
+/* the row of the side panel and the pages is as wide as they are, and the panel keeps to the window's edge while the
+   pages are scrolled sideways: a page wider than the window passes beside it, never lost under it */
+/* a page has its own size (set by the viewer): what is inside it never makes the book be laid out again */
+.pdfp{contain:strict}
+.pdfwrap{min-width:max-content}.pdfside{right:10px;box-shadow:11px 0 0 var(--bg),-12px 0 0 var(--bg)}
 .pdfv.nogap,.pdfv.nogap .pdfrow{gap:0}
 .pdfbar .pdflay{gap:0}
 #bar.pdfbar .pdflay .pib{min-width:26px;padding:3px 3px;border-color:transparent;background:transparent}
@@ -89,10 +98,8 @@
    new size at once (in the very frame of the click), and the panel moves into the room made for it, or out of it
    over the pages, which already fill the width */
 .pdfside{z-index:3}
-.pdfside.in{animation:pdfSideIn .22s cubic-bezier(.2,.8,.2,1)}
-.pdfside.out{animation:pdfSideOut .2s cubic-bezier(.4,0,.6,1) forwards;pointer-events:none}
-@keyframes pdfSideIn{from{margin-inline-start:calc(-1 * var(--sw,180px))}}
-@keyframes pdfSideOut{to{margin-inline-start:calc(-1 * var(--sw,180px))}}
+/* while it slides out the panel stands where it was, out of the row, over the pages that already took its place */
+.pdfside.out{position:absolute;pointer-events:none}
 .pdfbar .pib{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:28px}
 .pdfbar .pib svg,.pdfbar #pViewMenu svg{width:17px;height:17px}
 .pdfbar #pViewMenu{display:inline-flex;align-items:center;justify-content:center;min-width:32px;font-size:16px;line-height:1;letter-spacing:1px}
@@ -122,10 +129,21 @@
 #main:fullscreen{background:var(--bg)}
 html{touch-action:pan-x pan-y}
 `; document.head.appendChild(st); }
-/* A touchpad's pinch reaches the page as Ctrl + wheel (the window lets it through: print.rs → pinch_to_page), and the
-   PDF viewer zooms by it. Anywhere else nothing may zoom the program itself: every Ctrl + wheel that no one used is
-   cancelled here (a touch screen's pinch is held by touch-action above). */
-window.addEventListener('wheel', e => { if (e.ctrlKey && !e.defaultPrevented) e.preventDefault(); }, { passive: false });
+/* A touchpad's pinch reaches the page as Ctrl + wheel, and the PDF viewer zooms by it. WebView2 sends it only while
+   its own pinch is allowed, and a setting changed after the page began to load counts only from the next load, so
+   the windows are made with it on (`zoomHotkeysEnabled`: tauri.conf.json, a desk's window in 55-desks.js) — which
+   also lets Ctrl + wheel and Ctrl + / − / 0 zoom the program itself unless the page cancels them. So nothing may
+   zoom the program: every Ctrl + wheel and every such key that no one used is cancelled here, in the window and in
+   every page shown inside it (a touch screen's pinch is held by touch-action above). */
+const zoomGuard = w => {
+  w.addEventListener('wheel', e => { if ((e.ctrlKey || e.metaKey) && !e.defaultPrevented) e.preventDefault(); }, { passive: false });
+  w.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code) && !e.defaultPrevented) e.preventDefault(); });
+};
+zoomGuard(window);
+document.addEventListener('load', ev => {
+  const f = ev.target; if (!f || f.tagName !== 'IFRAME') return;
+  try { const w = f.contentWindow; if (w && w.document && !w.ZOOM_GUARD) { w.ZOOM_GUARD = 1; zoomGuard(w); } } catch(_) {} // another origin keeps its own
+}, true);
 const PDFV = { doc: null, nat: null, n: 0, q: { run: 0, ms: 0, t: 0 }, sv: null, thumbWant: new Map(), key: null, path: null, token: 0, scale: 1, pages: [], sizes: [], cur: 1, io: null, vis: new Set(), rendered: new Map(), onScroll: null, onResize: null, hlRe: null, hlOpts: null, wantHit: null, raf: 0, rot: 0, find: null, thumbIO: null, thumbs: new Map(), small: new Map(), smallBusy: new Set(), outline: null };
 // sizes in percent of the page's real size (100% = as printed), like every PDF program
 const PDF_ZOOMS = [25, 33, 50, 67, 75, 85, 100, 125, 150, 175, 200, 250, 300, 400, 600, 800];
@@ -941,29 +959,46 @@ function pdfFullScreen(){
 
 /* ---------- the side panel: pages as small pictures, and the document's own table of contents ---------- */
 function pdfSideOpen(which, now){
-  const o = pdfOpt(), side = $('.pdfside');
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const o = pdfOpt(), side = $('.pdfside'), v = $('#pdfv');
+  const calm = now || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const closing = which === o.side;
   const z = S.pdfZoom || 'fit', fit = z === 'fit' || z === 'page';
-  if (closing && side && !side.hidden && !calm && !now) {
-    if (side.classList.contains('out')) return;
-    // the pages take their size at once (as if the panel were gone), and the panel slides out over them
-    side.style.setProperty('--sw', side.offsetWidth + 12 + 'px');
-    side.classList.remove('in'); side.classList.add('out');
-    o.side = null; save(); pdfDrawTools();
-    if (fit) pdfSetZoom(z);
-    clearTimeout(pdfSideOpen.t);
-    const done = () => { clearTimeout(pdfSideOpen.t); side.removeEventListener('animationend', done); if (!side.classList.contains('out')) return; side.classList.remove('out'); if (!pdfOpt().side) pdfSideDraw(); pdfHsSync(); };
-    side.addEventListener('animationend', done); pdfSideOpen.t = setTimeout(done, 600);
-    return;
-  }
-  clearTimeout(pdfSideOpen.t); if (side) side.classList.remove('out');
+  pdfSideStop(); // a slide still under way ends at once: every click is answered in its own moment
+  // The new place of everything is set at once, in this very click; then the panel and the pages SLIDE from where
+  // they stood to it, as moves the compositor draws by itself (transforms), so the slide runs whole and smooth
+  // even while the page is busy laying out a long book and drawing the small pictures.
+  const el = PDFV.pages[PDFV.cur - 1], before = !calm && el && v ? el.getBoundingClientRect() : null;
+  let ghost = null, gr = null;
+  if (closing && side && !side.hidden && before) { gr = side.getBoundingClientRect(); side.classList.add('out'); ghost = side; }
   o.side = closing ? null : which; save();
-  pdfSideDraw(); pdfDrawTools();
-  if (!closing && side && !calm) { side.style.setProperty('--sw', side.offsetWidth + 12 + 'px'); side.classList.remove('in'); void side.offsetWidth; side.classList.add('in'); }
-  if (fit) pdfSetZoom(z);
+  if (!ghost) pdfSideDraw(true);
+  pdfDrawTools();
+  if (fit) pdfSetZoom(z); else pdfHsSync(); // the pages' row is wider or narrower now: the sideways scroll bar follows
+  if (o.side) pdfThumbCur(true);
+  if (!before || !side) return;
+  // the panel sliding out stays on the screen where it stood, whatever the pages did meanwhile
+  if (ghost) { const w = side.parentNode.getBoundingClientRect(); Object.assign(side.style, { top: gr.top - w.top + 'px', right: w.right - gr.right + 'px' }); }
+  const after = el.getBoundingClientRect(), vr = v.getBoundingClientRect();
+  const opt = { duration: closing ? 200 : 220, easing: closing ? 'cubic-bezier(.4,0,.6,1)' : 'cubic-bezier(.2,.8,.2,1)' };
+  const anims = [], sw = side.offsetWidth + 12;
+  const k = before.width / Math.max(1, after.width), dx = before.right - after.right, dy = before.top - after.top;
+  if (Math.abs(dx) > .5 || Math.abs(dy) > .5 || Math.abs(k - 1) > .002) {
+    v.style.transformOrigin = `${after.right - vr.left}px ${after.top - vr.top}px`; // the current page's corner
+    anims.push(v.animate([{ transform: `translate(${dx}px,${dy}px) scale(${k})` }, { transform: 'none' }], opt));
+  }
+  anims.push(side.animate(closing ? [{ transform: 'none' }, { transform: `translateX(${sw}px)` }] : [{ transform: `translateX(${sw}px)` }, { transform: 'none' }], { ...opt, fill: closing ? 'forwards' : 'none' }));
+  const run = PDFV.sideRun = { anims, ghost };
+  Promise.all(anims.map(a => a.finished)).then(() => { if (PDFV.sideRun === run) pdfSideStop(); }, () => {});
 }
-function pdfSideDraw(){
+/** the side panel's slide, if one is under way, finished at once */
+function pdfSideStop(){
+  const run = PDFV.sideRun; if (!run) return; PDFV.sideRun = null;
+  for (const a of run.anims) a.cancel();
+  const v = $('#pdfv'); if (v) v.style.transformOrigin = '';
+  if (run.ghost) { run.ghost.classList.remove('out'); run.ghost.style.right = ''; pdfSideHeight(); if (!pdfOpt().side) pdfSideDraw(); }
+  pdfHsSync();
+}
+function pdfSideDraw(later){
   const side = $('.pdfside'); if (!side) return;
   const o = pdfOpt();
   side.hidden = !o.side;
@@ -980,7 +1015,10 @@ function pdfSideDraw(){
     body.innerHTML = PDFV.pages.map((_, k) => `<button class="pdfth" data-n="${k + 1}" title="עמוד ${k + 1}"><span class="pdfthbox"></span><small>${k + 1}</small></button>`).join('');
     pdfThumbSizes();
     $$('.pdfth', body).forEach(b => b.onclick = () => pdfGoPage(+b.dataset.n));
-    pdfThumbObserve(); pdfThumbCur(true);
+    pdfThumbObserve(); if (!later) pdfThumbCur(true);
+    // the pictures of the pages around the current one are put in at once, from what is kept, so the panel slides in
+    // full (the observer's first answer comes only a frame later)
+    if (PDFV.nat) for (let n = Math.max(1, PDFV.cur - 3); n <= Math.min(PDFV.n, PDFV.cur + 5); n++) { const t = body.children[n - 1]; if (t) pdfThumbRender(n, t); } // (pdfSideOpen does it once the pages have their place: one layout, not two)
   } else pdfOutlineDraw(body);
 }
 function pdfSideHeight(){ const side = $('.pdfside'); if (!side) return; const main = $('#main'); side.style.top = pdfBarH() + 'px'; side.style.height = Math.max(200, main.clientHeight - pdfBarAll()) + 'px'; }

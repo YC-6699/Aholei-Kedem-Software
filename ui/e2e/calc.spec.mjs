@@ -53,7 +53,7 @@ test('one tab, opened again goes to it; dates: a day in all the calendars, betwe
   await expect(page.locator('#cxR1 .cxmore')).toContainText('24 באאד׳ר 1405');
   await expect(page.locator('#cxR1 .cxmore')).toContainText('2026-W51-2');
   await expect(page.locator('#cxR1 .cxmore')).toContainText('2461390');
-  expect(await page.evaluate(() => S.calcMore)).toBe(true);
+  await expect.poll(() => page.evaluate(() => S.calcMore)).toBe(true); // the toggle event comes a moment after the click
   // a Persian day in, the same day out: 1 Farvardin 1403 = 20 March 2024
   await pickCal(p, 'p');
   await p.locator('.cxy').fill('1403'); await p.locator('.cxm').selectOption('1'); await p.locator('.cxd').selectOption('1');

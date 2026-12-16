@@ -67,8 +67,26 @@ function homeSearch(text){
       if (!list.length) { $('#hmLearnSec').hidden = true; return; }
       box.innerHTML = list.map((l, i) => `<button class="hm2l" data-d="${i}" title="${esc(l.name + ": " + l.t)}"><small>${esc(l.name)}</small><b>${esc(l.t)}</b></button>`).join('');
       $$('[data-d]', box).forEach(x => x.onclick = ev => calOpenLearn(list[+x.dataset.d].open, ev, !(ev.ctrlKey || ev.metaKey)));
+      hm2Fit();
     });
+    hm2Fit();
+    // the window's size changes: fit again
+    if (!hm2Fit.ro) hm2Fit.ro = new ResizeObserver(() => hm2Fit());
+    hm2Fit.ro.disconnect(); hm2Fit.ro.observe($('#main'));
   };
+}
+// the home page never scrolls: the cards of the last books that do not fit are left out, a row at a time (one
+// row stays), then the logo, the civil date and the marks of the day
+function hm2Fit(){
+  const page = $('#view > .hm2'); if (!page) return;
+  const hide = (els, on) => els.forEach(e => e.hidden = on);
+  const books = $$('.hm2book', page), parts = $$('.hm2logo, .hm2day span, .hm2day em', page);
+  hide(books, false); hide(parts, false);
+  const over = () => page.scrollHeight > page.clientHeight + 1;
+  if (!over()) return;
+  const cols = Math.max(1, getComputedStyle($('.hm2rec', page) || page).gridTemplateColumns.split(' ').length);
+  for (let n = books.length - cols; n >= cols && over(); n -= cols) hide(books.slice(n), true);
+  for (const x of parts) { if (!over()) break; x.hidden = true; }
 }
 
 /* ---------- the large library ---------- */

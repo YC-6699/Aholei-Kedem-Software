@@ -55,9 +55,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       ID: ${{ matrix.id }}
-      # the Bible in Otzaria's own pack: MAM's text too (yes), or Otzaria's own (no; the program's MAM Bible is then
-      # only in the library אשכולות, which shows it in place of Otzaria's)
-      OTZARIA_MAM: "yes"
+      # the Bible in Otzaria's own pack: Otzaria's own text (no, the owner's choice of Dec 2026: the program's MAM Bible
+      # is only in the library אשכולות, a separate download, which shows it in place of Otzaria's), or MAM's too (yes)
+      OTZARIA_MAM: "no"
     steps:
       - name: Skip?
         id: want

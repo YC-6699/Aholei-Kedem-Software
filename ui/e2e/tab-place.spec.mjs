@@ -61,7 +61,9 @@ test('a tab shown again is where it was left: the text, the verse chosen, a comm
   await expect(page.locator('#mg2cb .mgc')).toHaveCount(1);
   await page.locator('#baseText .v', { hasText: 'שורה מספר 40 ' }).click();
   await expect(page.locator('#mg2cb')).toContainText('עוד פירוש ארוך');
-  const tb = page.locator('#mg2cb .mgc .mgtb').first();
+  // a long commentary comes in pieces that are laid out only when seen
+  expect(await page.locator('#mg2cb .mgc .mgck').count()).toBeGreaterThan(1);
+  const tb =page.locator('#mg2cb .mgc .mgtb').first();
   await tb.evaluate(el => { el.scrollTop = 300; });
   await page.locator('#baseText').evaluate(el => { el.scrollTop = el.scrollTop + 150; });
   await page.waitForTimeout(300);

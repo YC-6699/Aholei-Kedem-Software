@@ -307,7 +307,7 @@ function mgCard(k, r, mine, o = {}){
   const two = mgIsTwo(r), src = two && mgSrcOn(k);
   let body;
   if (two) { const tm = r.tc ? (r.tm || []).filter(bl => mine.some(x => x.key === bl.key)) : null; const [s, t] = mgTwo(r, mine, tm); body = src ? `<div class="mgbi"><div class="src">${s}</div><div>${t}</div></div>` : t; }
-  else { const multi = mine.length > 1 && !o.inline; body = mine.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${multi && bl.label ? `<span class="mgbl">${esc(bl.label)}</span>` : ''}${mgBlockHtml(r.c, bl)}</div>`).join(''); }
+  else { const multi = mine.length > 1 && !o.inline; body = mine.map(bl => `<div class="cb" data-k="${esc(bl.key)}">${multi && bl.label ? `<span class="mgbl">${esc(bl.label)}</span>` : ''}${mgChunks(r.c, bl)}</div>`).join(''); }
   const ns = mine.flatMap(bl => bl.idx.flatMap(i => notesOf(r.c.E[i].html)));
   const w = o.around ? mgWhere(k) : '';
   const glob = two ? `<button data-src="${k.id}" class="${src ? 'on' : ''}" title="${src ? 'הסתרת המקור' : 'הצגת המקור לצד התרגום'}">${ICON('globe')}</button>` : '';
@@ -438,6 +438,14 @@ function mgWherePick(anchor, k){
 }
 // a commentary's own heading of the place ("פסוק ד") is the place already named above
 function mgBlockHtml(c, bl){ const idx = bl.idx.filter(i => !c.E[i].h); return blockHtml(c, idx.length ? Object.assign({}, bl, { idx }) : bl); }
+// the same in pieces of a few thousand letters (.mgck): a piece off the screen is not laid out (content-visibility), so
+// eighty windows holding a whole chapter's commentary cost only what is seen, also while the page's width changes
+function mgChunks(c, bl){
+  const idx = bl.idx.filter(i => !c.E[i].h); const out = []; let cur = [], n = 0;
+  for (const i of idx.length ? idx : bl.idx) { const h = render(c.E[i].html); cur.push(h); n += h.length; if (n >= 4000) { out.push(cur); cur = []; n = 0; } }
+  if (cur.length) out.push(cur);
+  return out.map(x => `<div class="mgck">${x.join('<br>')}</div>`).join('');
+}
 // each commentary in a small window of its own, scrolled by itself: in the user's order (S.mgOrder, by dragging),
 // beside the text or below it (fixed by dragging or by the button, S.mgWhere; else where there is room), the order
 // running column by column, the columns about the same length

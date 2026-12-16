@@ -790,13 +790,36 @@ fn unzip_json(data: &[u8]) -> Result<Value> {
 
 /// The link pairs of a pack: `[[from_book, to_book, kind, n]…]` (a small table, read once).
 pub fn link_pairs(path: &str) -> Result<Value> {
+    let (kinds, rows) = link_pair_rows(path)?;
+    Ok(Value::Array(rows.into_iter().map(|(f, t, k, n)| json!([f, t, kinds[k as usize], n])).collect()))
+}
+
+pub type LinkPairRows = (Vec<String>, Vec<(i64, i64, u32, i64)>);
+/// The same as plain numbers — (from_book, to_book, kind's number in the list of kinds, links) — and the kinds'
+/// names: half a million pairs in Otzaria's pack, which as JSON took a few hundred MB for a moment.
+pub fn link_pair_rows(path: &str) -> Result<LinkPairRows> {
     with_pack(path, |p| {
         if !has_table(p.conn, "main", "link_pair")? {
-            return Ok(json!([]));
+            return Ok((vec![], vec![]));
         }
-        let mut st = p.conn.prepare("SELECT p.from_book, p.to_book, k.name, p.n FROM link_pair p JOIN link_kind k ON k.id = p.kind ORDER BY p.from_book, p.to_book")?;
-        let v: Vec<Value> = st.query_map([], |r| Ok(json!([r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?])))?.collect::<rusqlite::Result<_>>()?;
-        Ok(Value::Array(v))
+        let mut kinds: Vec<String> = vec![];
+        let mut kid: HashMap<i64, u32> = HashMap::new();
+        let mut st = p.conn.prepare("SELECT id, name FROM link_kind")?;
+        for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, name) = r?;
+            kid.insert(id, kinds.len() as u32);
+            kinds.push(name);
+        }
+        let mut st = p.conn.prepare("SELECT from_book, to_book, kind, n FROM link_pair ORDER BY from_book, to_book")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?;
+        let mut out = vec![];
+        for r in rows {
+            let (f, t, k, n) = r?;
+            if let Some(&k) = kid.get(&k) {
+                out.push((f, t, k, n));
+            }
+        }
+        Ok((kinds, out))
     })
 }
 

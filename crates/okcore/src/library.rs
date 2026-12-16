@@ -34,6 +34,8 @@ fn is_tanakh(n: &str) -> bool {
 re!(bavli1, r"(^|\s)בבלי(\s|$)");
 re!(yer1, r"(^|\s)ירושלמי(\s|$)");
 re!(mishna1, r"(^|\s)משנה(\s|$)");
+// books whose names begin with the word משנה but are not the Mishna or on it (משנה ברורה is on the Shulchan Aruch)
+re!(not_mishna, r"(^|\s)משנה (תורה|ברורה|למלך|הלכות|שכיר|כסף|לחם|חכמים|מקוצרת)(\s|$)");
 re!(comm_dir, r"^(מפרשי|מפרשים|פרשני|תרגומים|פירושי|פירושים|ביאורים|נושאי כלים)");
 re!(trans_dir, r"^(תרגומים|תרגום)");
 re!(canon_dir, r#"^(תנ״ך|תנ"ך|תנך|תלמוד בבלי|תלמוד ירושלמי|משנה נוסח הדפוסים|משנה|תוספתא|מקרא)$"#);
@@ -57,7 +59,7 @@ pub fn collection_of(dirs: &[String], title: &str) -> &'static str {
         if d.contains("תוספתא") {
             return "תוספתא";
         }
-        if mishna1().is_match(d) && !d.contains("משנה תורה") {
+        if mishna1().is_match(d) && !not_mishna().is_match(d) {
             return "משנה";
         }
     }
@@ -266,6 +268,11 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         }
         None
     };
+    // the collection's name put before a commentary's own name (משנה + …) must not alone find a book that is
+    // named only that ("משנה", "בבלי"): such a hit says nothing about the commentary's base
+    let colls_n: HashSet<String> = ["בבלי", "ירושלמי", "תוספתא", "משנה"].iter().map(|c| norm(c)).collect();
+    let coll_named: Vec<bool> = (0..fs.len()).map(|id| colls_n.contains(&title_n[id]) || fs[id].k2.as_ref().is_some_and(|k| colls_n.contains(k))).collect();
+    let names_coll = |id: usize| coll_named[id];
     for i in 0..fs.len() {
         if !fs[i].commish {
             continue;
@@ -295,7 +302,7 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
                 }
             }
             if hit.is_none() && !coll.is_empty() {
-                hit = find_key(&tokens_of(&format!("{coll} {rest}")), coll, i);
+                hit = find_key(&tokens_of(&format!("{coll} {rest}")), coll, i).filter(|h| !names_coll(h.id));
             }
         }
         if hit.is_none() {
@@ -303,11 +310,11 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
             if tt.is_empty() {
                 tt = tokens_of(&title);
             }
-            hit = find_key(&tt, coll, i);
+            hit = find_key(&tt, coll, i).filter(|h| !names_coll(h.id));
         }
         if hit.is_none() {
             let nt: Vec<String> = tokens_of(&name).into_iter().filter(|t| !chain_tok.contains(t)).collect();
-            hit = find_key(&nt, coll, i).or_else(|| if !coll.is_empty() { find_key(&tokens_of(&format!("{coll} {name}")), coll, i) } else { None });
+            hit = find_key(&nt, coll, i).filter(|h| !names_coll(h.id)).or_else(|| if !coll.is_empty() { find_key(&tokens_of(&format!("{coll} {name}")), coll, i).filter(|h| !names_coll(h.id)) } else { None });
         }
         let Some(hit) = hit else { continue };
         let mut tgt = hit.id;
@@ -620,6 +627,22 @@ pub fn qk_find(a: &Value) -> anyhow::Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_book_named_like_a_collection_is_not_its_base() {
+        // משנה ברורה is not the Mishna, and a book called just "משנה" is no commentary's base by that name alone
+        let files = json!({ "files": [
+            { "id": 0, "path": "@p/מדרש/אגדה/תלמוד ומדרש/משנה.txt", "title": "משנה" },
+            { "id": 1, "path": "@p/הלכה/שולחן ערוך/מפרשים/משנה ברורה/משנה ברורה.txt", "title": "משנה ברורה" },
+            { "id": 2, "path": "@p/הלכה/שולחן ערוך/מפרשים/משנה ברורה/משנה ברורה המבואר/משנה ברורה המבואר ח״א כרך ג.txt", "title": "משנה ברורה המבואר ח״א כרך ג" },
+            { "id": 3, "path": "@p/משנה/סדר זרעים/משנה ברכות.txt", "title": "משנה ברכות" },
+            { "id": 4, "path": "@p/משנה/מפרשים/ברטנורא/ברטנורא על משנה ברכות.txt", "title": "ברטנורא על משנה ברכות" },
+        ] });
+        let r = links(&files, None).unwrap();
+        assert_eq!(r["files"][1][5], Value::Null);
+        assert_eq!(r["files"][2][5], Value::Null);
+        assert_ne!(r["files"][1][1], "משנה");
+        assert_eq!(r["files"][4][5], 3);
+    }
     #[test]
     fn a_commentary_finds_its_base() {
         let files = json!({ "files": [

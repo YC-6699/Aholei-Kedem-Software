@@ -90,64 +90,127 @@ function hm2Fit(){
 }
 
 /* ---------- the large library ----------
-   shelves (the owner's choice of direction, Dec 2026): every folder of the place at hand is a shelf — its name and
-   number of books, and under it its own folders and books as small cards — so two levels are seen at once and the
-   whole library is scrolled through; a click on a shelf's name or on a folder goes in, in the same form. A filter by
-   a book's name or author, and the steps back up above. The library's own order and the user's (libKids). */
-const LX = { key: '', more: new Set() };
-const LX_SHELF = 12;   // books shown on a shelf before "עוד"
+   level after level (the owner's design, Dec 2026): a level's folders and books are squares that fill ONE screen
+   together, whatever its size (smaller squares and letters on a small one; only a very full level scrolls); no
+   numbers of books anywhere. A click on a square goes into it — the page zooms into that square and the next level
+   grows out of it — and going up runs the other way, the level shrinking back into its square. The motion is the
+   browser's own animation engine (Element.animate, on the compositor), never a loop of ours; it is left out where
+   the system asks for less motion. The data are the library's own tree (libKids), in its own and the user's order. */
+const LX = { key: '', shown: null, ro: null };
+const LX_GAP = 12, LX_MIN_W = 150, LX_MIN_H = 58, LX_MAX_W = 340, LX_MAX_H = 170, LX_MS = 480;
+// the keys from the top down to `key` (its own included): the steps of the path, and what "inside" means
+function lxSteps(key){
+  if (!key) return [];
+  if (key.startsWith('cat:')) { const [c, sb] = key.slice(4).split('/'); return sb !== undefined ? ['cat:' + c, key] : [key]; }
+  return key.split('/').map((d, i, a) => a.slice(0, i + 1).join('/')).filter(x => x !== (typeof PACKS !== 'undefined' && PACKS.root));
+}
+const lxLabel = x => x.startsWith('cat:') ? (x.slice(4).split('/')[1] ?? x.slice(4)) || 'שונות' : x.split('/').pop();
+// the squares' size: as many columns as make the largest squares that still fit the screen together
+function lxFit(n, W, H){
+  let best = null;
+  for (let c = 1; c <= n; c++) {
+    const r = Math.ceil(n / c);
+    const w = Math.min(LX_MAX_W, (W - (c - 1) * LX_GAP) / c), h = Math.min(LX_MAX_H, (H - (r - 1) * LX_GAP) / r, w * 0.62);
+    if (w < LX_MIN_W || h < LX_MIN_H) continue;
+    const score = Math.min(w, h * 2.2);
+    if (!best || score >= best.score - 0.5) best = { c, w, h, score };   // a tie: more columns, a wider page
+  }
+  if (best) return { c: best.c, w: Math.floor(best.w), h: Math.floor(best.h), scroll: false };
+  const c = Math.max(1, Math.floor((W + LX_GAP) / (LX_MIN_W + 20 + LX_GAP)));
+  return { c, w: Math.floor((W - (c - 1) * LX_GAP) / c), h: LX_MIN_H + 8, scroll: true };
+}
+function lxTile(x){
+  return x.f
+    ? `<button class="lx3t book" data-p="${esc(x.f.path)}" title="${esc(x.f.title + (x.a ? ' – ' + x.a : ''))}">${ICON('book')}<b>${esc(x.f.title)}</b>${x.a ? `<small>${esc(x.a)}</small>` : ''}</button>`
+    : `<button class="lx3t dir" data-k="${esc(x.key)}">${ICON('folder')}<b>${esc(x.label)}</b></button>`;
+}
+function lxItems(key, q){
+  if (q) {
+    const qt = q.split(' ');
+    return LIB.files.filter(f => f.supported && (typeof libShown !== 'function' || libShown(f)) && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t))).slice(0, 300).map(f => ({ f, a: authorOf(f) }));
+  }
+  const k = libKids(key);
+  return k.dirs.map(d => ({ key: d.key, label: d.label })).concat(k.files.map(f => ({ f, a: authorOf(f) })));
+}
+// one level as an element of its own (two of them live side by side while the motion runs)
+function lxLevel(items){
+  const el = document.createElement('div');
+  el.className = 'lx3lvl';
+  el.innerHTML = items.length ? items.map(lxTile).join('') : '<div class="lxnone">אין כאן ספרים</div>';
+  return el;
+}
+function lxLayout(lvl){
+  const box = $('#lxStage'); if (!box || !lvl) return;
+  const n = lvl.querySelectorAll('.lx3t').length || 1;
+  const fit = lxFit(n, box.clientWidth, box.clientHeight);
+  lvl.style.setProperty('--c', fit.c); lvl.style.setProperty('--w', fit.w + 'px'); lvl.style.setProperty('--h', fit.h + 'px');
+  lvl.classList.toggle('scroll', fit.scroll);
+}
 function renderLibX(){
   markTree(); setTimeout(syncTab, 0);
-  const p = parseHash();
-  if ((p.lk || '') !== LX.key) LX.more.clear();
-  LX.key = p.lk || '';
-  const cnt = new Map(), count = key => { if (!cnt.has(key)) { const k = libKids(key); cnt.set(key, k.files.length + k.dirs.reduce((a, d) => a + count(d.key), 0)); } return cnt.get(key); };
-  const total = LIB.files.filter(f => f.supported).length;
-  $('#view').innerHTML = `<div class="lx2">
-    <div class="lx2head"><h2>הספרייה</h2><small>${total.toLocaleString()} ספרים</small>
+  const prev = LX.shown, key = parseHash().lk || '';
+  LX.key = key;
+  let page = $('#view .lx3');
+  if (!page) {
+    $('#view').innerHTML = `<div class="lx3"><div class="lx3head"><nav class="lxtrail" id="lxTrail"></nav>
       <label class="lx2q">${ICON('search')}<input id="lxq" placeholder="סינון לפי שם ספר או מחבר" autocomplete="off"></label></div>
-    <div id="lxBody"></div></div>`;
-  const dirCard = d => `<button class="lx2dir" data-k="${esc(d.key)}">${ICON('folder')}<span><b>${esc(d.label)}</b><small>${count(d.key).toLocaleString()} ספרים</small></span></button>`;
-  const books = (files, key) => {
-    const all = LX.more.has(key) || files.length <= LX_SHELF + 2, show = all ? files : files.slice(0, LX_SHELF);
-    return show.map(lxBook).join('') + (all ? '' : `<button class="lx2more" data-more="${esc(key)}">עוד ${(files.length - show.length).toLocaleString()} ספרים</button>`);
-  };
-  const shelf = d => {
-    const k = libKids(d.key);
-    return `<section class="lx2shelf"><h3><button data-k="${esc(d.key)}">${esc(d.label)}</button><small>${count(d.key).toLocaleString()} ספרים</small><button class="lx2all" data-k="${esc(d.key)}">פתיחה${ICON('next')}</button></h3>
-      <div class="lx2row">${k.dirs.map(dirCard).join('')}${books(k.files, d.key)}</div></section>`;
-  };
-  const draw = () => {
-    const q = norm($('#lxq').value || '');
-    const body = $('#lxBody');
-    if (q) {
-      const qt = q.split(' ');
-      const hits = LIB.files.filter(f => f.supported && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t)));
-      body.innerHTML = `<div class="lx2found">${hits.length ? `${hits.length > 400 ? 'נמצאו יותר מ־400 ספרים, מוצגים הראשונים' : `נמצאו ${hits.length.toLocaleString()} ספרים`}` : ''}</div><div class="lx2row">${hits.slice(0, 400).map(lxBook).join('') || '<div class="lxnone">לא נמצא ספר בשם הזה</div>'}</div>`;
-    } else {
-      const trail = []; const k = LX.key;
-      if (k) { // the steps down to here, from the keys
-        const parts = k.startsWith('cat:') ? (() => { const [c, sb] = k.slice(4).split('/'); return sb !== undefined ? ['cat:' + c, k] : [k]; })() : k.split('/').map((d, i, a) => a.slice(0, i + 1).join('/')).filter(x => x !== (typeof PACKS !== 'undefined' && PACKS.root));
-        for (const x of parts) trail.push({ key: x, label: x.startsWith('cat:') ? (x.slice(4).split('/')[1] ?? x.slice(4)) || 'שונות' : x.split('/').pop() });
-      }
-      const kids = libKids(LX.key);
-      body.innerHTML = (trail.length ? `<div class="lxtrail"><button data-k="">${ICON('library')}הספרייה</button>${trail.map(t => `<span class="crsep">${ICON('sep')}</span><button data-k="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>` : '')
-        + kids.dirs.map(shelf).join('')
-        + (kids.files.length ? `<section class="lx2shelf"><h3><span>${kids.dirs.length ? 'ספרים' : esc(trail.length ? trail[trail.length - 1].label : 'ספרים')}</span><small>${kids.files.length.toLocaleString()} ספרים</small></h3><div class="lx2row">${books(kids.files, LX.key + '\u0001')}</div></section>` : '')
-        + (!kids.dirs.length && !kids.files.length ? '<div class="lxnone">אין כאן ספרים</div>' : '');
-    }
-    $$('#lxBody [data-k]').forEach(a => a.onclick = () => go(a.dataset.k ? { libx: 1, lk: a.dataset.k } : { libx: 1 }));
-    $$('#lxBody [data-p]').forEach(a => a.onclick = ev => openBook({ p: a.dataset.p }, ev));
-    $$('#lxBody [data-more]').forEach(a => a.onclick = () => { LX.more.add(a.dataset.more); const y = $('#view').scrollTop; draw(); $('#view').scrollTop = y; });
-  };
-  $('#lxq').oninput = () => { clearTimeout(draw._t); draw._t = setTimeout(draw, 150); };
-  draw();
+      <div class="lx3stage" id="lxStage"></div></div>`;
+    page = $('#view .lx3');
+    $('#lxq').oninput = () => { clearTimeout(lxShow._t); lxShow._t = setTimeout(() => lxShow(null), 150); };
+    // a click on a square: into a folder, or open the book; the steps of the path go up
+    page.addEventListener('click', ev => {
+      const t = ev.target.closest('[data-k],[data-p]'); if (!t || !page.contains(t)) return;
+      if (t.dataset.p) { openBook({ p: t.dataset.p }, ev); return; }
+      if ($('#lxq').value) { $('#lxq').value = ''; }
+      go(t.dataset.k ? { libx: 1, lk: t.dataset.k } : { libx: 1 });
+    });
+    if (LX.ro) LX.ro.disconnect();
+    LX.ro = new ResizeObserver(() => lxLayout($('#lxStage > .lx3lvl:last-child')));
+    LX.ro.observe($('#lxStage'));
+  }
+  const steps = lxSteps(key);
+  $('#lxTrail').innerHTML = `<button data-k="">${ICON('library')}הספרייה</button>` + steps.map(x => `<span class="crsep">${ICON('sep')}</span><button data-k="${esc(x)}">${esc(lxLabel(x))}</button>`).join('');
+  lxShow(prev === null || $('#lxq').value ? null : prev);
+  LX.shown = key;
+}
+// draws the level of LX.key; `from` = the key shown before it, for the motion between them
+function lxShow(from){
+  const stage = $('#lxStage'); if (!stage) return;
+  const q = norm($('#lxq').value || '');
+  const old = stage.querySelector('.lx3lvl:last-child');
+  const lvl = lxLevel(lxItems(LX.key, q));
+  stage.querySelectorAll('.lx3lvl').forEach(x => { if (x !== old) x.remove(); });
+  stage.appendChild(lvl); lxLayout(lvl);
+  const quiet = !old || from == null || from === LX.key || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (quiet) { if (old) old.remove(); return; }
+  const into = lxSteps(LX.key).includes(from) || from === '';   // going down: the new level is inside the old one
+  const outof = !into && (lxSteps(from).includes(LX.key) || LX.key === '');
+  // the square the motion runs through: in the outer level, the one on the path to the inner level
+  const outer = into ? old : lvl, inner = into ? lvl : old, innerKey = into ? LX.key : from;
+  const path = new Set(lxSteps(innerKey));
+  const sq = [...outer.querySelectorAll('[data-k]')].find(t => path.has(t.dataset.k));
+  const opt = { duration: LX_MS, easing: 'cubic-bezier(.45,.05,.25,1)', fill: 'both' };
+  const done = () => { if (old.isConnected) old.remove(); lvl.style.zIndex = ''; };
+  if (!sq || !(into || outof)) {
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { ...opt, duration: 200 }).onfinish = done;
+    lvl.animate([{ opacity: 0 }, { opacity: 1 }], { ...opt, duration: 240 });
+    return;
+  }
+  const S0 = stage.getBoundingClientRect(), r = sq.getBoundingClientRect();
+  const ox = r.left + r.width / 2 - S0.left, oy = r.top + r.height / 2 - S0.top;
+  const k = Math.max(S0.width / r.width, S0.height / r.height);
+  // the inner level: as small as the square, at its place ↔ the whole screen
+  const small = `translate(${ox - S0.width / 2}px, ${oy - S0.height / 2}px) scale(${1 / k})`;
+  inner.style.zIndex = 2;
+  const a = inner.animate(into
+    ? [{ transform: small, opacity: 0, transformOrigin: '50% 50%' }, { transform: 'none', opacity: 1, transformOrigin: '50% 50%' }]
+    : [{ transform: 'none', opacity: 1, transformOrigin: '50% 50%' }, { transform: small, opacity: 0, transformOrigin: '50% 50%' }], opt);
+  outer.animate(into
+    ? [{ transform: 'none', opacity: 1, transformOrigin: `${ox}px ${oy}px` }, { transform: `scale(${k})`, opacity: 0, transformOrigin: `${ox}px ${oy}px` }]
+    : [{ transform: `scale(${k})`, opacity: 0, transformOrigin: `${ox}px ${oy}px` }, { transform: 'none', opacity: 1, transformOrigin: `${ox}px ${oy}px` }], opt);
+  a.onfinish = done;
 }
 function lxCount(key){ const k = libKids(key); return k.files.length + k.dirs.reduce((a, d) => a + lxCount(d.key), 0); }
-function lxBook(f){
-  const a = authorOf(f);
-  return `<button class="lx2book" data-p="${esc(f.path)}" title="${esc(f.title + (a ? ' – ' + a : ''))}"><b>${esc(f.title)}</b>${a ? `<small>${esc(a)}</small>` : ''}</button>`;
-}
 {
   const st2 = syncTab;
   syncTab = function(){

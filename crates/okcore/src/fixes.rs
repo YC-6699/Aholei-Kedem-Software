@@ -24,6 +24,12 @@
 //! book (the owner's setting "שימוש בטקסטים מדוייקים יותר היכן שקיים", `libscan`): the book is never
 //! listed itself, and with the setting on the program serves its text under the other book's name and
 //! place. Kept as the book's extra `replaces`.
+//!
+//! `{work, note, split: {level?: 2, titles?: {heading: title}}}` says that the book is several works one
+//! after another (the extra books' "מרדכי על תלמוד בבלי": all the tractates in one book): each heading of
+//! that level becomes a book of its own, in the same place, its work id the book's folder + "/" + its
+//! title (`okpack::split_book`). Splits are applied before every other correction, so a correction, an
+//! order rule or a `replaces` may name the parts by their work ids.
 
 use anyhow::{anyhow, bail, Result};
 use serde::Deserialize;
@@ -54,6 +60,22 @@ pub struct Fix {
     pub always: bool,
     #[serde(default)]
     pub replaces: Option<String>,
+    #[serde(default)]
+    pub split: Option<Split>,
+}
+
+/// `split: {level?: 2, titles?: {heading: title}}`: the book is several works one after another, one
+/// per heading of `level`; each becomes a book of its own (`okpack::split_book`).
+#[derive(Deserialize, Clone, Debug)]
+pub struct Split {
+    #[serde(default = "two")]
+    pub level: i64,
+    #[serde(default)]
+    pub titles: std::collections::HashMap<String, String>,
+}
+
+fn two() -> i64 {
+    2
 }
 
 /// The corrected lines, where each old line went (None: taken out), and which new lines are not the old
@@ -217,7 +239,19 @@ pub fn read_dir(dir: &Path) -> Result<Vec<(String, Fix)>> {
 pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
     let fixes = read_dir(dir)?;
     let (mut applied, mut moved, mut failed, mut missing, mut removed, mut replacing) = (0, 0, vec![], vec![], 0, 0);
+    let mut split = vec![];
+    for (file, fix) in &fixes {
+        let Some(sp) = &fix.split else { continue };
+        match crate::okpack::split_book(pack, &fix.work, sp.level, &sp.titles)? {
+            None => missing.push(json!({ "file": file, "work": fix.work })),
+            Some(parts) if parts.is_empty() => failed.push(json!({ "file": file, "work": fix.work, "reason": format!("the book has no <h{}> headings to split by", sp.level) })),
+            Some(parts) => split.push(json!({ "work": fix.work, "parts": parts.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>() })),
+        }
+    }
     for (file, fix) in fixes {
+        if fix.split.is_some() && fix.edits.is_empty() && !fix.remove && fix.replaces.is_none() {
+            continue;
+        }
         if let Some(r) = &fix.replaces {
             if crate::okpack::set_extra(pack, &fix.work, "replaces", &json!(r))? {
                 replacing += 1;
@@ -261,10 +295,10 @@ pub fn apply_dir(pack: &Path, dir: &Path) -> Result<Value> {
             (true, None) => applied += 1,
         }
     }
-    if applied + removed + replacing > 0 {
+    if applied + removed + replacing + split.len() > 0 {
         crate::okpack::refresh_books_hash(pack)?;
     }
-    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "moved": moved, "failed": failed, "missing": missing }))
+    Ok(json!({ "applied": applied, "removed": removed, "replacing": replacing, "split": split, "moved": moved, "failed": failed, "missing": missing }))
 }
 
 #[cfg(test)]

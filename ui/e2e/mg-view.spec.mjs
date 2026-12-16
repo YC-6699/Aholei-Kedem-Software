@@ -207,6 +207,8 @@ test('one commentary: under every verse, or in its window beside the text or bel
   await expect(page.locator('#mg2.below.single')).toBeVisible();
   [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
   expect(c.y).toBeGreaterThan(t.y);
+  // the page itself never scrolls: only the two parts inside it
+  expect(await page.evaluate(() => $('#main').scrollHeight - $('#main').clientHeight)).toBeLessThanOrEqual(1);
   await page.evaluate(() => { S.mgLowAt = 'above'; save(); rerender(); });
   await expect(page.locator('#mg2.onT')).toBeVisible();
   [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];

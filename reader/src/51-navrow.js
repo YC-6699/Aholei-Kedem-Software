@@ -149,6 +149,7 @@ function navStar(){
     tools.innerHTML = '';
     const star = document.createElement('button'); star.className = 'nvb'; star.id = 'nvStar'; star.innerHTML = ICON('star'); star.onclick = () => favToggle(NAV.f || f);
     const par = $('#bParent'); if (par) { par.classList.add('nvpar'); tools.appendChild(par); }
+    const pv = $('#bPdfView'); if (pv) tools.appendChild(pv); // the OCR text of a PDF: the way back to its pages
     const grp = $('#bMore5') && $('#bMore5').parentNode; if (grp && grp !== bar) tools.appendChild(grp);
     tools.prepend(star);
     const more = $('#barMore'); if (more) tools.appendChild(more);

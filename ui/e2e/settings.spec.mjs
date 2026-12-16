@@ -526,13 +526,8 @@ test('תצוגת הספרים: a size for each book apart, punctuation hidden, h
   await expect.poll(() => page.evaluate(() => /[,.:]/.test(document.querySelector('#content [data-i]').textContent))).toBe(false);
   await page.locator('#okSet .setsw[aria-label="סימני פיסוק"]').click();
   expect(await page.evaluate(() => S.punct)).toBe(true);
-  // how a PDF opens (kept until now only as the last choice inside a book)
-  const seg = page.locator('#okSet .setrow', { hasText: 'פתיחת ספרי PDF' }).locator('.setseg button');
-  await expect(seg.first()).toHaveClass(/on/);
-  await seg.nth(1).click();
-  expect(await page.evaluate(() => S.pdfMode)).toBe('plain');
-  await seg.first().click();
-  expect(await page.evaluate(() => S.pdfMode)).toBe('pdf');
+  // a PDF always opens as its pages: no setting for it (the owner's rule)
+  await expect(page.locator('#okSet .setrow', { hasText: 'פתיחת ספרי PDF' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { S.side = 'lib'; save(); frameApply(); go({}); });
 });

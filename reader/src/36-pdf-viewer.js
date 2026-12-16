@@ -13,7 +13,18 @@
 .pdfwrap{display:flex;align-items:flex-start;gap:12px}
 .pdfwrap>.pdfv{flex:1;min-width:0}
 .pdfrow{display:flex;gap:14px;justify-content:center;align-items:flex-start}
-.pdfv.lay-single .pdfp:not(.cur),.pdfv.lay-single .pdfrow:not(:has(.cur)){display:none}
+.pdfv.lay-single:not(.two)>.pdfp:not(.cur),.pdfv.lay-single.two>.pdfrow:not(:has(.cur)){display:none}
+.pdfv.nogap,.pdfv.nogap .pdfrow{gap:0}
+.pdfbar .pdflay{gap:0}
+#bar.pdfbar .pdflay .pib{min-width:26px;padding:3px 3px;border-color:transparent;background:transparent}
+#bar.pdfbar .pdflay .pib:hover{background:var(--hov,rgba(0,0,0,.06))}
+#bar.pdfbar .pdflay .pib.on{background:var(--brandSoft,rgba(80,140,255,.15));box-shadow:inset 0 0 0 1px var(--brand,#005873);color:var(--brand,#005873)}
+#bar.pdfbar.fit1 .pdflay,#bar.pdfbar.fit2 .pdftools,#bar.pdfbar.fit3 #pFirst,#bar.pdfbar.fit3 #pLast,#bar.pdfbar.fit3 .pdfpgn{display:none}
+#bar.pdfbar.fit4 #pZo,#bar.pdfbar.fit4 #pZi{display:none}
+#bar.pdfbar.fit5 #pZoom{max-width:96px}
+#bar.pdfbar .pdflay .pib.dim{opacity:.45}
+#bar.pdfbar .pdflay .pib svg{width:19px;height:19px}
+#bar.pdfbar .pdflay .pdfsep{width:1px;height:18px;background:var(--line);margin:0 3px}
 .pdfp .textLayer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
 .pdfp .textLayer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
 .pdfp .textLayer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
@@ -94,6 +105,10 @@ Object.assign(ICONS, {
   expand: '<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>',
   pgsingle: '<rect x="7" y="3" width="10" height="18" rx="1"/>', pgcont: '<rect x="7" y="2" width="10" height="9" rx="1"/><rect x="7" y="13" width="10" height="9" rx="1"/>',
   pgtwo: '<rect x="3" y="5" width="8" height="14" rx="1"/><rect x="13" y="5" width="8" height="14" rx="1"/>',
+  pgtwocont: '<rect x="3" y="2" width="8" height="9" rx="1"/><rect x="13" y="2" width="8" height="9" rx="1"/><rect x="3" y="13" width="8" height="9" rx="1"/><rect x="13" y="13" width="8" height="9" rx="1"/>',
+  pgcover: '<rect x="13" y="4" width="8" height="12" rx="1"/><rect x="3" y="9" width="8" height="12" rx="1" stroke-dasharray="2 2"/><path d="M17 8v4"/>',
+  pgrtl: '<rect x="3" y="4" width="8" height="12" rx="1"/><rect x="13" y="4" width="8" height="12" rx="1"/><path d="M7 7.5v5"/><path d="M15.5 8a1.5 1.5 0 0 1 3 .5c0 1.5-3 2.5-3 4h3"/><path d="M8 20h8"/><path d="m10 18-2 2 2 2"/>',
+  pggap: '<rect x="7" y="2" width="10" height="7" rx="1"/><rect x="7" y="15" width="10" height="7" rx="1"/><path d="M4 12h16" stroke-dasharray="2 2"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.5"/>',
   openext: '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -101,7 +116,16 @@ Object.assign(ICONS, {
 if (!ICONS.minus) ICONS.minus = '<path d="M5 12h14"/>';
 if (!ICONS.check) ICONS.check = '<path d="m5 12 5 5 9-10"/>';
 /** the viewer's own choices, kept like every setting: layout, tool, page colours, the side panel, page order */
-const pdfOpt = () => { S.pdfv = S.pdfv || {}; const o = S.pdfv; o.layout = o.layout || 'cont'; o.tool = o.tool || 'select'; o.colors = o.colors || 'auto'; if (o.rtl == null) o.rtl = true; return o; };
+/** The page display, like a PDF program's: a whole page at a time (paged) or scrolling, one page a row or two
+    (two), the cover alone (cover), right to left (rtl), gaps between the pages. "A whole page" is one button for
+    one page and for two (the owner's design, Dec 2026). An older `layout` becomes these once. */
+const pdfOpt = () => {
+  S.pdfv = S.pdfv || {}; const o = S.pdfv;
+  if (o.layout) { const l = o.layout; delete o.layout; o.paged = l === 'single'; o.two = l === 'two' || l === 'twoCover'; if (l === 'twoCover') o.cover = true; }
+  o.paged = !!o.paged; o.two = !!o.two; o.cover = !!o.cover; if (o.gaps == null) o.gaps = true;
+  o.tool = o.tool || 'select'; o.colors = o.colors || 'auto'; if (o.rtl == null) o.rtl = true; return o;
+};
+const pdfPaged = () => pdfOpt().paged;
 // an older numeric zoom (pdf.js scale, 1 = 75% of the real size) becomes a percent once
 if (typeof S.pdfZoom === 'number' && S.pdfZoom < 10) S.pdfZoom = Math.round(S.pdfZoom * 75);
 
@@ -113,6 +137,7 @@ async function pdfPageFromLine(f, line){
 }
 function pdfTeardown(){
   PDFV.token++;
+  if (PDFV.barRO) PDFV.barRO.disconnect();
   if (PDFV.io) { PDFV.io.disconnect(); PDFV.io = null; }
   if (PDFV.thumbIO) { PDFV.thumbIO.disconnect(); PDFV.thumbIO = null; }
   if (PDFV.onScroll) { $('#main').removeEventListener('scroll', PDFV.onScroll); PDFV.onScroll = null; }
@@ -396,20 +421,37 @@ function pdfBarPlace(){
   const bar = $('#bar'), c = $('#content'); if (!bar || !c || !bar.classList.contains('pdfbar')) return;
   const bot = S.pdfBar !== 'top';
   bar.classList.toggle('pdfbot', bot);
+  if (!PDFV.barRO) PDFV.barRO = new ResizeObserver(() => pdfBarFit());
+  PDFV.barRO.observe(bar);
   if (bot) c.after(bar); else c.before(bar);
   $('#view').classList.toggle('pdfbotv', bot);
   pdfSideHeight();
+}
+/** a narrow window: the bar stays one row, and gives up (in this order) the page display buttons, the tools, the first
+    and last page, the zoom's + and − (Ctrl and the wheel still zoom); all of them stay in the menu תצוגה. Measured whenever the bar's width changes, never by a timer. */
+function pdfBarFit(){
+  const bar = $('#bar.pdfbar'); if (!bar) return;
+  const all = ['fit1', 'fit2', 'fit3', 'fit4', 'fit5'];
+  bar.classList.remove(...all);
+  for (const c of all) { if (bar.scrollWidth <= bar.clientWidth + 1) break; bar.classList.add(c); }
 }
 function pdfFindOpen(){ const box = $('#pFindBox'); if (!box) return; box.hidden = false; const i = $('#pFind'); i.focus(); i.select(); pdfNoTextNote(); }
 function pdfFindClose(){ const box = $('#pFindBox'), i = $('#pFind'); if (i) { i.value = ''; pdfFindRun(''); } if (box) box.hidden = true; }
 function pdfTop(el){ const main = $('#main'); return el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop; }
 /** a page's size at 100% of pdf.js (1 pt = 1 px), turned as the user turned the document */
 function pdfSz(k){ const s = PDFV.sizes[k] || PDFV.sizes[0] || { w: 600, h: 800 }; return PDFV.rot % 180 ? { w: s.h, h: s.w } : s; }
-const pdfTwo = () => { const l = pdfOpt().layout; return l === 'two' || l === 'twoCover'; };
+const pdfTwo = () => pdfOpt().two;
+const pdfGap = () => pdfOpt().gaps ? PDF_GAP : 0;
+/** the page one step on (d = 1) or back (d = -1): two pages a row step a whole row */
+function pdfStepPage(d){
+  const row = pdfRowOf(PDFV.cur - 1);
+  if (d > 0) return Math.min(PDFV.pages.length, row[row.length - 1] + 2);
+  return row[0] > 0 ? pdfRowOf(row[0] - 1)[0] + 1 : 1;
+}
 /** the pages (0-based) that stand in one row with page k */
 function pdfRowOf(k){
   if (!pdfTwo()) return [k];
-  const n = PDFV.pages.length, cover = pdfOpt().layout === 'twoCover';
+  const n = PDFV.pages.length, cover = pdfOpt().cover;
   if (cover && k === 0) return [0];
   const a = cover ? k - ((k - 1) % 2) : k - (k % 2);
   return a + 1 < n ? [a, a + 1] : [a];
@@ -417,8 +459,10 @@ function pdfRowOf(k){
 function pdfAvailW(){ const main = $('#main'); const side = $('.pdfside:not([hidden])'); return main.clientWidth - 44 - (side ? side.offsetWidth + 12 : 0); }
 function pdfFitScale(mode){
   const main = $('#main'); const row = pdfRowOf(PDFV.cur - 1);
-  const W = row.reduce((a, k) => a + pdfSz(k).w, 0), H = Math.max(...row.map(k => pdfSz(k).h));
-  const fw = Math.max(0.1, (pdfAvailW() - (row.length - 1) * PDF_GAP) / W);
+  // two pages a row: always the size of a pair, also at the cover or the last page standing alone, so every row has
+  // the same size and the pages never grow to the whole width when the current row has only one
+  const two = pdfTwo() && PDFV.pages.length > 1, W = row.reduce((a, k) => a + pdfSz(k).w, 0) * (two && row.length === 1 ? 2 : 1), H = Math.max(...row.map(k => pdfSz(k).h));
+  const fw = Math.max(0.1, (pdfAvailW() - (two ? pdfGap() : 0)) / W);
   if (mode === 'page') return Math.max(0.1, Math.min(fw, (main.clientHeight - pdfBarAll() - 28) / H));
   return Math.min(8, fw);
 }
@@ -431,7 +475,7 @@ function pdfLayout(){
 function pdfArrange(){
   const v = $('#pdfv'); if (!v) return;
   const o = pdfOpt();
-  v.className = 'pdfv lay-' + o.layout + ' tool-' + o.tool + ' pc-' + o.colors;
+  v.className = 'pdfv lay-' + (o.paged ? 'single' : 'cont') + (o.two ? ' two' : '') + (o.gaps ? '' : ' nogap') + ' tool-' + o.tool + ' pc-' + o.colors;
   const pages = PDFV.pages; v.replaceChildren();
   if (!pdfTwo()) { pages.forEach(p => v.appendChild(p)); }
   else for (let k = 0; k < pages.length; ) {
@@ -621,7 +665,7 @@ async function pdfFindStep(d){
 
 /* ---------- moving in the document ---------- */
 function pdfTrackPage(){
-  if (pdfOpt().layout === 'single') return;
+  if (pdfPaged()) return;
   const main = $('#main'); const ps = PDFV.pages; if (!ps.length) return;
   const mid = main.scrollTop + pdfBarH() + (main.clientHeight - pdfBarAll()) * 0.3;
   let lo = 0, hi = ps.length - 1, r = 0;
@@ -644,10 +688,11 @@ function pdfGoPage(n){
   if (!PDFV.pages.length) return;
   n = Math.max(1, Math.min(PDFV.pages.length, n | 0));
   const main = $('#main');
-  if (pdfOpt().layout === 'single') {
+  if (pdfPaged()) {
     pdfSetCur(n); main.scrollTop = 0;
     const z = S.pdfZoom || 'fit'; if (z === 'fit' || z === 'page') { const s = pdfScaleOf(z); if (Math.abs(s - PDFV.scale) > 0.001) pdfSetZoom(z); }
-    pdfRenderPage(n); return;
+    for (const k of pdfRowOf(n - 1)) pdfRenderPage(k + 1);
+    return;
   }
   main.scrollTop = Math.max(0, pdfTop(PDFV.pages[n - 1]) - pdfBarH() - 8);
   pdfSetCur(n);
@@ -689,17 +734,30 @@ function pdfRotate(d){
   PDFV.token++; PDFV.thumbs.clear(); $$('.pdfth canvas').forEach(c => c.remove());
   PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfThumbSizes(); pdfDrawZoom(); pdfGoPage(keep); pdfObserve(); pdfThumbObserve();
 }
-function pdfSetLayout(l){
-  const o = pdfOpt(); if (o.layout === l && l !== 'two' && l !== 'twoCover') return;
-  const keep = PDFV.cur; o.layout = l; save();
+/** change the page display: { paged, two, cover, rtl, gaps } (any of them); the page in front stays in front */
+function pdfSetLayout(ch){
+  const o = pdfOpt(); Object.assign(o, ch); save();
+  const keep = PDFV.cur;
   pdfArrange(); PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfDrawZoom();
   pdfGoPage(keep); pdfObserve(); pdfDrawTools();
 }
+/** the bar's page display buttons, as in a PDF program: a whole page / scrolling, two pages, the cover alone, right to left, gaps */
+const PDF_LAY = [
+  ['page', 'pgsingle', 'עמוד שלם: עמוד אחר עמוד, בלי גלילה (גם בשני עמודים)', o => o.paged, () => ({ paged: true })],
+  ['cont', 'pgcont', 'רציף: העמודים בגלילה זה אחר זה', o => !o.paged, () => ({ paged: false })],
+  ['two', 'pgtwocont', 'שני עמודים זה ליד זה', o => o.two, o => ({ two: !o.two })],
+  ['cover', 'pgcover', 'עמוד השער לבדו (בשני עמודים: הזוגות מתחילים מהעמוד השני)', o => o.cover, o => ({ cover: !o.cover, two: true })],
+  ['rtl', 'pgrtl', 'מימין לשמאל: העמוד הראשון מימין, כבספר עברי', o => o.rtl, o => ({ rtl: !o.rtl })],
+  ['gaps', 'pggap', 'רווח בין העמודים', o => o.gaps, o => ({ gaps: !o.gaps })],
+];
 function pdfSetTool(t){ pdfOpt().tool = t; save(); const v = $('#pdfv'); if (v) { v.classList.remove('tool-select', 'tool-hand', 'tool-snap'); v.classList.add('tool-' + t); } pdfDrawTools(); }
 function pdfSetColors(c){ pdfOpt().colors = c; save(); const v = $('#pdfv'); if (v) { v.classList.remove('pc-auto', 'pc-normal', 'pc-dark', 'pc-sepia'); v.classList.add('pc-' + c); } }
 function pdfDrawTools(){
   const o = pdfOpt();
   for (const t of ['select', 'hand', 'snap']) { const b = $('#pTool-' + t); if (b) b.classList.toggle('on', o.tool === t); }
+  for (const [id, , , on] of PDF_LAY) { const b = $('#pLay-' + id); if (b) { b.classList.toggle('on', on(o)); b.setAttribute('aria-pressed', on(o)); } }
+  // the cover and the order of two pages mean something only with two pages
+  for (const id of ['cover', 'rtl']) { const b = $('#pLay-' + id); if (b) b.classList.toggle('dim', !o.two); }
   const sb = $('#pSide'); if (sb) sb.classList.toggle('on', !!o.side);
 }
 function pdfFullScreen(){
@@ -846,7 +904,7 @@ function pdfViewMenu(btn){
   const o = pdfOpt(); const z = String(S.pdfZoom || 'fit');
   const it = (id, label, on, key) => `<button data-pm="${id}" class="${on ? 'on' : ''}">${ICON('check') || ''}<span>${label}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
   const m = document.createElement('div'); m.id = 'pdfMenu'; m.className = 'pdfmenu';
-  m.innerHTML = `<h5>פריסת העמודים</h5>${it('l:single', 'עמוד יחיד', o.layout === 'single')}${it('l:cont', 'רציף', o.layout === 'cont')}${it('l:two', 'שני עמודים', o.layout === 'two')}${it('l:twoCover', 'שני עמודים, עם עמוד שער לבד', o.layout === 'twoCover')}${it('rtl', 'שני עמודים מימין לשמאל (ספר עברי)', o.rtl)}
+  m.innerHTML = `<h5>תצוגת העמודים</h5>${it('l:page', 'עמוד שלם (בלי גלילה)', o.paged)}${it('l:cont', 'רציף (גלילה)', !o.paged)}${it('l:two', 'שני עמודים זה ליד זה', o.two)}${it('l:cover', 'עמוד השער לבדו', o.cover)}${it('l:rtl', 'מימין לשמאל (ספר עברי)', o.rtl)}${it('l:gaps', 'רווח בין העמודים', o.gaps)}
     <h5>גודל</h5>${it('z:fit', 'התאמה לרוחב', z === 'fit', 'Ctrl+2')}${it('z:page', 'עמוד שלם', z === 'page', 'Ctrl+0')}${it('z:actual', 'גודל אמיתי', z === 'actual', 'Ctrl+1')}
     <h5>סיבוב</h5>${it('r:90', 'סיבוב ימינה', false, 'Ctrl+Shift+ +')}${it('r:-90', 'סיבוב שמאלה', false, 'Ctrl+Shift+ −')}
     <h5>צבעי העמוד</h5>${it('c:auto', 'לפי ערכת הצבעים של התוכנה', o.colors === 'auto')}${it('c:normal', 'כמו במסמך', o.colors === 'normal')}${it('c:dark', 'כהים (לילה)', o.colors === 'dark')}${it('c:sepia', 'נייר חם', o.colors === 'sepia')}
@@ -863,8 +921,7 @@ function pdfViewMenu(btn){
   document.addEventListener('pointerdown', out, true);
   $$('[data-pm]', m).forEach(b => b.onclick = () => {
     const [k, v] = b.dataset.pm.split(':'); close();
-    if (k === 'l') pdfSetLayout(v);
-    else if (k === 'rtl') { pdfOpt().rtl = !pdfOpt().rtl; save(); pdfSetLayout(pdfOpt().layout); }
+    if (k === 'l') { const L = PDF_LAY.find(x => x[0] === v); if (L) pdfSetLayout(L[4](pdfOpt())); }
     else if (k === 'z') pdfSetZoom(v);
     else if (k === 'r') pdfRotate(+v);
     else if (k === 'c') pdfSetColors(v);
@@ -901,7 +958,7 @@ async function renderPdfView(f, token){
   catch(e) {
     if (token !== ST.loadingToken) return;
     view.innerHTML = `<div id="content"><div class="notice">לא ניתן להציג את מסמך ה־PDF: ${esc(e.message || e)}<br><button class="pbtn" id="pTextOnly">הצגת הטקסט שלו</button></div></div>`;
-    $('#pTextOnly').onclick = () => go({ p: f.path, m: 'plain' });
+    $('#pTextOnly').onclick = () => go({ p: f.path, m: 'plain', ocr: 1 });
     return;
   }
   if (token !== ST.loadingToken) return;
@@ -926,12 +983,13 @@ async function renderPdfView(f, token){
   const bar = document.createElement('div'); bar.id = 'bar'; bar.className = 'pdfbar';
   const b = (id, ic, title, txt) => `<button class="bt pib" id="${id}" title="${title}">${ICON(ic)}${txt ? `<span>${txt}</span>` : ''}</button>`;
   bar.innerHTML = `<span class="pdfgrp">${b('pSide', 'sidebar', 'תמונות העמודים ותוכן העניינים')}</span>
-    <span class="pdfgrp"><button class="bt" id="pText" title="הטקסט שחולץ מהמסמך (לחיפוש, העתקה וקישורים)">טקסט</button>${b('pExt', 'openext', 'פתיחה בתוכנת ה־PDF של המחשב (להדפסה ולשמירה)')}</span>
+    <span class="pdfgrp"><button class="bt" id="pText" title="הספר כטקסט: הטקסט שבשכבת החיפוש של המסמך (OCR)">טקסט ה־OCR</button>${b('pExt', 'openext', 'פתיחה בתוכנת ה־PDF של המחשב (להדפסה ולשמירה)')}</span>
     <span class="grow"></span>
     <span class="pdfgrp pdfnav">${b('pFirst', 'pfirst', 'העמוד הראשון (Home)')}${b('pPrev', 'prev', 'העמוד הקודם (→)')}<span class="pdfpg"><input id="pdfPg" type="number" min="1" max="${n}" value="${pg}" title="מעבר לעמוד"><span class="pdfpgn">/ ${n.toLocaleString()}</span></span>${b('pNext', 'next', 'העמוד הבא (←)')}${b('pLast', 'plast', 'העמוד האחרון (End)')}</span>
     <span class="grow"></span>
     <span class="pdfgrp pdfzoom">${b('pZo', 'minus', 'הקטנה (−)')}<select id="pZoom" title="גודל התצוגה"></select>${b('pZi', 'plus', 'הגדלה (+)')}</span>
-    <span class="pdfgrp">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}${b('pRot', 'rotate', 'סיבוב ימינה (Ctrl+Shift++)')}${b('pFull', 'expand', 'מסך מלא (F11)')}</span>
+    <span class="pdfgrp pdflay" role="group" aria-label="תצוגת העמודים">${PDF_LAY.map(([id, ic, t], i) => (i === 2 ? '<span class="pdfsep"></span>' : '') + b('pLay-' + id, ic, t)).join('')}</span>
+    <span class="pdfgrp pdftools">${b('pTool-select', 'ibeam', 'בחירת טקסט')}${b('pTool-hand', 'hand', 'יד: גרירת העמוד')}${b('pRot', 'rotate', 'סיבוב ימינה (Ctrl+Shift++)')}${b('pFull', 'expand', 'מסך מלא (F11)')}</span>
     <button class="bt" id="pViewMenu" title="כל אפשרויות התצוגה">${ICON('eye')}<span>תצוגה</span></button>
     <span class="pdffind" id="pFindBox" hidden><input id="pFind" type="search" placeholder="חיפוש במסמך" title="Enter: העמוד הבא שבו המילים. Esc: סגירה">${b('pFindUp', 'pup', 'הקודם (Shift+Enter)')}${b('pFindDn', 'pdown', 'הבא (Enter)')}<small id="pFindN"></small>${b('pFindX', 'close', 'סגירה (Esc)')}</span>
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)" hidden></button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)" hidden></button>`;
@@ -947,8 +1005,9 @@ async function renderPdfView(f, token){
   PDFV.scale = pdfScaleOf(S.pdfZoom || 'fit'); pdfLayout(); pdfDrawZoom(); pdfDrawTools();
   // wiring
   $('#pFirst').onclick = () => pdfGoPage(1); $('#pLast').onclick = () => pdfGoPage(n);
-  $('#pPrev').onclick = () => pdfGoPage(PDFV.cur - (pdfTwo() ? pdfRowOf(PDFV.cur - 1).length : 1));
-  $('#pNext').onclick = () => pdfGoPage(PDFV.cur + (pdfTwo() ? pdfRowOf(PDFV.cur - 1).length : 1));
+  $('#pPrev').onclick = () => pdfGoPage(pdfStepPage(-1));
+  $('#pNext').onclick = () => pdfGoPage(pdfStepPage(1));
+  for (const [id, , , , ch] of PDF_LAY) $('#pLay-' + id).onclick = () => pdfSetLayout(ch(pdfOpt()));
   $('#pdfPg').onchange = e => pdfGoPage(+e.target.value);
   $('#pdfPg').onkeydown = e => { if (e.key === 'Enter') { pdfGoPage(+e.target.value); e.target.blur(); } };
   $('#pFind').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pdfFindStep(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); pdfFindClose(); } };
@@ -965,7 +1024,7 @@ async function renderPdfView(f, token){
   $('#pText').onclick = async () => {
     toast('טוען את הטקסט…'); let b; try { b = await loadBook(f.id); } catch(e) { toast('לא ניתן לקרוא את הטקסט'); return; }
     let u = 0; b.units.forEach((x, k) => { const v = /^\d+$/.test(String(x.val)) ? +x.val : pdfPageOfUnitTitle(x); if (v && v <= PDFV.cur) u = k; });
-    S.pdfMode = 'plain'; save(); go({ p: f.path, u, m: 'plain' });
+    go({ p: f.path, u, m: 'plain', ocr: 1 });
   };
   $('#pExt').onclick = () => pdfOpenExternal(f);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
@@ -978,11 +1037,11 @@ async function renderPdfView(f, token){
       pdfSetZoom(Math.round(pct), { x: e.clientX, y: e.clientY });
       return;
     }
-    // one page at a time: the wheel at the end of a page goes on to the next
-    if (pdfOpt().layout === 'single') {
-      const main = $('#main');
-      if (e.deltaY > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2 && PDFV.cur < n) { e.preventDefault(); pdfGoPage(PDFV.cur + 1); }
-      else if (e.deltaY < 0 && main.scrollTop <= 0 && PDFV.cur > 1) { e.preventDefault(); pdfGoPage(PDFV.cur - 1); requestAnimationFrame(() => { main.scrollTop = main.scrollHeight; }); }
+    // a whole page at a time: the wheel at the end of a page (or of two) goes on to the next
+    if (pdfPaged()) {
+      const main = $('#main'), row = pdfRowOf(PDFV.cur - 1);
+      if (e.deltaY > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 2 && row[row.length - 1] + 1 < n) { e.preventDefault(); pdfGoPage(pdfStepPage(1)); }
+      else if (e.deltaY < 0 && main.scrollTop <= 0 && row[0] > 0) { e.preventDefault(); pdfGoPage(pdfStepPage(-1)); requestAnimationFrame(() => { main.scrollTop = main.scrollHeight; }); }
     }
   }, { passive: false });
   pdfPointerTools(v);
@@ -1031,7 +1090,7 @@ document.addEventListener('keydown', e => {
   if (ctrl) return;
   if (k === 'Home') { stop(); pdfGoPage(1); return; }
   if (k === 'End') { stop(); pdfGoPage(PDFV.pages.length); return; }
-  if (pdfOpt().layout === 'single' && (k === 'PageDown' || k === 'PageUp')) { stop(); pdfGoPage(PDFV.cur + (k === 'PageDown' ? 1 : -1)); return; }
+  if (pdfPaged() && (k === 'PageDown' || k === 'PageUp')) { stop(); pdfGoPage(pdfStepPage(k === 'PageDown' ? 1 : -1)); return; }
 }, true);
 document.addEventListener('fullscreenchange', () => { if ($('#pdfv')) { pdfSideHeight(); const z = S.pdfZoom || 'fit'; if (z === 'fit' || z === 'page') setTimeout(() => pdfSetZoom(z), 60); } });
 

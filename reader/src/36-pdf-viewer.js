@@ -936,7 +936,7 @@ function pdfHistory(f){
   const params = { p: f.path, m: 'pdf', pg: PDFV.cur };
   S.history = (S.history || []).filter(h => h.params.p !== f.path);
   S.history.unshift({ title: f.title, label: 'עמוד ' + heb(PDFV.cur), params, t: Date.now() });
-  S.history = S.history.slice(0, 60);
+  S.history = S.history.slice(0, histMax());
 }
 /** "open in the computer's PDF program" (to print, or to save): a file on the disk opens as it is; a PDF kept
     inside a library is first copied out by the engine into the program's own temporary folder */

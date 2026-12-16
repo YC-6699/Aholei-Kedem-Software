@@ -151,6 +151,7 @@ async function baseDraw(){
       <button class="bspopen" id="bspOpen">פתיחת הספר</button></div>
     <div id="bspU" class="bspgrid"><div class="bspload">טוען…</div></div>
     <div id="bspSub"></div>`;
+  bspGrpFit();
   $$('#bspBody [data-grp]').forEach(x => x.onclick = () => { BSP.grp = x.dataset.grp; BSP.book = books.find(y => y.grp === BSP.grp); BSP.unit = null; baseDraw(); });
   $$('#bspBody [data-bk]').forEach(x => x.onclick = () => { BSP.book = books.find(y => bkId(y) === x.dataset.bk); BSP.unit = null; BSP.par = false; baseDraw(); });
   $$('#bspBody [data-par]').forEach(x => x.onclick = () => { BSP.par = x.dataset.par === '1'; baseDraw(); });
@@ -188,6 +189,30 @@ async function baseDraw(){
   });
   if (BASE_DEEP.has(BSP.corp) && baseSubOn(BSP.corp) && curU >= 0) baseUnit(curU, true);
 }
+// the row of the groups (the books of the Rambam …) in ONE line, the panel a little wider when it needs it
+// (the owner's wish); where the screen is too narrow even so, in as few lines as hold it, each with the
+// same number of buttons (never ten above and two below)
+function bspGrpFit(){
+  const p = $('#bsp'), r = $('#bspBody .bspgrp'), body = $('#bspBody'); if (!p) return;
+  p.style.width = '';
+  if (!r) return;
+  $$('.bspbr', r).forEach(x => x.remove());
+  const bs = [...r.children], gap = parseFloat(getComputedStyle(r).columnGap) || 0;
+  const w = bs.map(b => b.getBoundingClientRect().width), need = w.reduce((a, c) => a + c, 0) + gap * (bs.length - 1);
+  const pad = body.clientWidth - r.clientWidth;
+  if (need > r.clientWidth) p.style.width = Math.min(Math.ceil(need) + 2 + pad + (p.offsetWidth - body.clientWidth), innerWidth * .96) + 'px';
+  const avail = r.clientWidth;
+  if (need <= avail + .5) return;
+  for (let rows = 2; rows <= bs.length; rows++) {
+    const per = Math.ceil(bs.length / rows);
+    let ok = true;
+    for (let i = 0; i < bs.length && ok; i += per) ok = w.slice(i, i + per).reduce((a, c) => a + c, 0) + gap * (Math.min(per, bs.length - i) - 1) <= avail + .5;
+    if (!ok) continue;
+    for (let i = per; i < bs.length; i += per) { const br = document.createElement('i'); br.className = 'bspbr'; r.insertBefore(br, bs[i]); }
+    return;
+  }
+}
+addEventListener('resize', () => { if ($('#bspBody .bspgrp')) bspGrpFit(); });
 function baseUnitsMark(){ $$('#bspU [data-u]').forEach(x => x.classList.toggle('on', +x.dataset.u === BSP.unit)); }
 // a unit was chosen: open it, or (in the codes, or when asked) show its halachot / seifim / verses
 function baseUnit(ui, quiet){

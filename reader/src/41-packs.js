@@ -64,7 +64,7 @@ if (DESK) {
       if (used.has(p)) p += ' (' + b.id + ')';
       used.add(p);
       const nm = packFileName(p.split('/').pop() + '.txt', b.file);
-      const where = { path: pk.path, id: b.id, work: b.work, name: pk.meta.name || DESK.baseName(pk.path), source: b.source || '', license: b.license || '', alts: b.alts || [], hash: b.hash || '' };
+      const where = { path: pk.path, id: b.id, work: b.work, name: pk.meta.name || DESK.baseName(pk.path), source: b.source || '', license: b.license || '', alts: b.alts || [], hash: b.hash || '', edition: b.edition || null };
       raw.push({ path: p + '.txt', name: nm, db: true, title: b.title, size: b.lines || 0, mtime: mtimes.get(pk.path) || 0, author: (b.authors || []).join(', '),
         pack: where, packCat: b.path[0] || PACKS.root, ord: b.ord,
         getFile: b.file ? packFileGet(pk.path, b.id, nm, b.file, mtimes.get(pk.path) || 0) : async () => {
@@ -84,7 +84,8 @@ if (DESK) {
   const packTree = () => {
     const root = LIB.tree && LIB.tree.dirs.get(PACKS.root); if (!root) return '';
     // only the books of the pools the user shows (libShown, 61-settings-moved.js)
-    const vis = f => f.supported && (typeof libShown !== 'function' || libShown(f));
+    // and one row for the editions of a book (84-editions.js)
+    const vis = f => f.supported && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f));
     const cnt = n => n.files.filter(vis).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
     // folders and books in ONE order, as the packs set it (a pack may put a folder after books)
     const BIG = 2147483647 * 4;

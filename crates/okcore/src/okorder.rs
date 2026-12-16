@@ -30,6 +30,9 @@ use std::path::Path;
 pub const ALPHA_MID: i64 = 1_000_000_000;
 const AFTER_SEQ: i64 = 500_000_000;
 const BOOKS_FROM: i64 = 1_000_000;
+/// Where the canonical order's places begin (`canon_resort`): below `BOOKS_FROM`, so a pack's books placed so
+/// keep their places when packs are joined.
+const CANON_AT: i64 = 10_000;
 
 /// The key children of an alphabetical category are sorted by: without titles (רבי, ספרי, כתבי …)
 /// and without quotes, dashes and brackets.
@@ -45,6 +48,123 @@ pub fn alpha_key(t: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A folder of the Bible's books, the tractates or the parts of the Shulchan Aruch (or of the orders of the
+/// Mishna) — at least three of its children, and three in five, are named for them (`okpack::canon_rank`) — is
+/// kept in their order (the owner's rule, Dec 2026): `names` are the children in the order they have now; the
+/// answer is that order with the named ones put in canonical order in the places the named ones hold, the
+/// others where they were. `None` when the folder is not such a folder.
+pub fn canon_resort(names: &[String], section: Option<&str>) -> Option<Vec<usize>> {
+    let ranks: Vec<Option<usize>> = names.iter().map(|n| crate::okpack::canon_rank_in(n, section)).collect();
+    let named = ranks.iter().filter(|r| r.is_some()).count();
+    if named < 3 || named * 5 < names.len() * 3 {
+        return None;
+    }
+    let slots: Vec<usize> = (0..names.len()).filter(|&i| ranks[i].is_some()).collect();
+    let mut sorted = slots.clone();
+    sorted.sort_by(|&a, &b| ranks[a].cmp(&ranks[b]).then(alpha_key(&names[a]).cmp(&alpha_key(&names[b]))).then(a.cmp(&b)));
+    let mut out: Vec<usize> = (0..names.len()).collect();
+    for (slot, from) in slots.iter().zip(sorted) {
+        out[*slot] = from;
+    }
+    Some(out)
+}
+
+/// Gershayim and geresh as plain quotes (" and '), as the owner wants the names written (Dec 2026).
+pub fn plain_quotes(t: &str) -> String {
+    t.chars().map(|c| match c { '״' | '“' | '”' => '"', '׳' | '‘' | '’' => '\'', c => c }).collect()
+}
+
+/// Words after which letters with quotes are surely a number: חלק א', סימן כ"א …
+const NUMBERED: &[&str] = &[
+    "חלק", "חלקים", "סימן", "סימנים", "כרך", "כרכים", "פרק", "פרקים", "סעיף", "סעיפים", "דף", "עמוד", "אות", "שער", "מאמר", "מערכת",
+    "קונטרס", "גליון", "גיליון", "חוברת", "מהדורה", "תשובה", "שאלה", "הלכה", "משנה", "דרוש", "דרשה", "שיעור", "מכתב", "מחברת", "מדור",
+    "עמודים", "שמואל", "מלכים", "הימים",
+];
+
+/// The value of letters as a Hebrew number, if they are one as numbers are written (hundreds, tens, units,
+/// each at most once except ת; ט"ו / ט"ז): ח"א (חלק א) is not one, כ"א and רמ"א are.
+fn heb_number(w: &str) -> Option<u32> {
+    let v = |c: char| -> Option<(u32, u8)> {
+        Some(match c {
+            'א'..='ט' => (c as u32 - 'א' as u32 + 1, 0),
+            'י' => (10, 1), 'כ' | 'ך' => (20, 1), 'ל' => (30, 1), 'מ' | 'ם' => (40, 1), 'נ' | 'ן' => (50, 1), 'ס' => (60, 1), 'ע' => (70, 1), 'פ' | 'ף' => (80, 1), 'צ' | 'ץ' => (90, 1),
+            'ק' => (100, 2), 'ר' => (200, 2), 'ש' => (300, 2), 'ת' => (400, 2),
+            _ => return None,
+        })
+    };
+    let letters: Vec<char> = w.chars().filter(|c| *c != '"' && *c != '\'').collect();
+    if letters.is_empty() || letters.len() > 4 {
+        return None;
+    }
+    if letters == ['ט', 'ו'] || letters == ['ט', 'ז'] {
+        return Some(15 + (letters[1] == 'ז') as u32);
+    }
+    let mut last: Option<(u32, u8)> = None;
+    let mut seen = [false; 3];
+    let mut sum = 0;
+    for c in letters {
+        let (n, k) = v(c)?;
+        if let Some((pn, pk)) = last {
+            if k > pk || (k == pk && (k != 2 || n > pn)) {
+                return None;
+            }
+        }
+        if k != 2 && seen[k as usize] {
+            return None;
+        }
+        seen[k as usize] = true;
+        sum += n;
+        last = Some((n, k));
+    }
+    Some(sum)
+}
+
+/// A number in letters written without its quotes where it is surely a number (the owner's rule, Dec 2026:
+/// שמואל א, חלק כא; but ר', ח"א, רמ"א and other abbreviations stay): after a word that numbers
+/// (`NUMBERED`: חלק, סימן, … and שמואל, מלכים, דברי הימים), or one letter at the end of the name (בנין דוד א').
+/// The answer's second part: the words left as they were that may still be numbers, for a person to decide.
+pub fn plain_numbers(t: &str) -> (String, Vec<String>) {
+    let toks: Vec<&str> = t.split(' ').collect();
+    let mut out: Vec<String> = Vec::with_capacity(toks.len());
+    let mut doubt = vec![];
+    for (i, tok) in toks.iter().enumerate() {
+        let has_q = tok.contains('"') || tok.contains('\'');
+        // the word without the brackets and punctuation around it, and its pieces in a range (א'-ג')
+        let core = tok.trim_matches(|c: char| "()[],.:;".contains(c));
+        let pieces: Vec<&str> = core.split(['-', '–']).filter(|p| !p.is_empty()).collect();
+        let is_num = has_q && !pieces.is_empty() && pieces.iter().all(|p| heb_number(p).is_some());
+        if !is_num {
+            out.push(tok.to_string());
+            continue;
+        }
+        let prev = if i > 0 { toks[i - 1].trim_matches(|c: char| "()[],.:;".contains(c)) } else { "" };
+        let single = pieces.len() == 1 && core.chars().filter(|c| *c != '\'' && *c != '"').count() == 1;
+        let at_end = i + 1 == toks.len() || toks[i + 1] == "-" || toks[i + 1] == "–" || toks[i + 1].starts_with('(');
+        // ר' (רבי), ה' and ד' (the Name) are abbreviations, never taken for numbers
+        let first = core.chars().next().unwrap_or(' ');
+        let abbr = single && matches!(first, 'ר' | 'ה' | 'ד');
+        let sure = !abbr && (NUMBERED.contains(&prev) || (single && at_end && i > 0));
+        if sure {
+            out.push(tok.chars().filter(|c| *c != '"' && *c != '\'').collect());
+        } else {
+            if !abbr {
+                doubt.push(tok.to_string());
+            }
+            out.push(tok.to_string());
+        }
+    }
+    (out.join(" "), doubt)
+}
+
+/// The names rules of the library ("names": {"quotes": "plain", "numbers": true}) applied to a name.
+fn fix_name(t: &str, quotes: bool, numbers: bool) -> String {
+    let mut s = if quotes { plain_quotes(t) } else { t.to_string() };
+    if numbers {
+        s = plain_numbers(&s).0;
+    }
+    s
+}
+
 fn strs(v: &Value) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect()
 }
@@ -53,6 +173,15 @@ fn strs(v: &Value) -> Vec<String> {
 pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     let mut conn = Connection::open(pack)?;
     let tx = conn.transaction()?;
+    // the names' rules: plain quotes, numbers without them (`fix_name`); and the canonical order
+    let quotes = rules["names"]["quotes"].as_str() == Some("plain");
+    let numbers = rules["names"]["numbers"].as_bool() == Some(true);
+    let canon = rules["canon"].as_bool() == Some(true);
+    let fx = |t: &str| fix_name(t, quotes, numbers);
+    let fxp = |p: Vec<String>| -> Vec<String> { p.iter().map(|x| fx(x)).collect() };
+    // a key of the order's rules ("c:<folder>" or "w:<work>") with the folder's name as the names' rules write it
+    let fxk = |k: &str| -> String { match k.strip_prefix("c:") { Some(n) => format!("c:{}", fx(n)), None => k.to_string() } };
+    let mut doubts: Vec<Value> = vec![];
     // ---- the source's tree
     let cats: Vec<(i64, Option<i64>, String, i64, Option<String>)> = {
         let mut st = tx.prepare("SELECT id, parent, title, ord, description FROM category")?;
@@ -105,7 +234,7 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     for c in &cats {
         let mut p = src_path(c.1);
         p.push(c.2.clone());
-        let f = map_path(&p);
+        let f = fxp(map_path(&p));
         cat_src_ord.entry(f.clone()).or_insert((c.3, c.2.clone()));
         final_cats.push(f);
     }
@@ -114,29 +243,45 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     let mut renamed = 0;
     // (book id, final path, title, source ord, meta)
     let mut placed: Vec<(i64, String, Vec<String>, String, i64, String)> = vec![];
+    let mut editions: Vec<(i64, Value)> = vec![];
     for b in &books {
-        let mut path = map_path(&src_path(b.3));
+        let mut path = fxp(map_path(&src_path(b.3)));
         let mut title = b.2.clone();
         let mut meta = b.5.clone();
+        let mut edition: Option<(String, bool)> = None;
         if let Some(r) = book_rules.get(&b.1) {
+            edition = r["edition"].as_str().map(|e| (fx(e), r["edition_default"].as_bool() == Some(true)));
             if r.get("to").is_some() {
-                path = strs(&r["to"]);
+                path = fxp(strs(&r["to"]));
                 moved_books += 1;
             }
             if let Some(t) = r["title"].as_str() {
-                if t != title {
-                    // the source's title stays an alias: names written in other books still find it
-                    let mut m: serde_json::Map<String, Value> = serde_json::from_str(&meta).unwrap_or_default();
-                    let mut al = strs(m.get("aliases").unwrap_or(&json!([])));
-                    if !al.contains(&title) {
-                        al.push(title.clone());
-                    }
-                    m.insert("aliases".into(), json!(al));
-                    meta = Value::Object(m).to_string();
-                    title = t.to_string();
-                    renamed += 1;
-                }
+                title = t.to_string();
             }
+        }
+        let title = fx(&title);
+        if numbers {
+            let (_, d) = plain_numbers(&title);
+            if !d.is_empty() {
+                doubts.push(json!({ "work": b.1, "title": title, "words": d }));
+            }
+        }
+        if title != b.2 {
+            // the source's title stays an alias: names written in other books still find it
+            let mut m: serde_json::Map<String, Value> = serde_json::from_str(&meta).unwrap_or_default();
+            let mut al = strs(m.get("aliases").unwrap_or(&json!([])));
+            if !al.contains(&b.2) {
+                al.push(b.2.clone());
+            }
+            m.insert("aliases".into(), json!(al));
+            meta = Value::Object(m).to_string();
+            renamed += 1;
+        }
+        if let Some((e, first)) = edition {
+            // one of several editions of a book, shown as one row with a choice of edition (the owner's rule,
+            // Dec 2026: the same title in the same folder): what tells this one apart, and whether it is the one
+            // shown first (Otzaria's, as the owner chose); kept as the book's extra `edition`, which books_hash covers
+            editions.push((b.0, json!({ "name": e, "first": first })));
         }
         placed.push((b.0, b.1.clone(), path, title, b.4, meta));
     }
@@ -171,7 +316,21 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     for (i, b) in placed.iter().enumerate() {
         kids.entry(b.2.clone()).or_default().1.push(i);
     }
-    let order_rules: HashMap<Vec<String>, &Value> = rules["order"].as_array().into_iter().flatten().map(|o| (strs(&o["path"]), o)).collect();
+    // the order's rules, their folders named as the names' rules write them
+    let order_rules: HashMap<Vec<String>, Value> = rules["order"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|o| {
+            let mut o = o.clone();
+            for k in ["seq", "first", "last"] {
+                if o.get(k).is_some() {
+                    o[k] = json!(strs(&o[k]).iter().map(|x| fxk(x)).collect::<Vec<_>>());
+                }
+            }
+            (fxp(strs(&o["path"])), o)
+        })
+        .collect();
     let mut cat_ord: HashMap<Vec<String>, i64> = HashMap::new();
     let mut book_ord: HashMap<usize, i64> = HashMap::new();
     let mut flags: BTreeMap<String, Value> = BTreeMap::new();
@@ -237,9 +396,46 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
                 }
             }
         }
+        // the canonical order: the children named for the Bible's books, the tractates … go in their order, on
+        // one scale for every pack (`CANON_AT` + their place in it), so the books of two packs meet in order even
+        // where the packs are joined without this rule (an older program); the others stay where they were
+        let is_alpha = order_rules.get(parent).map(|r| r["alpha"].as_bool() == Some(true)).unwrap_or(false);
+        if canon && !is_alpha {
+            // (ord, is a book, name, index: a folder of cs or a book of placed)
+            let mut items: Vec<(i64, bool, String, usize)> = cs.iter().enumerate().map(|(i, c)| (cat_ord[c], false, c.last().cloned().unwrap_or_default(), i)).collect();
+            items.extend(bs.iter().map(|&b| (book_ord[&b], true, placed[b].3.clone(), b)));
+            items.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+            let names: Vec<String> = items.iter().map(|x| x.2.clone()).collect();
+            let section = parent.first().map(|s| s.as_str());
+            if let Some(perm) = canon_resort(&names, section) {
+                let mut last = CANON_AT - 500;
+                let mut same: HashMap<usize, i64> = HashMap::new();
+                for &k in &perm {
+                    let it = &items[k];
+                    let o = match crate::okpack::canon_rank_in(&it.2, section) {
+                        Some(r) => {
+                            let n = same.entry(r).or_insert(0);
+                            *n += 1;
+                            last = CANON_AT + r as i64 * 1000 + *n * 10;
+                            last
+                        }
+                        None => {
+                            last += 1;
+                            last
+                        }
+                    };
+                    if it.1 {
+                        book_ord.insert(it.3, o);
+                    } else {
+                        cat_ord.insert(cs[it.3].clone(), o);
+                    }
+                }
+                flags.entry(pkey(parent)).or_insert_with(|| json!({}))["canon"] = json!(1);
+            }
+        }
     }
     for b in rules["bold"].as_array().into_iter().flatten() {
-        let p = strs(b);
+        let p = fxp(strs(b));
         if need.contains(&p) {
             flags.entry(pkey(&p)).or_insert_with(|| json!({}))["bold"] = json!(1);
         }
@@ -257,6 +453,10 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     for (i, b) in placed.iter().enumerate() {
         let cat = if b.2.is_empty() { None } else { Some(ids[&b.2]) };
         tx.execute("UPDATE book SET category = ?1, ord = ?2, title = ?3, meta = ?4 WHERE id = ?5", params![cat, book_ord.get(&i).copied().unwrap_or(0), b.3, b.5, b.0])?;
+    }
+    tx.execute("DELETE FROM book_extra WHERE key = 'edition'", [])?;
+    for (id, e) in &editions {
+        crate::okpack::put_extra(&tx, *id, "edition", e)?;
     }
     let fl: Vec<Value> = flags.iter().map(|(k, v)| {
         let mut o = v.clone();
@@ -276,7 +476,7 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     }
     let unused: Vec<Value> = moves.iter().enumerate().filter(|(i, _)| !used_moves.contains(i)).map(|(_, (f, _))| json!(f)).collect();
     Ok(json!({ "categories": paths.len(), "moved_categories": used_moves.len(), "moved_books": moved_books, "renamed_books": renamed,
-               "flags": flags.len(), "rules_not_here": unused.len(), "books_hash": bh }))
+               "flags": flags.len(), "rules_not_here": unused.len(), "books_hash": bh, "number_doubts": doubts }))
 }
 
 #[cfg(test)]
@@ -306,7 +506,7 @@ mod tests {
         std::fs::copy(&a, &a_before).unwrap();
         let rules = json!({
             "cats": [ { "from": ["תנך"], "to": ["מקרא"] }, { "from": ["שונות", "ישן"], "to": ["שונות"] } ],
-            "books": [ { "work": "a:קבלה/ספר הזהר", "title": "ספר הזוהר" } ],
+            "books": [ { "work": "a:קבלה/ספר הזהר", "title": "ספר הזוהר" }, { "work": "b:מוסר/אחרונים/תומר דבורה", "edition": "מהדורה ״ב״", "edition_default": true } ],
             "order": [ { "path": ["מקרא"], "seq": ["c:ראשונים", "c:תורה"] },
                        { "path": ["מוסר", "אחרונים"], "alpha": true, "first": ["w:a:מוסר/אחרונים/מסילת ישרים"], "last": [] } ],
             "bold": [ ["מקרא", "תורה"] ]
@@ -319,6 +519,9 @@ mod tests {
         assert_eq!(book("בראשית")["path"], json!(["מקרא", "תורה"]));
         assert_eq!(book("כלבו")["path"], json!(["שונות"]));
         assert_eq!(book("ספר הזוהר")["path"], json!(["קבלה"]));
+        // an edition's name (written by the names rules too) and whether it is the one shown first
+        assert_eq!(book("תומר דבורה")["edition"], json!({ "name": "מהדורה ״ב״", "first": true }));
+        assert!(book("ספר הזוהר").get("edition").is_none());
         let cats = cat["cats"].as_array().unwrap();
         let c = |p: Value| cats.iter().find(|x| x["path"] == p).unwrap_or_else(|| panic!("{p}"));
         assert!(c(json!(["מקרא", "ראשונים"]))["ord"].as_i64() < c(json!(["מקרא", "תורה"]))["ord"].as_i64());
@@ -380,6 +583,50 @@ mod tests {
         // a folder ordered by name (alpha): books and folders together, the private pack's too
         assert_eq!(list(json!(["מוסר"])), ["אורחות צדיקים", "מסילת ישרים", "[נתיבות]", "תומר דבורה"]);
         assert_eq!(super::super::okpack::canon_rank_for_test("רמב״ן על שיר השירים"), super::super::okpack::canon_rank_for_test("שיר השירים"));
+    }
+
+    #[test]
+    fn names_written_plainly() {
+        assert_eq!(super::plain_quotes("רמב״ם על משנה, ח׳"), "רמב\"ם על משנה, ח'");
+        let n = |t: &str| super::plain_numbers(t).0;
+        // a number after a numbering word or a book of the Bible loses its quotes
+        assert_eq!(n("רד\"ק על מלכים א'"), "רד\"ק על מלכים א");
+        assert_eq!(n("שו\"ת חלק כ\"א"), "שו\"ת חלק כא");
+        assert_eq!(n("סימן רמ\"ט-ר\"נ"), "סימן רמט-רנ");
+        assert_eq!(n("ספר המצוות - א'"), "ספר המצוות - א");
+        // acronyms and abbreviations keep them
+        assert_eq!(n("ר\"ן על נדרים"), "ר\"ן על נדרים");
+        assert_eq!(n("שו\"ת ח\"א"), "שו\"ת ח\"א");
+        assert_eq!(n("פרק ר' שמעון"), "פרק ר' שמעון");
+        assert_eq!(n("דרך ה'"), "דרך ה'");
+        // numbers that may be a name or a year are only listed, for the owner to decide
+        let (t, doubt) = super::plain_numbers("ספר ל\"ו שערים");
+        assert_eq!(t, "ספר ל\"ו שערים");
+        assert_eq!(doubt, ["ל\"ו"]);
+        assert!(super::heb_number("כ\"א").is_some() && super::heb_number("רמ\"א").is_some() && super::heb_number("ט\"ו").is_some());
+        assert!(super::heb_number("ח\"א").is_none() && super::heb_number("רש\"י").is_none() && super::heb_number("שו\"ת").is_none());
+    }
+
+    #[test]
+    fn canonical_order_by_section() {
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let sorted = |v: &[&str], sec: Option<&str>| {
+            let n = names(v);
+            super::canon_resort(&n, sec).map(|p| p.into_iter().map(|i| n[i].clone()).collect::<Vec<_>>())
+        };
+        // the Mishna's order, the others (not named for a tractate) where they were
+        assert_eq!(sorted(&["על ראש השנה", "מבוא", "על ביצה", "על שבת"], None).unwrap(), ["על שבת", "מבוא", "על ביצה", "על ראש השנה"]);
+        // the Babylonian Talmud's own order: ראש השנה after פסחים
+        assert_eq!(sorted(&["על ביצה", "על ראש השנה", "על פסחים", "על יומא"], Some("תלמוד בבלי")).unwrap(), ["על פסחים", "על ראש השנה", "על יומא", "על ביצה"]);
+        // the Jerusalem Talmud's: יומא before שקלים, סוטה after יבמות
+        assert_eq!(sorted(&["שקלים", "יומא", "כתובות", "סוטה", "יבמות"], Some("תלמוד ירושלמי")).unwrap(), ["יומא", "שקלים", "יבמות", "סוטה", "כתובות"]);
+        // the orders, and spellings of the names
+        assert_eq!(sorted(&["סדר נשים", "סדר זרעים", "סדר מועד"], None).unwrap(), ["סדר זרעים", "סדר מועד", "סדר נשים"]);
+        assert_eq!(sorted(&["על ידים", "על עוקצים", "על כלים"], None).unwrap(), ["על כלים", "על ידים", "על עוקצים"]);
+        // the Bible's books, with their parts in order
+        assert_eq!(sorted(&["רד\"ק על מלכים ב", "רד\"ק על שמואל א", "רד\"ק על מלכים א", "רד\"ק על יהושע"], None).unwrap(), ["רד\"ק על יהושע", "רד\"ק על שמואל א", "רד\"ק על מלכים א", "רד\"ק על מלכים ב"]);
+        // not a folder of such names
+        assert!(sorted(&["מבוא", "שערים", "על שבת"], None).is_none());
     }
 
 }

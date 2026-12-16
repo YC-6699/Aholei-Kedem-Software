@@ -629,3 +629,85 @@ body .setnav button.on .ic{color:var(--brand)}
 .hmbrowse .ic{color:var(--brand2)}
 /* selected text in the brand's wash */
 body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,115,.20)}
+
+/* ===== תצוגת טקסטים מרובים (82-mg-view.js): the book and what is written on the place, in two parts ===== */
+.mg2{display:grid;gap:0;padding:10px 14px 0;box-sizing:border-box;min-height:340px}
+.mg2.below{grid-template-rows:calc(var(--split,44) * 1%) 12px minmax(0,1fr)}
+.mg2.side{grid-template-columns:calc(var(--split,44) * 1%) 12px minmax(0,1fr)}
+.mg2>section{min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.mg2 .mg2tb{flex:1;min-height:0;overflow:auto;border:0;border-radius:0;box-shadow:none;padding:14px 26px 18px;background:none}
+.mg2 .mg2tb .unit-h{margin:0 0 10px}
+.mg2 .mg2tb .v{transition:background .15s;border-radius:5px}
+body #view .mg2 .v.cur{background:var(--brandSoft)!important;box-shadow:inset -3px 0 0 var(--brand)}
+.mg2 .mg2tb .vtools{display:none}
+.mg2 .mg2t i.footnote{display:none!important}
+.mg2gut{display:flex;align-items:center;justify-content:center;cursor:row-resize;touch-action:none}
+.mg2.side .mg2gut{cursor:col-resize}
+.mg2gut i{display:block;width:44px;height:4px;border-radius:3px;background:var(--line);transition:background .15s}
+.mg2.side .mg2gut i{width:4px;height:44px}
+.mg2gut:hover i,.mg2.drag .mg2gut i{background:var(--brand2)}
+.mg2.drag{user-select:none}
+.mg2ch{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border-bottom:1px solid var(--line);font-family:var(--ui);font-size:13px;color:var(--muted);min-height:34px;box-sizing:border-box}
+.mg2cur{font-weight:600;color:var(--brand)}
+.mg2ch .grow{flex:1}
+.mg2pick{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:7px;padding:3px 10px;font:13px var(--ui);cursor:pointer}
+.mg2pick:hover{border-color:var(--brand)}
+.mg2pick svg{width:15px;height:15px;color:var(--brand)}
+.mg2pick b{font-weight:600;color:var(--brand);min-width:12px}
+.mg2cb{flex:1;min-height:0;overflow:auto;padding:12px 18px 16px}
+.mgcols{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+.mgcol{min-width:0;padding-inline:16px}
+.mgcol:first-child{padding-inline-start:0}
+.mgcol:last-child{padding-inline-end:0}
+.mgcol+.mgcol{border-inline-start:1px solid var(--line)}
+.mgc{margin:0 0 16px}
+.mgc h4{display:flex;align-items:center;gap:6px;margin:0 0 3px;break-after:avoid;font:600 13.5px var(--ui)}
+.mgcn{border:0;background:none;padding:0;font:inherit;color:var(--brand);cursor:pointer}
+button.mgcn:hover{text-decoration:underline}
+.mgnotes .mgcn{color:var(--accent2,var(--muted));cursor:default}
+.mgct{opacity:0;transition:opacity .15s;display:inline-flex}
+.mgc:hover .mgct{opacity:1}
+.mgct button{border:0;background:none;color:var(--muted);cursor:pointer;padding:2px;border-radius:5px;line-height:0}
+.mgct button:hover{background:var(--box);color:var(--ink)}
+.mgct svg{width:13px;height:13px}
+.mgcb{font-family:var(--cfont);font-size:var(--cfs);line-height:1.62;color:var(--ink)}
+.mgcb .cb{padding:0;margin:0 0 5px;cursor:default;border-radius:0;background:none!important}
+.mgbl{display:block;font:600 12px var(--ui);color:var(--muted);margin-top:4px}
+.mgn{padding:2px 4px;border-radius:5px;margin-bottom:3px}
+.mgn>b{color:var(--brand);font-family:var(--ui);font-size:.8em;margin-inline-end:4px}
+.mgn.flash{animation:mgFlash 1.6s ease-out}
+@keyframes mgFlash{from{background:var(--brandSoft)}to{background:transparent}}
+.mg2more{margin-top:6px;font:12.5px var(--ui);color:var(--muted)}
+.mg2empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:34px 10px;font:14px var(--ui);color:var(--muted);text-align:center}
+.mg2lnk{border:0;background:none;padding:0;font:inherit;color:var(--brand);cursor:pointer}
+.mg2lnk:hover{text-decoration:underline}
+body.cbold .mgcb{font-weight:bold}
+body.justify .mgcb{text-align:justify;text-align-last:start}
+/* the chooser of the commentaries */
+.okpop.mgpop{padding:0;width:320px;max-height:min(76vh,640px);display:flex;flex-direction:column;overflow:hidden;font-family:var(--ui);background:var(--bg)}
+.mgp{display:flex;flex-direction:column;min-height:0;flex:1}
+.mgps{margin:10px 10px 0;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:13.5px var(--ui)}
+.mgps:focus{outline:none;border-color:var(--brand)}
+.mgpq{display:flex;gap:4px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px solid var(--line)}
+.mgpq button{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:14px;padding:2px 10px;font:12.5px var(--ui);cursor:pointer}
+.mgpq button:hover{border-color:var(--brand);color:var(--brand)}
+.mgpl{overflow:auto;padding:4px 6px 8px;flex:1;min-height:0}
+.mgpgh{font:600 11.5px var(--ui);color:var(--brand2);padding:8px 8px 2px;letter-spacing:.02em}
+.mgpr{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:14px;color:var(--ink)}
+.mgpr:hover{background:var(--box)}
+.mgpr.on{background:var(--brandSoft)}
+.mgpr input{accent-color:var(--brand);margin:0;width:15px;height:15px}
+.mgpr .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mgpr .c{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mgpr.zero .n{color:var(--muted)}
+.mgpf{padding:6px 12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+/* the book's look menu (niqqud, cantillation, notes) */
+#nvTools #bLook5 .car{font-size:10px;color:var(--muted)}
+.okpop.mglookpop{padding:6px;min-width:150px;font-family:var(--ui)}
+.mglk{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:7px;cursor:pointer;font-size:13.5px}
+.mglk:hover{background:var(--box)}
+.mglk input{accent-color:var(--brand);margin:0}
+#nvTools .modes5 svg.ic{width:19px;height:19px;stroke:var(--accent2);stroke-width:1.6}
+#nvTools .modes5 button{padding:4px 8px}
+#nvTools .modes5 button.on svg.ic{stroke:#fff}
+@media print{.mg2{display:block;height:auto!important}.mg2>section{border:0;overflow:visible}.mg2tb,.mg2cb{overflow:visible}.mg2gut,.mg2pick,.mgct{display:none}}

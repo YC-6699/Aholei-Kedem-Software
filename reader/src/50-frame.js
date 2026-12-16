@@ -242,7 +242,8 @@ function libTrail(f){
 // what lies under a step of the list: {dirs:[{label,key}], files:[f]}; '' = the top of the list
 function libKids(key){
   // libShown: the pools the user chose to show (הגדרות ← ספרייה ← מאגרים, 61-settings-moved.js)
-  const sup = f => f.supported && (typeof libShown !== 'function' || libShown(f));
+  // edHidden: one row for the editions of a book (84-editions.js)
+  const sup = f => f.supported && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f));
   const packRoot = typeof PACKS !== 'undefined' ? PACKS.root : null;
   const node = p => { let n = LIB.tree; if (!n) return null; for (const d of p.split('/')) { n = n.dirs.get(d); if (!n) return null; } return n; };
   const cnt = n => n.files.filter(sup).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);

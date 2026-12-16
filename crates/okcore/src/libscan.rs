@@ -265,11 +265,19 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<Arc<PackRoot>>
             a.push(json!({ "pack": b["pack"], "id": b["id"], "title": b["title"] }));
             alts = Value::Array(a);
         }
-        // [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license, own file {mime, size}]
+        // [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license, own file {mime, size}, edition]
         let s = served;
         let mut row = json!([path, title, s["lines"].as_i64().unwrap_or(0), authors.join(", "), s["pack"], s["id"], s["work"], s["hash"], b["ord"], b["path"].get(0).cloned().unwrap_or(Value::Null), alts, s["source"], s["license"]]);
+        let r = row.as_array_mut().expect("an array");
         if let Some(f) = s.get("file") {
-            row.as_array_mut().expect("an array").push(f.clone());
+            r.push(f.clone());
+        }
+        // one of several editions of a title in one folder (okorder's "edition"): {name, first}
+        if let Some(e) = b.get("edition") {
+            if r.len() < 14 {
+                r.push(Value::Null);
+            }
+            r.push(e.clone());
         }
         rows.push(row);
         let aliases: Vec<String> = b["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();

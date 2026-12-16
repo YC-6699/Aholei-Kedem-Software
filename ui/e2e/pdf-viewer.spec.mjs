@@ -282,7 +282,7 @@ test(mode + ': ' + 'a tab keeps its page and its place in the page: to another t
   // straight away (before the 800 ms after which the history is written): the tab already has its page
   await page.evaluate(() => openInNewTab({}));
   await page.waitForTimeout(400);
-  expect(await page.evaluate(() => S.tabs[0].params.pg)).toBe(at.cur);
+  expect(+await page.evaluate(() => S.tabs[0].params.pg)).toBe(at.cur); // a number, or the same as text when the tab's place was read back from the address
   await page.locator('#tabs .tab[data-t="0"]').click();
   await page.waitForFunction(n => document.querySelector('.pdfp canvas') && PDFV.cur === n, at.cur);
   expect(Math.abs(await page.evaluate(() => document.querySelector('#main').scrollTop) - at.top)).toBeLessThan(3);

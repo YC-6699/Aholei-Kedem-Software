@@ -12,13 +12,16 @@
 //! Commands (`api.rs`): `cal_info`, `cal_months`, `cal_diff`, `cal_add`, `cal_year`, `gem`, `gem_calc`, `gem_find`.
 
 use crate::booktext;
+use crate::contract::Untyped;
+use crate::engine::Engine;
 use crate::hebnum::{heb, strip_all_marks};
 use anyhow::{anyhow, Result};
 use regex::Regex;
+use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /* ------------------------------------------------------------------ arithmetic of days */
@@ -348,14 +351,49 @@ fn am_of(era: &str, n: i64) -> Result<i64> {
 
 /* ------------------------------------------------------------------ a day, from the window */
 
-fn num(a: &Value, k: &str) -> Option<i64> {
-    a.get(k).and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+/// A number as a box of the window gives it: a number, or its digits as text. Whatever else it holds is no
+/// number, and each command says what it then lacks.
+#[derive(Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(type = "number | string | null"))]
+pub struct Loose(Value);
+
+impl<'de> Deserialize<'de> for Loose {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Loose(Value::deserialize(d)?))
+    }
 }
 
-/// `{cal: h|g|j|i, y, m, d, eve}` → its fixed day (eve: after sunset, in a civil calendar the Hebrew day is the next)
-fn fixed_of(a: &Value) -> Result<(i64, String)> {
-    let cal = a.get("cal").and_then(|v| v.as_str()).unwrap_or("g").to_string();
-    let (y, m, d) = (num(a, "y").ok_or_else(|| anyhow!("חסרה השנה"))?, num(a, "m").unwrap_or(1), num(a, "d").unwrap_or(1));
+impl Loose {
+    fn num(&self) -> Option<i64> {
+        let v = &self.0;
+        v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    }
+}
+
+/// A day of a calendar (`cal`: h Hebrew, g Gregorian — when none is named —, j Julian, i Hijri, p Persian).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CalDay"))]
+pub struct DayIn {
+    #[cfg_attr(test, ts(optional = nullable))]
+    cal: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    y: Loose,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    m: Loose,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    d: Loose,
+    /// after sunset: in a civil calendar the Hebrew day is already the next (`cal_info`)
+    #[cfg_attr(test, ts(optional = nullable))]
+    eve: Option<bool>,
+}
+
+/// The day's fixed number, and its calendar.
+fn fixed_of(a: &DayIn) -> Result<(i64, String)> {
+    let cal = a.cal.as_deref().unwrap_or("g").to_string();
+    let (y, m, d) = (a.y.num().ok_or_else(|| anyhow!("חסרה השנה"))?, a.m.num().unwrap_or(1), a.d.num().unwrap_or(1));
     let ok = match cal.as_str() {
         "h" => {
             if !(1..=9999).contains(&y) {
@@ -419,10 +457,10 @@ pub fn day_info(f: i64) -> Value {
     v
 }
 
-/// `cal_info {cal, y, m, d, eve}`; with no year: today (`today: [y, m, d]` from the window's clock)
-pub fn info(a: &Value) -> Result<Value> {
+/// `cal_info`: all that is known of a day.
+pub fn info(a: &DayIn) -> Result<Value> {
     let (f, cal) = fixed_of(a)?;
-    let eve = a.get("eve").and_then(|v| v.as_bool()).unwrap_or(false) && cal != "h";
+    let eve = a.eve.unwrap_or(false) && cal != "h";
     if !eve {
         return Ok(day_info(f));
     }
@@ -443,10 +481,21 @@ pub fn info(a: &Value) -> Result<Value> {
     Ok(v)
 }
 
-/// `cal_months {cal, y}` → the months of that year, `[[m, name, days]]` in their order
-pub fn months(a: &Value) -> Result<Value> {
-    let cal = a.get("cal").and_then(|v| v.as_str()).unwrap_or("h");
-    let y = num(a, "y").ok_or_else(|| anyhow!("חסרה השנה"))?;
+/// A year of a calendar (the Hebrew one when none is named).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CalYear"))]
+pub struct YearIn {
+    #[cfg_attr(test, ts(optional = nullable))]
+    cal: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    y: Loose,
+}
+
+/// `cal_months` → the months of that year, `[[m, name, days]]` in their order
+pub fn months(a: &YearIn) -> Result<Value> {
+    let cal = a.cal.as_deref().unwrap_or("h");
+    let y = a.y.num().ok_or_else(|| anyhow!("חסרה השנה"))?;
     Ok(match cal {
         "h" => {
             if !(1..=9999).contains(&y) {
@@ -500,12 +549,28 @@ fn civil_add(y: i64, m: i64, d: i64, months: i64, jul: bool) -> (i64, i64, i64) 
     (ny, nm, d.min(if jul { jul_days(ny, nm) } else { greg_days(ny, nm) }))
 }
 
-/// `cal_add {date: {...}, n, unit: y|m|w|d, by: h|g}` → the day reached
-pub fn add(a: &Value) -> Result<Value> {
-    let (f, _) = fixed_of(a.get("date").ok_or_else(|| anyhow!("חסר תאריך"))?)?;
-    let n = num(a, "n").unwrap_or(0);
-    let unit = a.get("unit").and_then(|v| v.as_str()).unwrap_or("d");
-    let by = a.get("by").and_then(|v| v.as_str()).unwrap_or("h");
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CalAddArgs"))]
+pub struct AddArgs {
+    date: DayIn,
+    /// how many (less than nothing: back)
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    n: Loose,
+    /// of what: `d` days (when none is named), `w` weeks, `m` months, `y` years
+    #[cfg_attr(test, ts(optional = nullable))]
+    unit: Option<String>,
+    /// months and years of which calendar: `h` the Hebrew (when none is named), `g` the civil
+    #[cfg_attr(test, ts(optional = nullable))]
+    by: Option<String>,
+}
+
+/// `cal_add` → the day reached
+pub fn add(a: &AddArgs) -> Result<Value> {
+    let (f, _) = fixed_of(&a.date)?;
+    let n = a.n.num().unwrap_or(0);
+    let unit = a.unit.as_deref().unwrap_or("d");
+    let by = a.by.as_deref().unwrap_or("h");
     let r = match unit {
         "d" => f + n,
         "w" => f + 7 * n,
@@ -579,10 +644,17 @@ fn civil_ymd(a: i64, b: i64) -> (i64, i64, i64) {
     (months / 12, months % 12, b - at(months))
 }
 
-/// `cal_diff {a: {...}, b: {...}}` → the time between two days
-pub fn diff(a: &Value) -> Result<Value> {
-    let (fa, _) = fixed_of(a.get("a").ok_or_else(|| anyhow!("חסר התאריך הראשון"))?)?;
-    let (fb, _) = fixed_of(a.get("b").ok_or_else(|| anyhow!("חסר התאריך השני"))?)?;
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CalDiffArgs"))]
+pub struct DiffArgs {
+    a: DayIn,
+    b: DayIn,
+}
+
+/// `cal_diff` → the time between two days
+pub fn diff(a: &DiffArgs) -> Result<Value> {
+    let (fa, _) = fixed_of(&a.a)?;
+    let (fb, _) = fixed_of(&a.b)?;
     let (lo, hi) = (fa.min(fb), fa.max(fb));
     let (hy, hm, hd) = heb_ymd(lo, hi);
     let (gy, gm, gd) = civil_ymd(lo, hi);
@@ -597,12 +669,24 @@ pub fn diff(a: &Value) -> Result<Value> {
     }))
 }
 
-/// `cal_year {era, n}` → the year from creation and its year in every count
-pub fn year(a: &Value) -> Result<Value> {
-    let era = a.get("era").and_then(|v| v.as_str()).unwrap_or("briah");
-    let n = match a.get("n") {
-        Some(Value::String(s)) if !s.trim().chars().all(|c| c.is_ascii_digit() || c == '-') => year_of_letters(s).ok_or_else(|| anyhow!("השנה אינה מובנת"))?,
-        _ => num(a, "n").ok_or_else(|| anyhow!("חסרה השנה"))?,
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CalEraYear"))]
+pub struct EraYear {
+    /// the count the year is of (from creation when none is named)
+    #[cfg_attr(test, ts(optional = nullable))]
+    era: Option<String>,
+    /// the year, in digits or in letters
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    n: Loose,
+}
+
+/// `cal_year` → the year from creation and its year in every count
+pub fn year(a: &EraYear) -> Result<Value> {
+    let era = a.era.as_deref().unwrap_or("briah");
+    let n = match &a.n.0 {
+        Value::String(s) if !s.trim().chars().all(|c| c.is_ascii_digit() || c == '-') => year_of_letters(s).ok_or_else(|| anyhow!("השנה אינה מובנת"))?,
+        _ => a.n.num().ok_or_else(|| anyhow!("חסרה השנה"))?,
     };
     let am = am_of(era, n)?;
     if !(1..=9999).contains(&am) {
@@ -765,9 +849,9 @@ pub fn number_letters(n: u64) -> String {
     }
 }
 
-/// `gem {text}` → the value of the text in every method, and the letters when a number was written
-pub fn gem(a: &Value) -> Result<Value> {
-    let text = a.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+/// `gem` → the value of the text in every method, and the letters when a number was written
+pub fn gem(text: &str) -> Result<Value> {
+    let text = text.trim();
     if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == ',') {
         let n: u64 = text.replace(',', "").parse().map_err(|_| anyhow!("המספר גדול מדי"))?;
         return Ok(json!({"number": n, "letters": number_letters(n)}));
@@ -895,9 +979,8 @@ impl Parser {
         }
     }
 }
-/// `gem_calc {expr}` → `{value, letters}`
-pub fn calc(a: &Value) -> Result<Value> {
-    let s = a.get("expr").and_then(|v| v.as_str()).unwrap_or("");
+/// `gem_calc` → `{value, letters}`
+pub fn calc(s: &str) -> Result<Value> {
     let t = tokens(s)?;
     if t.is_empty() {
         return Err(anyhow!("אין מה לחשב"));
@@ -930,17 +1013,41 @@ fn heading() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"(?is)^\s*<h([1-6])[^>]*>(.*?)</h[1-6]>").unwrap())
 }
 
-/// `gem_find {books: [src…], value, method, kind: word|phrase|verse, max, ms}`: like `text_grep`, a slice
-/// of the books at a time. Words and phrases (2–5 words in a row, in one line) come once each with how many
-/// times they were found and the first place: `[text, count, book index, line]`; verses (whole lines):
-/// `[book index, line, heading, sub-heading, text]`. `done` = how many books were read.
-pub fn find(data_dir: &Path, a: &Value) -> Result<Value> {
-    let target = a.get("value").and_then(|v| v.as_u64()).filter(|&v| v > 0).ok_or_else(|| anyhow!("חסר המספר"))?;
-    let method = a.get("method").and_then(|v| v.as_str()).unwrap_or("std");
-    let kind = a.get("kind").and_then(|v| v.as_str()).unwrap_or("word");
-    let max = a.get("max").and_then(|v| v.as_u64()).unwrap_or(2000) as usize;
-    let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
-    let books = a.get("books").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GemFindArgs"))]
+pub struct FindArgs {
+    /// the books to read, each as `book_text` names a book
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    books: Option<Vec<Untyped>>,
+    /// the value looked for (a whole number above nothing)
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    value: Loose,
+    /// the method of counting (the plain one when none is named)
+    #[cfg_attr(test, ts(optional = nullable))]
+    method: Option<String>,
+    /// `word` (when none is named), `phrase`, `verse`
+    #[cfg_attr(test, ts(optional = nullable))]
+    kind: Option<String>,
+    /// stop after so many were found (2000), or after so many milliseconds (250)
+    #[cfg_attr(test, ts(optional = nullable))]
+    max: Option<u64>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    ms: Option<u64>,
+}
+
+/// `gem_find`: like `text_grep`, a slice of the books at a time. Words and phrases (2–5 words in a row, in one
+/// line) come once each with how many times they were found and the first place: `[text, count, book index,
+/// line]`; verses (whole lines): `[book index, line, heading, sub-heading, text]`. `done` = how many books
+/// were read.
+pub fn find(data_dir: &Path, a: &FindArgs) -> Result<Value> {
+    let target = a.value.0.as_u64().filter(|&v| v > 0).ok_or_else(|| anyhow!("חסר המספר"))?;
+    let method = a.method.as_deref().unwrap_or("std");
+    let kind = a.kind.as_deref().unwrap_or("word");
+    let max = a.max.unwrap_or(2000) as usize;
+    let budget = Duration::from_millis(a.ms.unwrap_or(250));
+    let books: &[Untyped] = a.books.as_deref().unwrap_or(&[]);
     let t0 = Instant::now();
     let mut done = 0;
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -950,7 +1057,7 @@ pub fn find(data_dir: &Path, a: &Value) -> Result<Value> {
             break;
         }
         done = k + 1;
-        let Ok(src) = booktext::Src::from_args(src) else { continue };
+        let Ok(src) = booktext::Src::from_args(&src.0) else { continue };
         let Ok(bt) = booktext::get(data_dir, &src) else { continue };
         let (mut head, mut head3) = (String::new(), String::new());
         for (l, line) in bt.text.split('\n').enumerate() {
@@ -1020,23 +1127,64 @@ fn add_seen(seen: &mut HashMap<String, usize>, found: &mut Vec<Value>, t: String
 
 /* ------------------------------------------------------------------ the commands */
 
-pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
-    match cmd {
-        "cal_info" => info(a),
-        "cal_months" => months(a),
-        "cal_diff" => diff(a),
-        "cal_add" => add(a),
-        "cal_year" => year(a),
-        "gem" => gem(a),
-        "gem_calc" => calc(a),
-        "gem_find" => find(data_dir, a),
-        _ => Err(anyhow!("פקודה לא מוכרת: {}", cmd)),
-    }
+// (`contract::TABLE` names each; the answers are still trees of values, each to get its type)
+
+pub(crate) fn cal_info(_: &Arc<Engine>, a: DayIn) -> Result<Untyped> {
+    info(&a).map(Untyped)
+}
+
+pub(crate) fn cal_months(_: &Arc<Engine>, a: YearIn) -> Result<Untyped> {
+    months(&a).map(Untyped)
+}
+
+pub(crate) fn cal_diff(_: &Arc<Engine>, a: DiffArgs) -> Result<Untyped> {
+    diff(&a).map(Untyped)
+}
+
+pub(crate) fn cal_add(_: &Arc<Engine>, a: AddArgs) -> Result<Untyped> {
+    add(&a).map(Untyped)
+}
+
+pub(crate) fn cal_year(_: &Arc<Engine>, a: EraYear) -> Result<Untyped> {
+    year(&a).map(Untyped)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct GemArgs {
+    /// words, or a number in digits
+    #[cfg_attr(test, ts(optional = nullable))]
+    text: Option<String>,
+}
+
+pub(crate) fn gem_cmd(_: &Arc<Engine>, a: GemArgs) -> Result<Untyped> {
+    gem(a.text.as_deref().unwrap_or("")).map(Untyped)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct GemCalcArgs {
+    /// a sum of numbers in digits and in letters
+    #[cfg_attr(test, ts(optional = nullable))]
+    expr: Option<String>,
+}
+
+pub(crate) fn gem_calc(_: &Arc<Engine>, a: GemCalcArgs) -> Result<Untyped> {
+    calc(a.expr.as_deref().unwrap_or("")).map(Untyped)
+}
+
+pub(crate) fn gem_find(e: &Arc<Engine>, a: FindArgs) -> Result<Untyped> {
+    find(&e.data_dir, &a).map(Untyped)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// arguments as the window gives them
+    fn of<T: serde::de::DeserializeOwned>(v: Value) -> T {
+        serde_json::from_value(v).unwrap()
+    }
 
     #[test]
     fn more_calendars() {
@@ -1072,7 +1220,7 @@ mod tests {
         assert_eq!(iso_from_fixed(fixed_from_greg(2026, 12, 16)), (2026, 51, 3));
         assert_eq!(iso_from_fixed(fixed_from_greg(2019, 12, 30)), (2020, 1, 1));
         // a Persian day given by the window
-        let v = info(&json!({"cal": "p", "y": 1403, "m": 1, "d": 1})).unwrap();
+        let v = info(&of(json!({"cal": "p", "y": 1403, "m": 1, "d": 1}))).unwrap();
         assert_eq!(v["g"]["iso"], "2024-03-20");
         assert!(v["more"].as_array().unwrap().iter().any(|r| r[0] == "מאיה"));
     }
@@ -1125,27 +1273,27 @@ mod tests {
         assert_eq!(number_letters(5787), "ה׳תשפ״ז");
         assert_eq!(number_letters(15), "ט״ו");
         assert_eq!(number_letters(1000), "א׳");
-        let r = year(&json!({"era": "churban2", "n": 1957})).unwrap();
+        let r = year(&of(json!({"era": "churban2", "n": 1957}))).unwrap();
         assert_eq!(r["am"], 5785);
-        let r = year(&json!({"era": "ce", "n": 2026})).unwrap();
+        let r = year(&of(json!({"era": "ce", "n": 2026}))).unwrap();
         assert_eq!(r["am"], 5786);
     }
 
     #[test]
     fn diff_and_add() {
         let g = |y, m, d| json!({"cal": "g", "y": y, "m": m, "d": d});
-        let r = diff(&json!({"a": g(2000, 1, 1), "b": g(2026, 12, 15)})).unwrap();
+        let r = diff(&of(json!({"a": g(2000, 1, 1), "b": g(2026, 12, 15)}))).unwrap();
         assert_eq!(r["g"], json!([26, 11, 14]));
         assert_eq!(r["days"], fixed_from_greg(2026, 12, 15) - fixed_from_greg(2000, 1, 1));
         let h = |y, m, d| json!({"cal": "h", "y": y, "m": m, "d": d});
-        let r = diff(&json!({"a": h(5784, 7, 1), "b": h(5787, 7, 1)})).unwrap();
+        let r = diff(&of(json!({"a": h(5784, 7, 1), "b": h(5787, 7, 1)}))).unwrap();
         assert_eq!(r["h"], json!([3, 0, 0]));
-        let r = add(&json!({"date": h(5784, 13, 14), "n": 1, "unit": "y", "by": "h"})).unwrap();
+        let r = add(&of(json!({"date": h(5784, 13, 14), "n": 1, "unit": "y", "by": "h"}))).unwrap();
         assert_eq!((r["h"]["m"].as_i64(), r["h"]["d"].as_i64()), (Some(12), Some(14))); // Adar II → Adar
-        let r = add(&json!({"date": h(5787, 6, 29), "n": 1, "unit": "m", "by": "h"})).unwrap();
+        let r = add(&of(json!({"date": h(5787, 6, 29), "n": 1, "unit": "m", "by": "h"}))).unwrap();
         assert_eq!((r["h"]["y"].as_i64(), r["h"]["m"].as_i64()), (Some(5788), Some(7)));
-        assert!(info(&json!({"cal": "h", "y": 5786, "m": 13, "d": 1})).is_err()); // a plain year
-        let r = info(&json!({"cal": "g", "y": 2026, "m": 12, "d": 15, "eve": true})).unwrap();
+        assert!(info(&of(json!({"cal": "h", "y": 5786, "m": 13, "d": 1}))).is_err()); // a plain year
+        let r = info(&of(json!({"cal": "g", "y": 2026, "m": 12, "d": 15, "eve": true}))).unwrap();
         assert_eq!((r["h"]["d"].as_i64(), r["g"]["d"].as_i64()), (Some(6), Some(15)));
         assert_eq!(r["dowName"], "יום שלישי בערב, ליל יום רביעי");
     }
@@ -1162,10 +1310,10 @@ mod tests {
         assert_eq!(swap("אב", true), "תש");
         assert_eq!(swap("בבל", true), "ששך");
         assert_eq!(swap("אל", false), "לא");
-        assert_eq!(calc(&json!({"expr": "תשפ\"ז - תר\"ח"})).unwrap()["value"], 179);
-        assert_eq!(calc(&json!({"expr": "ה'תשפז + 3"})).unwrap()["letters"], "ה׳תש״צ");
-        assert_eq!(calc(&json!({"expr": "(ק + כ) * 2"})).unwrap()["value"], 240);
-        assert!(calc(&json!({"expr": "5 / 0"})).is_err());
-        assert_eq!(gem(&json!({"text": "26"})).unwrap()["letters"], "כ״ו");
+        assert_eq!(calc("תשפ\"ז - תר\"ח").unwrap()["value"], 179);
+        assert_eq!(calc("ה'תשפז + 3").unwrap()["letters"], "ה׳תש״צ");
+        assert_eq!(calc("(ק + כ) * 2").unwrap()["value"], 240);
+        assert!(calc("5 / 0").is_err());
+        assert_eq!(gem("26").unwrap()["letters"], "כ״ו");
     }
 }

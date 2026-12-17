@@ -97,8 +97,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
         // the tool "לוח שנה" (crate::hcal): the Hebrew calendar and the times of the day (`hcal_*`: `cal_*` are calc's)
         c if c.starts_with("hcal_") => crate::hcal::call(&e.data_dir, c, a)?,
-        // the tool "חישובים" (crate::calc): dates, the counts of years, gematria
-        c if c.starts_with("cal_") || c.starts_with("gem") => crate::calc::call(&e.data_dir, c, a)?,
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)

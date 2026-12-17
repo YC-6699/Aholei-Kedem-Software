@@ -15,6 +15,7 @@ const CALC = { tab: null, today: null, find: null };
 const CALC_SECS = [['dates', 'תאריכים', 'calendar'], ['years', 'שנים ומניינים', 'history'], ['gem', 'גימטריה', 'gem'], ['meas', 'מידות ושיעורים', 'ruler']];
 const CALC_CALS = [['h', 'עברי'], ['g', 'לועזי'], ['j', 'יוליאני'], ['i', 'הג׳רי'], ['p', 'פרסי']];
 const CALC_ERAS = [['briah', 'לבריאת העולם'], ['ce', 'למניינם'], ['shtarot', 'לשטרות'], ['churban2', 'לחורבן הבית השני'], ['churban1', 'לחורבן הבית הראשון'], ['yetzia', 'ליציאת מצרים'], ['hijri', 'להג׳רה']];
+/** @type {Engine.Call} */
 const calcCall = (cmd, a) => DESK.call(cmd, a);
 const calcErr = e => `<div class="cxerr">${esc(String((e && e.message) || e || '').replace(/^Error:\s*/, ''))}</div>`;
 let calcOpen = () => {};

@@ -89,12 +89,18 @@ const ALIAS = {
   'מידות':'מדות','ביכורימ':'בכורימ','נידה':'נדה','מכשירימ':'מכשירינ','דהי':'דברי הימימ','שהש':'שיר השירימ','יחזקל':'יחזקאל',
   'בראשיה':'בראשית','איכא':'איכה','שופטימ':'שופטימ','אבות דרבי נתנ':'אבות דרבי נתנ'
 };
+const NORM_KEPT = new Map(); // the same names are asked again and again: the answers are kept
 function norm(s){
+  const kept = NORM_KEPT.get(s); if (kept !== undefined) return kept;
+  const asked = s;
   s = stripAllMarks(stripTags(String(s)));
   s = s.replace(/["'׳״`’‘”“]/g, '').replace(/[-–—_,.:;()\[\]{}!?\/\\]/g, ' ').replace(/[ךםןףץ]/g, c => FINAL[c]);
   let t = s.split(/\s+/).filter(Boolean).map(w => ALIAS[w] || w).join(' ');
   for (const k in ALIAS) if (k.includes(' ') && t.includes(k)) t = t.split(k).join(ALIAS[k]);
-  return t.trim();
+  t = t.trim();
+  if (NORM_KEPT.size > 300000) NORM_KEPT.clear();
+  NORM_KEPT.set(asked, t);
+  return t;
 }
 const TANAKH = ['בראשית','שמות','ויקרא','במדבר','דברים','יהושע','שופטים','שמואל א','שמואל ב','מלכים א','מלכים ב','ישעיהו','ירמיהו','יחזקאל','הושע','יואל','עמוס','עבדיה','יונה','מיכה','נחום','חבקוק','צפניה','חגי','זכריה','מלאכי','תהלים','משלי','איוב','שיר השירים','רות','איכה','קהלת','אסתר','דניאל','עזרא','נחמיה','דברי הימים א','דברי הימים ב'];
 const TANAKH_N = new Set(TANAKH.map(norm));
@@ -155,27 +161,24 @@ const IDB = {
 const LIB = { roots: [], files: [], byPath: new Map(), books: [], keyMap: new Map(), shortMap: new Map(), titleMap: new Map(), ready: false, tree: null };
 const SUPPORTED = /\.(txt|docx|doc|odt|pdf|json)$/i;
 
-async function walkHandle(dir, prefix, out){
-  for await (const [name, h] of dir.entries()) {
-    if (name.startsWith('.')) continue;
-    const p = prefix + '/' + name;
-    if (h.kind === 'directory') await walkHandle(h, p, out);
-    else out.push({ path: p, name, getFile: () => h.getFile() });
-  }
-}
+/** the title of a text file: its first <h1>. The engine reads the beginnings of a folder's files with the folder (fs_heads, walkHandle) */
 async function readTitle(file){
-  const head = await file.slice(0, 1500).text();
-  const m = head.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-  return m ? stripTags(m[1]).trim() : '';
+  const h1 = head => { const m = (head || '').match(/<h1[^>]*>([\s\S]*?)<\/h1>/i); return m ? stripTags(m[1]).trim() : ''; };
+  if (file && file.head !== undefined) return h1(file.head);
+  if (file && file.cloud) return '';
+  // anything else: give it 6 seconds at most
+  return Promise.race([file.slice(0, 1500).text().then(h1), new Promise(r => setTimeout(() => r(''), 6000))]);
 }
-/** every file of the library's places, unsorted (the desktop program asks the engine for most of them: 49-library-scan.js) */
-async function scanRaw(opts = {}, roots = LIB.roots){
+/** the files of places the engine's scan does not list (scanRaw, 49-library-scan.js): an Otzaria database, books added to the
+    program, and every place when that scan fails; a folder is then listed by walkHandle, the packs by packRootEntries */
+async function scanByWalk(opts, roots){
   const raw = [];
   for (const r of roots) {
     if (opts.keepRaw && r.raw) { raw.push(...r.raw); continue; } // unchanged folders are not walked again
     const part = [];
     try {
-      if (r.handle && r.handle.kind === 'file' || r.dbFile) await dbRootEntries(r, part);
+      if (r.pack) await packRootEntries(r, part);
+      else if (r.handle && r.handle.kind === 'file' || r.dbFile) await dbRootEntries(r, part);
       else if (r.idb) { for (const x of await addedFiles()) part.push({ path: x.key, name: x.name, getFile: async () => new File([x.blob], x.name, { lastModified: x.t }) }); }
       else if (r.handle) await walkHandle(r.handle, r.name, part);
       else for (const f of r.files) part.push({ path: r.name + '/' + f.webkitRelativePath.split('/').slice(1).join('/'), name: f.name, getFile: async () => f });
@@ -231,9 +234,6 @@ async function scanLibrary(opts = {}){
 
 /* ---------------- automatic linking ---------------- */
 function tokensOf(s){ return norm(s).split(' ').filter(Boolean); }
-/** the engine's answer for buildLinks (desktop: 45-library-engine.js, library.rs); false = no answer */
-function linkCoreEngine(F){ return false; }
-async function prepareLinks(){}
 /** no answer from the engine: the books stand alone (no automatic links) until it answers */
 function linkCoreNone(F){
   for (const f of F) { f.target = null; f.role = null; f.label = ''; f.group = ''; f.children = []; f.versions = []; f.title = f.title || f.name; f.coll = null; f.commRoot = -1; f.commish = false; }
@@ -261,31 +261,45 @@ function buildLinks(){
       seen.set(norm(c.label), 1);
     }
   }
+  // Otzaria's commentaries on their books, as the engine matched them (45-library-engine.js)
+  try { otzAugment(); } catch(e) { console.warn('otzAugment', e); }
+  // a book of the canon is no one's commentary (34-clean-look.js)
+  for (const f of LIB.files) {
+    if (f.target == null || !isCanonBase(f)) continue;
+    const t = LIB.files[f.target]; if (t) t.children = (t.children || []).filter(x => x !== f.id);
+    f.target = null; f.role = undefined; f.otz = false;
+  }
+  CORPB.files = null; // the lists of corpBooks depend on the links (34-clean-look.js)
 }
 
 /* ---------------- book parsing ---------------- */
 const CACHE = new Map(); // id -> parsed
-async function loadBook(id){
-  if (CACHE.has(id)) { const b = CACHE.get(id); CACHE.delete(id); CACHE.set(id, b); return b; }
-  const meta = LIB.files[id];
-  const b = await bookData(meta);
-  CACHE.set(id, b);
-  let total = 0; for (const x of CACHE.values()) total += x.size;
-  for (const [k, x] of CACHE) { if (total < 60e6 || CACHE.size < 4) break; if (k !== id) { CACHE.delete(k); total -= x.size; } }
+/** a book ready to show. `o.quiet` = opened only as a commentary beside another book: its citations and its own line links
+    are asked for when it is opened itself */
+async function loadBook(id, o){
+  let b = CACHE.get(id);
+  if (b) { CACHE.delete(id); CACHE.set(id, b); }
+  else {
+    b = await bookData(LIB.files[id]);
+    CACHE.set(id, b);
+    let total = 0; for (const x of CACHE.values()) total += x.size;
+    for (const [k, x] of CACHE) { if (total < 60e6 || CACHE.size < 4) break; if (k !== id) { CACHE.delete(k); total -= x.size; } }
+  }
+  // the places that cite it come in the background, never waited for (refs_to may take seconds for a book of the Torah);
+  // the view of many texts, which counts them under the windows, is drawn again when they come (47-cited-engine.js)
+  if (!(o && o.quiet)) {
+    const f = LIB.files[id]; const first = !(f && CITED.has(f.path));
+    citedLoad(f).then(() => { if (first && typeof MG !== 'undefined' && MG.f === f && $('#mg2')) mgCommsSoon(); }, e => console.warn('cited', e));
+  }
+  // a commentary is mapped onto its base text as soon as it is opened (the base text is open first; 48-map-engine.js)
+  const t = b && b.meta && b.meta.target;
+  if (t != null && CACHE.has(t)) { try { await BOOKENG.mapFetch(b, CACHE.get(t)); } catch(e) { console.warn('map', e); } }
+  if (!(o && o.quiet)) try { await BOOKENG.otzLines(b); } catch(e) { console.warn('otz lines', e); }
   return b;
 }
-/** a book ready to show (on the desktop the engine does all of it: 44-book-engine.js) */
-/** a book opened: its entries, units and addresses come from the engine (bookparse.rs; 44-book-engine.js) */
-async function bookData(meta){ throw new Error('הספר נפתח רק בתוכנה'); }
 function lineKey(b, e){ if (e.h || !e.addr || e.addr.length < b.depth || b.depth === 0) return null; return e.addr.slice(0, b.depth).join('.') + '#' + e.ord; }
 function unitIndexOfEntry(b, idx){ let lo = 0, hi = b.units.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (b.units[m].start <= idx) { r = m; lo = m + 1; } else hi = m - 1; } return r; }
 function rawToEntry(b, raw){ let best = 0; for (let i = 0; i < b.E.length; i++) { if (b.E[i].raw <= raw) best = i; else break; } return best; }
-
-/* map commentary c onto base b: Map(unitVal -> [{key,label,idx:[]}]) */
-/** which lines of a commentary, translation or edition belong to which place of its base text: the engine
-    works it out (bookmap.rs; 48-map-engine.js). mapOnto gives the answer the engine already gave, mapOntoReady asks for it */
-let mapOntoReady; // set in 48-map-engine.js
-function mapOnto(c, b){ return new Map(); }
 
 /* ---------------- HTML rendering of a line ---------------- */
 const ALLOWED = new Set(['B','I','U','EM','STRONG','BIG','SMALL','SUP','SUB','SPAN','BR','ABB','OPENABB','EMNM','ALIYAH','DIV','CENSORED','UNCENSORED','DOTS','FONT','S','STRIKE','Q','CITE','A','MARK','P','UL','OL','LI','TABLE','TR','TD','TH','TBODY','HR','CODE','PRE','BLOCKQUOTE']);
@@ -631,7 +645,6 @@ function addBookmark(){
 function rerender(){ if (ST.bookId != null) showBook(); }
 
 /* library roots */
-let addRoot; // set in 29-library-roots.js
 $('#dirpick').onchange = async e => {
   const files = Array.from(e.target.files); if (!files.length) return;
   const name = files[0].webkitRelativePath.split('/')[0];
@@ -775,9 +788,7 @@ function drawTree(){
   }
   markTree(ST.bookId != null ? LIB.files[ST.bookId] : null);
 }
-// the order of folders and books in the folder view (book packs give their own order)
-let treeDirCmp; // set in 41-packs.js
-let treeFileCmp; // set in 41-packs.js
+// (the order of folders and books in the folder view is the packs': treeDirCmp, treeFileCmp, 41-packs.js)
 // label: a shorter name for the list (88-short-names.js); the full name is then in the row's tooltip
 // a book's row has no number beside it (the owner's choice, Dec 2026: only a folder shows one, the count of its books)
 // its tooltip is its place in the library, with small arrows, ending in its full name: "תלמוד בבלי › סדר קדשים › תמיד"

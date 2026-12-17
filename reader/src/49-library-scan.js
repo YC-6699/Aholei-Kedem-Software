@@ -5,21 +5,22 @@
    ===================================================================== */
 /* each book the engine listed carries its number in the scan (g): the links and the dates (45, 18)
    then name the books by number, instead of sending the whole library to the engine again */
-const scanRaw0 = scanRaw;
-scanRaw = async function(opts = {}, roots = LIB.roots){
+/** every file of the library's places, unsorted: the folders and the packs from the engine in one call (lib_scan), the other
+    places — and all of them when the engine does not answer — by scanByWalk (01-core.js) */
+async function scanRaw(opts = {}, roots = LIB.roots){
   const eng = roots.filter(r => r.pack || (r.handle instanceof DESK.DDirHandle));
-  if (!eng.length) { LIB.scanN = null; return scanRaw0(opts, roots); }
+  if (!eng.length) { LIB.scanN = null; return scanByWalk(opts, roots); }
   $('#libstat').textContent = 'סורק את התיקיות…';
   /** @type {Engine.LibRoot[]} */
   const req = eng.map(r => r.pack ? { name: r.name, kind: 'packs', packs: PACKS.list.map(h => ({ path: h.path })) } : { name: r.name, kind: 'dir', path: r.handle.path });
   let res;
   try { res = await DESK.call('lib_scan', { roots: req, exact: S.exactTexts !== false }); }   // exact: the setting "more exact texts" (libscan.rs)
-  catch(e) { console.warn('lib_scan', e); LIB.scanN = null; return scanRaw0(opts, roots); }
+  catch(e) { console.warn('lib_scan', e); LIB.scanN = null; return scanByWalk(opts, roots); }
   LIB.scanN = res.scan;
   const raw = [];
   for (const r of roots) {
     const i = eng.indexOf(r);
-    if (i < 0) { raw.push(...await scanRaw0(opts, [r])); continue; }
+    if (i < 0) { raw.push(...await scanByWalk(opts, [r])); continue; }
     const out = res.roots[i] || { g0: 0, rows: [] };
     if (out.error) { console.warn('scan failed', r.name, out.error); toast('לא ניתן לקרוא את התיקייה ' + r.name); }
     const part = r.pack ? packEntries(r, out) : dirEntries(r, out);
@@ -27,7 +28,7 @@ scanRaw = async function(opts = {}, roots = LIB.roots){
     r.raw = part; raw.push(...part);
   }
   return raw;
-};
+}
 /** a folder's files: rows [path under the folder, size, mtime, cloud, title of a .txt] */
 const dirEntries = (r, out) => {
   const dir = r.handle.path, sep = dir.includes('\\') ? '\\' : '/', base = dir.replace(/[\\/]+$/, '');

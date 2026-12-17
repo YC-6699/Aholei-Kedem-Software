@@ -39,9 +39,6 @@ function synInfoFor(f, b, u){
   return null;
 }
 const SYNCACHE = new Map();
-/** the sheets of an Excel file of the library (on the desktop the engine reads it: 46-synopsis-engine.js) */
-/** an Excel file of a synopsis: the engine reads it (xlsx_read; 46-synopsis-engine.js) */
-async function readXlsxOf(fmeta){ throw new Error('הסינופסיס נפתח רק בתוכנה'); }
 async function loadSynopsis(fmeta){
   if (SYNCACHE.has(fmeta.path)) return SYNCACHE.get(fmeta.path);
   const sheets = await readXlsxOf(fmeta);
@@ -77,8 +74,6 @@ function synClass(w, base){
   if (synLoose(w) === synLoose(base) || synN(w).startsWith(synN(base).slice(0, 3)) && Math.abs(synN(w).length - synN(base).length) <= 2) return 'sv1';
   return 'sv2';
 }
-/** the words of every witness aligned to the first witness, for many rows: the engine (align_rows; 46-synopsis-engine.js) */
-async function alignRowsMany(sets){ throw new Error('הסינופסיס נפתח רק בתוכנה'); }
 function synTableHtml(wit, cols, extra, label){
   const hide = new Set(S.synHide || []);
   const vis = wit.map((w, j) => j).filter(j => !hide.has(wit[j]) && (!S.synSkipEmpty || cols.some(c => c[j])));

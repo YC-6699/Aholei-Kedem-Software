@@ -388,10 +388,8 @@ function pksNote(h, note){
 }
 const pksNoteOf = h => JSON.parse(localStorage.getItem('ok-desk-packNote') || '{}')[h.path] || null;
 PKS.autoUpdate = pksAutoUpdate; // the tests start it at once
-{ const op0 = fxOpened; fxOpened = function(){ const r = op0.apply(this, arguments); setTimeout(pksAutoUpdate, 15000); setTimeout(pksIxEnsure, 5000); return r; }; }
 
 // ---- the welcome screen, and later "מקומות הספרייה"
-const fxSetupOld = fxSetup;
 // a short word in a pack's update button ("מעודכן"), for a few seconds; the button then is itself again
 function pksUpdSaid(path, text){
   const i = PACKS.list.findIndex(h => h.path === path); const b = i >= 0 && $(`[data-pkupd="${i}"]`); if (!b) return;
@@ -399,7 +397,11 @@ function pksUpdSaid(path, text){
   b.classList.add('said'); b.innerHTML = ICON('check') + `<span>${esc(text)}</span>`; b.title = text; b.setAttribute('aria-label', text);
   clearTimeout(b._said); b._said = setTimeout(() => { if (!b.isConnected) return; b.classList.remove('said'); b.innerHTML = back; b.title = title; b.setAttribute('aria-label', title); }, 2800);
 }
-fxSetup = async function(){
+/** the first screen of a new installation, and later "מקומות הספרייה": what the library has (packs, folders, Otzaria places),
+    what can be downloaded or added. While the library is open it is drawn only inside the settings (fxHostEl, 61-settings-moved.js),
+    and asked for from elsewhere it opens them there */
+async function fxSetup(){
+  if (LIB.ready && !(document.getElementById('fxHost') && document.body.classList.contains('set-open'))) { setOpenAt(['lib', 'places']); return; }
   const first = !LIB.ready;
   if (PKS.index == null) { await pksLoadIndex(); }
   if (PKS.dir == null) PKS.dir = await DESK.call('pack_dir', {}).catch(() => '');
@@ -502,6 +504,5 @@ fxSetup = async function(){
   $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); await intoLib(); });
   $$('[data-fxoff]').forEach(b => b.onclick = async () => { FX.handles[b.dataset.fxoff] = null; await fxSave(); await intoLib(); });
   if ($('#fxGo')) $('#fxGo').onclick = async () => { if (typeof setClose === 'function') setClose(); CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
-  fxSetupExtras(); // folders that are not found now, the restore button after a wipe
-};
-window.fxSetupOld = fxSetupOld; // the older screen (folders and Otzaria), kept for reference
+  fxSetupExtras(); // the restore button after a wipe
+}

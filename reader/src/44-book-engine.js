@@ -13,7 +13,9 @@ BOOKENG.src = f => {
   const p = deskPathOf(f); return p ? { path: p, name: f.name } : null;
 };
 const failed = e => /^הקובץ לא נמצא/.test(String(e && e.message || e));
-getBookText = async function(meta){
+/** a book's text in the reader's format: the engine converts every kind of file (booktext.rs)
+ * @returns {Promise<string>} */
+async function getBookText(meta){
   const src = BOOKENG.src(meta); if (!src) throw new Error('הקובץ לא נמצא: ' + (meta.path || meta.name));
   const ck = meta.path + '|' + (meta.size ?? '') + '|' + (meta.mtime ?? '');
   if (BOOKENG.mem.has(ck)) return BOOKENG.mem.get(ck);
@@ -27,8 +29,9 @@ getBookText = async function(meta){
   if (r.bib) BIBMETA[meta.path] = r.bib;
   BOOKENG.mem.set(ck, r.text); if (BOOKENG.mem.size > 30) BOOKENG.mem.delete(BOOKENG.mem.keys().next().value);
   return r.text;
-};
-bookData = async function(meta){
+}
+/** a book opened: its entries, units and addresses come from the engine (bookparse.rs) */
+async function bookData(meta){
   const src = BOOKENG.src(meta); if (!src) throw new Error('הקובץ לא נמצא: ' + (meta.path || meta.name));
   let r;
   try { r = await DESK.call('book_open', Object.assign({ title: meta.title || '' }, src)); }
@@ -38,7 +41,7 @@ bookData = async function(meta){
   }
   if (r.bib) BIBMETA[meta.path] = r.bib;
   return bookFromEngine(r, meta);
-};
+}
 /** the engine's answer as the reader's book */
 function bookFromEngine(r, meta){
   refsAdd(r.refs);

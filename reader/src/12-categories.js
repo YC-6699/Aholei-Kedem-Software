@@ -27,20 +27,31 @@ const CAT_RULES = [
   [/ספרות יפה|שירה|פרוזה|מחזות|משלים|בן־יהודה|פרויקט בן/, 'ספרות יפה ושירה'],
 ];
 function catOrder(){ const list = (S.cats && S.cats.length) ? S.cats.slice() : CAT_DEFAULT.map(n => ({ name: n })); for (const n of CAT_DEFAULT) if (!list.some(c => c.name === n)) list.push({ name: n }); for (const n of Object.values(S.catMap || {})) if (!list.some(c => c.name === n)) list.push({ name: n }); return list; }
+/** the top section of a book: a pack's book where its pack puts it; a book of the user's folders by the user's own choice
+    (S.catMap), else by the old fixed sections (catByRules), and from there into the library's own section when the installed
+    packs have it (61-own-sections.js) */
 function categoryOf(f){
-  if (f._cat) return f._cat;
-  if (f.dirs[0] === MACHON) return (f._cat = MACHON); // the institute folder keeps its own order
+  const c = f.packCat ? (f._cat = f.packCat) : f._cat || (f._cat = catByRules(f));
+  if (f.pack || f.dirs[0] === MACHON) return c;
+  const tops = OWN.tops(); if (!tops.size || tops.has(c)) return c;
+  // the user's own choice stays
+  for (const p in S.catMap || {}) if (f.path === p || f.path.startsWith(p + '/')) return c;
+  let to = OWN_MAP[c]; if (typeof to === 'function') to = to(f);
+  return (f._cat = to && tops.has(to) ? to : c);
+}
+function catByRules(f){
+  if (f.dirs[0] === MACHON) return MACHON; // the institute folder keeps its own order
   const rules = S.catMap || {};
   // user assignments: the longest matching path prefix wins
   let best = null, bl = -1;
   for (const p in rules) if ((f.path === p || f.path.startsWith(p + '/')) && p.length > bl) { best = rules[p]; bl = p.length; }
-  if (best) return (f._cat = best);
-  if (f.coll && TANAKH_N.has(norm(f.name)) && f.role == null) return (f._cat = 'מקרא');
-  if (f.role === 'trans') return (f._cat = 'תרגומים');
+  if (best) return best;
+  if (f.coll && TANAKH_N.has(norm(f.name)) && f.role == null) return 'מקרא';
+  if (f.role === 'trans') return 'תרגומים';
   const segs = f.dirs.slice(1).concat([f.title]);
-  for (let i = segs.length - 1; i >= 0; i--) for (const [re, c] of CAT_RULES) if (re.test(segs[i])) return (f._cat = c);
-  if (TANAKH_N.has(norm(f.name)) && f.role == null) return (f._cat = 'מקרא');
-  return (f._cat = 'כללי');
+  for (let i = segs.length - 1; i >= 0; i--) for (const [re, c] of CAT_RULES) if (re.test(segs[i])) return c;
+  if (TANAKH_N.has(norm(f.name)) && f.role == null) return 'מקרא';
+  return 'כללי';
 }
 function resetCats(){ for (const f of LIB.files) delete f._cat; }
 function assignCategory(path){

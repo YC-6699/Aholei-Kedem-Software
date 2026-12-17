@@ -41,17 +41,6 @@ const OWN = {
   merged(c){ return OWN.tops().has(c) && LIB.files.some(f => f.supported && !f.pack && categoryOf(f) === c); },
 };
 {
-  const catOf1 = categoryOf;
-  categoryOf = function(f){
-    const c = catOf1(f);
-    if (f.pack || f.dirs[0] === MACHON) return c;
-    const tops = OWN.tops(); if (!tops.size || tops.has(c)) return c;
-    // the user's own choice stays
-    for (const p in S.catMap || {}) if (f.path === p || f.path.startsWith(p + '/')) return c;
-    let to = OWN_MAP[c]; if (typeof to === 'function') to = to(f);
-    return (f._cat = to && tops.has(to) ? to : c);
-  };
-
   // the tree: the user's books of a section that the library has are drawn inside it, as one folder
   const dct1 = drawCatTree;
   drawCatTree = function(){

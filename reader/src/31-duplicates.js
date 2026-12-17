@@ -3,8 +3,6 @@
    עדיפות: קבצים של ישי > אוצריא (תיקייה) > מאגר אוצריא; טקסט > PDF
    ===================================================================== */
 const DUP = { running: false, stop: false, groups: [] };
-/** the duplicate books of the library: the engine finds them (dups.rs; 45-library-engine.js) */
-async function dupFind(onProg){ throw new Error('חיפוש הכפולים פועל רק בתוכנה'); }
 function renderDups(){
   const hidden = S.dupHidden || {};
   const nh = Object.keys(hidden).length;

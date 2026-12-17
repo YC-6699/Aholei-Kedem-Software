@@ -4,8 +4,7 @@
 const OTZDB = new Map(); // root name -> { w, call, info, sig }
 const DB_EXT = /\.(db|sqlite|sqlite3)$/i;
 const dbRootName = n => n.replace(DB_EXT, '');
-// an Otzaria db is read by the engine (otzdb.rs): the desktop program sets otzdbOpen (33-desktop.js)
-let otzdbOpen = async function(){ throw new Error('מאגר אוצריא נפתח רק בתוכנה'); };
+// an Otzaria db is read by the engine (otzdb.rs; otzdbOpen, 33-desktop.js)
 const safeSeg = s => String(s || '').replace(/[\/\\]/g, '∕').replace(/\s+/g, ' ').trim() || 'ללא שם';
 async function dbRootEntries(r, raw){
   const file = r.dbFile || await r.handle.getFile();
@@ -22,5 +21,4 @@ async function dbRootEntries(r, raw){
       getFile: async () => new File([await c.call('book', { id: b.id, lines: b.lines })], nm, { type: 'text/plain', lastModified: file.lastModified }) });
   }
 }
-let addDbRoot; // set in 29-library-roots.js
 

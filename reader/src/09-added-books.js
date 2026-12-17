@@ -36,7 +36,12 @@ function openAddBooks(preFiles){
     $$('[data-del]', el).forEach(a => a.onclick = async ev => { ev.preventDefault(); ev.stopPropagation(); if (!(await okConfirm('למחוק את "' + a.dataset.del + '" מהתוכנה?\nהקובץ המקורי במחשב לא יימחק.', { ok: 'מחיקה', danger: true }))) return; await IDB.del('files', a.dataset.del); await scanLibrary(); afterScanQuiet(); openAddBooks(); });
     $$('[data-open]', el).forEach(d => d.onclick = () => go({ p: d.dataset.open })); });
 }
-function afterScanQuiet(){ refsRefresh(); buildSynIndex(); loadIndex(); }
+/** after a scan that only added or removed books while the program is open (afterScan: after a whole one) */
+function afterScanQuiet(){
+  refsRefresh(); buildSynIndex(); loadIndex();
+  setTimeout(corpBooksPrep, 2500); // the lists of the "choose a text" window (34-clean-look.js)
+  setTimeout(fastSync, 2000);      // the engine's index keeps in step with the library (40-fast-search.js)
+}
 document.addEventListener('dragover', ev => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes('Files')) ev.preventDefault(); });
 // a library file (app.json → packExt, ".eshkolot": a whole library or an update to one, told apart by what is inside;
 // the older .okpack / .okdelta are still taken) is never a book: dropped anywhere, it goes to the library's import

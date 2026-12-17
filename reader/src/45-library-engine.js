@@ -3,7 +3,8 @@
    של אותו ספר, ואילו הם פירושים ותרגומים של איזה ספר (crates/okcore/src/library.rs).
    החלון מוסיף רק את הקישורים הידניים של המשתמש.
    ===================================================================== */
-prepareLinks = async function(){
+/** asks the engine for the library's links (lib_links), kept in LIB.linkCore for buildLinks */
+async function prepareLinks(){
   LIB.linkCore = null;
   const F = LIB.files.filter(f => f.supported);
   try {
@@ -13,8 +14,9 @@ prepareLinks = async function(){
     const r = await DESK.call('lib_links', byNum ? { scan: LIB.scanN, gs: F.map(f => f.g), ids: F.map(f => f.id), otz } : { files: F.map(f => ({ id: f.id, path: f.path, name: f.name, title: f.title || '' })), otz });
     r.of = LIB.files; r.otzOn = !!otz; LIB.linkCore = r;
   } catch(e) { console.warn('lib_links', e); }
-};
-linkCoreEngine = function(F){
+}
+/** the engine's answer put on the books (buildLinks, 01-core.js); false = no answer for this list of books */
+function linkCoreEngine(F){
   const r = LIB.linkCore;
   if (!r || r.of !== LIB.files || r.n !== F.length) return false;
   F.forEach((f, i) => {
@@ -24,10 +26,10 @@ linkCoreEngine = function(F){
   });
   LIB.keyMap = new Map(r.keyMap); LIB.shortMap = new Map(r.shortMap); LIB.titleMap = new Map(r.titleMap);
   return true;
-};
+}
 /* Otzaria's commentaries on their base books: the engine matched the books by name and made the
    labels (lib_links → otz); here only the user's own links are respected */
-otzAugment = function(){
+function otzAugment(){
   if (!OTZ.ready || S.otzOff) return;
   const r = LIB.linkCore; if (!r || r.of !== LIB.files || !r.otzOn) return;
   let added = 0;
@@ -41,13 +43,10 @@ otzAugment = function(){
     tgt.children.push(src.id); added++;
   }
   OTZ.added = added;
-};
-// the Otzaria links came (or changed): the engine matches them again before the library is linked
-const otzApply0 = otzApply;
-otzApply = async function(){ if (!OTZ.ready || !LIB.ready) return; await prepareLinks(); otzApply0(); };
+}
 /* the duplicates tool: the engine reads the books and compares them (crates/okcore/src/dups.rs);
    which copies are checked for hiding is decided here (it depends on the Otzaria links) */
-dupFind = async function(onProg){
+async function dupFind(onProg){
   const all = (LIB.allFiles || LIB.files).filter(f => f.supported);
   const byPath = new Map(all.map(f => [f.path, f]));
   const books = all.map(f => ({ k: f.path, title: f.title || '', name: f.name, size: f.size || 0, mine: !!f.mine, db: !!f.db, ext: f.ext, role: f.role || null,
@@ -73,4 +72,4 @@ dupFind = async function(onProg){
   }
   out.sort((a, b) => (a.kind === 'title') - (b.kind === 'title') || b.items.length - a.items.length);
   return out;
-};
+}

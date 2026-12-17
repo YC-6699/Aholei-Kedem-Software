@@ -103,7 +103,3 @@ function fastAddHit(f, r){
   const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);
   g.get(f.id).push({ i: r.l, ref: r.r, snip: r.snip, score: r.score, words: r.words });
 }
-{ // keep the index in step with the library
-  const as0 = afterScan; afterScan = function(){ const r = as0.apply(this, arguments); setTimeout(fastSync, 4000); return r; };
-  const aq0 = afterScanQuiet; afterScanQuiet = function(){ const r = aq0.apply(this, arguments); setTimeout(fastSync, 2000); return r; };
-}

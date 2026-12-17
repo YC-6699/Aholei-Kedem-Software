@@ -27,11 +27,13 @@ const mapAsk = async function(c, b, k){
   c.engMap.set(k, m);
   return m;
 };
-mapOntoReady = async function(c, b){ try { await BOOKENG.mapFetch(c, b); } catch(e) { console.warn('map', e); } return mapOnto(c, b); };
-mapOnto = function(c, b){
+/* which lines of a commentary, translation or edition belong to which place of its base text, Map(unit → [{key, label, idx: []}]):
+   the engine works it out. mapOnto gives the answer the engine already gave, mapOntoReady asks for it */
+async function mapOntoReady(c, b){ try { await BOOKENG.mapFetch(c, b); } catch(e) { console.warn('map', e); } return mapOnto(c, b); }
+function mapOnto(c, b){
   const m = c.engMap && c.engMap.get(mapKey(c, b));
   return m || new Map(); // not asked yet (callers that draw use mapOntoReady)
-};
+}
 /* Otzaria's links of every line of an opened book ("מצוטט ב…" and the links of a line): the engine reads
    them from its own copy of the links and finds the lines; the window no longer receives the links */
 const otzKey = () => OTZ.ready && !S.otzOff ? String((OTZ.stat && OTZ.stat.t) || 1) : '';
@@ -51,7 +53,8 @@ BOOKENG.otzLines = async function(b){
 // an entry's place in its book, without searching the book for it every time (a whole book is asked line by line)
 const EIDX = new WeakMap();
 const entryIndex = (b, e) => { let m = EIDX.get(b.E); if (!m) { m = new Map(); b.E.forEach((x, i) => m.set(x, i)); EIDX.set(b.E, m); } const i = m.get(e); return i == null ? -1 : i; };
-otzLinksFor = function(f, b, e){
+/** Otzaria's links of one line (joined to "מצוטט ב…" by refsFor, 04-index.js) */
+function otzLinksFor(f, b, e){
   if (!OTZ.ready || !e || e.raw == null) return [];
   const L = b.otzLines; if (!L || L.key !== otzKey()) return [];
   const out = [];
@@ -66,14 +69,4 @@ otzLinksFor = function(f, b, e){
     }
   }
   return out;
-};
-// a commentary is mapped onto its base text as soon as it is opened (the base text is open first)
-const load2 = loadBook;
-loadBook = async function(id, o){
-  const c = await load2(id, o);
-  const t = c && c.meta && c.meta.target;
-  if (t != null && CACHE.has(t)) { try { await BOOKENG.mapFetch(c, CACHE.get(t)); } catch(e) { console.warn('map', e); } }
-  // its own line links only when it is opened itself, not as a commentary beside another book (o.quiet)
-  if (!(o && o.quiet)) try { await BOOKENG.otzLines(c); } catch(e) { console.warn('otz lines', e); }
-  return c;
-};
+}

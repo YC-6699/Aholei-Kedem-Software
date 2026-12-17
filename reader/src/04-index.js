@@ -5,16 +5,23 @@ const INDEX = { ready: false, blooms: new Map(), have: new Set(), bloomsP: null,
 /* the index of the library (words and references) is the engine's (corpus.rs; 40-fast-search.js, 47-cited-engine.js):
    it keeps itself up to date, and "מצוטט ב…" is read from it when a book is opened (refs_to → INDEX.refs) */
 async function loadIndex(){
+  CITED.clear(); // what was asked of the engine for each book (47-cited-engine.js)
   INDEX.blooms = new Map(); INDEX.have = new Set(); INDEX.refs = new Map(); INDEX.stale = 0; INDEX.bloomsP = Promise.resolve();
   INDEX.ready = true; INDEX.engine = true;
   if (typeof updateLibStat === 'function') updateLibStat();
 }
 async function buildIndex(){ if (typeof fastSync === 'function') fastSync(); }
+/** the places that cite a line: the references written in the library's books (the engine's index, INDEX.refs), and Otzaria's links of the line */
 function refsFor(f, b, e){
-  if (!INDEX.ready || !e || !e.addr || !e.addr.length) return [];
-  if (b.kind0 === 'daf') return INDEX.refs.get(f.path + '|' + e.addr[0] + '|') || [];
-  const v = b.depth === 1 ? e.ord : e.addr[1];
-  return INDEX.refs.get(f.path + '|' + e.addr[0] + '|' + v) || [];
+  let list = [];
+  if (INDEX.ready && e && e.addr && e.addr.length) {
+    const v = b.kind0 === 'daf' ? '' : b.depth === 1 ? e.ord : e.addr[1];
+    list = INDEX.refs.get(f.path + '|' + e.addr[0] + '|' + v) || [];
+  }
+  if (!OTZ.ready || S.otzOff) return list;
+  const seen = new Set(list.map(([id, raw]) => id + ':' + raw)); const add = [];
+  for (const x of otzLinksFor(f, b, e)) { const k = x.id + ':' + x.raw; if (!seen.has(k)) { seen.add(k); add.push([x.id, x.raw]); } }
+  return add.length ? list.concat(add) : list;
 }
 async function openSources(f, b, e){
   const list = refsFor(f, b, e);

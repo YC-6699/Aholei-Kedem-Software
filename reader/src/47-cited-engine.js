@@ -5,8 +5,6 @@
    החלון כבר לא בונה אינדקס משלו (שקרא כל ספר בספרייה).
    ===================================================================== */
 const CITED = new Map(); // book path -> how far the engine's index was when it was asked
-const loadIndex0 = loadIndex;
-loadIndex = async function(){ CITED.clear(); return loadIndex0(); };
 /** the places that cite this book, into INDEX.refs (as the window's own index kept them) */
 async function citedLoad(f){
   if (!f || !f.supported) return;
@@ -26,14 +24,3 @@ async function citedLoad(f){
   return p;
 }
 BOOKENG.citedLoad = citedLoad;
-const load1 = loadBook;
-// a book is shown at once, never waiting for its citations (refs_to may take seconds for a book of the Torah):
-// they come in the background, and the multi-text view, which counts them under the windows, is drawn again
-// a book opened only as a commentary beside another (o.quiet) needs no citations: they are asked for when it is opened itself
-loadBook = async function(id, o){
-  const b = await load1(id, o);
-  if (o && o.quiet) return b;
-  const f = LIB.files[id]; const first = !(f && CITED.has(f.path));
-  citedLoad(f).then(() => { if (first && typeof MG !== 'undefined' && MG.f === f && $('#mg2')) mgCommsSoon(); }, e => console.warn('cited', e));
-  return b;
-};

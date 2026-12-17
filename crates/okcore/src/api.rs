@@ -307,16 +307,16 @@ pub(crate) fn scanned(e: &Arc<Engine>, _: Nothing) -> Result<Vec<String>> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct SetTextArgs {
+pub(crate) struct SetTextArgs<'a> {
     path: String,
-    text: String,
+    text: &'a str,
     /// how the text was made (`ocr` when not said)
     #[cfg_attr(test, ts(optional = nullable))]
     status: Option<String>,
 }
 
 pub(crate) fn set_text(e: &Arc<Engine>, a: SetTextArgs) -> Result<bool> {
-    e.set_text(&a.path, &a.text, a.status.as_deref().unwrap_or("ocr"))?;
+    e.set_text(&a.path, a.text, a.status.as_deref().unwrap_or("ocr"))?;
     Ok(true)
 }
 
@@ -379,9 +379,9 @@ pub(crate) fn user_put(e: &Arc<Engine>, a: crate::store::Put) -> Result<crate::s
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct SettingsBackupArgs {
+pub(crate) struct SettingsBackupArgs<'a> {
     /// the settings, as the JSON text the window made
-    text: String,
+    text: &'a str,
     /// made by the program itself: only the newest of these are kept
     #[cfg_attr(test, ts(optional = nullable))]
     auto: Option<bool>,
@@ -390,7 +390,7 @@ pub(crate) struct SettingsBackupArgs {
 }
 
 pub(crate) fn settings_backup(e: &Arc<Engine>, a: SettingsBackupArgs) -> Result<crate::backup::Saved> {
-    crate::backup::save(&e.data_dir, &a.text, a.auto.unwrap_or(false), a.note.as_deref().unwrap_or(""))
+    crate::backup::save(&e.data_dir, a.text, a.auto.unwrap_or(false), a.note.as_deref().unwrap_or(""))
 }
 
 pub(crate) fn settings_backups(e: &Arc<Engine>, _: Nothing) -> Result<Vec<crate::backup::Backup>> {
@@ -746,13 +746,13 @@ pub(crate) fn pack_swap(_: &Arc<Engine>, a: PackSwapArgs) -> Result<PackSwapped>
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct SaveTextArgs {
+pub(crate) struct SaveTextArgs<'a> {
     path: String,
-    text: String,
+    text: &'a str,
 }
 
 pub(crate) fn save_text(_: &Arc<Engine>, a: SaveTextArgs) -> Result<bool> {
-    std::fs::write(&a.path, &a.text)?;
+    std::fs::write(&a.path, a.text)?;
     Ok(true)
 }
 

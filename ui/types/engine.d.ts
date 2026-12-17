@@ -532,7 +532,11 @@ declare namespace Engine {
    */
   scope?: Array<string> | null, cur?: YkOpenText | null, ribi?: boolean | null, };
   type YkWriteArgs = { rel: string, text?: string | null, };
-  type YkWriteB64Args = { rel: string, b64: string, };
+  type YkWriteB64Args = { rel: string,
+  /**
+   * (a video is tens of MB: it stays in the request)
+   */
+  b64: string, };
 
   interface Commands {
     align_pars: { args: any; answer: any };

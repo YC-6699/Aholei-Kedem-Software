@@ -99,17 +99,18 @@ pub(crate) struct ReadArgs {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkWriteArgs"))]
-pub(crate) struct WriteArgs {
+pub(crate) struct WriteArgs<'a> {
     rel: String,
     #[cfg_attr(test, ts(optional = nullable))]
-    text: Option<String>,
+    text: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkWriteB64Args"))]
-pub(crate) struct B64Args {
+pub(crate) struct B64Args<'a> {
     rel: String,
-    b64: String,
+    /// (a video is tens of MB: it stays in the request)
+    b64: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -168,13 +169,13 @@ pub(crate) fn yk_read(data_dir: &Path, a: ReadArgs) -> Result<Option<String>> {
     read(data_dir, &a.rel, a.ribi.unwrap_or(false))
 }
 pub(crate) fn yk_write(data_dir: &Path, a: WriteArgs) -> Result<bool> {
-    write_atomic(&user_path(data_dir, &a.rel)?, a.text.as_deref().unwrap_or("").as_bytes())?;
+    write_atomic(&user_path(data_dir, &a.rel)?, a.text.unwrap_or("").as_bytes())?;
     forget_segments(&a.rel);
     Ok(true)
 }
 /// A picture or a video as base64 → where it was kept.
 pub(crate) fn yk_write_b64(data_dir: &Path, a: B64Args) -> Result<String> {
-    add_media_bytes(data_dir, &a.rel, &crate::api::b64_decode(&a.b64)?)
+    add_media_bytes(data_dir, &a.rel, &crate::api::b64_decode(a.b64)?)
 }
 /// Removes one of the tool's own files of a masechet (its corrected text, explanations, translations) or the
 /// places.
@@ -939,18 +940,18 @@ mod tests {
         assert!(user_path(d, "user/../../x").is_err());
         assert!(user_path(d, "app/x").is_err());
         assert!(user_path(d, "/etc/passwd").is_err());
-        run(yk_write, d, json!({ "rel": "user/notes/36.json", "text": "{\"a\":{\"html\":\"x\",\"images\":[{\"path\":\"user/media/a.png\"}]}}" })).unwrap();
-        assert!(run(yk_read, d, json!({ "rel": "user/notes/36.json" })).unwrap().as_str().unwrap().contains("user/media/a.png"));
-        assert_eq!(run(yk_read, d, json!({ "rel": "user/notes/01.json" })).unwrap(), Value::Null);
+        run(yk_write, d, &json!({ "rel": "user/notes/36.json", "text": "{\"a\":{\"html\":\"x\",\"images\":[{\"path\":\"user/media/a.png\"}]}}" })).unwrap();
+        assert!(run(yk_read, d, &json!({ "rel": "user/notes/36.json" })).unwrap().as_str().unwrap().contains("user/media/a.png"));
+        assert_eq!(run(yk_read, d, &json!({ "rel": "user/notes/01.json" })).unwrap(), Value::Null);
         // a picture: the same bytes twice are one file, other bytes under the same name get a name of their own
-        let a = run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
-        let b = run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
-        let c = run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJE" })).unwrap();
+        let a = run(yk_write_b64, d, &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        let b = run(yk_write_b64, d, &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        let c = run(yk_write_b64, d, &json!({ "rel": "user/media/a.png", "b64": "QUJE" })).unwrap();
         assert_eq!((a.as_str(), b.as_str(), c.as_str()), (Some("user/media/a.png"), Some("user/media/a.png"), Some("user/media/a (2).png")));
         // a picture an explanation shows is not removed
-        assert_eq!(run(yk_remove_media, d, json!({ "rel": "user/media/a.png" })).unwrap(), json!(false));
-        assert_eq!(run(yk_remove_media, d, json!({ "rel": "user/media/a (2).png" })).unwrap(), json!(true));
-        assert_eq!(run(yk_list, d, json!({ "rel": "user/media" })).unwrap(), json!(["a.png"]));
+        assert_eq!(run(yk_remove_media, d, &json!({ "rel": "user/media/a.png" })).unwrap(), json!(false));
+        assert_eq!(run(yk_remove_media, d, &json!({ "rel": "user/media/a (2).png" })).unwrap(), json!(true));
+        assert_eq!(run(yk_list, d, &json!({ "rel": "user/media" })).unwrap(), json!(["a.png"]));
     }
 
     #[test]
@@ -970,8 +971,8 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, t).unwrap();
         }
-        run(yk_write, data.path(), json!({ "rel": "user/notes/36.json", "text": "{\"mine\":1}" })).unwrap();
-        run(yk_import, data.path(), json!({ "dir": old.path().to_string_lossy() })).unwrap();
+        run(yk_write, data.path(), &json!({ "rel": "user/notes/36.json", "text": "{\"mine\":1}" })).unwrap();
+        run(yk_import, data.path(), &json!({ "dir": old.path().to_string_lossy() })).unwrap();
         let st = loop {
             let st = import_status();
             if st["done"] == json!(true) {
@@ -981,13 +982,13 @@ mod tests {
         };
         assert_eq!(st["error"], Value::Null);
         assert_eq!(st["masechtot"], json!(["36"]));
-        let r = |rel: &str| run(yk_read, data.path(), json!({ "rel": rel })).unwrap();
+        let r = |rel: &str| run(yk_read, data.path(), &json!({ "rel": rel })).unwrap();
         assert_eq!(r("user/text/36.html"), json!("<p>שלום</p>"));
         assert_eq!(r("user/notes/36.json"), json!("{\"mine\":1}"), "what is already in the program is kept");
         assert_eq!(r("user/state.json"), json!("{\"last\":\"36\"}"));
         assert!(root(data.path()).join("user/media/תמונה.png").is_file());
         assert!(!root(data.path()).join("user/webview").exists() && !root(data.path()).join("user/settings.json").exists());
         assert!(old.path().join("user/text/36.html").is_file());
-        assert_eq!(run(yk_index, data.path(), json!({})).unwrap()["edited"], json!(["36"]));
+        assert_eq!(run(yk_index, data.path(), &json!({})).unwrap()["edited"], json!(["36"]));
     }
 }

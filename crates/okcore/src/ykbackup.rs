@@ -377,10 +377,10 @@ mod tests {
     use crate::yk::{yk_read, yk_write, yk_write_b64};
 
     fn put(d: &Path, rel: &str, text: &str) {
-        run(yk_write, d, json!({ "rel": rel, "text": text })).unwrap();
+        run(yk_write, d, &json!({ "rel": rel, "text": text })).unwrap();
     }
     fn get(d: &Path, rel: &str) -> Value {
-        run(yk_read, d, json!({ "rel": rel })).unwrap()
+        run(yk_read, d, &json!({ "rel": rel })).unwrap()
     }
 
     #[test]
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(snapshot(d, false).unwrap(), Value::Null);
         put(d, "user/notes/36.json", "{\"a\":1}");
         put(d, "user/state.json", "{}");
-        let pic = run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        let pic = run(yk_write_b64, d, &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
         assert_eq!(pic, "user/media/a.png");
         let s1 = snapshot(d, false).unwrap();
         assert_eq!(s1["files"].as_object().unwrap().len(), 3);
@@ -418,7 +418,7 @@ mod tests {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         put(a.path(), "user/text/36.html", "<p>א</p>");
         put(a.path(), "user/notes/36.json", "{}");
-        run(yk_write_b64, a.path(), json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        run(yk_write_b64, a.path(), &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
         let s = snapshot(a.path(), true).unwrap();
         assert_eq!(s["big"], 1);
         assert!(!store(a.path()).exists());
@@ -454,7 +454,7 @@ mod tests {
         let (t, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let d = t.path();
         put(d, "user/notes/36.json", "{}");
-        run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        run(yk_write_b64, d, &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
         std::fs::create_dir(out.path().join("גיבוי")).unwrap();
         let r = export_start(d, &args(json!({ "dir": out.path(), "name": "גיבוי" }))).unwrap();
         for _ in 0..200 {

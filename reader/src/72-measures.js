@@ -81,10 +81,9 @@ function measSettings(){
       if ($('.measbox')) measDraw();
     }) }] }];
 }
-if (DESK) {
-  ICONS.ruler = '<path d="M3 17 17 3l4 4L7 21z"/><path d="m7.5 12.5 2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>';
-  const measStyle = document.createElement('style');
-  measStyle.textContent = `.measbox{font-family:var(--ui);color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 20px 22px;box-shadow:inset 0 3px 0 var(--brand)}
+ICONS.ruler = '<path d="M3 17 17 3l4 4L7 21z"/><path d="m7.5 12.5 2 2M10.5 9.5l2 2M13.5 6.5l2 2"/>';
+const measStyle = document.createElement('style');
+measStyle.textContent = `.measbox{font-family:var(--ui);color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px 20px 22px;box-shadow:inset 0 3px 0 var(--brand)}
 .measbox .mcats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
 .measbox .mcats button{font:600 16px var(--ui);padding:8px 18px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 .measbox .mcats button.sel{background:var(--pri,var(--brand));color:var(--priInk,#fff);border-color:var(--pri,var(--brand))}
@@ -117,5 +116,4 @@ if (DESK) {
 .measbox .mhint{color:var(--muted)}
 .measbox .mlink{border:0;background:none;color:var(--brand);font:inherit;text-decoration:underline;cursor:pointer;padding:0}
 .measops{display:grid;gap:10px;width:100%}.measops div{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}.measops b{min-width:4em}.measops label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}`;
-  document.head.appendChild(measStyle);
-}
+document.head.appendChild(measStyle);

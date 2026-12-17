@@ -24,11 +24,11 @@ if (DESK) {
 
   const st = document.createElement('style');
   st.textContent = `body.mikdash #main{position:relative;overflow:hidden}body.mikdash #view{display:none}
-body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
-#mkBar{position:absolute;top:0;inset-inline:0;height:40px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--top);border-bottom:1px solid var(--line);font-size:13.5px}
-#mkBar button{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:5px 12px;cursor:pointer;font:inherit}
+body.mikdash{--mkTop:0px}body.mkbar #navrow>.grow{display:none}
+#mkBar{flex:1;min-width:0;display:flex;align-items:center;gap:6px;margin-inline-start:14px;font-size:13.5px}
+#mkBar button{flex:none;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:3px 11px;cursor:pointer;font:inherit}
 #mkBar button.on{background:var(--brandSoft);border-color:var(--brand);color:var(--brand);font-weight:600}
-#mkBar small{margin-inline-start:auto;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mkBar small{min-width:0;margin-inline-start:auto;padding-inline-start:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #mkFrame{position:absolute;inset:var(--mkTop) 0 0 0;width:100%;height:calc(100% - var(--mkTop));border:0;background:#d9cfc0}
 #mkMsg{position:absolute;inset:var(--mkTop) 0 0 0;display:flex;align-items:center;justify-content:center;background:var(--bg)}
 #mkMsg>div{max-width:460px;text-align:center;display:grid;gap:14px;justify-items:center;color:var(--ink)}
@@ -124,7 +124,10 @@ body.mikdash{--mkTop:0px}body.mikdash.mkbar{--mkTop:40px}
     const on = use.length > 1;
     document.body.classList.toggle('mkbar', on);
     if (!on) { if (bar) bar.remove(); return; }
-    if (!bar) { bar = document.createElement('div'); bar.id = 'mkBar'; $('#main').appendChild(bar); }
+    // in the row under the tabs, beside the tool's name (the owner's wish: no row of its own)
+    if (!bar) { bar = document.createElement('div'); bar.id = 'mkBar'; }
+    const cr = $('#crumbs2');
+    if (cr && bar.previousElementSibling !== cr) cr.after(bar);
     bar.innerHTML = use.map(m => `<button data-m="${esc(m.id)}" class="${cur && m.id === cur.id ? 'on' : ''}">${esc(m.name)}</button>`).join('')
       + (cur && cur.credit ? `<small title="${esc(cur.credit)}">${esc(cur.credit)}</small>` : '');
     for (const b of bar.querySelectorAll('button')) b.onclick = () => { S.mikdashCur = b.dataset.m; save(); mkDraw(); };

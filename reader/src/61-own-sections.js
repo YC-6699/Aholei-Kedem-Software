@@ -40,44 +40,40 @@ const OWN = {
   // a section that holds both pack books and books of the user's folders
   merged(c){ return OWN.tops().has(c) && LIB.files.some(f => f.supported && !f.pack && categoryOf(f) === c); },
 };
-{
-  // the tree: the user's books of a section that the library has are drawn inside it, as one folder
-  const dct1 = drawCatTree;
-  drawCatTree = function(){
-    const tops = OWN.tops();
-    if (!tops.size) return dct1();
-    // the sections that are merged into the library's are not drawn again below it
-    const all = LIB.files;
-    LIB.files = all.map(f => (!f.pack && f.supported && tops.has(categoryOf(f))) ? Object.assign(Object.create(Object.getPrototypeOf(f)), f, { supported: false }) : f);
-    try { dct1(); } finally { LIB.files = all; }
-    for (const [c, key] of tops) {
-      if (!OWN.merged(c)) continue;
-      const row = [...$$('#tree .tn.dir.cat')].find(r => r.dataset.dir === key); if (!row) continue;
-      const own = 'cat:' + c, o = openDirs.has(own);
-      const badge = row.querySelector('.badge'); if (badge) badge.textContent = (+badge.textContent || 0) + lxCount(own);
-      if (!openDirs.has(key)) continue;
-      const kids = row.nextElementSibling;
-      if (kids && kids.classList.contains('kids')) kids.insertAdjacentHTML('beforeend', `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(own)}">${OWN_LABEL} <span class="badge">${lxCount(own)}</span></div>${o ? `<div class="kids">${libTreeHtml(own)}</div>` : ''}`);
-    }
-  };
+// the tree: the user's books of a section that the library has are drawn inside it, as one folder (drawCatTree, 32-al-hatorah-order.js)
+function catTreeOwn(){
+  const tops = OWN.tops();
+  if (!tops.size) return catTreePacks();
+  // the sections that are merged into the library's are not drawn again below it
+  const all = LIB.files;
+  LIB.files = all.map(f => (!f.pack && f.supported && tops.has(categoryOf(f))) ? Object.assign(Object.create(Object.getPrototypeOf(f)), f, { supported: false }) : f);
+  try { catTreePacks(); } finally { LIB.files = all; }
+  for (const [c, key] of tops) {
+    if (!OWN.merged(c)) continue;
+    const row = [...$$('#tree .tn.dir.cat')].find(r => r.dataset.dir === key); if (!row) continue;
+    const own = 'cat:' + c, o = openDirs.has(own);
+    const badge = row.querySelector('.badge'); if (badge) badge.textContent = (+badge.textContent || 0) + lxCount(own);
+    if (!openDirs.has(key)) continue;
+    const kids = row.nextElementSibling;
+    if (kids && kids.classList.contains('kids')) kids.insertAdjacentHTML('beforeend', `<div class="tn dir ${o ? 'open' : ''}" data-dir="${esc(own)}">${OWN_LABEL} <span class="badge">${lxCount(own)}</span></div>${o ? `<div class="kids">${libTreeHtml(own)}</div>` : ''}`);
+  }
+}
 
-  // the list's steps (side panel, expanded library, breadcrumb): the same
-  const kids1 = libKids;
-  libKids = function(key){
-    const tops = OWN.tops();
-    const r = kids1(key);
-    if (!tops.size || (S.treeMode || 'cat') !== 'cat') return r;
-    if (!key) return { dirs: r.dirs.filter(d => !(d.key.startsWith('cat:') && tops.has(d.key.slice(4)))), files: r.files };
-    const c = [...tops].find(([, k]) => k === key);
-    if (c && OWN.merged(c[0])) return { dirs: r.dirs.concat([{ label: OWN_LABEL, key: 'cat:' + c[0] }]), files: r.files };
-    return r;
-  };
-  const trail1 = libTrail;
-  libTrail = function(f){
-    const r = trail1(f);
-    if (!f || f.pack || (S.treeMode || 'cat') !== 'cat') return r;
-    const c = categoryOf(f), key = OWN.tops().get(c);
-    if (!key || !r.length || r[0].key !== 'cat:' + c) return r;
-    return [{ label: c, key }, { label: OWN_LABEL, key: 'cat:' + c }].concat(r.slice(1));
-  };
+// the list's steps (side panel, expanded library, breadcrumb): the same (libKids, 50-frame.js)
+function libKidsOwn(key){
+  const tops = OWN.tops();
+  const r = libKidsRaw(key);
+  if (!tops.size || (S.treeMode || 'cat') !== 'cat') return r;
+  if (!key) return { dirs: r.dirs.filter(d => !(d.key.startsWith('cat:') && tops.has(d.key.slice(4)))), files: r.files };
+  const c = [...tops].find(([, k]) => k === key);
+  if (c && OWN.merged(c[0])) return { dirs: r.dirs.concat([{ label: OWN_LABEL, key: 'cat:' + c[0] }]), files: r.files };
+  return r;
+}
+// the steps of a book's place in the list: [{label, key}] (the keys of openDirs: 'cat:…' or a folder path)
+function libTrail(f){
+  const r = libTrailRaw(f);
+  if (!f || f.pack || (S.treeMode || 'cat') !== 'cat') return r;
+  const c = categoryOf(f), key = OWN.tops().get(c);
+  if (!key || !r.length || r[0].key !== 'cat:' + c) return r;
+  return [{ label: c, key }, { label: OWN_LABEL, key: 'cat:' + c }].concat(r.slice(1));
 }

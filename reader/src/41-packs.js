@@ -96,12 +96,12 @@ const packTree = () => {
   };
   return rec(root, true);
 };
-const dct0 = drawCatTree;
-drawCatTree = function(){
+// the packs' tree first, and under it the books of the user's folders by the fixed sections (drawCatTree, 32-al-hatorah-order.js)
+function catTreePacks(){
   const all = LIB.files;
-  if (!all.some(f => f.pack)) return dct0();
+  if (!all.some(f => f.pack)) return catTreeFolders();
   const rest = all.filter(f => !f.pack);
-  if (rest.some(f => f.supported && (typeof libShown !== 'function' || libShown(f)))) { LIB.files = rest; try { dct0(); } finally { LIB.files = all; } }
+  if (rest.some(f => f.supported && (typeof libShown !== 'function' || libShown(f)))) { LIB.files = rest; try { catTreeFolders(); } finally { LIB.files = all; } }
   else $('#tree').innerHTML = '';
   $('#tree').insertAdjacentHTML('afterbegin', packTree());
-};
+}

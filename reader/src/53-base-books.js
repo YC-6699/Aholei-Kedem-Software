@@ -25,8 +25,10 @@ function baseList(){
   return ids.map(id => BASE_ALL.find(x => x[0] === id));
 }
 const bareTitle = t => String(t || '').replace(/[״"׳']/g, '').replace(/\s+/g, ' ').trim();
-// the books of one of the base texts: [{f, nm, grp}]
-function baseBooks(c){
+// the books of one of the base texts: [{f, nm, grp}], found once for a list of the library's books
+const BASE_FOUND = { files: null, m: new Map() };
+function baseBooks(c){ const C = BASE_FOUND; if (C.files !== LIB.files) { C.files = LIB.files; C.m.clear(); } if (!C.m.has(c)) C.m.set(c, baseBooksFind(c)); return C.m.get(c); }
+function baseBooksFind(c){
   if (!['rambam', 'tur', 'sa'].includes(c)) return corpBooks(c);
   const cands = LIB.files.filter(f => f.supported && f.role == null && f.target == null);
   const seen = new Map();
@@ -52,10 +54,6 @@ function baseBooks(c){
     add(f, t, grp, f.ord ?? 0);
   }
   return [...seen.values()].sort((a, b) => (RAMBAM_BOOKS.indexOf(a.grp) + 1 || 99) - (RAMBAM_BOOKS.indexOf(b.grp) + 1 || 99) || a.ord - b.ord || a.nm.localeCompare(b.nm, 'he'));
-}
-{
-  const bb0 = baseBooks, C = { files: null, m: new Map() };
-  baseBooks = function(c){ if (C.files !== LIB.files) { C.files = LIB.files; C.m.clear(); } if (!C.m.has(c)) C.m.set(c, bb0(c)); return C.m.get(c); };
 }
 function baseOfFile(f){
   if (!f) return null;
@@ -87,7 +85,6 @@ function basePanel(){
   baseDraw();
   $('#bspQ').focus(); // ready for typing at once
 }
-openNavigator = basePanel;
 document.addEventListener('mousedown', e => { if ($('#bsp') && !e.target.closest('#bsp') && !e.target.closest('#tbBase')) basePanelClose(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#bsp')) { e.stopPropagation(); basePanelClose(); } }, true);
 

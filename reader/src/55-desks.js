@@ -26,30 +26,28 @@ function deskKeep(){
   const d = S.desks.find(x => x.id === deskMine()); if (!d) return;
   d.tabs = JSON.parse(JSON.stringify(S.tabs || [])); d.tabIdx = S.tabIdx || 0; d.open = [...openDirs];
 }
-{
-  const save0 = save;
-  save = function(){
-    try {
-      deskKeep();
-      // what the other windows wrote meanwhile stays: their desks, and (in a second window) the main window's tabs
-      const st = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}');
-      if (Array.isArray(st.desks)) {
-        const mine = deskMine(), my = S.desks.find(d => d.id === mine);
-        const others = new Map(st.desks.map(d => [d.id, d]));
-        if (WIN.other) {
-          // a second window writes only its own desk (and the shared settings), never the main window's tabs
-          st.desks = st.desks.map(o => o.id === mine && my ? my : o); if (my && !others.has(mine)) st.desks.push(my);
-          S.desks = st.desks;
-          for (const [k, v] of Object.entries(S)) if (!['tabs', 'tabIdx', 'deskCur', 'desks'].includes(k)) st[k] = v;
-          localStorage.setItem('ohalei-kedem', JSON.stringify(st)); return;
-        }
-        // the main window keeps what a second window wrote into its desk
-        for (const d of S.desks) { const o = others.get(d.id); if (d.id !== mine && o && o.tabs) { d.tabs = o.tabs; d.tabIdx = o.tabIdx; d.open = o.open; } }
+// a save keeps this window's desk and what the other windows wrote meanwhile (save, 01-core.js); true = it was written here
+SAVE.write.push(() => {
+  try {
+    deskKeep();
+    // what the other windows wrote meanwhile stays: their desks, and (in a second window) the main window's tabs
+    const st = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}');
+    if (Array.isArray(st.desks)) {
+      const mine = deskMine(), my = S.desks.find(d => d.id === mine);
+      const others = new Map(st.desks.map(d => [d.id, d]));
+      if (WIN.other) {
+        // a second window writes only its own desk (and the shared settings), never the main window's tabs
+        st.desks = st.desks.map(o => o.id === mine && my ? my : o); if (my && !others.has(mine)) st.desks.push(my);
+        S.desks = st.desks;
+        for (const [k, v] of Object.entries(S)) if (!['tabs', 'tabIdx', 'deskCur', 'desks'].includes(k)) st[k] = v;
+        localStorage.setItem('ohalei-kedem', JSON.stringify(st)); return true;
       }
-    } catch(e) {}
-    save0();
-  };
-}
+      // the main window keeps what a second window wrote into its desk
+      for (const d of S.desks) { const o = others.get(d.id); if (d.id !== mine && o && o.tabs) { d.tabs = o.tabs; d.tabIdx = o.tabIdx; d.open = o.open; } }
+    }
+  } catch(e) {}
+  return false;
+});
 function deskSwitch(id){
   if (id === deskMine()) return;
   if (WIN.other) { toast('בחלון הזה פתוח שולחן אחר; אפשר לעבור אליו בחלון הראשי'); return; }

@@ -106,13 +106,11 @@ function srchGoIcon(){ const g = $('#sGo'); if (g && g.classList.contains('spgo'
   const mo = new MutationObserver(() => { const g = $('#sGo'); if (g && !g.classList.contains('wide') && /^(עצור|חפש!)$/.test(g.textContent)) g.innerHTML = ICON(SRCH.running ? 'close' : 'search'); });
   setTimeout(() => { const b = $('#srchPane'); if (b) mo.observe(b, { childList: true, subtree: true, characterData: true }); }, 0);
 }
-// every way that opened the search page opens the panel
-{
-  const go0 = go;
-  go = function(params, push){
-    if (params && params.search && !params.p) { SRCH.pendingRun ? srchRun() : (S.side !== 'search' && sideToggle('search')); return; }
-    return go0(params, push);
-  };
+// every way that opened the search page opens the panel (go, 01-core.js); true = this was such a place
+function srchGo(params){
+  if (!(params && params.search && !params.p)) return false;
+  SRCH.pendingRun ? srchRun() : (S.side !== 'search' && sideToggle('search'));
+  return true;
 }
 
 /* a file from the files search, in a tab */

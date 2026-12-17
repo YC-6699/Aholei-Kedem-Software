@@ -116,39 +116,31 @@ function luCommit(redraw = true){
   if (typeof LIB !== 'undefined' && LIB.ready) { try { drawTree(); } catch(e) {} try { if (typeof sideDraw === 'function') sideDraw(); } catch(e) {} }
   if (redraw) setRedraw();
 }
-let libKidsU = null;   // the list's steps with the user's order, hidden categories too (for the editor)
+// what a מאגר of the user's own holds
+function libSetKids(id){
+  const s = (S.libSets || []).find(x => x.id === id); if (!s) return { dirs: [], files: [] };
+  const dirs = [], files = [];
+  for (const it of s.items || []) { const f = luFileByPath(it); if (f) { if (f.supported && libShown(f)) files.push(f); } else if (luItemFiles(it).some(libShown)) dirs.push({ label: luItemLabel(it), key: it }); }
+  return { dirs, files };
+}
+// the list's steps with the user's order and his own מאגרים, hidden categories too (the editor reads these; libKids, 50-frame.js, hides them)
+function libKidsU(key){
+  if (key && key.startsWith('set:')) return libSetKids(key.slice(4));
+  const r = libKidsOwn(key);
+  if (!key) return { dirs: r.dirs.concat((S.libSets || []).filter(s => !(S.libShow.off || []).includes('set:' + s.id) && luSetFiles(s).some(libShown)).map(s => ({ label: s.name, key: 'set:' + s.id, set: true }))), files: r.files };
+  return { dirs: libUserOrder(key, r.dirs), files: r.files };
+}
+// the side panel's tree: the user's (not search-only) מאגרים are sections of it too (drawCatTree, 32-al-hatorah-order.js)
+function catTreeSets(){
+  const tree = $('#tree'); if (!tree) return;
+  for (const s of S.libSets || []) {
+    if ((S.libShow.off || []).includes('set:' + s.id)) continue;
+    const key = 'set:' + s.id, n = lxCount(key); if (!n) continue;
+    const o = openDirs.has(key);
+    tree.insertAdjacentHTML('beforeend', `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(key)}">${esc(s.name)} <span class="badge">${n}</span></div>${o ? `<div class="kids">${libTreeHtml(key)}</div>` : ''}`);
+  }
+}
 {
-  const lk = libKids;
-  const setKids = id => {
-    const s = (S.libSets || []).find(x => x.id === id); if (!s) return { dirs: [], files: [] };
-    const dirs = [], files = [];
-    for (const it of s.items || []) { const f = luFileByPath(it); if (f) { if (f.supported && libShown(f)) files.push(f); } else if (luItemFiles(it).some(libShown)) dirs.push({ label: luItemLabel(it), key: it }); }
-    return { dirs, files };
-  };
-  libKidsU = key => {
-    if (key && key.startsWith('set:')) return setKids(key.slice(4));
-    const r = lk(key);
-    if (!key) return { dirs: r.dirs.concat((S.libSets || []).filter(s => !(S.libShow.off || []).includes('set:' + s.id) && luSetFiles(s).some(libShown)).map(s => ({ label: s.name, key: 'set:' + s.id, set: true }))), files: r.files };
-    return { dirs: libUserOrder(key, r.dirs), files: r.files };
-  };
-  libKids = function(key){
-    const r = libKidsU(key);
-    if (!key || !(S.libUser.hide || []).length) return r;
-    return { dirs: r.dirs.filter(d => !libUserHidden(d.key)), files: r.files };
-  };
-  // the side panel's tree: the user's (not search-only) מאגרים are sections of it too
-  const dct = drawCatTree;
-  drawCatTree = function(){
-    const r = dct.apply(this, arguments);
-    const tree = $('#tree'); if (!tree) return r;
-    for (const s of S.libSets || []) {
-      if ((S.libShow.off || []).includes('set:' + s.id)) continue;
-      const key = 'set:' + s.id, n = lxCount(key); if (!n) continue;
-      const o = openDirs.has(key);
-      tree.insertAdjacentHTML('beforeend', `<div class="tn dir cat ${o ? 'open' : ''}" data-dir="${esc(key)}">${esc(s.name)} <span class="badge">${n}</span></div>${o ? `<div class="kids">${libTreeHtml(key)}</div>` : ''}`);
-    }
-    return r;
-  };
   // a מאגר of the user's is not a folder: no "assign to a section" on it
   const tr = document.getElementById('tree');
   if (tr) tr.addEventListener('contextmenu', e => { const d = e.target.closest('[data-dir]'); if (d && d.dataset.dir.startsWith('set:')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
@@ -159,32 +151,22 @@ const topSecSort = list => {   // list: [{ label, … }] in the library's own or
   const pos = l => { const i = ord.indexOf(l); return i < 0 ? ord.length + 1 : i; };
   return list.map((x, i) => ({ x, i })).filter(({ x }) => !hide.has(x.label)).sort((a, b) => pos(a.x.label) - pos(b.x.label) || a.i - b.i).map(({ x }) => x);
 };
-let libKidsAll = null;   // the sections before hiding and ordering (for the editor)
-{
-  const lk = libKids;
-  libKidsAll = () => { const k = lk(null); return k.dirs; };
-  libKids = function(key){
-    const r = lk(key);
-    if (key || !topSecOn() || (S.treeMode || 'cat') !== 'cat') return r;
-    return { dirs: topSecSort(r.dirs), files: r.files };
-  };
-  const dct = drawCatTree;
-  drawCatTree = function(){
-    const r = dct.apply(this, arguments);
-    if (!topSecOn()) return r;
-    // the tree's top rows: each section row with the open part after it
-    const tree = $('#tree'); if (!tree) return r;
-    const groups = []; let cur = null;
-    for (const el of [...tree.children]) {
-      if (el.classList.contains('tn') && el.classList.contains('cat')) { cur = { label: (el.firstChild && el.firstChild.textContent || '').trim(), els: [el] }; groups.push(cur); }
-      else if (cur) cur.els.push(el);
-      else groups.push({ label: null, els: [el] });
-    }
-    const named = groups.filter(g => g.label != null), lead = groups.filter(g => g.label == null);
-    const sorted = topSecSort(named);
-    tree.replaceChildren(...lead.flatMap(g => g.els), ...sorted.flatMap(g => g.els));
-    return r;
-  };
+// the sections before hiding and ordering (for the editor)
+function libKidsAll(){ return libKidsU(null).dirs; }
+// the tree's top sections in the user's order (drawCatTree, 32-al-hatorah-order.js)
+function catTreeTopOrder(){
+  if (!topSecOn()) return;
+  // the tree's top rows: each section row with the open part after it
+  const tree = $('#tree'); if (!tree) return;
+  const groups = []; let cur = null;
+  for (const el of [...tree.children]) {
+    if (el.classList.contains('tn') && el.classList.contains('cat')) { cur = { label: (el.firstChild && el.firstChild.textContent || '').trim(), els: [el] }; groups.push(cur); }
+    else if (cur) cur.els.push(el);
+    else groups.push({ label: null, els: [el] });
+  }
+  const named = groups.filter(g => g.label != null), lead = groups.filter(g => g.label == null);
+  const sorted = topSecSort(named);
+  tree.replaceChildren(...lead.flatMap(g => g.els), ...sorted.flatMap(g => g.els));
 }
 // the count of books under a step, hidden categories too
 const luCount = key => { const k = libKidsU(key); return k.files.length + k.dirs.reduce((a, d) => a + luCount(d.key), 0); };

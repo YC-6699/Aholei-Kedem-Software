@@ -168,9 +168,9 @@ function openExportBook(f){
     let text;
     try { text = await getBookText(f); } catch(e) { $('#exStat', body).textContent = 'לא ניתן היה לקרוא את הספר: ' + (e.message || e); return; }
     const nm = exportName(f);
-    if (kind === 'word') await downloadBlob(bookToWord(nm, text), nm + '.doc', 'application/msword');
-    else if (kind === 'txt') await downloadBlob('﻿' + bookToPlain(text), nm + '.txt', 'text/plain');
-    else await downloadBlob(text, nm + '.txt', 'text/plain');
+    if (kind === 'word') await downloadBlob(bookToWord(nm, text), nm + '.doc');
+    else if (kind === 'txt') await downloadBlob('﻿' + bookToPlain(text), nm + '.txt');
+    else await downloadBlob(text, nm + '.txt');
     closePanel();
   };
   $('#exWord', body).onclick = () => run('word');

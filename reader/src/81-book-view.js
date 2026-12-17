@@ -35,18 +35,16 @@ function bookFsRows(){
 }
 
 /* ---------- punctuation: taken out of the text shown, never out of the book ---------- */
-{
-  const render0 = render, T = document.createElement('template'), PUNCT = /[.,:;?!]/g;
-  const strip = h => {
-    if (!/[.,:;?!]/.test(h)) return h;
-    T.innerHTML = h;
-    const tw = document.createTreeWalker(T.content, NodeFilter.SHOW_TEXT); const nodes = []; while (tw.nextNode()) nodes.push(tw.currentNode);
-    for (const n of nodes) {
-      // links (a reference keeps its own comma), headings and the marks of notes stay as they are
-      const p = n.parentElement; if (p && p.closest('a,h1,h2,h3,h4,h5,h6,sup,.vn,.mnote')) continue;
-      const v = n.nodeValue.replace(PUNCT, ''); if (v !== n.nodeValue) n.nodeValue = v;
-    }
-    return T.innerHTML;
-  };
-  render = function(html, opt){ const h = render0(html, opt); return S.punct === false ? strip(h) : h; };
+const PUNCT_TPL = document.createElement('template');
+// the text render (01-core.js) made, without its punctuation marks
+function punctStrip(h){
+  if (!/[.,:;?!]/.test(h)) return h;
+  const T = PUNCT_TPL; T.innerHTML = h;
+  const tw = document.createTreeWalker(T.content, NodeFilter.SHOW_TEXT); const nodes = []; while (tw.nextNode()) nodes.push(tw.currentNode);
+  for (const n of nodes) {
+    // links (a reference keeps its own comma), headings and the marks of notes stay as they are
+    const p = n.parentElement; if (p && p.closest('a,h1,h2,h3,h4,h5,h6,sup,.vn,.mnote')) continue;
+    const v = n.nodeValue.replace(/[.,:;?!]/g, ''); if (v !== n.nodeValue) n.nodeValue = v;
+  }
+  return T.innerHTML;
 }

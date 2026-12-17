@@ -55,7 +55,7 @@ async function otzApply(){
 
 /* ---------------- start ---------------- */
 function afterScan(){
-  otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else startPlace();
+  otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(); }); startWatch(); if (location.hash.length > 1) route(); else startPlace();
   setTimeout(corpBooksPrep, 2500); // the lists of the "choose a text" window (34-clean-look.js)
   setTimeout(fastSync, 4000);      // the engine's index keeps in step with the library (40-fast-search.js)
 }

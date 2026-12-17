@@ -83,6 +83,21 @@ test(mode + ': ' + 'moving in the document, and its sizes: percent of the real s
   // a touchpad's pinch: many small steps, followed smoothly
   await page.keyboard.down('Control'); for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 4); await page.keyboard.up('Control');
   await expect.poll(() => page.evaluate(() => pdfPct())).toBeLessThan(108);
+  // zoomed in around a point left of the middle and out again: the point stays under the mouse, and the bar never
+  // moves sideways, not even for the frame before the scroll event (the owner's report: it jumped while zooming out)
+  {
+    await page.evaluate(() => pdfSetZoom(100));
+    const r = await page.locator('#main').boundingBox(), p = { x: r.x + r.width * 0.3, y: r.y + r.height * 0.5 };
+    const res = await page.evaluate(p => {
+      const m = $('#main'), off = () => Math.round($('#bar').getBoundingClientRect().left - m.getBoundingClientRect().left), shifts = [];
+      const pt = () => { const el = PDFV.pages[PDFV.cur - 1].getBoundingClientRect(); return (p.x - el.left) / el.width; };
+      const f0 = pt();
+      for (const z of [200, 400, 300, 200, 150, 110, 100]) { pdfSetZoom(z, p); shifts.push(off()); }
+      return { shifts, f0, f1: pt() };
+    }, p);
+    expect(res.shifts).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(Math.abs(res.f1 - res.f0)).toBeLessThan(0.02);
+  }
   // whole page: the page's height fits the window; fit width: wider than that
   await page.keyboard.press('Control+0');
   const main = await page.evaluate(() => ({ h: $('#main').clientHeight, w: $('#main').clientWidth }));

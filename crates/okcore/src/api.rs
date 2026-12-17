@@ -91,9 +91,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
         // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
         // corrections, explanations, translations and media, kept in <data>/yk
-        c if c.starts_with("mikdash_") => crate::mikdash::call(&e.data_dir, c, a)?,
         // the tool "הכי גרסינן": the readings of the Bavli and the Rambam in their witnesses (crate::garsinan)
-        c if c.starts_with("garsinan_") => crate::garsinan::call(&e.data_dir, c, a)?,
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,

@@ -127,6 +127,61 @@ declare namespace Engine {
    * only in the cloud (not downloaded to this computer)
    */
   cloud: boolean, };
+  type GarsinanCheckArgs = {
+  /**
+   * another manifest (for testing); the program's own when none or empty
+   */
+  url?: string | null, };
+  type GarsinanExportArgs = {
+  /**
+   * the Excel file to write
+   */
+  path: string,
+  /**
+   * the witnesses hidden, the witnesses' order, spelling differences left out (so when none is said):
+   * the user's choices, as the settings keep them
+   */
+  hidden?: string[] | null, order?: string[] | null, minor?: boolean | null,
+  /**
+   * the unit's number (it may come from a tab's address: what is no number is "none")
+   */
+  id: number,
+  /**
+   * witnesses' names: the first of them the unit has is its base (`base` before `bases`)
+   */
+  base?: string | null,
+  /**
+   * (the user's choices, as the settings keep them)
+   */
+  bases?: string[] | null, };
+  type GarsinanPlace = { corpus?: string | null, book?: string | null, sub?: string | null,
+  /**
+   * the daf or the chapter in letters or words, or `daf`, its number (read from the book's own heading)
+   */
+  label?: string | null, daf?: number | null,
+  /**
+   * when the place is not there, the first unit of its book
+   */
+  near?: boolean | null, };
+  type GarsinanSearchArgs = { q?: string | null,
+  /**
+   * in this unit only; else in the units of `corpus` (the Bavli when none), of `book` only when it is named,
+   * from the unit numbered `from` in their order
+   */
+  id?: number | null, corpus?: string | null, book?: string | null, from?: number | null, bases?: string[] | null, };
+  type GarsinanUnitArgs = {
+  /**
+   * the unit's number (it may come from a tab's address: what is no number is "none")
+   */
+  id: number,
+  /**
+   * witnesses' names: the first of them the unit has is its base (`base` before `bases`)
+   */
+  base?: string | null,
+  /**
+   * (the user's choices, as the settings keep them)
+   */
+  bases?: string[] | null, };
   type GemArgs = {
   /**
    * words, or a number in digits
@@ -264,6 +319,12 @@ declare namespace Engine {
    */
   modern: Array<string>, opinions: Array<string>, };
   type Measured = { same?: number, rows?: Array<[string, number]>, };
+  type MikdashCheckArgs = { id: string,
+  /**
+   * another place where the model's newest version is announced, in the form of `app.json`'s (for testing)
+   */
+  source?: Untyped | null, };
+  type MikdashModel = { id: string, };
   type NetJsonArgs = { url: string,
   /**
    * the key of a private library
@@ -468,15 +529,15 @@ declare namespace Engine {
     fs_sig: { args: OfPath; answer: FsSig };
     fs_stat: { args: OfPath; answer: FsStat };
     fs_walk: { args: OfPath; answer: Array<FsWalked> };
-    garsinan_check: { args: any; answer: any };
-    garsinan_export: { args: any; answer: any };
-    garsinan_find: { args: any; answer: any };
-    garsinan_import: { args: any; answer: any };
-    garsinan_remove: { args: any; answer: any };
-    garsinan_search: { args: any; answer: any };
-    garsinan_status: { args: any; answer: any };
-    garsinan_toc: { args: any; answer: any };
-    garsinan_unit: { args: any; answer: any };
+    garsinan_check: { args: GarsinanCheckArgs; answer: Untyped };
+    garsinan_export: { args: GarsinanExportArgs; answer: Untyped };
+    garsinan_find: { args: GarsinanPlace; answer: Untyped };
+    garsinan_import: { args: OfPath; answer: Untyped };
+    garsinan_remove: { args: Nothing; answer: null };
+    garsinan_search: { args: GarsinanSearchArgs; answer: Untyped };
+    garsinan_status: { args: Nothing; answer: Untyped };
+    garsinan_toc: { args: Nothing; answer: Untyped };
+    garsinan_unit: { args: GarsinanUnitArgs; answer: Untyped };
     gem: { args: GemArgs; answer: Untyped };
     gem_calc: { args: GemCalcArgs; answer: Untyped };
     gem_find: { args: GemFindArgs; answer: Untyped };
@@ -499,9 +560,9 @@ declare namespace Engine {
     measure: { args: MeasureArgs; answer: Measured };
     measures: { args: Nothing; answer: Array<MeasureKind> };
     meta_find: { args: any; answer: any };
-    mikdash_check: { args: any; answer: any };
-    mikdash_remove: { args: any; answer: any };
-    mikdash_status: { args: any; answer: any };
+    mikdash_check: { args: MikdashCheckArgs; answer: Untyped };
+    mikdash_remove: { args: MikdashModel; answer: null };
+    mikdash_status: { args: Nothing; answer: Untyped };
     net_json: { args: NetJsonArgs; answer: Untyped };
     ocr_available: { args: Nothing; answer: OcrAvailable };
     ocr_image: { args: OcrImageArgs; answer: string };

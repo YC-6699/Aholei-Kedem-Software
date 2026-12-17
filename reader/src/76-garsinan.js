@@ -167,6 +167,7 @@ body.dark,body.slate,body.navy,body.brown{--grD:#ff8a80;--grA:#7fd49a;--grM:#d8c
 }
 
 /* ---------- the data ---------- */
+/** @type {Engine.Call} */
 const grCall = (cmd, a) => DESK.call(cmd, a || {});
 async function grStatus(){ try { GR.st = await grCall('garsinan_status'); } catch(e) { GR.st = { error: String(e.message || e) }; } return GR.st; }
 const grReady = () => !!(GR.st && GR.st.installed);

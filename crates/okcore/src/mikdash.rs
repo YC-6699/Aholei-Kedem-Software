@@ -24,9 +24,11 @@
 //! authors' license allows passing it on as it is, with their names and their license), so the program does
 //! not depend on their path either.
 
+use crate::contract::{Nothing, Untyped};
 use crate::packget;
 use anyhow::{anyhow, Result};
 use parking_lot::Mutex;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,12 +49,11 @@ pub fn root(data_dir: &Path) -> PathBuf {
 }
 
 /// A model's id is a folder name: letters, digits, '-' and '_' only.
-fn clean_id(a: &Value) -> Result<String> {
-    let id = a.get("id").and_then(|v| v.as_str()).unwrap_or("");
+fn clean_id(id: &str) -> Result<&str> {
     if id.is_empty() || id.len() > 40 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err(anyhow!("מודל לא מוכר: {id}"));
     }
-    Ok(id.to_string())
+    Ok(id)
 }
 
 fn dir(data_dir: &Path, id: &str) -> PathBuf {
@@ -91,22 +92,43 @@ fn errors() -> &'static Mutex<HashMap<String, String>> {
     E.get_or_init(Default::default)
 }
 
-pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
-    Ok(match cmd {
-        "mikdash_status" => status_all(data_dir)?,
-        "mikdash_check" => check(data_dir, &clean_id(a)?, a)?,
-        "mikdash_remove" => {
-            let id = clean_id(a)?;
-            if let Some(p) = pending().lock().remove(&id) {
-                packget::stop(p.job);
-            }
-            // only the program's own folder of that model
-            let _ = std::fs::remove_dir_all(dir(data_dir, &id));
-            errors().lock().remove(&id);
-            Value::Null
-        }
-        _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
-    })
+// ---- the commands (`contract::TABLE` names each; they need only the folder of the program's data)
+
+/// A model, by its id.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MikdashModel"))]
+pub(crate) struct OfModel {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MikdashCheckArgs"))]
+pub(crate) struct CheckArgs {
+    id: String,
+    /// another place where the model's newest version is announced, in the form of `app.json`'s (for testing)
+    #[cfg_attr(test, ts(optional = nullable))]
+    source: Option<Untyped>,
+}
+
+/// Every model: what is installed, a download under way, the last error.
+pub(crate) fn mikdash_status(data_dir: &Path, _: Nothing) -> Result<Untyped> {
+    status_all(data_dir).map(Untyped)
+}
+
+/// Reads the announcement of a model's newest version and downloads it when it is not the one installed.
+pub(crate) fn mikdash_check(data_dir: &Path, a: CheckArgs) -> Result<Untyped> {
+    check(data_dir, clean_id(&a.id)?, a.source.map(|s| s.0).filter(|s| s.is_object())).map(Untyped)
+}
+
+/// Removes a model: only the program's own folder of it.
+pub(crate) fn mikdash_remove(data_dir: &Path, a: OfModel) -> Result<()> {
+    let id = clean_id(&a.id)?;
+    if let Some(p) = pending().lock().remove(id) {
+        packget::stop(p.job);
+    }
+    let _ = std::fs::remove_dir_all(dir(data_dir, id));
+    errors().lock().remove(id);
+    Ok(())
 }
 
 /// `{models: [{id, name, about, credit, license, installed: {version, date, notes, path, size} | null,
@@ -231,12 +253,12 @@ fn announced(src: &Value) -> Result<Value> {
 
 /// Reads the model's announcement (`{source}`: another one, for tests) and downloads the model when the
 /// installed one is not the newest. → `{installed, busy, error, latest: version, update: bool}`.
-fn check(data_dir: &Path, id: &str, a: &Value) -> Result<Value> {
+fn check(data_dir: &Path, id: &str, source: Option<Value>) -> Result<Value> {
     if pending().lock().contains_key(id) {
         return status(data_dir, id);
     }
-    let src = match a.get("source").filter(|s| s.is_object()) {
-        Some(s) => s.clone(),
+    let src = match source {
+        Some(s) => s,
         None => model(id).cloned().ok_or_else(|| anyhow!("מודל לא מוכר: {id}"))?,
     };
     let ann = match announced(&src) {
@@ -279,6 +301,7 @@ fn check(data_dir: &Path, id: &str, a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::args;
     use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
 
@@ -336,7 +359,7 @@ mod tests {
         let man = |n: &str| json!({ "id": id, "source": { "manifest": format!("http://127.0.0.1:{port2}/{n}") } });
 
         assert!(status(d.path(), id).unwrap()["installed"].is_null());
-        let r = call(d.path(), "mikdash_check", &man("m1.json")).unwrap();
+        let r = mikdash_check(d.path(), args(man("m1.json"))).unwrap().0;
         assert_eq!(r["update"], true);
         let st = wait(d.path(), id);
         assert_eq!(st["installed"]["version"], 1);
@@ -344,18 +367,18 @@ mod tests {
         assert_eq!(std::fs::read(&p1).unwrap(), v1);
 
         // the same version again: nothing to download
-        let r = call(d.path(), "mikdash_check", &man("m1.json")).unwrap();
+        let r = mikdash_check(d.path(), args(man("m1.json"))).unwrap().0;
         assert_eq!(r["update"], false);
 
         // a broken download keeps the model that works
-        call(d.path(), "mikdash_check", &man("bad.json")).unwrap();
+        mikdash_check(d.path(), args(man("bad.json"))).unwrap();
         let st = wait(d.path(), id);
         assert_eq!(st["installed"]["version"], 1);
         assert!(st["error"].as_str().unwrap().contains("פגום"));
         assert!(Path::new(&p1).is_file());
 
         // a new version: a file of its own, the old one removed
-        call(d.path(), "mikdash_check", &man("m2.json")).unwrap();
+        mikdash_check(d.path(), args(man("m2.json"))).unwrap();
         let st = wait(d.path(), id);
         assert_eq!(st["installed"]["version"], 2);
         assert!(st["error"].is_null());
@@ -376,11 +399,11 @@ mod tests {
         };
         let port4 = serve(vec![("/m3.json", mp("v3.okmodel", &z3)), ("/m3bad.json", mp("bad.okmodel", &zbad))]);
         let man4 = |n: &str| json!({ "id": id, "source": { "manifest": format!("http://127.0.0.1:{port4}/{n}") } });
-        call(d.path(), "mikdash_check", &man4("m3bad.json")).unwrap();
+        mikdash_check(d.path(), args(man4("m3bad.json"))).unwrap();
         let st = wait(d.path(), id);
         assert_eq!(st["installed"]["version"], 2);
         assert!(st["error"].as_str().unwrap().contains("פגום"));
-        call(d.path(), "mikdash_check", &man4("m3.json")).unwrap();
+        mikdash_check(d.path(), args(man4("m3.json"))).unwrap();
         let st = wait(d.path(), id);
         assert_eq!(st["installed"]["version"], 3, "{st}");
         assert!(st["error"].is_null());
@@ -391,10 +414,10 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir(d.path(), id)).unwrap().count(), 2, "only the page and installed.json");
 
         // the list names it, though app.json does not
-        let all = call(d.path(), "mikdash_status", &json!({})).unwrap();
+        let all = mikdash_status(d.path(), Nothing {}).unwrap().0;
         assert!(all["models"].as_array().unwrap().iter().any(|m| m["id"] == id && m["installed"]["version"] == 3));
 
-        call(d.path(), "mikdash_remove", &json!({ "id": id })).unwrap();
+        mikdash_remove(d.path(), args(json!({ "id": id }))).unwrap();
         assert!(!dir(d.path(), id).exists());
     }
 
@@ -408,19 +431,19 @@ mod tests {
         let base = format!("http://127.0.0.1:{port}");
         let src = |v: &str| json!({ "id": id, "source": { "versionTxt": format!("{base}/{v}"), "file": format!("{base}/page.html") } });
 
-        call(d.path(), "mikdash_check", &src("version.txt")).unwrap();
+        mikdash_check(d.path(), args(src("version.txt"))).unwrap();
         let st = wait(d.path(), id);
         assert_eq!(st["installed"]["version"], "6.0.2");
         assert_eq!(std::fs::read(st["installed"]["path"].as_str().unwrap()).unwrap(), page);
 
         // a version.txt that is not in the authors' form: said, and the model kept
-        assert!(call(d.path(), "mikdash_check", &src("bad.txt")).is_err());
+        assert!(mikdash_check(d.path(), args(src("bad.txt"))).is_err());
         let st = status(d.path(), id).unwrap();
         assert_eq!(st["installed"]["version"], "6.0.2");
         assert!(st["error"].is_string());
 
         // never a path outside the tool's folder
-        assert!(call(d.path(), "mikdash_check", &json!({ "id": "../x" })).is_err());
-        assert!(call(d.path(), "mikdash_remove", &json!({ "id": "" })).is_err());
+        assert!(mikdash_check(d.path(), args(json!({ "id": "../x" }))).is_err());
+        assert!(mikdash_remove(d.path(), args(json!({ "id": "" }))).is_err());
     }
 }

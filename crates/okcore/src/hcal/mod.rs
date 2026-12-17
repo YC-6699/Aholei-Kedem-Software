@@ -454,7 +454,7 @@ impl From<OptsIn> for Opts {
         Opts {
             israel: a.israel.0.as_bool().unwrap_or(true),
             ashkenaz: a.minhag.0.as_str().unwrap_or("sef") != "sef",
-            learn: a.learn.0.as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| vec!["daf".into()]),
+            learn: a.learn.strs().unwrap_or_else(|| vec!["daf".into()]),
             events: match a.events.0 {
                 Value::Array(l) => l,
                 _ => Vec::new(),

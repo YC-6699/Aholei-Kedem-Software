@@ -1,14 +1,36 @@
 //! Direct folder and file access for the reader (the desktop app needs no browser permissions).
 
 use anyhow::Result;
-use serde_json::{json, Value};
+use serde::Serialize;
 use std::io::{Read, Seek, SeekFrom};
 
 fn ms(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-pub fn list(path: &str) -> Result<Value> {
+#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FsKind"))]
+pub enum Kind {
+    Directory,
+    File,
+}
+
+/// One name in a folder; a file also has its size and when it was changed (ms).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FsListed"))]
+pub struct Listed {
+    pub name: String,
+    pub kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub mtime: Option<i64>,
+}
+
+pub fn list(path: &str) -> Result<Vec<Listed>> {
     let mut out = vec![];
     for e in std::fs::read_dir(path)? {
         let Ok(e) = e else { continue };
@@ -16,18 +38,34 @@ pub fn list(path: &str) -> Result<Value> {
         let Ok(ft) = e.file_type() else { continue };
         let m = e.metadata().ok();
         if ft.is_dir() {
-            out.push(json!({ "name": name, "kind": "directory" }));
+            out.push(Listed { name, kind: Kind::Directory, size: None, mtime: None });
         } else if ft.is_file() {
-            out.push(json!({ "name": name, "kind": "file", "size": m.as_ref().map(|m| m.len()).unwrap_or(0), "mtime": m.as_ref().map(ms).unwrap_or(0) }));
+            out.push(Listed { name, kind: Kind::File, size: Some(m.as_ref().map(|m| m.len()).unwrap_or(0)), mtime: Some(m.as_ref().map(ms).unwrap_or(0)) });
         }
     }
-    Ok(Value::Array(out))
+    Ok(out)
 }
 
-pub fn stat(path: &str) -> Value {
+/// Whether a path is there and, when it is, what it is.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FsStat"))]
+pub struct Stat {
+    pub exists: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub kind: Option<Kind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub mtime: Option<i64>,
+}
+
+pub fn stat(path: &str) -> Stat {
     match std::fs::metadata(path) {
-        Ok(m) => json!({ "exists": true, "kind": if m.is_dir() { "directory" } else { "file" }, "size": m.len(), "mtime": ms(&m) }),
-        Err(_) => json!({ "exists": false }),
+        Ok(m) => Stat { exists: true, kind: Some(if m.is_dir() { Kind::Directory } else { Kind::File }), size: Some(m.len()), mtime: Some(ms(&m)) },
+        Err(_) => Stat { exists: false, kind: None, size: None, mtime: None },
     }
 }
 
@@ -71,8 +109,20 @@ pub fn is_cloud(m: &std::fs::Metadata) -> bool {
     }
 }
 
-/// All files under a folder in one call: [{p: "sub/dir/name.ext", size, mtime, cloud}].
-pub fn walk(path: &str) -> Result<Value> {
+/// A file under a walked folder.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FsWalked"))]
+pub struct Walked {
+    /// its path under the folder, with `/`: "sub/dir/name.ext"
+    pub p: String,
+    pub size: u64,
+    pub mtime: i64,
+    /// only in the cloud (not downloaded to this computer)
+    pub cloud: bool,
+}
+
+/// All files under a folder in one call.
+pub fn walk(path: &str) -> Result<Vec<Walked>> {
     let root = std::path::Path::new(path);
     let mut out = vec![];
     for e in walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')).filter_map(|e| e.ok()) {
@@ -82,19 +132,14 @@ pub fn walk(path: &str) -> Result<Value> {
         let Ok(rel) = e.path().strip_prefix(root) else { continue };
         let rel = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
         let m = e.metadata().ok();
-        out.push(json!({
-            "p": rel,
-            "size": m.as_ref().map(|m| m.len()).unwrap_or(0),
-            "mtime": m.as_ref().map(ms).unwrap_or(0),
-            "cloud": m.as_ref().map(is_cloud).unwrap_or(false),
-        }));
+        out.push(Walked { p: rel, size: m.as_ref().map(|m| m.len()).unwrap_or(0), mtime: m.as_ref().map(ms).unwrap_or(0), cloud: m.as_ref().map(is_cloud).unwrap_or(false) });
     }
-    Ok(Value::Array(out))
+    Ok(out)
 }
 
 /// The beginning of many files at once (for book titles). Files that are only in the cloud,
 /// or that do not answer within the time limit, come back as null instead of stopping everything.
-pub fn heads(paths: Vec<String>, n: usize) -> Value {
+pub fn heads(paths: Vec<String>, n: usize) -> Vec<Option<String>> {
     use rayon::prelude::*;
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel::<(usize, Option<String>)>();
@@ -123,27 +168,33 @@ pub fn heads(paths: Vec<String>, n: usize) -> Value {
             let _ = tx.send((i, r));
         });
     });
-    let mut out: Vec<Value> = vec![Value::Null; total];
+    let mut out: Vec<Option<String>> = vec![None; total];
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let mut done = 0;
     while done < total {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         match rx.recv_timeout(left) {
             Ok((i, r)) => {
-                if let Some(s) = r {
-                    out[i] = Value::String(s);
-                }
+                out[i] = r;
                 done += 1;
             }
             Err(_) => break, // a file that hangs (e.g. a stuck cloud download) does not stop the scan
         }
     }
-    Value::Array(out)
+    out
+}
+
+/// What `sig` answers: the signature and how many books it is of.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FsSig"))]
+pub struct Sig {
+    pub sig: String,
+    pub n: usize,
 }
 
 /// A short signature of the books in a folder and all its subfolders (names, sizes and times), so the
 /// window can tell in one call whether something came, went or changed (the inbox and watched folders).
-pub fn sig(path: &str) -> Result<Value> {
+pub fn sig(path: &str) -> Result<Sig> {
     let root = std::path::Path::new(path);
     if !root.is_dir() {
         anyhow::bail!("התיקייה לא נמצאה");
@@ -171,7 +222,7 @@ pub fn sig(path: &str) -> Result<Value> {
         h.update(b"\n");
     }
     let d = h.finalize();
-    Ok(json!({ "sig": d.iter().take(12).map(|b| format!("{b:02x}")).collect::<String>(), "n": rows.len() }))
+    Ok(Sig { sig: d.iter().take(12).map(|b| format!("{b:02x}")).collect::<String>(), n: rows.len() })
 }
 
 #[cfg(test)]
@@ -185,13 +236,13 @@ mod tests {
         std::fs::write(t.path().join("~$a.docx"), "lock").unwrap();
         std::fs::write(t.path().join("pic.png"), "img").unwrap();
         let a = super::sig(&p).unwrap();
-        assert_eq!(a["n"], 1);
-        assert_eq!(super::sig(&p).unwrap()["sig"], a["sig"]);
+        assert_eq!(a.n, 1);
+        assert_eq!(super::sig(&p).unwrap().sig, a.sig);
         std::fs::write(t.path().join("b.docx"), "y").unwrap();
         let b = super::sig(&p).unwrap();
-        assert_eq!(b["n"], 2);
-        assert_ne!(b["sig"], a["sig"]);
+        assert_eq!(b.n, 2);
+        assert_ne!(b.sig, a.sig);
         std::fs::write(t.path().join("b.docx"), "yy").unwrap();
-        assert_ne!(super::sig(&p).unwrap()["sig"], b["sig"]);
+        assert_ne!(super::sig(&p).unwrap().sig, b.sig);
     }
 }

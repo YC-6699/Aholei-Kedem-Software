@@ -4,7 +4,7 @@
 //! `measures` gives the lists the window shows, `measure` one conversion; the window only draws them.
 
 use anyhow::{anyhow, Result};
-use serde_json::{json, Value};
+use serde::Serialize;
 
 /// A unit of Chazal: its name for many, for one, and its size in the smallest unit of its kind.
 type Unit = (&'static str, &'static str, f64);
@@ -102,34 +102,48 @@ const KINDS: &[Kind] = &[
     },
 ];
 
+/// A kind of measure as the window shows it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "MeasureKind"))]
+pub struct Shown {
+    pub name: &'static str,
+    /// Chazal's units: the name for many, for one
+    pub units: Vec<(&'static str, &'static str)>,
+    /// today's units
+    pub modern: Vec<&'static str>,
+    pub opinions: Vec<&'static str>,
+}
+
 /// What the window shows: every kind with its units of Chazal, today's units and the opinions.
-pub fn measures() -> Value {
-    Value::Array(
-        KINDS
-            .iter()
-            .map(|k| {
-                json!({
-                    "name": k.name,
-                    "units": k.units.iter().map(|u| json!([u.0, u.1])).collect::<Vec<_>>(),
-                    "modern": k.modern.iter().map(|m| m.0).collect::<Vec<_>>(),
-                    "opinions": k.opinions.iter().map(|o| o.0).collect::<Vec<_>>(),
-                })
-            })
-            .collect(),
-    )
+pub fn measures() -> Vec<Shown> {
+    KINDS.iter().map(|k| Shown { name: k.name, units: k.units.iter().map(|u| (u.0, u.1)).collect(), modern: k.modern.iter().map(|m| m.0).collect(), opinions: k.opinions.iter().map(|o| o.0).collect() }).collect()
+}
+
+/// A conversion: one answer (`same`), or one for each opinion (`rows`: the opinion, the size).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "Measured"))]
+pub struct Measured {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub same: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub rows: Option<Vec<(&'static str, f64)>>,
 }
 
 /// `value` of the unit `from` in the unit `to`. Between two units of Chazal, or two of today, there is one
 /// answer (`same`); between Chazal's and today's, one for each opinion not in `off` (`rows`).
-pub fn measure(kind: &str, value: f64, from: &str, to: &str, off: &[String]) -> Result<Value> {
+pub fn measure(kind: &str, value: f64, from: &str, to: &str, off: &[String]) -> Result<Measured> {
     let k = KINDS.iter().find(|k| k.name == kind).ok_or_else(|| anyhow!("אין סוג מידה כזה"))?;
     let anc = |u: &str| k.units.iter().position(|x| x.0 == u);
     let modern = |u: &str| k.modern.iter().find(|x| x.0 == u).map(|x| x.1);
+    let same = |v: f64| Measured { same: Some(v), rows: None };
+    let rows = |size: &dyn Fn(&Opinion) -> f64| Measured { same: None, rows: Some(k.opinions.iter().filter(|o| !off.iter().any(|x| x == o.0)).map(|o| (o.0, size(o))).collect()) };
     Ok(match (anc(from), anc(to), modern(from), modern(to)) {
-        (Some(a), Some(b), _, _) => json!({ "same": value * k.units[a].2 / k.units[b].2 }),
-        (_, _, Some(a), Some(b)) => json!({ "same": value * a / b }),
-        (Some(a), _, _, Some(b)) => json!({ "rows": k.opinions.iter().filter(|o| !off.iter().any(|x| x == o.0)).map(|o| json!([o.0, value * o.1[a] / b])).collect::<Vec<_>>() }),
-        (_, Some(b), Some(a), _) => json!({ "rows": k.opinions.iter().filter(|o| !off.iter().any(|x| x == o.0)).map(|o| json!([o.0, value * a / o.1[b]])).collect::<Vec<_>>() }),
+        (Some(a), Some(b), _, _) => same(value * k.units[a].2 / k.units[b].2),
+        (_, _, Some(a), Some(b)) => same(value * a / b),
+        (Some(a), _, _, Some(b)) => rows(&|o| value * o.1[a] / b),
+        (_, Some(b), Some(a), _) => rows(&|o| value * a / o.1[b]),
         _ => return Err(anyhow!("אין יחידה כזאת")),
     })
 }
@@ -149,16 +163,16 @@ mod tests {
 
     #[test]
     fn conversions() {
-        let near = |v: &Value, x: f64| (v.as_f64().unwrap() - x).abs() < 1e-6;
-        assert!(near(&measure("אורך", 2.0, "אמות", "טפחים", &[]).unwrap()["same"], 12.0));
-        assert!(near(&measure("אורך", 1.0, "מטר", "ס\"מ", &[]).unwrap()["same"], 100.0));
-        let r = measure("אורך", 1.0, "אמות", "ס\"מ", &["רמב\"ם".to_string()]).unwrap();
-        assert_eq!(r["rows"][0][0], "רא\"ח נאה");
-        assert!(near(&r["rows"][0][1], 48.0));
-        let r = measure("נפח", 1000.0, "מ\"ל", "רביעיות", &[]).unwrap();
-        assert!(near(&r["rows"][1][1], 1000.0 / 86.5));
-        let r = measure("זמן", 1.0, "הילוך מיל", "דקות", &[]).unwrap();
-        assert!(near(&r["rows"][0][1], 18.0));
+        let near = |v: f64, x: f64| (v - x).abs() < 1e-6;
+        assert!(near(measure("אורך", 2.0, "אמות", "טפחים", &[]).unwrap().same.unwrap(), 12.0));
+        assert!(near(measure("אורך", 1.0, "מטר", "ס\"מ", &[]).unwrap().same.unwrap(), 100.0));
+        let r = measure("אורך", 1.0, "אמות", "ס\"מ", &["רמב\"ם".to_string()]).unwrap().rows.unwrap();
+        assert_eq!(r[0].0, "רא\"ח נאה");
+        assert!(near(r[0].1, 48.0));
+        let r = measure("נפח", 1000.0, "מ\"ל", "רביעיות", &[]).unwrap().rows.unwrap();
+        assert!(near(r[1].1, 1000.0 / 86.5));
+        let r = measure("זמן", 1.0, "הילוך מיל", "דקות", &[]).unwrap().rows.unwrap();
+        assert!(near(r[0].1, 18.0));
         assert!(measure("אורך", 1.0, "אמות", "גרם", &[]).is_err());
     }
 }

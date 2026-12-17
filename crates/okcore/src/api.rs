@@ -1,8 +1,8 @@
 //! One entry point for the user interface: `call(command, args) -> JSON`.
 //! The Tauri app and the development server both use it, so they behave identically.
 
-use crate::contract::{Nothing, OfPath};
-use crate::engine::{Engine, SearchOpts, Settings};
+use crate::contract::{Nothing, OfPath, Untyped};
+use crate::engine::{Engine, Progress, SearchOpts, SearchResult, Settings};
 use crate::{fsx, ocr, okpack, otzdb, platform};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -52,87 +52,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         return (c.run)(e, a);
     }
     Ok(match cmd {
-        "settings" => serde_json::to_value(e.settings())?,
-        "save_settings" => {
-            let st: Settings = serde_json::from_value(a.get("settings").cloned().unwrap_or_default())?;
-            e.save_settings(st)?;
-            serde_json::to_value(e.settings())?
-        }
-        "status" => serde_json::to_value(e.progress())?,
-        // what the program was doing when it was closed abnormally last time (once)
-        "last_crash" => e.guard.take_report(),
-        "bad_files" => json!(e.guard.bad_files()),
-        "stats" => e.stats(),
-        "scan" => {
-            e.start_scan();
-            json!(true)
-        }
-        "stop" => {
-            e.stop();
-            json!(true)
-        }
-        "rebuild" => {
-            e.rebuild()?;
-            json!(true)
-        }
-        "search" => {
-            let o: SearchOpts = serde_json::from_value(a.clone())?;
-            serde_json::to_value(e.search(&o))?
-        }
-        "text" => json!(e.text_of(s(a, "path")?)?),
-        "info" => e.file_info(s(a, "path")?).unwrap_or(Value::Null),
-        "open" => {
-            let p = s(a, "path")?;
-            platform::open_default(p)?;
-            e.touch("recent", p, true)?;
-            json!(true)
-        }
-        "open_word" => {
-            let p = s(a, "path")?;
-            platform::open_in_word(p)?;
-            e.touch("recent", p, true)?;
-            json!(true)
-        }
-        "reveal" => {
-            platform::reveal(s(a, "path")?)?;
-            json!(true)
-        }
-        "wipe" => {
-            e.wipe()?;
-            json!(true)
-        }
-        "history_add" => {
-            e.add_history(s(a, "q")?, a.get("opts").unwrap_or(&Value::Null))?;
-            json!(true)
-        }
-        "list" => e.list(s(a, "which")?)?,
-        "touch" => {
-            e.touch(s(a, "which")?, s(a, "path")?, a.get("on").and_then(|v| v.as_bool()).unwrap_or(true))?;
-            json!(true)
-        }
-        "clear" => {
-            e.clear(s(a, "which")?)?;
-            json!(true)
-        }
-        "export" => {
-            let o: SearchOpts = serde_json::from_value(a.get("opts").cloned().unwrap_or_default())?;
-            json!(e.export(&o, s(a, "file")?)?)
-        }
-        "scanned" => json!(e.scanned_files()),
-        "set_text" => {
-            e.set_text(s(a, "path")?, s(a, "text")?, a.get("status").and_then(|v| v.as_str()).unwrap_or("ocr"))?;
-            json!(true)
-        }
-        "ocr_image" => {
-            // a page image (PNG, base64) drawn by the viewer
-            let b64 = s(a, "png")?;
-            let bytes = b64_decode(b64)?;
-            json!(ocr::recognize_png(&bytes)?)
-        }
-        // ---- direct file access for the reader
-        "fs_list" => fsx::list(s(a, "path")?)?,
-        "fs_stat" => fsx::stat(s(a, "path")?),
-        "fs_sig" => fsx::sig(s(a, "path")?)?,
         // Otzaria links: a short summary for the whole library, full links only per book
         // (the packs' links: only the pairs of a commentary or translation and its book — the window needs no more,
         // the line links of a book come with otz_lines and the library's matching (lib_links) reads them all here)
@@ -141,11 +60,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "otz_pairs" => {
             let keys: Vec<(String, String)> = serde_json::from_value(a.get("keys").cloned().unwrap_or_default())?;
             crate::otzlinks::pairs(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"), &keys)?
-        }
-        "fs_walk" => fsx::walk(s(a, "path")?)?,
-        "fs_heads" => {
-            let paths: Vec<String> = serde_json::from_value(a.get("paths").cloned().unwrap_or_default())?;
-            fsx::heads(paths, a.get("n").and_then(|v| v.as_u64()).unwrap_or(1500) as usize)
         }
         "otzdb_open" => otzdb::open(s(a, "path")?)?,
         "otzdb_book" => json!(otzdb::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), a.get("lines").and_then(|v| v.as_i64()))?),
@@ -169,17 +83,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "net_json" => crate::packget::get_json(a)?,
         "pack_download" => crate::packget::start(a)?,
         "pack_download_status" => crate::packget::status(a)?,
-        "fonts_list" => crate::fonts::list(a),
-        // backups of the reader's settings (<data>/backups), and reading a settings file the user chose
-        "settings_backup" => crate::backup::save(&e.data_dir, s(a, "text")?, a.get("auto").and_then(|v| v.as_bool()).unwrap_or(false), a.get("note").and_then(|v| v.as_str()).unwrap_or(""))?,
-        // where the search window's preview marks the found words (the window has no Hebrew rules of its own)
-        "mark_ranges" => crate::snippet::mark_ranges(a)?,
-        "user_all" => crate::store::all(&e.data_dir)?,
-        "user_put" => crate::store::put(&e.data_dir, a)?,
-        "settings_backups" => crate::backup::list(&e.data_dir)?,
-        "settings_backup_read" => crate::backup::read(&e.data_dir, s(a, "name")?)?,
-        "settings_backup_remove" => crate::backup::remove(&e.data_dir, s(a, "name")?)?,
-        "read_text_file" => crate::backup::read_file(s(a, "path")?)?,
         "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
         "pack_export" => crate::packget::export_start(&e.data_dir, a)?,
         "pack_update_file" => crate::packget::update_file_start(a)?,
@@ -226,14 +129,11 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "book_lines_many" => crate::bookmap::lines_many(&e.data_dir, a)?,
         // the Otzaria links of every line of a book (the reader's otzLinksFor)
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
-        // the duplicates tool, in the background
-        "dup_start" => crate::dups::start(&e.data_dir, a)?,
         "feedback_send" => crate::feedback::send(&e.data_dir, a)?,
         "feedback_flush" => crate::feedback::flush(&e.data_dir)?,
         "feedback_pending" => crate::feedback::pending(&e.data_dir),
         "screen_capture" => crate::feedback::capture()?,
         "dictate" => crate::feedback::dictate()?,
-        "dup_status" => crate::dups::status(),
         // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
         // corrections, explanations, translations and media, kept in <data>/yk
         c if c.starts_with("mikdash_") => crate::mikdash::call(&e.data_dir, c, a)?,
@@ -242,15 +142,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
         // the tool "לוח שנה" (crate::hcal): the Hebrew calendar and the times of the day (`hcal_*`: `cal_*` are calc's)
         c if c.starts_with("hcal_") => crate::hcal::call(&e.data_dir, c, a)?,
-        "measures" => crate::measures::measures(),
         // the tool "חישובים" (crate::calc): dates, the counts of years, gematria
         c if c.starts_with("cal_") || c.starts_with("gem") => crate::calc::call(&e.data_dir, c, a)?,
-        "measure" => {
-            let st = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("");
-            let off: Vec<String> = a.get("off").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            crate::measures::measure(st("kind"), a.get("value").and_then(|v| v.as_f64()).unwrap_or(1.0), st("from"), st("to"), &off)?
-        }
-        "dup_stop" => crate::dups::stop(),
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)
@@ -316,13 +209,353 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
 
 // ---- the typed commands: `contract::TABLE` names each with its function here (or in its own module)
 
+// the search in files (crate::engine)
+
+pub(crate) fn settings(e: &Arc<Engine>, _: Nothing) -> Result<Settings> {
+    Ok(e.settings())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct SaveSettingsArgs {
+    settings: Settings,
+}
+
+pub(crate) fn save_settings(e: &Arc<Engine>, a: SaveSettingsArgs) -> Result<Settings> {
+    e.save_settings(a.settings)?;
+    Ok(e.settings())
+}
+
+pub(crate) fn status(e: &Arc<Engine>, _: Nothing) -> Result<Progress> {
+    Ok(e.progress())
+}
+
+/// What the program was doing when it was closed abnormally last time (given once).
+pub(crate) fn last_crash(e: &Arc<Engine>, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(e.guard.take_report()))
+}
+
+/// The files that closed the program when they were read.
+pub(crate) fn bad_files(e: &Arc<Engine>, _: Nothing) -> Result<Vec<String>> {
+    Ok(e.guard.bad_files())
+}
+
+pub(crate) fn stats(e: &Arc<Engine>, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(e.stats()))
+}
+
+pub(crate) fn scan(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.start_scan();
+    Ok(true)
+}
+
+pub(crate) fn stop(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.stop();
+    Ok(true)
+}
+
+pub(crate) fn rebuild(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.rebuild()?;
+    Ok(true)
+}
+
+pub(crate) fn wipe(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.wipe()?;
+    Ok(true)
+}
+
+pub(crate) fn search(e: &Arc<Engine>, o: SearchOpts) -> Result<SearchResult> {
+    Ok(e.search(&o))
+}
+
+/// The text of a file, as the index holds it.
+pub(crate) fn text(e: &Arc<Engine>, a: OfPath) -> Result<String> {
+    e.text_of(&a.path)
+}
+
+/// What the index knows of a file (`null` for a file it does not hold).
+pub(crate) fn info(e: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
+    Ok(Untyped(e.file_info(&a.path).unwrap_or(Value::Null)))
+}
+
+pub(crate) fn open(e: &Arc<Engine>, a: OfPath) -> Result<bool> {
+    platform::open_default(&a.path)?;
+    e.touch("recent", &a.path, true)?;
+    Ok(true)
+}
+
+pub(crate) fn open_word(e: &Arc<Engine>, a: OfPath) -> Result<bool> {
+    platform::open_in_word(&a.path)?;
+    e.touch("recent", &a.path, true)?;
+    Ok(true)
+}
+
+pub(crate) fn reveal(_: &Arc<Engine>, a: OfPath) -> Result<bool> {
+    platform::reveal(&a.path)?;
+    Ok(true)
+}
+
 pub(crate) fn has_word(_: &Arc<Engine>, _: Nothing) -> Result<bool> {
     Ok(platform::has_word())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct HistoryAddArgs {
+    q: String,
+    /// the search's options, kept as the window gave them
+    #[cfg_attr(test, ts(optional = nullable))]
+    opts: Option<Untyped>,
+}
+
+pub(crate) fn history_add(e: &Arc<Engine>, a: HistoryAddArgs) -> Result<bool> {
+    e.add_history(&a.q, a.opts.as_ref().map_or(&Value::Null, |o| &o.0))?;
+    Ok(true)
+}
+
+/// One of the engine's lists of files: `history`, `recent`, `favorites`.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct Which {
+    which: String,
+}
+
+pub(crate) fn list(e: &Arc<Engine>, a: Which) -> Result<Untyped> {
+    Ok(Untyped(e.list(&a.which)?))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct TouchArgs {
+    which: String,
+    path: String,
+    /// into the list (the default) or out of it
+    #[cfg_attr(test, ts(optional = nullable))]
+    on: Option<bool>,
+}
+
+pub(crate) fn touch(e: &Arc<Engine>, a: TouchArgs) -> Result<bool> {
+    e.touch(&a.which, &a.path, a.on.unwrap_or(true))?;
+    Ok(true)
+}
+
+pub(crate) fn clear(e: &Arc<Engine>, a: Which) -> Result<bool> {
+    e.clear(&a.which)?;
+    Ok(true)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct ExportArgs {
+    opts: SearchOpts,
+    file: String,
+}
+
+/// The results of a search written to an Excel or CSV file: how many.
+pub(crate) fn export(e: &Arc<Engine>, a: ExportArgs) -> Result<usize> {
+    e.export(&a.opts, &a.file)
+}
+
+/// The files that have no text of their own (scans), smallest first.
+pub(crate) fn scanned(e: &Arc<Engine>, _: Nothing) -> Result<Vec<String>> {
+    Ok(e.scanned_files())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct SetTextArgs {
+    path: String,
+    text: String,
+    /// how the text was made (`ocr` when not said)
+    #[cfg_attr(test, ts(optional = nullable))]
+    status: Option<String>,
+}
+
+pub(crate) fn set_text(e: &Arc<Engine>, a: SetTextArgs) -> Result<bool> {
+    e.set_text(&a.path, &a.text, a.status.as_deref().unwrap_or("ocr"))?;
+    Ok(true)
 }
 
 pub(crate) fn ocr_available(_: &Arc<Engine>, _: Nothing) -> Result<ocr::Available> {
     Ok(ocr::available())
 }
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OcrImageArgs {
+    /// a page's picture drawn by the viewer: PNG, base64
+    png: String,
+}
+
+pub(crate) fn ocr_image(_: &Arc<Engine>, a: OcrImageArgs) -> Result<String> {
+    ocr::recognize_png(&b64_decode(&a.png)?)
+}
+
+// direct file access for the reader (crate::fsx)
+
+pub(crate) fn fs_list(_: &Arc<Engine>, a: OfPath) -> Result<Vec<fsx::Listed>> {
+    fsx::list(&a.path)
+}
+
+pub(crate) fn fs_stat(_: &Arc<Engine>, a: OfPath) -> Result<fsx::Stat> {
+    Ok(fsx::stat(&a.path))
+}
+
+pub(crate) fn fs_sig(_: &Arc<Engine>, a: OfPath) -> Result<fsx::Sig> {
+    fsx::sig(&a.path)
+}
+
+pub(crate) fn fs_walk(_: &Arc<Engine>, a: OfPath) -> Result<Vec<fsx::Walked>> {
+    fsx::walk(&a.path)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct FsHeadsArgs {
+    paths: Vec<String>,
+    /// how many bytes of each (1500 when not said)
+    #[cfg_attr(test, ts(optional = nullable))]
+    n: Option<usize>,
+}
+
+/// The beginning of each file, `null` for one that is only in the cloud or did not answer in time.
+pub(crate) fn fs_heads(_: &Arc<Engine>, a: FsHeadsArgs) -> Result<Vec<Option<String>>> {
+    Ok(fsx::heads(a.paths, a.n.unwrap_or(1500)))
+}
+
+// the user's own data (crate::store), the backups of the settings (crate::backup: <data>/backups), the fonts
+
+pub(crate) fn user_all(e: &Arc<Engine>, _: Nothing) -> Result<crate::store::All> {
+    crate::store::all(&e.data_dir)
+}
+
+pub(crate) fn user_put(e: &Arc<Engine>, a: crate::store::Put) -> Result<crate::store::Kept> {
+    crate::store::put(&e.data_dir, &a)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct SettingsBackupArgs {
+    /// the settings, as the JSON text the window made
+    text: String,
+    /// made by the program itself: only the newest of these are kept
+    #[cfg_attr(test, ts(optional = nullable))]
+    auto: Option<bool>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    note: Option<String>,
+}
+
+pub(crate) fn settings_backup(e: &Arc<Engine>, a: SettingsBackupArgs) -> Result<crate::backup::Saved> {
+    crate::backup::save(&e.data_dir, &a.text, a.auto.unwrap_or(false), a.note.as_deref().unwrap_or(""))
+}
+
+pub(crate) fn settings_backups(e: &Arc<Engine>, _: Nothing) -> Result<Vec<crate::backup::Backup>> {
+    crate::backup::list(&e.data_dir)
+}
+
+/// A backup, by the name the list gave.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfName {
+    name: String,
+}
+
+pub(crate) fn settings_backup_read(e: &Arc<Engine>, a: OfName) -> Result<crate::backup::Text> {
+    crate::backup::read(&e.data_dir, &a.name)
+}
+
+pub(crate) fn settings_backup_remove(e: &Arc<Engine>, a: OfName) -> Result<bool> {
+    crate::backup::remove(&e.data_dir, &a.name)
+}
+
+/// A settings file the user chose, for loading.
+pub(crate) fn read_text_file(_: &Arc<Engine>, a: OfPath) -> Result<crate::backup::Text> {
+    crate::backup::read_file(&a.path)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct FontsListArgs {
+    /// read the computer's fonts again (the list is otherwise read once)
+    #[cfg_attr(test, ts(optional = nullable))]
+    fresh: Option<bool>,
+}
+
+pub(crate) fn fonts_list(_: &Arc<Engine>, a: FontsListArgs) -> Result<Vec<crate::fonts::Font>> {
+    Ok(crate::fonts::list(a.fresh.unwrap_or(false)))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct MarkWords {
+    words: Vec<String>,
+    wild: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct MarkRangesArgs {
+    /// the preview's text nodes
+    texts: Vec<String>,
+    /// what the search answered as `highlight`
+    highlight: MarkWords,
+    /// a word may come with its prefix letters (the default)
+    #[cfg_attr(test, ts(optional = nullable))]
+    prefixes: Option<bool>,
+}
+
+/// Where the search window's preview marks the found words (the window has no Hebrew rules of its own):
+/// for each text `[from, to, from, to, …]`, counted in UTF-16 units as the window counts them.
+pub(crate) fn mark_ranges(_: &Arc<Engine>, a: MarkRangesArgs) -> Result<Vec<Vec<u64>>> {
+    let h = crate::query::Highlight { words: a.highlight.words, wild: a.highlight.wild, raw: vec![] };
+    Ok(crate::snippet::mark_ranges(&a.texts, &h, a.prefixes.unwrap_or(true)))
+}
+
+// the duplicates tool, in the background (crate::dups)
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DupStartArgs {
+    books: Vec<crate::dups::Book>,
+}
+
+pub(crate) fn dup_start(e: &Arc<Engine>, a: DupStartArgs) -> Result<bool> {
+    crate::dups::start(&e.data_dir, a.books)
+}
+
+pub(crate) fn dup_status(_: &Arc<Engine>, _: Nothing) -> Result<crate::dups::Status> {
+    Ok(crate::dups::status())
+}
+
+pub(crate) fn dup_stop(_: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    Ok(crate::dups::stop())
+}
+
+// מידות ושיעורים (crate::measures)
+
+pub(crate) fn measures(_: &Arc<Engine>, _: Nothing) -> Result<Vec<crate::measures::Shown>> {
+    Ok(crate::measures::measures())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct MeasureArgs {
+    kind: String,
+    /// how many of the unit `from` (1 when not said)
+    #[cfg_attr(test, ts(optional = nullable))]
+    value: Option<f64>,
+    from: String,
+    to: String,
+    /// the opinions not shown
+    #[cfg_attr(test, ts(optional = nullable))]
+    off: Option<Vec<String>>,
+}
+
+pub(crate) fn measure(_: &Arc<Engine>, a: MeasureArgs) -> Result<crate::measures::Measured> {
+    crate::measures::measure(&a.kind, a.value.unwrap_or(1.0), &a.from, &a.to, a.off.as_deref().unwrap_or(&[]))
+}
+
+// the program around the books
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

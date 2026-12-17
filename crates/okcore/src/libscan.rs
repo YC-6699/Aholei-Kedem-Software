@@ -186,7 +186,6 @@ pub fn scan(data_dir: &Path, a: &Value) -> Result<Value> {
 
 fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) -> Result<Value> {
     let list = fsx::walk(dir)?;
-    let list = list.as_array().cloned().unwrap_or_default();
     let sep = if dir.contains('\\') { "\\" } else { "/" };
     let base = dir.trim_end_matches(['\\', '/']);
     let g0 = entries.len();
@@ -196,8 +195,7 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
     {
         let t = titles(data_dir).lock();
         for e in &list {
-            let rel = e["p"].as_str().unwrap_or("");
-            let (size, mtime, cloud) = (e["size"].as_u64().unwrap_or(0), e["mtime"].as_i64().unwrap_or(0), e["cloud"].as_bool().unwrap_or(false));
+            let (rel, size, mtime, cloud) = (e.p.as_str(), e.size, e.mtime, e.cloud);
             let mut title = Value::Null;
             if rel.to_lowercase().ends_with(".txt") {
                 let disk = format!("{base}{sep}{}", rel.split('/').collect::<Vec<_>>().join(sep));
@@ -218,10 +216,10 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
         let heads = fsx::heads(need.iter().map(|x| x.1.clone()).collect(), 1500);
         let mut t = titles(data_dir).lock();
         for (k, (i, _, key)) in need.into_iter().enumerate() {
-            let title = heads.get(k).and_then(|h| h.as_str()).map(title_of_head).unwrap_or_default();
+            let title = heads.get(k).and_then(|h| h.as_deref()).map(title_of_head).unwrap_or_default();
             entries[g0 + i].title = title.clone();
             rows[i][4] = json!(title);
-            if heads.get(k).is_some_and(|h| h.is_string()) {
+            if heads.get(k).is_some_and(|h| h.is_some()) {
                 t.map.insert(key, title);
                 t.changed = true;
             }

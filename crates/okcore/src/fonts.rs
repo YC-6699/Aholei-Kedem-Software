@@ -2,7 +2,7 @@
 //! for the books and for the commentaries (the menus' font is fixed and comes with the program).
 
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -22,12 +22,20 @@ fn has_of(data: &[u8], index: u32) -> Has {
     Has { hebrew: all(&['א', 'ש', 'ת']), niqqud: all(&['\u{05B0}', '\u{05B4}', '\u{05B7}', '\u{05B8}', '\u{05BC}']), teamim: all(&['\u{0591}', '\u{0596}', '\u{05A5}', '\u{05BD}']) }
 }
 
-/// The installed families that have Hebrew letters: `[{family, niqqud, teamim}]`, by name.
-/// The list is read once (it takes a moment); `{fresh: true}` reads it again.
-pub fn list(a: &Value) -> Value {
-    static CACHE: OnceLock<Mutex<Option<Value>>> = OnceLock::new();
+/// An installed family that has Hebrew letters, and whether it also has the vowel points and the cantillation marks.
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Font {
+    pub family: String,
+    pub niqqud: bool,
+    pub teamim: bool,
+}
+
+/// The installed families that have Hebrew letters, by name.
+/// The list is read once (it takes a moment); `fresh` reads it again.
+pub fn list(fresh: bool) -> Vec<Font> {
+    static CACHE: OnceLock<Mutex<Option<Vec<Font>>>> = OnceLock::new();
     let c = CACHE.get_or_init(|| Mutex::new(None));
-    let fresh = a.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);
     if !fresh {
         if let Some(v) = c.lock().clone() {
             return v;
@@ -50,7 +58,7 @@ pub fn list(a: &Value) -> Value {
         e.niqqud |= h.niqqud;
         e.teamim |= h.teamim;
     }
-    let v = Value::Array(fams.into_iter().map(|(f, h)| json!({ "family": f, "niqqud": h.niqqud, "teamim": h.teamim })).collect());
+    let v: Vec<Font> = fams.into_iter().map(|(family, h)| Font { family, niqqud: h.niqqud, teamim: h.teamim }).collect();
     *c.lock() = Some(v.clone());
     v
 }
@@ -63,12 +71,8 @@ mod tests {
     fn lists_the_hebrew_fonts_of_the_computer() {
         // not a font: no Hebrew
         assert!(!has_of(b"not a font", 0).hebrew);
-        let l = list(&json!({ "fresh": true }));
-        for f in l.as_array().unwrap() {
-            assert!(!f["family"].as_str().unwrap().is_empty());
-            // teamim without niqqud would be a strange font; a font with teamim is offered for the books
-            assert!(f["niqqud"].is_boolean() && f["teamim"].is_boolean());
-        }
-        eprintln!("{} Hebrew fonts here: {}", l.as_array().unwrap().len(), l);
+        let l = list(true);
+        assert!(l.iter().all(|f| !f.family.is_empty()));
+        eprintln!("{} Hebrew fonts here: {}", l.len(), l.iter().map(|f| f.family.as_str()).collect::<Vec<_>>().join(", "));
     }
 }

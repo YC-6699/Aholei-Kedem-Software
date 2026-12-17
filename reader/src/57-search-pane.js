@@ -53,7 +53,7 @@ function srchRun(){
 }
 
 /* the form, narrow: the words, the kind of search, and the rest folded under "אפשרויות" */
-searchViewHtml = function(){
+function searchViewHtml(){
   const q = SRCH.q || { mode: 'basic', terms: [{ text: '', pre: true, plene: true, suf: true }], not: '', dist: 5, order: false, notes: false, cats: null };
   if (!q.terms || !q.terms.length) q.terms = [{ text: '', pre: true, plene: true, suf: true }];
   const cats = searchCats().cats;
@@ -78,8 +78,8 @@ searchViewHtml = function(){
   </div>
   <div class="sphead2"><div id="sStat" class="sstat"></div><button class="spsmall" id="sKwicT" title="תצוגת שורות (קונקורדנציה)">${ICON('list')}</button></div>
   <div class="sres"><div class="sside" id="sSide" hidden></div><div class="smain" id="sMain"></div></div>`;
-};
-renderSearchPage = function(run){
+}
+function renderSearchPage(run){
   if (!SRCH.q) SRCH.q = S.lastSearch || null;
   // a tab of the old search page: the search is in the panel now, and the tab shows the home page
   if (parseHash().search) { if (S.side !== 'search') { S.side = 'search'; save(); frameApply(); } go({}, false); }
@@ -99,7 +99,7 @@ renderSearchPage = function(run){
   (($('#sBasic') || $('.stin') || $('#sPar')) || {}).focus?.();
   if (SRCH.groups && SRCH.groups.size) { drawSearchResults(); if (SRCH.stat) $('#sStat').textContent = SRCH.stat; }
   if (run) { readSearchForm(); runCorpusSearch(); }
-};
+}
 // the run's button is an icon in the narrow form
 {
   const rcs = runCorpusSearch;
@@ -144,4 +144,4 @@ $('#srchPane') && $('#srchPane').addEventListener('click', ev => {
 // a panel left open on the search shows it after a restart
 if (S.side === 'search') setTimeout(() => { try { srchPaneShow(); } catch(e) {} }, 0);
 // the files window is gone: its old buttons open the panel on files
-deskSearchWindow = function(){ S.srchMode = 'files'; S.side = 'search'; save(); frameApply(); srchPaneShow(); };
+function deskSearchWindow(){ S.srchMode = 'files'; S.side = 'search'; save(); frameApply(); srchPaneShow(); }

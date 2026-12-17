@@ -155,11 +155,6 @@ function ykSync(){
 TABVIEWS.push({ key: 'yk', show: ykShow, leave: ykSync, title: ykTitle, crumb: () => YK_NAME,
   tabsDrawn: () => { if (YK.frame && ykTabIdx() < 0) ykSync(); } });   // its tab was closed while another tab was shown
 window.addEventListener('hashchange', ykSync);
-{
-  // the theme or a font changed in the settings: the open tool takes the new look
-  const as = applySettings;
-  applySettings = function(){ const r = as.apply(this, arguments); if (YK.frame) ykLookSoon(); return r; };
-}
 
 /* ---------- the settings of the tool (הגדרות ← כלים ← ירוץ קורא) ---------- */
 const yv = (kind, k, t, d, more) => Object.assign({ kind, k: 'yk.' + k, t, d, get: () => ykGet()[k], set: v => { ykSet()[k] = v; }, after: ykPush }, more || {});

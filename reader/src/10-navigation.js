@@ -68,7 +68,6 @@ function drawTabs(){
     S.tabs.splice(i, 1); if (!S.tabs.length) S.tabs = [{ params: {} }]; if (S.tabIdx >= i) S.tabIdx = Math.max(0, S.tabIdx - 1); save(); go(S.tabs[S.tabIdx].params || {});
   });
   $('#tabAdd').onclick = () => openInNewTab({});
-  try { markRail(); } catch(e) {}
   // closing keeps the widths while the mouse is on the tabs row (59-tabs.js)
   if (TABH.w) $$('.tab[data-t]', el).forEach(tb => { tb.style.flex = `0 0 ${TABH.w}px`; });
   el.style.paddingInlineStart = TABH.pad ? (12 + TABH.pad) + 'px' : '';
@@ -93,5 +92,4 @@ function wireCrumbs(f){
   $$('.crumbs [data-book]').forEach(a => a.onclick = () => go({ p: f.path }));
 }
 let openNavigator; // set in 34-clean-look.js
-let openHelp; // set in 61-settings-moved.js: the settings' section קיצורי מקשים (the keys themselves: 80-shortcuts.js)
 

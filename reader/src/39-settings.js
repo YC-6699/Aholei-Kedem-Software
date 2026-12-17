@@ -72,6 +72,12 @@ const fontRow = (k, sk, bk, t, d, min, max) => ({ kind: 'fontsz', k, sk, bk, t, 
 const setVal = r => r.get ? r.get() : S[r.k];
 const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
 
+/* The settings' sections. This file writes the sections themselves; a part of the program that has settings of its own
+   (the frame, ספרי יסוד, the copy forms, the tools …) writes them in its own file, as a function that gets the sections
+   and puts its rows into them: SET_MORE.push(secs => { … }). They run in the files' order, each on what those before it
+   left (61-settings-moved.js joins three sections into הגדרות מערכת, and later parts look for that one). */
+/** @type {((secs: any[]) => void)[]} */
+const SET_MORE = [];
 function setSections(){
   const desk = typeof DESK !== 'undefined' && DESK;
   const app = desk && DESK.T;
@@ -79,7 +85,7 @@ function setSections(){
   const redraw = { after: () => setRedraw() };
   // footnotes: one switch for both the marks in the text and the commentaries' popup (S.fn and S.fnHide were two)
   const fnOn = () => S.fn !== false && !S.fnHide;
-  return [
+  const secs = [
     // everything about how the books look and read is one section (the owner's wish: font, text, reading and מקראות גדולות were four)
     { id: 'text', name: 'תצוגת הספרים', icon: 'text', groups: [
       { name: 'כתב', rows: [
@@ -199,6 +205,8 @@ function setSections(){
       ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')] },
     ] },
   ];
+  for (const more of SET_MORE) more(secs);
+  return secs;
 }
 
 /* ---------- drawing ---------- */

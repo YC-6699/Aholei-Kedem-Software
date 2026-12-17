@@ -119,7 +119,7 @@ function ctxLayout(){
 }
 function ctxClose(){ const m = $('#ctx'); if (m) m.style.display = 'none'; ctxSubClose(); }
 function ctxSubClose(){ const s = $('#ctxSub'); if (s) s.remove(); $$('#ctx [data-g].open').forEach(x => x.classList.remove('open')); }
-showCtx = function(x, y, si){
+function showCtx(x, y, si){
   const m = $('#ctx'); m.className = 'ctx2'; K5.lastSi = si; ctxSubClose();
   const ok = id => { const it = CTX_ITEMS[id]; try { return it && (!it.when || it.when(si)); } catch(e) { return false; } };
   const lbl = it => typeof it.t === 'function' ? it.t() : it.t;
@@ -169,7 +169,7 @@ showCtx = function(x, y, si){
     if (a === 'erase') return ctxErase(si);
     const it = CTX_ITEMS[a]; if (it) it.run(si);
   };
-};
+}
 // selecting a few words opens the menu by itself
 document.addEventListener('mouseup', ev => {
   if (ev.button !== 0 || S.selMenu === false) return;

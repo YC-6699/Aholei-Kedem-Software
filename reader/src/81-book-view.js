@@ -12,8 +12,6 @@ function bookFsApply(){
   r.setProperty('--cfs', Math.max(11, Math.min(34, S.cfs + d * 0.75)) + 'px');
 }
 {
-  const as0 = applySettings;
-  applySettings = function(){ as0(); if (S.bookZoom) bookFsApply(); };
   const step = (d, all) => function(){
     const f = ST.bookId != null && LIB.files[ST.bookId];
     if (!S.bookZoom || !f || (ST.mode === 'pdf' && $('.pdfv'))) return all.call(this);

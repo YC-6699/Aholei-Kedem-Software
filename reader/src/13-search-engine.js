@@ -6,7 +6,6 @@
 const NORM_FINAL_RE = /[ךםןףץ]/g;
 function normW(w){ return stripAllMarks(w).replace(/["'׳״`]/g, '').replace(NORM_FINAL_RE, c => FINAL[c]); }
 const SRCH = { running: false, stop: false, results: [], q: null };
-let searchViewHtml; // set in 57-search-pane.js
 function readSearchForm(){
   const q = SRCH.q || {}; const mode = q.mode || 'basic';
   if (mode === 'basic') { const words = ($('#sBasic').value || '').trim().split(/\s+/).filter(Boolean); const fl = { pre: $('#sPre').checked, plene: $('#sPle').checked, suf: $('#sSuf').checked }; q.terms = words.length ? words.map(w => Object.assign({ text: w }, fl)) : [Object.assign({ text: '' }, fl)]; }
@@ -17,7 +16,6 @@ function readSearchForm(){
   SRCH.q = q; S.lastSearch = q; save();
   return q;
 }
-let renderSearchPage; // set in 57-search-pane.js
 function readSearchFormSafe(){ try { readSearchForm(); } catch(e) { SRCH.q = SRCH.q || { mode: 'basic', terms: [], dist: 5 }; } }
 // the library's real sections, in the library's own order: the book packs' top categories first (as the
 // packs order them), then the sections of the user's own folders; only sections that hold books
@@ -32,7 +30,6 @@ function searchCats(){
   for (const c of Object.keys(counts)) if (!out.includes(c)) out.push(c);
   return { cats: out, counts };
 }
-let openCatPicker; // set in 67-search-pick.js
 async function runCorpusSearch(){
   const q = SRCH.q; if (!q) return;
   if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; return; } }

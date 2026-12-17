@@ -11,8 +11,7 @@ async function updCheck(){
   UPD.checked = Date.now();
   return UPD.info;
 }
-// the window and the notice are drawn by 63-update-window.js
-let updBanner, openUpdatePanel, updInstall; // set in 63-update-window.js
+// the window and the notice are drawn by 63-update-window.js (updNotice, openUpdatePanel, updInstall); updBanner is in 64-update-auto.js
 // a quiet check a little after the program starts (never in the way, never when there is no internet)
 if (DESK && DESK.T) setTimeout(async () => {
   if (S.updAuto === false || !isMainWin()) return;

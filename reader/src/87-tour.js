@@ -215,17 +215,12 @@ function tourOffer(name, delay){
 }
 
 /* ---------- the settings: הגדרות מערכת ← עזרה ---------- */
-{
-  const ss = setSections;
-  setSections = function(){
-    const secs = ss();
-    const sys = secs.find(s => s.id === 'sys');
-    const help = sys && Array.isArray(sys.groups) && sys.groups.find(g => g.name === 'עזרה');
-    if (help) help.rows.push(
-      act('סיור בתוכנה', 'ליווי קצר בתוך התוכנה: כל חלק של החלון בתורו, עם הסבר', 'התחלה', () => { setClose(); go({}); setTimeout(() => tourStart('main'), 450); }, { kw: 'סיור הדרכה ליווי התחלה' }),
-      Object.assign(sw('tourHints', 'סיורים קצרים', 'הסבר קצר על הכפתורים, בפעם הראשונה שפותחים ספר ובפעם הראשונה שפותחים קובץ PDF'), { on: () => S.tourHints !== false }),
-      act('הצגת הסיורים מחדש', 'כל הסיורים יוצעו שוב, כמו בפעם הראשונה', 'איפוס', () => { S.tourSeen = {}; save(); toast('הסיורים יוצעו שוב'); }),
-    );
-    return secs;
-  };
-}
+SET_MORE.push(secs => {
+  const sys = secs.find(s => s.id === 'sys');
+  const help = sys && Array.isArray(sys.groups) && sys.groups.find(g => g.name === 'עזרה');
+  if (help) help.rows.push(
+    act('סיור בתוכנה', 'ליווי קצר בתוך התוכנה: כל חלק של החלון בתורו, עם הסבר', 'התחלה', () => { setClose(); go({}); setTimeout(() => tourStart('main'), 450); }, { kw: 'סיור הדרכה ליווי התחלה' }),
+    Object.assign(sw('tourHints', 'סיורים קצרים', 'הסבר קצר על הכפתורים, בפעם הראשונה שפותחים ספר ובפעם הראשונה שפותחים קובץ PDF'), { on: () => S.tourHints !== false }),
+    act('הצגת הסיורים מחדש', 'כל הסיורים יוצעו שוב, כמו בפעם הראשונה', 'איפוס', () => { S.tourSeen = {}; save(); toast('הסיורים יוצעו שוב'); }),
+  );
+});

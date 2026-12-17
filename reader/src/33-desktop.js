@@ -187,7 +187,6 @@ async function deskOpen(f, how){
   try { await DESK.call(how, { path: p }); } catch(e) { toast(String(e.message || e), 6000); }
 }
 // the full-text search (Word, PDF and every other file in the folders): the search panel
-let deskSearchWindow; // set in 57-search-pane.js
 // the search engine looks in the same folders as the library, unless chosen otherwise there
 async function deskSyncSearchRoots(){
   try {

@@ -18,13 +18,13 @@ async function updFetch(u){
   } catch(e) { console.warn('update fetch', e); return null; }
   finally { UPD.fetching = false; }
 }
-// the automatic check (37-updates.js) shows its notice through updBanner: with the setting on, download instead
-const updBanner0 = updBanner;
-updBanner = function(u){
+// a new version was found (the automatic checks, 37-updates.js and 65-checks-periodic.js): with the setting on it is
+// downloaded and waits for the program to close; else, or when the download fails, the notice
+function updBanner(u){
   if (!u || !u.version || S.updSkip === u.version) return;
-  if (updOnClose()) { updFetch(u).then(v => { if (!v) updBanner0(u); }); return; }
-  return updBanner0(u);
-};
+  if (updOnClose()) { updFetch(u).then(v => { if (!v) updNotice(u); }); return; }
+  updNotice(u);
+}
 // turned off: the downloaded version is forgotten (nothing is installed on close)
 function updCloseChanged(){
   if (!updOnClose() && UPD.pending && DESK && DESK.T) { DESK.T.invoke('update_drop').catch(() => {}); UPD.pending = null; }

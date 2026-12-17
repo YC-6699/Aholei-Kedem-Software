@@ -42,7 +42,7 @@ async function otzApply(){
   await prepareLinks();
   if (!OTZ.ready || !LIB.ready) return;
   for (const b of CACHE.values()) b.mapCache.clear();
-  buildLinks(); buildTree(); if (typeof updateLibStat === 'function') updateLibStat(); if (ST.bookId != null && typeof rerender === 'function') rerender();
+  buildLinks(); buildTree(); updateLibStat(); if (ST.bookId != null && typeof rerender === 'function') rerender();
 }
 /* Otzaria's commentaries on their books: the engine matched them (otzAugment, 45-library-engine.js; applied by buildLinks) */
 
@@ -52,7 +52,6 @@ async function otzApply(){
 /* Otzaria's links of one line: the engine gives them for the whole book (otzLinksFor, 48-map-engine.js; joined to "מצוטט ב…" by refsFor, 04-index.js) */
 
 /* --- panel --- */
-let openOtzPanel; // set in 61-settings-moved.js
 
 /* ---------------- start ---------------- */
 function afterScan(){
@@ -72,7 +71,7 @@ function startPlace(){
 async function start(){
   applySettings();
   if (LOGO_SRC) $('#logoImg').innerHTML = LOGO_IMG('36px');
-  drawTabs(); drawRail(); drawPathBar(); await loadMeta();
+  drawTabs(); drawPathBar(); await loadMeta();
   if (!window.__OK_TEST) { await fxStart(); return; } // the fixed library (setup once, then opens by itself)
   const hasAdded = (await addedFiles()).length > 0;
   const addIdb = () => { if (hasAdded && !LIB.roots.some(r => r.idb)) LIB.roots.push({ name: ADDED_ROOT, idb: true }); };

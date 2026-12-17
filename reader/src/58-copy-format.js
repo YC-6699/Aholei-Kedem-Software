@@ -273,44 +273,39 @@ function citeTplOf(c){
   const lead = c === 'rambam' ? (o.hil === 'full' ? 'הלכות ' : o.hil === 'short' ? 'הל׳ ' : '') : (o.mas === 'full' ? 'מסכת ' : o.mas === 'short' ? 'מס׳ ' : '');
   return corp + lead + (o.name === 'short' ? '%ב' : '%א') + ' ' + pre + code('גדהו', o.n1) + sep(c === 'משנה' ? 'משנה' : 'הלכה') + code('זחטי', o.n2);
 }
-{
-  const ss2 = setSections;
-  setSections = function(){
-    const secs = ss2();
-    const co = (k, t, d) => Object.assign(sw(k, t, d), { get: () => !!S.copyOpt[k], set: v => { S.copyOpt[k] = v; } });
-    const ci = (row, k) => Object.assign(row, { get: () => S.cite[k], set: v => { S.cite[k] = v; }, after: () => setKeep() });
-    const sample = () => {
-      const all = CF_ORDER.map(c => citeExamples(c)[0]);
-      return `<div class="citeprev">${all.map(x => `<div>${esc(citeJoin('…', x).replace(/\n/g, ' ⏎ '))}</div>`).join('')}</div>`;
-    };
-    // the Rambam's rambam also stands for the Tosefta etc. in the order of Bar-Ilan's tabs
-    const forms = page('cite', 'מבנה המקור לכל ספר יסוד', 'כמו "מבנה כותרות" בבר אילן: לכל מאגר צורה משלו', () => [
-      { name: '', rows: CF_ORDER.map(citeCorpPage) },
-    ], { val: () => '', kw: 'מבנה כותרות כותרת בר אילן' });
-    const copy = { id: 'copy', name: 'העתקה', icon: 'copy', groups: [
-      { name: 'העתקה עם מקור', rows: [
-        { kind: 'html', t: 'כך זה ייראה', d: 'דוגמה מכל ספר יסוד, בצורה שנבחרה לו', html: sample, wideRow: true },
-        forms,
-        Object.assign(ci(seg('pos', 'מקום המקור', 'בבר אילן: כותרת בראש הטקסט, בסוף הטקסט, או בלי כותרת', [['after', 'אחרי הטקסט'], ['before', 'לפני הטקסט'], ['none', 'בלי']]), 'pos'), {
-          subOn: () => S.cite.pos !== 'none', sub: () => [
-            ci(num('lines', 'שורות בין המקור לטקסט', '0 = באותה שורה', 0, 5), 'lines'),
-            ci(txt('open', 'סימן הפתיחה של המקור', 'למשל ( או [ או ריק', { dir: 'ltr' }), 'open'),
-            ci(txt('close', 'סימן הסגירה של המקור', 'למשל ) או ] או ריק', { dir: 'ltr' }), 'close'),
-          ] }),
-        ci(seg('q', 'צורת הגרשיים', 'ש״א ט׳ או ש"א ט\'', [['heb', '״ ׳ (עבריים)'], ['ascii', '" \' (מהמקלדת)']]), 'q'),
-      ] },
-      { name: 'הטקסט המועתק', note: 'ההגדרות כאן הן ברירת המחדל של כל העתקה. בתפריט ההקשר מופיעה גם האפשרות ההפוכה (למשל "העתקה בלי ניקוד" כשברירת המחדל היא עם ניקוד).', rows: [
-        co('nik', 'עם ניקוד', 'ברירת המחדל בהעתקה'), co('tea', 'עם טעמים', ''),
-        co('letters', 'עם אותיות הציון לפרשנים', 'כמו (א) בתוך הטקסט'),
-        co('tpunct', 'בלי סימני פיסוק בתלמוד', ''),
-        co('join', 'פסוקי תנ״ך ברצף', 'כמה פסוקים בפסקה אחת, ולא כל אחד בשורה'),
-        co('vnum', 'עם מספרי הפסוקים', 'כשמעתיקים כמה פסוקים'),
-      ] },
-    ] };
-    const at = secs.findIndex(s => s.id === 'text'); secs.splice(at >= 0 ? at + 1 : secs.length, 0, copy);
-    return secs;
+SET_MORE.push(secs => {
+  const co = (k, t, d) => Object.assign(sw(k, t, d), { get: () => !!S.copyOpt[k], set: v => { S.copyOpt[k] = v; } });
+  const ci = (row, k) => Object.assign(row, { get: () => S.cite[k], set: v => { S.cite[k] = v; }, after: () => setKeep() });
+  const sample = () => {
+    const all = CF_ORDER.map(c => citeExamples(c)[0]);
+    return `<div class="citeprev">${all.map(x => `<div>${esc(citeJoin('…', x).replace(/\n/g, ' ⏎ '))}</div>`).join('')}</div>`;
   };
-}
+  // the Rambam's rambam also stands for the Tosefta etc. in the order of Bar-Ilan's tabs
+  const forms = page('cite', 'מבנה המקור לכל ספר יסוד', 'כמו "מבנה כותרות" בבר אילן: לכל מאגר צורה משלו', () => [
+    { name: '', rows: CF_ORDER.map(citeCorpPage) },
+  ], { val: () => '', kw: 'מבנה כותרות כותרת בר אילן' });
+  const copy = { id: 'copy', name: 'העתקה', icon: 'copy', groups: [
+    { name: 'העתקה עם מקור', rows: [
+      { kind: 'html', t: 'כך זה ייראה', d: 'דוגמה מכל ספר יסוד, בצורה שנבחרה לו', html: sample, wideRow: true },
+      forms,
+      Object.assign(ci(seg('pos', 'מקום המקור', 'בבר אילן: כותרת בראש הטקסט, בסוף הטקסט, או בלי כותרת', [['after', 'אחרי הטקסט'], ['before', 'לפני הטקסט'], ['none', 'בלי']]), 'pos'), {
+        subOn: () => S.cite.pos !== 'none', sub: () => [
+          ci(num('lines', 'שורות בין המקור לטקסט', '0 = באותה שורה', 0, 5), 'lines'),
+          ci(txt('open', 'סימן הפתיחה של המקור', 'למשל ( או [ או ריק', { dir: 'ltr' }), 'open'),
+          ci(txt('close', 'סימן הסגירה של המקור', 'למשל ) או ] או ריק', { dir: 'ltr' }), 'close'),
+        ] }),
+      ci(seg('q', 'צורת הגרשיים', 'ש״א ט׳ או ש"א ט\'', [['heb', '״ ׳ (עבריים)'], ['ascii', '" \' (מהמקלדת)']]), 'q'),
+    ] },
+    { name: 'הטקסט המועתק', note: 'ההגדרות כאן הן ברירת המחדל של כל העתקה. בתפריט ההקשר מופיעה גם האפשרות ההפוכה (למשל "העתקה בלי ניקוד" כשברירת המחדל היא עם ניקוד).', rows: [
+      co('nik', 'עם ניקוד', 'ברירת המחדל בהעתקה'), co('tea', 'עם טעמים', ''),
+      co('letters', 'עם אותיות הציון לפרשנים', 'כמו (א) בתוך הטקסט'),
+      co('tpunct', 'בלי סימני פיסוק בתלמוד', ''),
+      co('join', 'פסוקי תנ״ך ברצף', 'כמה פסוקים בפסקה אחת, ולא כל אחד בשורה'),
+      co('vnum', 'עם מספרי הפסוקים', 'כשמעתיקים כמה פסוקים'),
+    ] },
+  ] };
+  const at = secs.findIndex(s => s.id === 'text'); secs.splice(at >= 0 ? at + 1 : secs.length, 0, copy);
+});
 {
   const st = document.createElement('style');
   st.textContent = `.citepre{display:flex;flex-direction:column;gap:2px;width:100%}

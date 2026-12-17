@@ -314,7 +314,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             )?;
             // the library's names (for resolving references) are this answer's, also when it was kept from before
             if hit {
-                crate::library::recall_known(key);
+                crate::library::recall_known(key, &v, || crate::libscan::links_files(a).unwrap_or_else(|| a.get("files").cloned().unwrap_or_default()));
             } else {
                 crate::library::keep_known(key);
             }

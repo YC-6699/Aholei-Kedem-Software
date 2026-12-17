@@ -61,7 +61,7 @@ pub fn canon_resort(names: &[String], section: Option<&str>) -> Option<Vec<usize
     }
     let slots: Vec<usize> = (0..names.len()).filter(|&i| ranks[i].is_some()).collect();
     let mut sorted = slots.clone();
-    sorted.sort_by(|&a, &b| ranks[a].cmp(&ranks[b]).then(alpha_key(&names[a]).cmp(&alpha_key(&names[b]))).then(a.cmp(&b)));
+    sorted.sort_by_cached_key(|&a| (ranks[a], alpha_key(&names[a]), a));
     let mut out: Vec<usize> = (0..names.len()).collect();
     for (slot, from) in slots.iter().zip(sorted) {
         out[*slot] = from;

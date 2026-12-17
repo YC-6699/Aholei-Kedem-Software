@@ -1043,7 +1043,13 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
     // which packs hold each category (to know where several packs meet)
     let mut cat_packs: HashMap<Vec<String>, HashSet<usize>> = HashMap::new();
     let mut cat_src: HashMap<Vec<String>, usize> = HashMap::new();
+    // each pack's books are taken out of its list as they are joined (never copied: tens of thousands of them)
+    let counts: Vec<usize> = ps.iter().map(|p| p.info["books"].as_array().map(|a| a.len()).unwrap_or(0)).collect();
     for &pi in &order {
+        let own = match ps[pi].info.get_mut("books").map(Value::take) {
+            Some(Value::Array(v)) => v,
+            _ => vec![],
+        };
         let p = &ps[pi];
         let cats: HashMap<i64, (Option<i64>, String, i64)> = p.info["cats"]
             .as_array()
@@ -1072,11 +1078,10 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             cat_src.entry(full.clone()).or_insert(pi);
             cat_ord.entry(full).or_insert(*ord);
         }
-        for b in p.info["books"].as_array().into_iter().flatten() {
-            let work = b["work"].as_str().unwrap_or("").to_string();
-            let mut e = b.clone();
+        for mut e in own {
+            let work = e["work"].as_str().unwrap_or("").to_string();
             e["pack"] = json!(pi);
-            e["path"] = json!(path_of(b["cat"].as_i64()));
+            e["path"] = json!(path_of(e["cat"].as_i64()));
             if let Some((old_pi, old)) = works.remove(&work) {
                 let _ = old_pi;
                 alts.entry(work.clone()).or_default().push(json!({ "pack": old["pack"], "id": old["id"], "title": old["title"] }));
@@ -1114,6 +1119,9 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
     // a pack the library's order was applied to (okorder) has places of its own; another pack (one built
     // from the user's folder, …) only a list
     let ordered: Vec<bool> = ps.iter().map(|p| p.meta.contains_key("cat_flags")).collect();
+    // the folders and the books of every category, found once: each rule below asks only for its own
+    // category's children (asking every book for every rule took seconds in a library of 40,000 books)
+    let all = Kids::of(&cat_ord, &books);
     for (path, f) in &flags {
         if f.get("alpha").is_none() {
             continue;
@@ -1124,16 +1132,17 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
         // with them, what a pack without the library's order puts here (a private pack built from a folder)
         let unordered_cat = |k: &Vec<String>| !cat_src.get(k).map(|&p| ordered.get(p).copied().unwrap_or(false)).unwrap_or(false);
         let unordered_book = |b: &Value| !ordered.get(b["pack"].as_u64().unwrap_or(0) as usize).copied().unwrap_or(false);
-        let cat_keys: Vec<Vec<String>> = cat_ord.iter().filter(|(k, o)| (**o == mid || unordered_cat(k)) && k.len() == path.len() + 1 && k[..path.len()] == path[..]).map(|(k, _)| k.clone()).collect();
+        let cat_keys: Vec<Vec<String>> = all.dirs(path).iter().filter(|k| cat_ord.get(*k).is_some_and(|o| *o == mid) || unordered_cat(k)).cloned().collect();
         for (i, k) in cat_keys.iter().enumerate() {
             kids.push((k.last().cloned().unwrap_or_default(), true, i));
         }
-        for (i, b) in books.iter().enumerate() {
-            if (b["ord"].as_i64() == Some(mid) || unordered_book(b)) && b["path"].as_array().map(|a| a.len() == path.len() && a.iter().zip(path).all(|(x, y)| x.as_str() == Some(y))).unwrap_or(false) {
+        for &i in all.books(path) {
+            let b = &books[i];
+            if b["ord"].as_i64() == Some(mid) || unordered_book(b) {
                 kids.push((b["title"].as_str().unwrap_or("").to_string(), false, i));
             }
         }
-        kids.sort_by(|a, b| crate::okorder::alpha_key(&a.0).cmp(&crate::okorder::alpha_key(&b.0)).then(a.0.cmp(&b.0)));
+        kids.sort_by_cached_key(|k| (crate::okorder::alpha_key(&k.0), k.0.clone()));
         for (n, (_, is_cat, i)) in kids.into_iter().enumerate() {
             let o = mid + n as i64;
             if is_cat {
@@ -1143,7 +1152,7 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             }
         }
     }
-    mix_by_name(&ordered, &flags, &cat_packs, &cat_src, &mut cat_ord, &mut books);
+    mix_by_name(&ordered, &flags, &cat_packs, &cat_src, &all, &mut cat_ord, &mut books);
     // a folder in the canonical order (okorder's `canon`): the children of every pack, folders and books, in
     // the order of the Bible / the tractates … where they hold such places (a private pack's books too)
     for (path, f) in &flags {
@@ -1151,15 +1160,11 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             continue;
         }
         // (ord, is a book, name, a folder's path | a book's index)
-        let mut items: Vec<(i64, bool, String, Result<Vec<String>, usize>)> = cat_ord
-            .iter()
-            .filter(|(k, _)| k.len() == path.len() + 1 && k[..path.len()] == path[..])
-            .map(|(k, o)| (*o, false, k.last().cloned().unwrap_or_default(), Ok(k.clone())))
-            .collect();
-        for (i, b) in books.iter().enumerate() {
-            if b["path"].as_array().map(|a| a.len() == path.len() && a.iter().zip(path).all(|(x, y)| x.as_str() == Some(y))).unwrap_or(false) {
-                items.push((b["ord"].as_i64().unwrap_or(0), true, b["title"].as_str().unwrap_or("").to_string(), Err(i)));
-            }
+        let mut items: Vec<(i64, bool, String, Result<Vec<String>, usize>)> =
+            all.dirs(path).iter().map(|k| (cat_ord.get(k).copied().unwrap_or(0), false, k.last().cloned().unwrap_or_default(), Ok(k.clone()))).collect();
+        for &i in all.books(path) {
+            let b = &books[i];
+            items.push((b["ord"].as_i64().unwrap_or(0), true, b["title"].as_str().unwrap_or("").to_string(), Err(i)));
         }
         items.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         let names: Vec<String> = items.iter().map(|x| x.2.clone()).collect();
@@ -1175,7 +1180,7 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             }
         }
     }
-    let packs: Vec<Value> = ps.iter().map(|p| json!({ "path": p.path, "meta": p.meta, "books": p.info["books"].as_array().map(|a| a.len()).unwrap_or(0) })).collect();
+    let packs: Vec<Value> = ps.iter().zip(&counts).map(|(p, n)| json!({ "path": p.path, "meta": p.meta, "books": n })).collect();
     let cats: Vec<Value> = cat_ord
         .into_iter()
         .map(|(k, v)| {
@@ -1188,6 +1193,33 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
         })
         .collect();
     Ok(json!({ "packs": packs, "cats": cats, "books": books, "errors": errors }))
+}
+
+/// The children of every category of a joined catalog: its folders (their paths, in the order of the
+/// paths) and its books (their places in the list, rising).
+struct Kids {
+    dirs: HashMap<Vec<String>, Vec<Vec<String>>>,
+    books: HashMap<Vec<String>, Vec<usize>>,
+}
+
+impl Kids {
+    fn of(cat_ord: &BTreeMap<Vec<String>, i64>, books: &[Value]) -> Kids {
+        let mut k = Kids { dirs: HashMap::new(), books: HashMap::new() };
+        for path in cat_ord.keys().filter(|p| !p.is_empty()) {
+            k.dirs.entry(path[..path.len() - 1].to_vec()).or_default().push(path.clone());
+        }
+        for (i, b) in books.iter().enumerate() {
+            let path: Vec<String> = b["path"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+            k.books.entry(path).or_default().push(i);
+        }
+        k
+    }
+    fn dirs(&self, parent: &[String]) -> &[Vec<String>] {
+        self.dirs.get(parent).map(|v| v.as_slice()).unwrap_or(&[])
+    }
+    fn books(&self, parent: &[String]) -> &[usize] {
+        self.books.get(parent).map(|v| v.as_slice()).unwrap_or(&[])
+    }
 }
 
 /// The books of the Bible, the tractates of the Mishna and the Talmud, and the four parts of the
@@ -1216,10 +1248,12 @@ pub(crate) fn canon_rank(title: &str) -> Option<usize> {
             return Some(CANON.len() + i);
         }
     }
+    // the names' words, split once: this is asked for every book where packs meet
+    static NAMES: std::sync::OnceLock<Vec<Vec<&'static str>>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| CANON.iter().map(|n| n.split(' ').collect()).collect());
     let words: Vec<String> = title.split(|c: char| c.is_whitespace() || "-–,.:()[]".contains(c)).map(|w| w.chars().filter(|c| !"״\"׳'".contains(*c)).collect::<String>()).filter(|w| !w.is_empty()).collect();
     let mut best: Option<(usize, usize)> = None; // (position in the title, place in CANON)
-    for (r, name) in CANON.iter().enumerate() {
-        let nw: Vec<&str> = name.split(' ').collect();
+    for (r, nw) in names.iter().enumerate() {
         for at in (0..words.len()).rev() {
             if at + nw.len() <= words.len() && nw.iter().zip(&words[at..]).all(|(a, b)| *a == b.as_str()) {
                 if best.map(|b| at > b.0).unwrap_or(true) {
@@ -1296,66 +1330,58 @@ fn mix_by_name(
     flags: &BTreeMap<Vec<String>, serde_json::Map<String, Value>>,
     cat_packs: &HashMap<Vec<String>, HashSet<usize>>,
     cat_src: &HashMap<Vec<String>, usize>,
+    all: &Kids,
     cat_ord: &mut BTreeMap<Vec<String>, i64>, books: &mut [Value]) {
     use crate::okorder::{alpha_key, ALPHA_MID};
     const BOOKS_FROM: i64 = 1_000_000;
     const OTZ_DEFAULT: i64 = 999;
-    let mut dirs: HashMap<Vec<String>, Vec<(Vec<String>, i64)>> = HashMap::new();
-    let mut packs_in: HashMap<Vec<String>, HashSet<usize>> = HashMap::new();
-    for (k, o) in cat_ord.iter() {
-        if k.is_empty() {
-            continue;
+    let mut packs_in: HashMap<&[String], HashSet<usize>> = HashMap::new();
+    for (parent, dirs) in &all.dirs {
+        let e = packs_in.entry(parent.as_slice()).or_default();
+        for k in dirs {
+            e.extend(cat_packs.get(k).into_iter().flatten().copied());
         }
-        let parent = k[..k.len() - 1].to_vec();
-        packs_in.entry(parent.clone()).or_default().extend(cat_packs.get(k).into_iter().flatten().copied());
-        dirs.entry(parent).or_default().push((k.clone(), *o));
     }
-    let mut bks: HashMap<Vec<String>, Vec<usize>> = HashMap::new();
-    for (i, b) in books.iter().enumerate() {
-        let path: Vec<String> = b["path"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
-        packs_in.entry(path.clone()).or_default().insert(b["pack"].as_u64().unwrap_or(0) as usize);
-        bks.entry(path).or_default().push(i);
+    for (path, list) in &all.books {
+        packs_in.entry(path.as_slice()).or_default().extend(list.iter().map(|&i| books[i]["pack"].as_u64().unwrap_or(0) as usize));
     }
-    let by_name = |a: &str, b: &str| alpha_key(a).cmp(&alpha_key(b)).then(a.cmp(b));
-    for (parent, ps) in &packs_in {
+    for (&parent, ps) in &packs_in {
         if ps.len() < 2 || flags.get(parent).map(|f| f.contains_key("alpha")).unwrap_or(false) {
             continue;
         }
         let mut n = ALPHA_MID;
-        let mut free: Vec<(Vec<String>, String)> = dirs
-            .get(parent)
-            .into_iter()
-            .flatten()
-            .filter(|(k, o)| *o == OTZ_DEFAULT || *o >= BOOKS_FROM - 1 || !cat_src.get(k).map(|&p| ordered.get(p).copied().unwrap_or(false)).unwrap_or(false))
-            .map(|(k, _)| (k.clone(), k.last().cloned().unwrap_or_default()))
+        // the folders here, with the places they have now
+        let here: Vec<(&Vec<String>, i64)> = all.dirs(parent).iter().map(|k| (k, cat_ord.get(k).copied().unwrap_or(0))).collect();
+        // (era, name's key, name, path)
+        let mut free: Vec<(usize, String, String, Vec<String>)> = here
+            .iter()
+            .filter(|(k, o)| *o == OTZ_DEFAULT || *o >= BOOKS_FROM - 1 || !cat_src.get(*k).map(|&p| ordered.get(p).copied().unwrap_or(false)).unwrap_or(false))
+            .map(|(k, _)| {
+                let name = k.last().cloned().unwrap_or_default();
+                (era_rank(&name), alpha_key(&name), name, (*k).clone())
+            })
             .collect();
         // the folders of an era (ראשונים, אחרונים …) come after the others, in the order of the generations:
         // under תוספתא, "דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", then "אחרונים", "מחברי זמננו"
-        free.sort_by(|a, b| era_rank(&a.1).cmp(&era_rank(&b.1)).then(by_name(&a.1, &b.1)));
+        free.sort_by(|a, b| (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)));
         // where an ordered pack puts the texts first and then the folders of the eras (משנה: the six
         // orders, then ראשונים …), a free folder that is not an era's — another text, "משנה כתב יד
         // קאופמן" of a private pool — comes right before the first of those era folders, not after them all
-        let is_free = |k: &Vec<String>, o: i64| free.iter().any(|f| &f.0 == k) || o >= BOOKS_FROM - 1;
-        let first_era = dirs
-            .get(parent)
-            .into_iter()
-            .flatten()
-            .filter(|(k, o)| !is_free(k, *o) && era_rank(k.last().map(String::as_str).unwrap_or("")) > 0)
-            .map(|(_, o)| *o)
-            .min();
+        let free_paths: HashSet<&Vec<String>> = free.iter().map(|f| &f.3).collect();
+        let is_free = |k: &Vec<String>, o: i64| free_paths.contains(k) || o >= BOOKS_FROM - 1;
+        let era_of = |k: &Vec<String>| era_rank(k.last().map(String::as_str).unwrap_or(""));
+        let first_era = here.iter().filter(|(k, o)| !is_free(k, *o) && era_of(k) > 0).map(|(_, o)| *o).min();
         // only where all the ordered folders after the first era are eras too (not under קבלה, whose
         // folders of authors come after its eras: a free folder there is more likely an author's)
-        let first_era = first_era.filter(|&e| {
-            !dirs.get(parent).into_iter().flatten().any(|(k, o)| !is_free(k, *o) && *o > e && era_rank(k.last().map(String::as_str).unwrap_or("")) == 0)
-        });
-        let plain = free.iter().filter(|f| era_rank(&f.1) == 0).count() as i64;
+        let first_era = first_era.filter(|&e| !here.iter().any(|(k, o)| !is_free(k, *o) && *o > e && era_of(k) == 0));
+        let plain = free.iter().filter(|f| f.0 == 0).count() as i64;
         if let (Some(e), true) = (first_era, plain > 0) {
-            for (k, o) in dirs.get(parent).into_iter().flatten() {
+            for (k, o) in &here {
                 if !is_free(k, *o) && *o >= e {
-                    cat_ord.insert(k.clone(), *o + plain);
+                    cat_ord.insert((*k).clone(), *o + plain);
                 }
             }
-            for &i in bks.get(parent).into_iter().flatten() {
+            for &i in all.books(parent) {
                 let o = books[i]["ord"].as_i64().unwrap_or(0);
                 if o >= e && o < BOOKS_FROM && ordered.get(books[i]["pack"].as_u64().unwrap_or(0) as usize).copied().unwrap_or(false) {
                     books[i]["ord"] = json!(o + plain);
@@ -1363,8 +1389,8 @@ fn mix_by_name(
             }
         }
         let mut before = first_era.unwrap_or(0);
-        for (k, name) in free {
-            if first_era.is_some() && era_rank(&name) == 0 {
+        for (era, _, _, k) in free {
+            if first_era.is_some() && era == 0 {
                 cat_ord.insert(k, before);
                 before += 1;
             } else {
@@ -1372,25 +1398,24 @@ fn mix_by_name(
                 n += 1;
             }
         }
-        let mut free: Vec<(usize, String, Option<usize>)> = bks
-            .get(parent)
-            .into_iter()
-            .flatten()
+        // (place in the canon, name's key, name, index)
+        let mut free: Vec<(Option<usize>, String, String, usize)> = all
+            .books(parent)
+            .iter()
             .copied()
             .filter(|&i| books[i]["ord"].as_i64().unwrap_or(0) >= BOOKS_FROM || !ordered.get(books[i]["pack"].as_u64().unwrap_or(0) as usize).copied().unwrap_or(false))
             .map(|i| {
                 let t = books[i]["title"].as_str().unwrap_or("").to_string();
-                let r = canon_rank(&t);
-                (i, t, r)
+                (canon_rank(&t), alpha_key(&t), t, i)
             })
             .collect();
-        let canon = free.iter().filter(|x| x.2.is_some()).count() * 5 >= free.len() * 3;
+        let canon = free.iter().filter(|x| x.0.is_some()).count() * 5 >= free.len() * 3;
         free.sort_by(|a, b| {
-            let c = if canon { a.2.unwrap_or(usize::MAX).cmp(&b.2.unwrap_or(usize::MAX)) } else { std::cmp::Ordering::Equal };
-            c.then(by_name(&a.1, &b.1))
+            let c = if canon { a.0.unwrap_or(usize::MAX).cmp(&b.0.unwrap_or(usize::MAX)) } else { std::cmp::Ordering::Equal };
+            c.then_with(|| (&a.1, &a.2).cmp(&(&b.1, &b.2)))
         });
         n = n.max(ALPHA_MID + 100_000);
-        for (i, _, _) in free {
+        for (_, _, _, i) in free {
             books[i]["ord"] = json!(n);
             n += 1;
         }

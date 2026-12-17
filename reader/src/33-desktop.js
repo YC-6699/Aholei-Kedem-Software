@@ -5,7 +5,8 @@
 const DESK = (() => {
   const T = window.__TAURI_INTERNALS__;
   const dev = !T && /[?&]desk=1/.test(location.search); // test mode against the development server
-  if (!T && !dev) return null;
+  // the page is the program's window: without the engine nothing of it works (there is no browser version)
+  if (!T && !dev) throw new Error('הדף הזה הוא החלון של התוכנה, והוא נפתח רק בתוכנה עצמה');
   const call0 = T ? (cmd, args) => T.invoke('call', { cmd, args: args || {} })
     : async (cmd, args) => { const r = await fetch('/api/' + cmd, { method: 'POST', body: JSON.stringify(args || {}) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'שגיאה'); return j; };
   // requests to the program: what the user just asked for goes first. Reading books in the background

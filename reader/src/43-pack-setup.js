@@ -31,7 +31,7 @@ if (DESK) {
   // the keys to try for a pack, in order: the one the user typed for it, the token the pack carries inside (read only,
   // set by whoever made it). There is no library key any more (the owner's decision): a private library is sent as a
   // file and added with "קובץ ספרייה", and its updates come the same way (one extension for both, PACK_EXT)
-  const tokensOf = v => [...new Set([tokenFor(v.id), v.update_token].filter(Boolean))];
+  const pkTokensOf = v => [...new Set([tokenFor(v.id), v.update_token].filter(Boolean))];
   if (DESK.store.get('libKey')) DESK.store.set('libKey', ''); // a key typed in an older version is forgotten
   // a whole pack file of a manifest: one url, or parts joined in their order
   const fileArgs = f => ({ url: f.url, parts: f.parts, sha256: f.sha256, size: f.size });
@@ -201,7 +201,7 @@ if (DESK) {
   async function pksUpdate(h, opts = {}){
     const v = PKS.info.get(h.path) || await pksInfo(h);
     if (!v || !v.update_url) return { state: 'none' };
-    const cands = tokensOf(v);
+    const cands = pkTokensOf(v);
     if (needsToken(v.update_url) && !cands.length) {
       if (!opts.ask) return { state: 'token' };
       const t = await pksAskToken(v); if (!t) return { state: 'token' };

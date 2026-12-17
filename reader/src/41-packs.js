@@ -38,9 +38,9 @@ function packFileGet(pack, id, name, own, mtime){
 if (DESK) {
   const deskFile = async p => { try { const st = await DESK.call('fs_stat', { path: p }); return st.exists && st.kind === 'file' ? new DESK.DFileHandle(p, null, st.size, st.mtime) : null; } catch(e) { return null; } };
   // ---- where the packs are kept: plain paths in the program's settings, like the folders
-  const load0 = fxLoad;
+  const fxLoad0 = fxLoad;
   fxLoad = async function(){
-    const r = await load0();
+    const r = await fxLoad0();
     PACKS.list = []; PACKS.gone = [];
     for (const p of DESK.store.get('packs') || []) { const h = await deskFile(p); if (h) PACKS.list.push(h); else PACKS.gone.push(p); }
     return r;

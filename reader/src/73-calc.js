@@ -306,8 +306,8 @@ if (DESK) {
   // the last book opened, for "בספר האחרון שנפתח"
   { const r0 = route; route = async function(){ const p = parseHash(); if (p.p && LIB.byPath) { const f = LIB.byPath.get(p.p); if (f) CALC.lastBook = f.id; } return r0.apply(this, arguments); }; }
 
-  const st = document.createElement('style');
-  st.textContent = `.cx{max-width:1100px;margin:0 auto;padding:22px 26px 60px;font-family:var(--ui);color:var(--ink)}
+  const calcStyle = document.createElement('style');
+  calcStyle.textContent = `.cx{max-width:1100px;margin:0 auto;padding:22px 26px 60px;font-family:var(--ui);color:var(--ink)}
 .cxtop{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:20px}
 .cxsec{display:inline-flex;align-items:center;gap:8px;font:600 16px var(--ui);padding:9px 18px;border-radius:22px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
 .cxsec .ic{width:18px;height:18px}
@@ -354,7 +354,7 @@ if (DESK) {
 .cxhit{display:flex;flex-direction:column;gap:2px;width:100%;text-align:start;font:16px var(--ui);padding:7px 10px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
 .cxhit:hover{background:var(--hov)}.cxhit small{color:var(--muted);font-size:12.5px}
 body.ykfull .cx{display:block}`;
-  document.head.appendChild(st);
+  document.head.appendChild(calcStyle);
 
   TOOLS.add({ id: 'calc', icon: 'calc', name: CALC_NAME, about: 'המרת תאריכים ושנים, גימטריה, מידות ושיעורים', open: () => calcOpen(), settings: measSettings });
 }

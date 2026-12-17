@@ -22,8 +22,8 @@ if (DESK) {
   if (!S.mikdashSeen) { S.mikdashSeen = 1; if (!S.toolsOff.includes('mikdash')) S.toolsOff.push('mikdash'); save(); }
   if (!Array.isArray(S.mikdashOff)) S.mikdashOff = [];
 
-  const st = document.createElement('style');
-  st.textContent = `body.mikdash #main{position:relative;overflow:hidden}body.mikdash #view{display:none}
+  const mkStyle = document.createElement('style');
+  mkStyle.textContent = `body.mikdash #main{position:relative;overflow:hidden}body.mikdash #view{display:none}
 body.mikdash{--mkTop:0px}body.mkbar #navrow>.grow{display:none}
 #mkBar{flex:1;min-width:0;display:flex;align-items:center;gap:6px;margin-inline-start:14px;font-size:13.5px}
 #mkBar button{flex:none;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:3px 11px;cursor:pointer;font:inherit}
@@ -37,7 +37,7 @@ body.mikdash{--mkTop:0px}body.mkbar #navrow>.grow{display:none}
 #mkNew{position:absolute;bottom:14px;left:14px;display:flex;gap:10px;align-items:center;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 12px;box-shadow:0 4px 16px rgba(0,0,0,.18);font-size:13.5px}
 #mkNew[hidden]{display:none}
 .mkinfo{display:grid;gap:4px;width:100%}.mkinfo small{color:var(--muted)}.mkinfo small.mknow{color:var(--brand);font-weight:600}.mkinfo .pkbar{display:block;height:6px;padding:0;border-radius:3px;background:var(--line);overflow:hidden;max-width:320px}.mkinfo .pkfill{height:100%;background:var(--brand);transition:width .3s}`;
-  document.head.appendChild(st);
+  document.head.appendChild(mkStyle);
 
   const mkPct = b => b && b.total ? Math.floor(100 * b.done / b.total) + '%' : (b ? fmtSize(b.done) : '');
   const mkUrl = p => DESK.T ? DESK.T.convertFileSrc(p) : '/file?path=' + encodeURIComponent(p);

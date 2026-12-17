@@ -96,14 +96,14 @@ if (DESK) {
   });
 
   /* ---------- the tab ---------- */
-  const st = document.createElement('style');
-  st.textContent = `body.yk #main{position:relative;overflow:hidden}body.yk #view{display:none}
+  const ykStyle = document.createElement('style');
+  ykStyle.textContent = `body.yk #main{position:relative;overflow:hidden}body.yk #view{display:none}
 #ykFrame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
 #ykFrame.ykoff{position:fixed;inset:auto;left:0;top:0;visibility:hidden;pointer-events:none;z-index:-1}
 body.ykfull #ykFrame{position:fixed;z-index:800}body.ykfull #top{display:none}body.ykfull #okSet{inset:0}
 .ykkeys{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;width:100%}.ykkeys h4{grid-column:1/-1;margin:10px 0 2px;color:var(--brand);font-size:inherit}.ykkeys kbd{font:inherit;border:1px solid var(--line);border-radius:5px;padding:0 6px}
 `;
-  document.head.appendChild(st);
+  document.head.appendChild(ykStyle);
 
   function ykTabIdx(){ return (S.tabs || []).findIndex(t => t && t.params && t.params.yk); }
   function ykTitle(){ return YK_NAME + (YK.place ? ' – ' + YK.place : ''); }

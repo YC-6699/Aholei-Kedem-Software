@@ -494,8 +494,8 @@ function calSettings(){
 }
 
 if (DESK) {
-  const st = document.createElement('style');
-  st.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;font-family:var(--ui);color:var(--ink)}
+  const calStyle = document.createElement('style');
+  calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;font-family:var(--ui);color:var(--ink)}
 #calRoot .calbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--line)}
 #calRoot .calnav{display:flex;align-items:center;gap:6px}
 #calRoot .calnav h2{margin:0;min-width:200px;text-align:center;font:700 22px var(--ui);color:var(--brand)}
@@ -583,7 +583,7 @@ if (DESK) {
 .calplace{display:flex;flex-wrap:wrap;gap:10px}.calplace label{display:flex;gap:6px;align-items:center;font-size:13px}
 .calplace input{font:14px var(--ui);padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
 @media (max-width:1100px){#calRoot .calside{width:280px}.calday{min-height:86px}}`;
-  document.head.appendChild(st);
+  document.head.appendChild(calStyle);
 
   // the tab: one only; opening the tool again goes to it
   {

@@ -168,12 +168,24 @@ declare namespace Engine {
   type OfName = { name: string, };
   type OfPacks = { packs: Array<string>, };
   type OfPath = { path: string, };
+  type OfPaths = { paths: Array<string>, };
   type OpenUrlArgs = { url: string, };
+  type OtzPairsArgs = { path: string,
+  /**
+   * the pairs asked for: (the commentary, its book), by their titles
+   */
+  keys: Array<[string, string]>, };
+  type OtzdbBookArgs = { path: string, id?: number | null,
+  /**
+   * only so many lines from the book's start
+   */
+  lines?: number | null, };
   type PackApplyDeltaArgs = {
   /**
    * the pack in use, the update's file, and where the updated pack is written
    */
   old: string, delta: string, out: string, };
+  type PackBookArgs = { path: string, id?: number | null, };
   type PackCredits = { id: string | null, name: string | null, credits: string, };
   type PackExportArgs = { path: string,
   /**
@@ -385,13 +397,13 @@ declare namespace Engine {
     open_url: { args: OpenUrlArgs; answer: boolean };
     open_word: { args: OfPath; answer: boolean };
     otz_lines: { args: any; answer: any };
-    otz_pairs: { args: any; answer: any };
-    otz_summary: { args: any; answer: any };
-    otzdb_book: { args: any; answer: any };
-    otzdb_open: { args: any; answer: any };
+    otz_pairs: { args: OtzPairsArgs; answer: Untyped };
+    otz_summary: { args: OfPath; answer: Untyped };
+    otzdb_book: { args: OtzdbBookArgs; answer: string };
+    otzdb_open: { args: OfPath; answer: Untyped };
     pack_apply_delta: { args: PackApplyDeltaArgs; answer: PackInfo };
-    pack_book: { args: any; answer: any };
-    pack_catalog: { args: any; answer: any };
+    pack_book: { args: PackBookArgs; answer: string };
+    pack_catalog: { args: OfPaths; answer: Untyped };
     pack_credits: { args: OfPath; answer: PackCredits };
     pack_dir: { args: Nothing; answer: string };
     pack_download: { args: Download; answer: JobStarted };
@@ -403,7 +415,7 @@ declare namespace Engine {
     pack_index_ensure: { args: OfPacks; answer: PackIndexEnsured };
     pack_index_status: { args: OfPacks; answer: Array<PackIndexStatus> };
     pack_is_ours: { args: OfPath; answer: boolean };
-    pack_open: { args: any; answer: any };
+    pack_open: { args: OfPath; answer: Untyped };
     pack_remove: { args: OfPath; answer: boolean };
     pack_swap: { args: PackSwapArgs; answer: PackSwapped };
     pack_update_file: { args: PackUpdateFileArgs; answer: PackUpdating };
@@ -421,7 +433,7 @@ declare namespace Engine {
     qk_index: { args: any; answer: any };
     read_text_file: { args: OfPath; answer: SettingsText };
     rebuild: { args: Nothing; answer: boolean };
-    refs_to: { args: any; answer: any };
+    refs_to: { args: OfPath; answer: Untyped };
     reveal: { args: OfPath; answer: boolean };
     save_settings: { args: SaveSettingsArgs; answer: Settings };
     save_text: { args: SaveTextArgs; answer: boolean };
@@ -445,7 +457,7 @@ declare namespace Engine {
     user_all: { args: Nothing; answer: UserAll };
     user_put: { args: UserPut; answer: UserKept };
     wipe: { args: Nothing; answer: boolean };
-    xlsx_read: { args: any; answer: any };
+    xlsx_read: { args: OfPath; answer: Untyped };
     yk_add_media: { args: any; answer: any };
     yk_add_model: { args: any; answer: any };
     yk_backup: { args: any; answer: any };

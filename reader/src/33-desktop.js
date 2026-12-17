@@ -333,7 +333,7 @@ if (DESK) {
     const path = await otzDirPath(); if (!path) return;
     for (let i = 0; i < todo.length; i += 40) {
       const part = todo.slice(i, i + 40);
-      let res; try { res = await DESK.call('otz_pairs', { path, keys: part.map(p => [p.src, p.tgt]) }); } catch(e) { part.forEach(p => OTZD.asked.delete(p)); console.warn('otz pairs', e); return; }
+      let res; try { res = await DESK.call('otz_pairs', { path, keys: part.map(p => /** @type {[string, string]} */ ([p.src, p.tgt])) }); } catch(e) { part.forEach(p => OTZD.asked.delete(p)); console.warn('otz pairs', e); return; }
       res.forEach((x, j) => { const p = part[j]; p.l1 = Int32Array.from(x.l1); p.l2 = Int32Array.from(x.l2); p.ty = Uint8Array.from(x.ty); p.he = x.he; p.part = false; });
       await sleep(0);
     }

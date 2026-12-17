@@ -305,6 +305,9 @@ body.present #view{font-size:130%}
 /* the opening screen (65-splash.js): the program's logo, then "מבית" and the institute's logo; it stays until the program is ready */
 #splash{position:fixed;inset:0;z-index:2147483000;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:"Noto Sans Hebrew",system-ui,sans-serif;transition:opacity .42s ease,visibility .42s}
 #splash.out{opacity:0;visibility:hidden}
+/* the word אשכולות is heavy on its right (the big א), so the eye puts the logo's middle a little right of its true middle:
+   "מבית" and the institute's logo move the same small way (the owner's eye, Dec 2026), as a part of the logo's width */
+#splash .sp-from,#splash .sp-org{position:relative;left:calc(min(46vw,420px) * .012)}
 #splash .sp-main{width:min(46vw,420px);height:auto;opacity:0;transform:translateY(12px) scale(.94);filter:blur(8px)}
 #splash .sp-from{margin-top:min(4.2vh,34px);font-family:"EFT Pnina Splash",serif;font-size:26px;line-height:1;color:#b3854b;letter-spacing:.7em;opacity:0;padding-inline-end:.7em;direction:rtl;text-align:center}
 #splash .sp-org{margin-top:14px;width:min(12vw,104px);height:auto;opacity:0;transform:translateY(8px) scale(.86)}

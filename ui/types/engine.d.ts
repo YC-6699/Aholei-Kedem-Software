@@ -14,6 +14,25 @@ declare namespace Engine {
    */
   auto: boolean, note: string, };
   type BackupSaved = { name: string, time: number, };
+  type Done = { ok: boolean, };
+  type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
+  /**
+   * where the file goes (`pack_download`)
+   */
+  out?: string | null,
+  /**
+   * the key of a private library
+   */
+  token?: string | null,
+  /**
+   * the file replaces the pack that is there (an update)
+   */
+  swap?: boolean | null,
+  /**
+   * the pack's id (`pack_index_download`)
+   */
+  id?: string | null, };
+  type DownloadPart = { url: string, size?: number, };
   type DupBook = {
   /**
    * the book's path in the library
@@ -35,6 +54,26 @@ declare namespace Engine {
   type DupStartArgs = { books: Array<DupBook>, };
   type DupStatus = { done: boolean, groups?: Array<DupGroup>, stopped?: boolean, msg?: string, };
   type ExportArgs = { opts: SearchOpts, file: string, };
+  type FeedbackFlushed = { sent: number, left: number, };
+  type FeedbackPending = {
+  /**
+   * how many reports wait to be sent
+   */
+  pending: number, };
+  type FeedbackReport = {
+  /**
+   * what it is about (the window's choice)
+   */
+  kind?: string | null, text: string, email?: string | null,
+  /**
+   * the program's version, and what the window knows of the computer
+   */
+  version?: string | null, info?: string | null,
+  /**
+   * up to 5 pictures, each a `data:` address or plain base64
+   */
+  images?: Array<string> | null, };
+  type FeedbackSent = { ok: boolean, number?: number, queued?: boolean, error?: string, };
   type Font = { family: string, niqqud: boolean, teamim: boolean, };
   type FontsListArgs = {
   /**
@@ -66,6 +105,20 @@ declare namespace Engine {
    */
   opts?: Untyped | null, };
   type Hit = { path: string, name: string, root: string, dir: string, ext: string, mtime: number, size: number, status: string, score: number, snippet: string, matches: number, };
+  type JobStarted = { job: number, };
+  type JobStatus = {
+  /**
+   * `running`, `ok`, `error`, `stopped`
+   */
+  state: string, error: string | null,
+  /**
+   * bytes done, and of how many (0 = not known)
+   */
+  done: number, total: number, out: string,
+  /**
+   * the file is ready, but takes the old pack's place only at the next start
+   */
+  deferred: boolean, };
   type MarkRangesArgs = {
   /**
    * the preview's text nodes
@@ -99,6 +152,11 @@ declare namespace Engine {
    */
   modern: Array<string>, opinions: Array<string>, };
   type Measured = { same?: number, rows?: Array<[string, number]>, };
+  type NetJsonArgs = { url: string,
+  /**
+   * the key of a private library
+   */
+  token?: string | null, };
   type Nothing = Record<symbol, never>;
   type OcrAvailable = { engine: boolean, hebrew: boolean, };
   type OcrImageArgs = {
@@ -106,9 +164,61 @@ declare namespace Engine {
    * a page's picture drawn by the viewer: PNG, base64
    */
   png: string, };
+  type OfJob = { job: number, };
   type OfName = { name: string, };
+  type OfPacks = { packs: Array<string>, };
   type OfPath = { path: string, };
   type OpenUrlArgs = { url: string, };
+  type PackApplyDeltaArgs = {
+  /**
+   * the pack in use, the update's file, and where the updated pack is written
+   */
+  old: string, delta: string, out: string, };
+  type PackCredits = { id: string | null, name: string | null, credits: string, };
+  type PackExportArgs = { path: string,
+  /**
+   * the file the user chose
+   */
+  dest: string, };
+  type PackExporting = { job: number, out: string, index: boolean, };
+  type PackImportArgs = {
+  /**
+   * the file the user received
+   */
+  src: string,
+  /**
+   * the program's copy it replaces (else the copy is named by the pack's id)
+   */
+  out?: string | null, };
+  type PackImported = { job: number | null, out: string, id: string, };
+  type PackIndexBuild = { state: string, };
+  type PackIndexEnsured = { started: Array<string>, };
+  type PackIndexStatus = { id: string,
+  /**
+   * the pack's books, and how many of them the index was made from (as they are now)
+   */
+  books: number, covered: number,
+  /**
+   * a ready index of the pack is in use, and its version
+   */
+  index: boolean, version: string | null, path: string,
+  /**
+   * the pack gets its index by download, with its updates: it is never built here
+   */
+  manifest: boolean,
+  /**
+   * a build under way, or the last one that failed: `waiting`, `running`, `error`
+   */
+  state?: string, error?: string | null, done?: number, total?: number, };
+  type PackInfo = { id: string | null, name: string | null, kind: string | null, version: string | null, books_hash: string | null, update_url: string | null, update_token: string | null,
+  /**
+   * an update file only: the version it was made from, that version's `books_hash`, and the one it gives
+   */
+  delta_from: string | null, delta_from_hash: string | null, target_hash: string | null, has_credits: boolean,
+  /**
+   * "no" = the pack's books may not leave the program
+   */
+  export: string | null, };
   type PackSwapArgs = {
   /**
    * the pack in use
@@ -123,10 +233,17 @@ declare namespace Engine {
    * in place now; `false` = it waits as `<pack>.okpack.next` for the next start
    */
   now: boolean, };
+  type PackUpdateFileArgs = {
+  /**
+   * the update file the user received, and the installed packs it may belong to
+   */
+  src: string, packs?: Array<string> | null, };
+  type PackUpdating = { job: number | null, already?: boolean, out: string, version: string, name: string, };
   type Progress = { running: boolean, phase: string, total: number, done: number, current: string, errors: number, indexed_files: number, last_finished: number | null, };
   type Root = { path: string, name: string, };
   type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
+  type ScreenShot = { png: string, w: number, h: number, };
   type SearchOpts = { q: string, prefixes?: boolean | null,
   /**
    * all plain words within this many words of each other
@@ -213,14 +330,14 @@ declare namespace Engine {
     corpus_scan: { args: any; answer: any };
     corpus_status: { args: any; answer: any };
     corpus_sync: { args: any; answer: any };
-    dictate: { args: any; answer: any };
+    dictate: { args: Nothing; answer: Done };
     dup_start: { args: DupStartArgs; answer: boolean };
     dup_status: { args: Nothing; answer: DupStatus };
     dup_stop: { args: Nothing; answer: boolean };
     export: { args: ExportArgs; answer: number };
-    feedback_flush: { args: any; answer: any };
-    feedback_pending: { args: any; answer: any };
-    feedback_send: { args: any; answer: any };
+    feedback_flush: { args: Nothing; answer: FeedbackFlushed };
+    feedback_pending: { args: Nothing; answer: FeedbackPending };
+    feedback_send: { args: FeedbackReport; answer: FeedbackSent };
     fonts_list: { args: FontsListArgs; answer: Array<Font> };
     fs_heads: { args: FsHeadsArgs; answer: Array<string | null> };
     fs_list: { args: OfPath; answer: Array<FsListed> };
@@ -261,7 +378,7 @@ declare namespace Engine {
     mikdash_check: { args: any; answer: any };
     mikdash_remove: { args: any; answer: any };
     mikdash_status: { args: any; answer: any };
-    net_json: { args: any; answer: any };
+    net_json: { args: NetJsonArgs; answer: Untyped };
     ocr_available: { args: Nothing; answer: OcrAvailable };
     ocr_image: { args: OcrImageArgs; answer: string };
     open: { args: OfPath; answer: boolean };
@@ -272,25 +389,25 @@ declare namespace Engine {
     otz_summary: { args: any; answer: any };
     otzdb_book: { args: any; answer: any };
     otzdb_open: { args: any; answer: any };
-    pack_apply_delta: { args: any; answer: any };
+    pack_apply_delta: { args: PackApplyDeltaArgs; answer: PackInfo };
     pack_book: { args: any; answer: any };
     pack_catalog: { args: any; answer: any };
-    pack_credits: { args: any; answer: any };
+    pack_credits: { args: OfPath; answer: PackCredits };
     pack_dir: { args: Nothing; answer: string };
-    pack_download: { args: any; answer: any };
-    pack_download_status: { args: any; answer: any };
-    pack_export: { args: any; answer: any };
-    pack_import: { args: any; answer: any };
-    pack_index_build: { args: any; answer: any };
-    pack_index_download: { args: any; answer: any };
-    pack_index_ensure: { args: any; answer: any };
-    pack_index_status: { args: any; answer: any };
+    pack_download: { args: Download; answer: JobStarted };
+    pack_download_status: { args: OfJob; answer: JobStatus };
+    pack_export: { args: PackExportArgs; answer: PackExporting };
+    pack_import: { args: PackImportArgs; answer: PackImported };
+    pack_index_build: { args: OfPath; answer: PackIndexBuild };
+    pack_index_download: { args: Download; answer: JobStarted };
+    pack_index_ensure: { args: OfPacks; answer: PackIndexEnsured };
+    pack_index_status: { args: OfPacks; answer: Array<PackIndexStatus> };
     pack_is_ours: { args: OfPath; answer: boolean };
     pack_open: { args: any; answer: any };
-    pack_remove: { args: any; answer: any };
+    pack_remove: { args: OfPath; answer: boolean };
     pack_swap: { args: PackSwapArgs; answer: PackSwapped };
-    pack_update_file: { args: any; answer: any };
-    pack_version: { args: any; answer: any };
+    pack_update_file: { args: PackUpdateFileArgs; answer: PackUpdating };
+    pack_version: { args: OfPath; answer: PackInfo };
     pdf_available: { args: any; answer: any };
     pdf_close: { args: any; answer: any };
     pdf_export: { args: any; answer: any };
@@ -310,7 +427,7 @@ declare namespace Engine {
     save_text: { args: SaveTextArgs; answer: boolean };
     scan: { args: Nothing; answer: boolean };
     scanned: { args: Nothing; answer: Array<string> };
-    screen_capture: { args: any; answer: any };
+    screen_capture: { args: Nothing; answer: ScreenShot };
     search: { args: SearchOpts; answer: SearchResult };
     set_text: { args: SetTextArgs; answer: boolean };
     settings: { args: Nothing; answer: Settings };

@@ -4,7 +4,8 @@ fn main() {
     let d = std::env::temp_dir().join("ok-feedback-check");
     let _ = std::fs::create_dir_all(&d);
     let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-    let r = okcore::feedback::send(&d, &serde_json::json!({ "kind": "other", "text": "בדיקת חיבור (אפשר לסגור)", "version": "test", "images": [png] })).unwrap();
-    println!("{r}");
-    assert_eq!(r["ok"], true, "sending failed");
+    let rep = okcore::feedback::Report { kind: Some("other".into()), text: "בדיקת חיבור (אפשר לסגור)".into(), version: Some("test".into()), images: Some(vec![png.into()]), ..Default::default() };
+    let r = okcore::feedback::send(&d, &rep).unwrap();
+    println!("{}", serde_json::to_string(&r).unwrap());
+    assert!(r.ok, "sending failed");
 }

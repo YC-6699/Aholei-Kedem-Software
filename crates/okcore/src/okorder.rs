@@ -578,8 +578,8 @@ mod tests {
         okpack::diff(&a_before, &a, &d).unwrap();
         let out = dir.path().join("a2.okpack");
         okpack::apply_delta(&a_before, &d, &out).unwrap();
-        assert_eq!(okpack::version_info(&out).unwrap()["books_hash"], okpack::version_info(&a).unwrap()["books_hash"]);
-        assert_ne!(okpack::version_info(&a_before).unwrap()["books_hash"], okpack::version_info(&a).unwrap()["books_hash"]);
+        assert_eq!(okpack::version_info(&out).unwrap().books_hash, okpack::version_info(&a).unwrap().books_hash);
+        assert_ne!(okpack::version_info(&a_before).unwrap().books_hash, okpack::version_info(&a).unwrap().books_hash);
     }
 
     /// where an ordered pack and a pack without the library's order meet in one folder, one list:

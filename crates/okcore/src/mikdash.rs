@@ -98,7 +98,7 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
         "mikdash_remove" => {
             let id = clean_id(a)?;
             if let Some(p) = pending().lock().remove(&id) {
-                let _ = packget::stop(&json!({ "job": p.job }));
+                packget::stop(p.job);
             }
             // only the program's own folder of that model
             let _ = std::fs::remove_dir_all(dir(data_dir, &id));
@@ -141,9 +141,9 @@ fn status(data_dir: &Path, id: &str) -> Result<Value> {
     let mut busy = Value::Null;
     let mut g = pending().lock();
     if let Some(p) = g.get(id) {
-        let st = packget::status(&json!({ "job": p.job }))?;
-        match st["state"].as_str().unwrap_or("") {
-            "running" => busy = json!({ "done": st["done"], "total": st["total"] }),
+        let st = packget::status(p.job)?;
+        match st.state.as_str() {
+            "running" => busy = json!({ "done": st.done, "total": st.total }),
             "ok" => {
                 let p = g.remove(id).unwrap();
                 if let Err(e) = finish(data_dir, id, &p) {
@@ -156,7 +156,7 @@ fn status(data_dir: &Path, id: &str) -> Result<Value> {
             }
             _ => {
                 let p = g.remove(id).unwrap();
-                let err = st["error"].as_str().map(str::to_string).unwrap_or_else(|| "ההורדה נעצרה".into());
+                let err = st.error.unwrap_or_else(|| "ההורדה נעצרה".into());
                 errors().lock().insert(id.to_string(), err);
                 let _ = std::fs::remove_file(dir(data_dir, id).join(p.packed.as_ref().unwrap_or(&p.name)));
             }
@@ -203,7 +203,7 @@ fn finish(data_dir: &Path, id: &str, p: &Pending) -> Result<()> {
 fn announced(src: &Value) -> Result<Value> {
     let bad = || anyhow!("קובץ העדכונים של המודל אינו תקין");
     if let Some(url) = src.get("manifest").and_then(|v| v.as_str()).filter(|u| !u.is_empty()) {
-        let m = packget::get_json(&json!({ "url": url }))?;
+        let m = packget::get_json(url, None)?;
         let f = &m["file"];
         let sha = f["sha256"].as_str().ok_or_else(bad)?.to_lowercase();
         let file = f["url"].as_str().ok_or_else(bad)?;
@@ -261,11 +261,13 @@ fn check(data_dir: &Path, id: &str, a: &Value) -> Result<Value> {
     let packed = pk.map(|_| format!("model-{}.okmodel", &sha[..sha.len().min(12)]));
     let out = dir(data_dir, id).join(packed.as_ref().unwrap_or(&name));
     let _ = std::fs::remove_file(&out);
-    let dl = match pk {
-        Some(p) => json!({ "url": p["url"], "sha256": p["sha256"], "size": p["size"], "out": out.to_string_lossy() }),
-        None => json!({ "url": ann["url"], "sha256": sha, "size": ann["size"], "out": out.to_string_lossy() }),
+    // the compressed page when the announcement names one, else the page itself
+    let (from, sha256) = match pk {
+        Some(p) => (p, p["sha256"].as_str().ok_or_else(|| anyhow!("חסרה חתימת הקובץ (sha256)"))?.to_string()),
+        None => (&ann, sha.clone()),
     };
-    let job = packget::start(&dl)?["job"].as_u64().unwrap_or(0);
+    let dl = packget::Download { url: from["url"].as_str().map(str::to_string), sha256, size: from["size"].as_u64().unwrap_or(0), out: Some(out.to_string_lossy().into_owned()), ..Default::default() };
+    let job = packget::start(dl)?.job;
     let rec = json!({ "version": ann["version"], "date": ann["date"], "notes": ann["notes"], "sha256": sha, "size": ann["size"] });
     pending().lock().insert(id.to_string(), Pending { job, rec, name, packed });
     let mut st = status(data_dir, id)?;

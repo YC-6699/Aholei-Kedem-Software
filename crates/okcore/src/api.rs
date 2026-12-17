@@ -69,33 +69,10 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             okpack::catalog(&paths)?
         }
         "pack_book" => json!(okpack::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?),
-        "pack_version" => okpack::version_info(std::path::Path::new(s(a, "path")?))?,
-        "pack_credits" => okpack::credits(std::path::Path::new(s(a, "path")?))?,
-        "pack_apply_delta" => {
-            let delta = std::path::Path::new(s(a, "delta")?);
-            okpack::apply_delta(std::path::Path::new(s(a, "old")?), delta, std::path::Path::new(s(a, "out")?))?;
-            // the downloaded delta is not needed any more (only a file of the program's own folder is deleted)
-            if crate::packget::is_ours(&e.data_dir, delta) {
-                let _ = std::fs::remove_file(delta);
-            }
-            okpack::version_info(std::path::Path::new(s(a, "out")?))?
-        }
-        "net_json" => crate::packget::get_json(a)?,
-        "pack_download" => crate::packget::start(a)?,
-        "pack_download_status" => crate::packget::status(a)?,
-        "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
-        "pack_export" => crate::packget::export_start(&e.data_dir, a)?,
-        "pack_update_file" => crate::packget::update_file_start(a)?,
-        "pack_index_download" => crate::packget::start_index(&e.data_dir, a)?,
-        "pack_remove" => crate::packget::remove(&e.data_dir, a)?,
         // the PDF viewer's engine (PDFium, crate::pdfview); a page's picture comes through `call_bin`
         "pdf_available" => crate::pdfview::available(&e.data_dir),
         "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
         "pdf_export" => crate::pdfview::export(&e.data_dir, a)?,
-        // the ready search index of a pack that came without one (crate::packindex)
-        "pack_index_build" => crate::packindex::start(&e.data_dir, a)?,
-        "pack_index_ensure" => crate::packindex::ensure(&e.data_dir, a)?,
-        "pack_index_status" => crate::packindex::status(&e.data_dir, a)?,
         // a book in the reader's format, from any kind of file (converted once, then kept on the disk)
         "book_text" => {
             let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
@@ -129,11 +106,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "book_lines_many" => crate::bookmap::lines_many(&e.data_dir, a)?,
         // the Otzaria links of every line of a book (the reader's otzLinksFor)
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
-        "feedback_send" => crate::feedback::send(&e.data_dir, a)?,
-        "feedback_flush" => crate::feedback::flush(&e.data_dir)?,
-        "feedback_pending" => crate::feedback::pending(&e.data_dir),
-        "screen_capture" => crate::feedback::capture()?,
-        "dictate" => crate::feedback::dictate()?,
         // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
         // corrections, explanations, translations and media, kept in <data>/yk
         c if c.starts_with("mikdash_") => crate::mikdash::call(&e.data_dir, c, a)?,
@@ -568,6 +540,126 @@ pub(crate) fn open_url(_: &Arc<Engine>, a: OpenUrlArgs) -> Result<bool> {
     Ok(true)
 }
 
+// the book packs: what a pack file says of itself, downloads and updates (crate::packget), the ready search
+// index of a pack that came without one (crate::packindex)
+
+/// What is needed to decide on an update: the pack's id, version and catalog fingerprint.
+pub(crate) fn pack_version(_: &Arc<Engine>, a: OfPath) -> Result<okpack::PackInfo> {
+    okpack::version_info(Path::new(&a.path))
+}
+
+pub(crate) fn pack_credits(_: &Arc<Engine>, a: OfPath) -> Result<okpack::PackCredits> {
+    okpack::credits(Path::new(&a.path))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct PackApplyDeltaArgs {
+    /// the pack in use, the update's file, and where the updated pack is written
+    old: String,
+    delta: String,
+    out: String,
+}
+
+pub(crate) fn pack_apply_delta(e: &Arc<Engine>, a: PackApplyDeltaArgs) -> Result<okpack::PackInfo> {
+    let delta = Path::new(&a.delta);
+    okpack::apply_delta(Path::new(&a.old), delta, Path::new(&a.out))?;
+    // the downloaded delta is not needed any more (only a file of the program's own folder is deleted)
+    if crate::packget::is_ours(&e.data_dir, delta) {
+        let _ = std::fs::remove_file(delta);
+    }
+    okpack::version_info(Path::new(&a.out))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct NetJsonArgs {
+    url: String,
+    /// the key of a private library
+    #[cfg_attr(test, ts(optional = nullable))]
+    token: Option<String>,
+}
+
+/// A manifest or any small JSON file from the network, as it is.
+pub(crate) fn net_json(_: &Arc<Engine>, a: NetJsonArgs) -> Result<Untyped> {
+    Ok(Untyped(crate::packget::get_json(&a.url, a.token.as_deref())?))
+}
+
+pub(crate) fn pack_download(_: &Arc<Engine>, a: crate::packget::Download) -> Result<crate::packget::Started> {
+    crate::packget::start(a)
+}
+
+pub(crate) fn pack_index_download(e: &Arc<Engine>, a: crate::packget::Download) -> Result<crate::packget::Started> {
+    crate::packget::start_index(&e.data_dir, a)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfJob {
+    job: u64,
+}
+
+pub(crate) fn pack_download_status(_: &Arc<Engine>, a: OfJob) -> Result<crate::packget::JobStatus> {
+    crate::packget::status(a.job)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct PackImportArgs {
+    /// the file the user received
+    src: String,
+    /// the program's copy it replaces (else the copy is named by the pack's id)
+    #[cfg_attr(test, ts(optional = nullable))]
+    out: Option<String>,
+}
+
+pub(crate) fn pack_import(e: &Arc<Engine>, a: PackImportArgs) -> Result<crate::packget::Imported> {
+    crate::packget::import_start(&e.data_dir, &a.src, a.out.as_deref())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct PackExportArgs {
+    path: String,
+    /// the file the user chose
+    dest: String,
+}
+
+pub(crate) fn pack_export(e: &Arc<Engine>, a: PackExportArgs) -> Result<crate::packget::Exporting> {
+    crate::packget::export_start(&e.data_dir, &a.path, &a.dest)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct PackUpdateFileArgs {
+    /// the update file the user received, and the installed packs it may belong to
+    src: String,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    packs: Option<Vec<String>>,
+}
+
+pub(crate) fn pack_update_file(_: &Arc<Engine>, a: PackUpdateFileArgs) -> Result<crate::packget::Updating> {
+    crate::packget::update_file_start(&a.src, a.packs.as_deref().unwrap_or(&[]))
+}
+
+/// Deletes the program's own copy of a pack; `false` for a file that is not the program's (never deleted).
+pub(crate) fn pack_remove(e: &Arc<Engine>, a: OfPath) -> Result<bool> {
+    crate::packget::remove(&e.data_dir, &a.path)
+}
+
+pub(crate) fn pack_index_build(e: &Arc<Engine>, a: OfPath) -> Result<crate::packindex::Started> {
+    crate::packindex::start(&e.data_dir, &a.path)
+}
+
+pub(crate) fn pack_index_ensure(e: &Arc<Engine>, a: crate::packindex::OfPacks) -> Result<crate::packindex::Ensured> {
+    crate::packindex::ensure(&e.data_dir, &a)
+}
+
+pub(crate) fn pack_index_status(e: &Arc<Engine>, a: crate::packindex::OfPacks) -> Result<Vec<crate::packindex::Status>> {
+    crate::packindex::status(&e.data_dir, &a)
+}
+
 /// The folder the program keeps its book packs in.
 pub(crate) fn pack_dir(e: &Arc<Engine>, _: Nothing) -> Result<String> {
     Ok(crate::packget::dir(&e.data_dir).to_string_lossy().into_owned())
@@ -634,4 +726,41 @@ pub(crate) fn b64_decode(s: &str) -> Result<Vec<u8>> {
         }
     }
     Ok(out)
+}
+
+// "כתבו לנו" (crate::feedback)
+
+pub(crate) fn feedback_send(e: &Arc<Engine>, a: crate::feedback::Report) -> Result<crate::feedback::Sent> {
+    crate::feedback::send(&e.data_dir, &a)
+}
+
+pub(crate) fn feedback_flush(e: &Arc<Engine>, _: Nothing) -> Result<crate::feedback::Flushed> {
+    crate::feedback::flush(&e.data_dir)
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct FeedbackPending {
+    /// how many reports wait to be sent
+    pending: usize,
+}
+
+pub(crate) fn feedback_pending(e: &Arc<Engine>, _: Nothing) -> Result<FeedbackPending> {
+    Ok(FeedbackPending { pending: crate::feedback::pending(&e.data_dir) })
+}
+
+pub(crate) fn screen_capture(_: &Arc<Engine>, _: Nothing) -> Result<crate::feedback::Shot> {
+    crate::feedback::capture()
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct Done {
+    ok: bool,
+}
+
+/// Windows' own dictation into the box that has the focus.
+pub(crate) fn dictate(_: &Arc<Engine>, _: Nothing) -> Result<Done> {
+    crate::feedback::dictate()?;
+    Ok(Done { ok: true })
 }

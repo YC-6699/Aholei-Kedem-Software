@@ -9,7 +9,8 @@
     "build": "vite build",
     "predev": "node ../reader/build.mjs",
     "dev": "vite",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "types": "node ../scripts/types-check.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
@@ -19,6 +20,8 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
+    "@types/node": "22.20.8",
+    "typescript": "7.0.2",
     "vite": "^7.0.0"
   }
 }

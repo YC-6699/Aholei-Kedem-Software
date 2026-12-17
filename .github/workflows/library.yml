@@ -99,8 +99,11 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ inputs.app_ref || 'main' }}
           path: app
-      - uses: dtolnay/rust-toolchain@stable
+      # the compiler named in the program's rust-toolchain.toml
+      - name: Install the pinned Rust
         if: steps.src.outputs.go == '1'
+        working-directory: app
+        run: rustup toolchain install --no-self-update
       - name: Build packtool
         if: steps.src.outputs.go == '1'
         working-directory: app

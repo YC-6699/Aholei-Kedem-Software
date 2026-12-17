@@ -619,7 +619,7 @@ pub fn page(data_dir: &Path, a: &Value) -> Result<Vec<u8>> {
 }
 
 fn utf16(bytes: &[u8]) -> String {
-    let u: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+    let u: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&c| c != 0).collect();
     String::from_utf16_lossy(&u)
 }
 fn r2(x: f64) -> f64 {
@@ -802,7 +802,7 @@ impl Worker {
             }
             Ok(())
         };
-        let kind_of = |px: &[u8]| match px.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2]) {
+        let kind_of = |px: &[u8]| match px.as_chunks::<4>().0.iter().all(|p| p[0] == p[1] && p[1] == p[2]) {
             false => COLOURS,
             true if self.only_pictures(page) => GREY_SCAN,
             true => GREY,
@@ -834,10 +834,10 @@ impl Worker {
             if now != COLOURS {
                 let mut g = Vec::with_capacity(pix::HEAD + cw * ch);
                 g.resize(pix::HEAD, 0);
-                g.extend(out[pix::HEAD..].chunks_exact(4).map(|p| p[0]));
+                g.extend(out[pix::HEAD..].as_chunks::<4>().0.iter().map(|p| p[0]));
                 pix::grey(g, cw, ch)
             } else {
-                for p in out[pix::HEAD..].chunks_exact_mut(4) {
+                for p in out[pix::HEAD..].as_chunks_mut::<4>().0 {
                     p[3] = 0xFF;
                 }
                 pix::head(&mut out, 4, cw, ch);
@@ -1194,8 +1194,8 @@ mod pix {
         let d = &b[HEAD..];
         let px: Vec<[u8; 3]> = match kind {
             4 => {
-                assert!(d.chunks_exact(4).all(|p| p[3] == 255));
-                d.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect()
+                assert!(d.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+                d.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect()
             }
             1 => d.iter().map(|&v| [v; 3]).collect(),
             2 => {

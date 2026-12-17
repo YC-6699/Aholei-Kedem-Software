@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "noImplicitThis": false,
+    "useUnknownInCatchVariables": false,
+    "target": "es2023",
+    "skipLibCheck": true,
+    "lib": [
+      "es2023",
+      "dom",
+      "dom.iterable"
+    ],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "moduleDetection": "auto",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "../e2e/*.mjs",
+    "../../scripts/guide-*.mjs",
+    "../../reader/src/*.js"
+  ]
+}

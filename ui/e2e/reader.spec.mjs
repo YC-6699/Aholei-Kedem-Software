@@ -66,6 +66,21 @@ test('a book opens and shows its text', async ({ page }) => {
   await expect(page.locator('#view')).toContainText('אבטיחון');
 });
 
+test('חיפוש במילון: a word with prefix letters finds its entry in the dictionary books', async ({ page }) => {
+  await page.goto(READER);
+  await page.waitForFunction(() => LIB.ready && LIB.files.length === 3);
+  const shown = await page.evaluate(async () => {
+    // a dictionary of one entry, as buildDict makes it from the library's dictionary books
+    const f = LIB.files.find(f => f.supported && f.title === 'בראשית');
+    DICT.books = [f]; DICT.map = new Map([['ראשית', [[f.id, 2]]]]); DICT.ready = true;
+    await openDict('וּבְרֵאשִׁית');
+    return $('#dictb').className + ' | ' + $('#dictb').textContent;
+  });
+  // the entry itself, not "מחפש…" for ever (the prefix letters ו and ב were taken off)
+  expect(shown).toContain('vcpanel');
+  expect(shown).toContain('בראשית');
+});
+
 test('the next chapter of an open book is drawn at once: no waiting for the engine, no "loading"', async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready && LIB.files.length > 0);

@@ -9,6 +9,7 @@
 //! - a picture, a video, a model: key = `m-` + sha256 of (name, size, time), kept as a hard link (no second
 //!   copy on the disk; such a file is never rewritten in place, only replaced), or a copy where the disk
 //!   has no hard links.
+//!
 //! Kept files no backup lists any more are removed at the next snapshot (`gc`).
 //!
 //! A settings file the user saves to carry elsewhere holds the text files themselves (`inline`); pictures,

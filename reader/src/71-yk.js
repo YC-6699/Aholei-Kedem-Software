@@ -58,7 +58,7 @@ if (DESK) {
       try {
         const st = await DESK.call('mikdash_status', {}), off = Array.isArray(S.mikdashOff) ? S.mikdashOff : [];
         return (st.models || []).filter(m => m.installed && m.installed.path && !off.includes(m.id))
-          .map(m => ({ id: m.id, name: m.name || m.id, url: YKHOST.fileUrl(m.installed.path) }));
+          .map(m => ({ id: m.id, name: m.name || m.id, url: window.YKHOST.fileUrl(m.installed.path) }));
       } catch(e) { return []; }
     },
     async pickMedia(){

@@ -36,6 +36,8 @@ function decorateUser(f){
 }
 /* dictionary: entries of the dictionary books in the library (bold head-words) */
 const DICT = { ready: false, map: new Map(), books: [] };
+// a letter that may stand before a word (ו ה ב כ ל מ ש): up to three are taken off to find its entry
+const DICT_PFX = /^[והבכלמש]/;
 async function buildDict(){
   if (DICT.ready) return;
   DICT.books = LIB.files.filter(f => f.supported && f.ext === 'txt' && f.dirs.concat([f.title]).some(d => /מילון|מילונים|ערוך|שרשים|השרשים|מחברת|לקסיקון|אוצר המלים|אוצר הלשון/.test(d)));
@@ -63,7 +65,7 @@ async function openDict(word){
   await buildDict();
   if (!DICT.books.length) { $('#dictb').innerHTML = '<div class="empty">לא נמצאו בספרייה ספרי מילון (ספרים בתיקייה ששמה כולל "מילון", "ערוך", "שרשים" וכו׳).</div>'; return; }
   const W = w0.replace(/[ךםןףץ]/g, c => FINAL[c]);
-  const cands = [W]; let x = W; for (let i = 0; i < 3 && x.length > 2 && PFX.test(x); i++) { x = x.slice(1); cands.push(x); }
+  const cands = [W]; let x = W; for (let i = 0; i < 3 && x.length > 2 && DICT_PFX.test(x); i++) { x = x.slice(1); cands.push(x); }
   const extra = []; for (const c of cands.slice()) { if (c.length > 3 && /[הת]$/.test(c)) extra.push(c.slice(0, -1)); if (c.length > 3 && /(ים|ות|ימ)$/.test(c)) extra.push(c.slice(0, -2)); extra.push(c.replace(/[וי]/g, '')); }
   const seen = new Set(); const hits = [];
   for (const c of cands.concat(extra)) for (const k of [c, c.replace(/[וי]/g, '')]) { const arr = DICT.map.get(k); if (arr) for (const h of arr) { const id = h.join('|'); if (!seen.has(id)) { seen.add(id); hits.push(h); } } }

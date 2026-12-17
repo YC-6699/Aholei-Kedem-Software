@@ -180,7 +180,7 @@ async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
             move |chunk, total| {
                 done += chunk as u64;
                 if let Some(w) = a.get_webview_window("main") {
-                    let _ = w.eval(&format!("window.__okUpdateProgress && window.__okUpdateProgress({done},{})", total.unwrap_or(0)));
+                    let _ = w.eval(format!("window.__okUpdateProgress && window.__okUpdateProgress({done},{})", total.unwrap_or(0)));
                 }
             },
             // on Windows the installer closes the program itself, so this is the last moment to

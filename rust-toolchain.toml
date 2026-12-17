@@ -1,0 +1,5 @@
+# The compiler every build uses: the workflows, and whoever builds here (rustup reads this file).
+# A newer compiler comes in only by changing this line, in a change of its own with a green build.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

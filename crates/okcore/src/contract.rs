@@ -45,6 +45,11 @@ macro_rules! cmd {
 /// The typed commands, by name (kept in the order of the alphabet: `find` looks one up by halving).
 pub static TABLE: &[Cmd] = &[
     cmd!("bad_files", crate::api::bad_files),
+    cmd!("cal_add", crate::calc::cal_add),
+    cmd!("cal_diff", crate::calc::cal_diff),
+    cmd!("cal_info", crate::calc::cal_info),
+    cmd!("cal_months", crate::calc::cal_months),
+    cmd!("cal_year", crate::calc::cal_year),
     cmd!("clear", crate::api::clear),
     cmd!("dictate", crate::api::dictate),
     cmd!("dup_start", crate::api::dup_start),
@@ -60,6 +65,9 @@ pub static TABLE: &[Cmd] = &[
     cmd!("fs_sig", crate::api::fs_sig),
     cmd!("fs_stat", crate::api::fs_stat),
     cmd!("fs_walk", crate::api::fs_walk),
+    cmd!("gem", crate::calc::gem_cmd),
+    cmd!("gem_calc", crate::calc::gem_calc),
+    cmd!("gem_find", crate::calc::gem_find),
     cmd!("has_word", crate::api::has_word),
     cmd!("history_add", crate::api::history_add),
     cmd!("info", crate::api::info),
@@ -248,7 +256,7 @@ mod tests {
     /// Every command served outside the table, by its name.
     fn untyped() -> Vec<String> {
         let mut all = arms(include_str!("api.rs"), "call0");
-        for (src, func) in [(include_str!("calc.rs"), "call"), (include_str!("garsinan.rs"), "call"), (include_str!("hcal/mod.rs"), "call"), (include_str!("mikdash.rs"), "call"), (include_str!("yk.rs"), "call")] {
+        for (src, func) in [(include_str!("garsinan.rs"), "call"), (include_str!("hcal/mod.rs"), "call"), (include_str!("mikdash.rs"), "call"), (include_str!("yk.rs"), "call")] {
             all.extend(arms(src, func));
         }
         all.sort();

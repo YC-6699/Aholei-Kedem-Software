@@ -14,6 +14,35 @@ declare namespace Engine {
    */
   auto: boolean, note: string, };
   type BackupSaved = { name: string, time: number, };
+  type CalAddArgs = { date: CalDay,
+  /**
+   * how many (less than nothing: back)
+   */
+  n?: Loose,
+  /**
+   * of what: `d` days (when none is named), `w` weeks, `m` months, `y` years
+   */
+  unit?: string | null,
+  /**
+   * months and years of which calendar: `h` the Hebrew (when none is named), `g` the civil
+   */
+  by?: string | null, };
+  type CalDay = { cal?: string | null, y?: Loose, m?: Loose, d?: Loose,
+  /**
+   * after sunset: in a civil calendar the Hebrew day is already the next (`cal_info`)
+   */
+  eve?: boolean | null, };
+  type CalDiffArgs = { a: CalDay, b: CalDay, };
+  type CalEraYear = {
+  /**
+   * the count the year is of (from creation when none is named)
+   */
+  era?: string | null,
+  /**
+   * the year, in digits or in letters
+   */
+  n?: Loose, };
+  type CalYear = { cal?: string | null, y?: Loose, };
   type Done = { ok: boolean, };
   type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
   /**
@@ -98,6 +127,37 @@ declare namespace Engine {
    * only in the cloud (not downloaded to this computer)
    */
   cloud: boolean, };
+  type GemArgs = {
+  /**
+   * words, or a number in digits
+   */
+  text?: string | null, };
+  type GemCalcArgs = {
+  /**
+   * a sum of numbers in digits and in letters
+   */
+  expr?: string | null, };
+  type GemFindArgs = {
+  /**
+   * the books to read, each as `book_text` names a book
+   */
+  books?: Array<Untyped> | null,
+  /**
+   * the value looked for (a whole number above nothing)
+   */
+  value?: Loose,
+  /**
+   * the method of counting (the plain one when none is named)
+   */
+  method?: string | null,
+  /**
+   * `word` (when none is named), `phrase`, `verse`
+   */
+  kind?: string | null,
+  /**
+   * stop after so many were found (2000), or after so many milliseconds (250)
+   */
+  max?: number | null, ms?: number | null, };
   type Highlight = { words: Array<string>, wild: Array<string>, raw: Array<string>, };
   type HistoryAddArgs = { q: string,
   /**
@@ -119,6 +179,7 @@ declare namespace Engine {
    * the file is ready, but takes the old pack's place only at the next start
    */
   deferred: boolean, };
+  type Loose = number | string | null;
   type MarkRangesArgs = {
   /**
    * the preview's text nodes
@@ -332,11 +393,11 @@ declare namespace Engine {
     book_parse: { args: any; answer: any };
     book_refs: { args: any; answer: any };
     book_text: { args: any; answer: any };
-    cal_add: { args: any; answer: any };
-    cal_diff: { args: any; answer: any };
-    cal_info: { args: any; answer: any };
-    cal_months: { args: any; answer: any };
-    cal_year: { args: any; answer: any };
+    cal_add: { args: CalAddArgs; answer: Untyped };
+    cal_diff: { args: CalDiffArgs; answer: Untyped };
+    cal_info: { args: CalDay; answer: Untyped };
+    cal_months: { args: CalYear; answer: Untyped };
+    cal_year: { args: CalEraYear; answer: Untyped };
     clear: { args: Which; answer: boolean };
     corpus_find: { args: any; answer: any };
     corpus_scan: { args: any; answer: any };
@@ -365,9 +426,9 @@ declare namespace Engine {
     garsinan_status: { args: any; answer: any };
     garsinan_toc: { args: any; answer: any };
     garsinan_unit: { args: any; answer: any };
-    gem: { args: any; answer: any };
-    gem_calc: { args: any; answer: any };
-    gem_find: { args: any; answer: any };
+    gem: { args: GemArgs; answer: Untyped };
+    gem_calc: { args: GemCalcArgs; answer: Untyped };
+    gem_find: { args: GemFindArgs; answer: Untyped };
     has_word: { args: Nothing; answer: boolean };
     hcal_convert: { args: any; answer: any };
     hcal_days: { args: any; answer: any };

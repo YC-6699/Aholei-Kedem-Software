@@ -86,6 +86,16 @@ jobs:
           npx playwright install chromium
           npm run e2e
 
+      # what the page showed when a browser test failed (each failed test's error-context.md), kept a week:
+      # a failure that does not come again here can then still be understood
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-tests-failed
+          path: ui/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Build the program and an installer (not signed for updates)
         working-directory: src-tauri
         run: |

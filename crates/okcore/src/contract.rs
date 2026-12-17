@@ -61,6 +61,8 @@ macro_rules! cmd {
 
 /// The typed commands, by name (kept in the order of the alphabet: `find` looks one up by halving).
 pub static TABLE: &[Cmd] = &[
+    cmd!("align_pars", crate::synopsis::align_pars_many),
+    cmd!("align_rows", crate::synopsis::align_rows_many),
     cmd!("bad_files", crate::api::bad_files),
     cmd!("book_lines", crate::bookmap::book_lines),
     cmd!("book_lines_many", crate::bookmap::book_lines_many),
@@ -75,6 +77,10 @@ pub static TABLE: &[Cmd] = &[
     cmd!("cal_months", crate::calc::cal_months),
     cmd!("cal_year", crate::calc::cal_year),
     cmd!("clear", crate::api::clear),
+    cmd!("corpus_find", crate::corpus::corpus_find),
+    cmd!("corpus_scan", crate::corpus::corpus_scan),
+    cmd!("corpus_status", crate::corpus::corpus_status),
+    cmd!("corpus_sync", crate::corpus::corpus_sync),
     cmd!("dictate", crate::api::dictate),
     cmd!("dup_start", crate::api::dup_start),
     cmd!("dup_status", crate::api::dup_status),
@@ -175,6 +181,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("status", crate::api::status),
     cmd!("stop", crate::api::stop),
     cmd!("text", crate::api::text),
+    cmd!("text_compare", crate::synopsis::text_compare_cmd),
     cmd!("text_grep", crate::grep::text_grep),
     cmd!("touch", crate::api::touch),
     cmd!("user_all", crate::api::user_all),

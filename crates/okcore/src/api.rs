@@ -53,14 +53,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pdf_available" => crate::pdfview::available(&e.data_dir),
         "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
         "pdf_export" => crate::pdfview::export(&e.data_dir, a)?,
-        // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
-        "align_rows" => crate::synopsis::align_rows_many(a)?,
-        "align_pars" => crate::synopsis::align_pars_many(a)?,
-        "text_compare" => crate::synopsis::text_compare_cmd(a)?,
-        "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
-        "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
-        "corpus_find" => crate::corpus::get(&e.data_dir)?.find(a)?,
-        "corpus_scan" => crate::corpus::get(&e.data_dir)?.scan(a)?,
         _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     })
 }

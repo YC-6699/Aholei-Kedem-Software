@@ -343,7 +343,7 @@ mod tests {
         assert_eq!((st[0].covered, st[0].books), (0, 2));
         let r = ensure(&data, &packs).unwrap();
         assert_eq!(r.started, std::slice::from_ref(&p));
-        let s = c.sync(&list(&pack)).unwrap();
+        let s = c.sync(crate::contract::args(list(&pack).clone())).unwrap();
         assert_eq!(s["pending"], 0, "{s}");
         let t0 = Instant::now();
         loop {
@@ -384,10 +384,10 @@ mod tests {
         assert_eq!(status(&data2, &packs2).unwrap()[0].covered, 2);
         assert!(ensure(&data2, &packs2).unwrap().started.is_empty());
         let c2 = corpus::get(&data2).unwrap();
-        let s = c2.sync(&list(&out)).unwrap();
+        let s = c2.sync(crate::contract::args(list(&out).clone())).unwrap();
         assert_eq!(s["pending"], 0, "{s}");
         assert_eq!(s["ok"], 2, "{s}");
-        let r = c2.find(&json!({ "q": { "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] } })).unwrap();
+        let r = c2.find(crate::contract::args(json!({ "q": { "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] } }))).unwrap();
         assert_eq!(r["results"].as_array().unwrap().len(), 2, "{r}");
 
         // a library removed from the program takes its index with it

@@ -654,7 +654,7 @@ function openLinks(){
     if (q) list = list.filter(f => norm(f.path).includes(q) || norm(f.title).includes(q));
     list = list.slice(0, 150);
     $('#lkl').innerHTML = mode === 'bases' ? list.map(f => `<div class="res" data-open="${f.id}"><span class="rt">${esc(f.title)}</span> – ${f.children.length} פירושים, ${f.versions.length} נוסחים</div>`).join('')
-      : `<table class="links">${list.map(f => `<tr><td><b>${esc(f.title)}</b><br><small style="color:var(--muted)">${esc(f.path)}</small><br>${f.target != null ? `${esc(LIB.files[f.target].title)} · <i>${esc(f.label)}</i> · ${f.role === 'version' ? 'נוסח' : f.role === 'trans' ? 'תרגום' : 'פירוש'}` : '<span style="color:var(--muted)">לא מקושר</span>'}</td><td style="width:60px"><button class="pbtn" data-edit="${f.id}">ערוך</button></td></tr>`).join('')}</table>`;
+      : `<table class="links">${list.map(f => `<tr><td><b>${esc(f.title)}</b><br><small style="color:var(--muted)">${esc(placeTip(f))}</small><br>${f.target != null ? `${esc(LIB.files[f.target].title)} · <i>${esc(f.label)}</i> · ${f.role === 'version' ? 'נוסח' : f.role === 'trans' ? 'תרגום' : 'פירוש'}` : '<span style="color:var(--muted)">לא מקושר</span>'}</td><td style="width:60px"><button class="pbtn" data-edit="${f.id}">ערוך</button></td></tr>`).join('')}</table>`;
     $$('[data-open]', body).forEach(d => d.onclick = () => go({ p: LIB.files[+d.dataset.open].path }));
     $$('[data-edit]', body).forEach(b => b.onclick = () => editLink(LIB.files[+b.dataset.edit], b.closest('td').previousElementSibling));
   };
@@ -765,7 +765,7 @@ function drawTree(){
       let h = '';
       for (const d of [...n.dirs.values()].sort(treeDirCmp)) {
         const open = openDirs.has(d.path);
-        h += `<div class="tn dir ${open ? 'open' : ''}" data-dir="${esc(d.path)}" title="${esc(d.path)}">${esc(d.name)}</div>`;
+        h += `<div class="tn dir ${open ? 'open' : ''}" data-dir="${esc(d.path)}" title="${esc(dirTip(d.path))}">${esc(d.name)}</div>`;
         if (open) h += `<div class="kids">${rec(d)}</div>`;
       }
       for (const f of n.files.slice().sort(treeFileCmp)) h += fileNode(f);
@@ -779,9 +779,15 @@ function drawTree(){
 let treeDirCmp; // set in 41-packs.js
 let treeFileCmp; // set in 41-packs.js
 // label: a shorter name for the list (88-short-names.js); the full name is then in the row's tooltip
+// a book's row has no number beside it (the owner's choice, Dec 2026: only a folder shows one, the count of its books)
+// its tooltip is its place in the library, with small arrows, ending in its full name: "תלמוד בבלי › סדר קדשים › תמיד"
+// (a pack book: never the program's inner path, its root "חבילות הספרים" or ".txt"; a file of the user's own keeps its file name)
+const PLACE_SEP = ' › '; // U+203A: mirrored in right-to-left text, so it points left, into the folder
+function placeDirs(f){ return (f.pack ? f.dirs.slice(1) : f.dirs); }
+function dirTip(path){ const p = String(path || '').split('/'); return (typeof PACKS !== 'undefined' && p[0] === PACKS.root ? p.slice(1) : p).join(PLACE_SEP); }
+function placeTip(f){ return placeDirs(f).concat(f.pack ? f.title || f.name : f.path.split('/').pop()).join(PLACE_SEP); }
 function fileNode(f, showPath, label){
-  const n = (f.children || []).length + (f.versions || []).length;
-  return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(label && !showPath ? f.name : f.path)}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : label || f.name)}${n ? `<span class="badge">(${n})</span>` : ''}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(f.dirs.slice(-2).join(' / '))}</div>` : ''}</div>`;
+  return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(placeTip(f))}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : label || f.name)}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(placeDirs(f).slice(-2).join(PLACE_SEP))}</div>` : ''}</div>`;
 }
 $('#tree').onclick = e => {
   const d = e.target.closest('[data-dir]');

@@ -13,11 +13,11 @@ function openPairPicker(f){
   const tk = new Set(tokensOf(f.name + ' ' + f.title));
   const cands = LIB.files.filter(x => x.supported && x.id !== f.id).map(x => ({ x, sc: tokensOf(x.name + ' ' + x.title).filter(t => tk.has(t)).length + (x.dirs[0] !== f.dirs[0] ? 0.5 : 0) })).sort((a, b) => b.sc - a.sc).slice(0, 40);
   const body = openPanel('בחירת המקור / התרגום של ' + f.title, `<div class="notice">בחרו את הספר המקביל (למשל המקור הערבי של התרגום העברי). השניים יוצגו טור מול טור, מכוונים לפי מסכת, פרק ומשנה (או פרק ופסוק). הבחירה נשמרת.</div>
-    <div class="row"><input id="pq" placeholder="חיפוש ספר…" style="flex:1;padding:5px"></div><div id="pl">${cands.map(c => `<div class="res" data-p="${esc(c.x.path)}"><span class="rt">${esc(c.x.title)}</span><br><small>${esc(c.x.path)}</small></div>`).join('')}</div>
+    <div class="row"><input id="pq" placeholder="חיפוש ספר…" style="flex:1;padding:5px"></div><div id="pl">${cands.map(c => `<div class="res" data-p="${esc(c.x.path)}"><span class="rt">${esc(c.x.title)}</span><br><small>${esc(placeTip(c.x))}</small></div>`).join('')}</div>
     ${(S.pairs || {})[f.path] ? '<div class="row"><button class="pbtn" id="pUn">ביטול הזיווג</button></div>' : ''}`);
   const bind = () => $$('#pl .res').forEach(d => d.onclick = () => { S.pairs = S.pairs || {}; S.pairs[f.path] = d.dataset.p; S.pairs[d.dataset.p] = f.path; save(); closePanel(); ST.mode = 'par'; go(place({ m: 'par' })); });
   bind();
-  $('#pq').oninput = ev => { const q = norm(ev.target.value); if (!q) return; const r = LIB.files.filter(x => x.supported && norm(x.title + ' ' + x.path).includes(q)).slice(0, 60); $('#pl').innerHTML = r.map(x => `<div class="res" data-p="${esc(x.path)}"><span class="rt">${esc(x.title)}</span><br><small>${esc(x.path)}</small></div>`).join(''); bind(); };
+  $('#pq').oninput = ev => { const q = norm(ev.target.value); if (!q) return; const r = LIB.files.filter(x => x.supported && norm(x.title + ' ' + x.path).includes(q)).slice(0, 60); $('#pl').innerHTML = r.map(x => `<div class="res" data-p="${esc(x.path)}"><span class="rt">${esc(x.title)}</span><br><small>${esc(placeTip(x))}</small></div>`).join(''); bind(); };
   if ($('#pUn')) $('#pUn').onclick = () => { const o = S.pairs[f.path]; delete S.pairs[f.path]; if (o) delete S.pairs[o]; save(); closePanel(); };
 }
 async function renderPar(f, b, token){

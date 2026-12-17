@@ -52,7 +52,7 @@ function renderSection(id){
     $('#secBody').innerHTML = cats.map(c => {
       const fs = byCat.get(c).filter(f => !nq || norm(f.title + ' ' + f.name + ' ' + authorOf(f) + ' ' + f.dirs.join(' ')).includes(nq)).sort((a, b) => chronoKey(a) - chronoKey(b) || a.title.localeCompare(b.title, 'he'));
       if (!fs.length) return '';
-      return `<section class="lpcat"><h3>${esc(c)} <small>(${fs.length.toLocaleString()})</small></h3><div class="seclist">${fs.slice(0, 600).map(f => `<a href="#p=${encodeURIComponent(f.path)}" class="secb" title="${esc(f.path)}">${f.mine ? '' : '<small class="srcb" title="מאוצריא">א</small> '}${esc(f.title)} ${f.role !== 'version' && authorOf(f) ? `<small>· ${esc(authorOf(f))}</small>` : ''} ${dateBadge(f)}</a>`).join('')}${fs.length > 600 ? `<div class="empty">ועוד ${fs.length - 600} – צמצמו בעזרת הסינון</div>` : ''}</div></section>`;
+      return `<section class="lpcat"><h3>${esc(c)} <small>(${fs.length.toLocaleString()})</small></h3><div class="seclist">${fs.slice(0, 600).map(f => `<a href="#p=${encodeURIComponent(f.path)}" class="secb" title="${esc(placeTip(f))}">${f.mine ? '' : '<small class="srcb" title="מאוצריא">א</small> '}${esc(f.title)} ${f.role !== 'version' && authorOf(f) ? `<small>· ${esc(authorOf(f))}</small>` : ''} ${dateBadge(f)}</a>`).join('')}${fs.length > 600 ? `<div class="empty">ועוד ${fs.length - 600} – צמצמו בעזרת הסינון</div>` : ''}</div></section>`;
     }).join('') || '<div class="empty">אין ספרים</div>';
   };
   $('#view').innerHTML = `<div class="libpage"><div class="lphead"><h2>${s.icon} ${esc(s.name)}</h2><input id="secq" class="sbig" placeholder="סינון לפי שם, מחבר או תיקייה…" style="min-width:300px"><a href="#" id="secHome">← לדף הבית</a></div><div id="secBody"></div></div>`;

@@ -210,11 +210,27 @@ pub fn times(rd: i64, p: &Place) -> Vec<Zman> {
     ]
 }
 
-/// {date, lat, lon, elev} → {times: [{id, name, t}], len: the length of an hour zmanit (GRA) in minutes}
-pub fn day(a: &Value) -> Result<Value> {
-    let rd = a.get("date").and_then(|v| v.as_str()).and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין"))?;
-    let f = |k: &str| a.get(k).and_then(|v| v.as_f64());
-    let p = Place { lat: f("lat").ok_or_else(|| anyhow!("חסר מיקום"))?, lon: f("lon").ok_or_else(|| anyhow!("חסר מיקום"))?, elev: f("elev").unwrap_or(0.0) };
+/// A day (`YYYY-MM-DD`) at a place: its latitude and longitude in degrees, its height in metres.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalZmanimArgs"))]
+pub struct DayArgs {
+    #[cfg_attr(test, ts(optional = nullable))]
+    date: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
+    lat: Loose,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
+    lon: Loose,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
+    elev: Loose,
+}
+
+/// → {times: [{id, name, t}], hour: the length of an hour zmanit (GRA) in minutes}
+pub fn day(a: &DayArgs) -> Result<Value> {
+    let rd = a.date.as_deref().and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין"))?;
+    let p = Place { lat: a.lat.float().ok_or_else(|| anyhow!("חסר מיקום"))?, lon: a.lon.float().ok_or_else(|| anyhow!("חסר מיקום"))?, elev: a.elev.float().unwrap_or(0.0) };
     let base = (rd - RD_1970) as f64 * 86400000.0;
     let list = times(rd, &p);
     let get = |id: &str| list.iter().find(|x| x.0 == id).and_then(|x| x.3);

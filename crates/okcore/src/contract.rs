@@ -69,6 +69,13 @@ pub static TABLE: &[Cmd] = &[
     cmd!("gem_calc", crate::calc::gem_calc),
     cmd!("gem_find", crate::calc::gem_find),
     cmd!("has_word", crate::api::has_word),
+    cmd!("hcal_convert", crate::hcal::hcal_convert),
+    cmd!("hcal_days", crate::hcal::hcal_days),
+    cmd!("hcal_diff", crate::hcal::hcal_diff),
+    cmd!("hcal_hmonth", crate::hcal::hcal_hmonth),
+    cmd!("hcal_places", crate::hcal::hcal_places),
+    cmd!("hcal_year", crate::hcal::hcal_year),
+    cmd!("hcal_zmanim", crate::hcal::hcal_zmanim),
     cmd!("history_add", crate::api::history_add),
     cmd!("info", crate::api::info),
     cmd!("last_crash", crate::api::last_crash),
@@ -164,6 +171,38 @@ pub struct OfPath {
 #[cfg_attr(test, derive(ts_rs::TS), ts(type = "any"))]
 pub struct Untyped(pub Value);
 
+/// A value as a box of the window gives it, or as the user's own data hold it (mostly a number): whatever came
+/// is kept, and each command reads it by its own rule and says what it lacks when it is not what it needs.
+#[derive(Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(type = "number | string | null"))]
+pub struct Loose(pub Value);
+
+impl<'de> Deserialize<'de> for Loose {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Loose(Value::deserialize(d)?))
+    }
+}
+
+impl Loose {
+    /// A whole number: one written as a number (a fraction loses its part), or its digits as text.
+    pub fn num(&self) -> Option<i64> {
+        let v = &self.0;
+        v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    }
+    /// Only a whole number written as a number.
+    pub fn int(&self) -> Option<i64> {
+        self.0.as_i64()
+    }
+    /// Only a number written as a number.
+    pub fn float(&self) -> Option<f64> {
+        self.0.as_f64()
+    }
+    /// A field that was sent at all, whatever it holds (`null` too): for `deserialize_with`, on an `Option<Loose>`.
+    pub fn sent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Loose>, D::Error> {
+        Loose::deserialize(d).map(Some)
+    }
+}
+
 #[cfg(test)]
 mod ts {
     //! The TypeScript side, made in the tests only: the program itself carries none of this.
@@ -256,7 +295,7 @@ mod tests {
     /// Every command served outside the table, by its name.
     fn untyped() -> Vec<String> {
         let mut all = arms(include_str!("api.rs"), "call0");
-        for (src, func) in [(include_str!("garsinan.rs"), "call"), (include_str!("hcal/mod.rs"), "call"), (include_str!("mikdash.rs"), "call"), (include_str!("yk.rs"), "call")] {
+        for (src, func) in [(include_str!("garsinan.rs"), "call"), (include_str!("mikdash.rs"), "call"), (include_str!("yk.rs"), "call")] {
             all.extend(arms(src, func));
         }
         all.sort();

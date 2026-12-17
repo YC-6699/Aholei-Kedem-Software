@@ -17,9 +17,12 @@ pub mod parasha;
 mod partable;
 pub mod zmanim;
 
+use crate::contract::{Loose, Nothing, Untyped};
+use crate::engine::Engine;
 use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::sync::Arc;
 
 pub const EPOCH: i64 = -1373427; // 1 Tishrei of the year 1
 
@@ -422,13 +425,40 @@ pub struct Opts {
     pub learn: Vec<String>,
     pub events: Vec<Value>,
 }
-impl Opts {
-    pub fn from(a: &Value) -> Opts {
+
+/// The same as the window sends them: the calendar's settings and the user's own days, which are the user's
+/// data as they were kept, so a value of another kind counts as one not said, never as a mistake.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalOpts"))]
+pub struct OptsIn {
+    /// in the land of Israel (so when none is said)
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "boolean | null"))]
+    israel: Loose,
+    /// `sef` (when none is said) or `ash`: only the selichot and the Omer's words differ
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "string | null"))]
+    minhag: Loose,
+    /// the cycles of daily learning shown, by their ids (the daf when none is said)
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
+    learn: Loose,
+    /// the user's own days, as the settings keep them
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "any[] | null"))]
+    events: Loose,
+}
+
+impl From<OptsIn> for Opts {
+    fn from(a: OptsIn) -> Opts {
         Opts {
-            israel: a.get("israel").and_then(|v| v.as_bool()).unwrap_or(true),
-            ashkenaz: a.get("minhag").and_then(|v| v.as_str()).unwrap_or("sef") != "sef",
-            learn: a.get("learn").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| vec!["daf".into()]),
-            events: a.get("events").and_then(|v| v.as_array()).cloned().unwrap_or_default(),
+            israel: a.israel.0.as_bool().unwrap_or(true),
+            ashkenaz: a.minhag.0.as_str().unwrap_or("sef") != "sef",
+            learn: a.learn.0.as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| vec!["daf".into()]),
+            events: match a.events.0 {
+                Value::Array(l) => l,
+                _ => Vec::new(),
+            },
         }
     }
 }
@@ -477,68 +507,153 @@ pub fn day_info(rd: i64, o: &Opts, yc: &mut holidays::YearCache) -> Value {
     out
 }
 
-pub fn call(_data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
-    let rd_of = |k: &str| -> Result<i64> { a.get(k).and_then(|v| v.as_str()).and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין")) };
-    Ok(match cmd {
-        // days in a row: {from: "YYYY-MM-DD", days: n, israel, minhag, learn: [ids], events: [...]}
-        "hcal_days" => {
-            let from = rd_of("from")?;
-            let n = a.get("days").and_then(|v| v.as_i64()).unwrap_or(1).clamp(1, 400);
-            let o = Opts::from(a);
-            let mut yc = holidays::YearCache::default();
-            json!((from..from + n).map(|rd| day_info(rd, &o, &mut yc)).collect::<Vec<_>>())
+// ---- the commands (`contract::TABLE` names each; the answers are still trees of values)
+
+/// A day written `YYYY-MM-DD`.
+fn rd_of(date: Option<&str>) -> Result<i64> {
+    date.and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין"))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalDaysArgs"))]
+pub(crate) struct DaysArgs {
+    /// the first day, `YYYY-MM-DD`, and how many days (1 to 400)
+    #[cfg_attr(test, ts(optional = nullable))]
+    from: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    days: Loose,
+    #[serde(flatten)]
+    opts: OptsIn,
+}
+
+/// Days in a row, each with its dates and everything that falls on it.
+pub(crate) fn hcal_days(_: &Arc<Engine>, a: DaysArgs) -> Result<Untyped> {
+    let from = rd_of(a.from.as_deref())?;
+    let n = a.days.int().unwrap_or(1).clamp(1, 400);
+    let o = Opts::from(a.opts);
+    let mut yc = holidays::YearCache::default();
+    Ok(Untyped(json!((from..from + n).map(|rd| day_info(rd, &o, &mut yc)).collect::<Vec<_>>())))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalMonthArgs"))]
+pub(crate) struct MonthIn {
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    y: Loose,
+    /// from Nisan = 1; Adar II = 13
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    m: Loose,
+}
+
+/// A Hebrew month: where it starts, its length, its name, the molad, the months around it.
+pub(crate) fn hcal_hmonth(_: &Arc<Engine>, a: MonthIn) -> Result<Untyped> {
+    let (y, m) = (a.y.int().unwrap_or(5787), a.m.int().unwrap_or(7));
+    let m = if m == 13 && !is_leap(y) { 12 } else { m };
+    let start = fixed_from_hebrew(y, m, 1);
+    let len = month_len(y, m);
+    let (py, pm, _) = hebrew_from_fixed(start - 1);
+    let (ny, nm, _) = hebrew_from_fixed(start + len);
+    Ok(Untyped(json!({
+        "y": y, "m": m, "start": iso(start), "len": len, "dow": dow(start),
+        "name": month_name(y, m), "year": year_label(y, false), "yearFull": year_label(y, true),
+        "molad": molad_text(y, m),
+        "prev": [py, pm], "next": [ny, nm],
+        "months": months_of(y).into_iter().map(|mm| json!([mm, month_name(y, mm)])).collect::<Vec<_>>(),
+        "leap": is_leap(y),
+    })))
+}
+
+/// A date to show in both calendars: a Hebrew date in letters (`text`, the year near `near` when it names
+/// none), else a Hebrew day in numbers (`y`, `m`, `d`), else a civil day (`date`, `YYYY-MM-DD`).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalConvertArgs"))]
+pub(crate) struct ConvertArgs {
+    #[cfg_attr(test, ts(optional = nullable))]
+    text: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    near: Loose,
+    #[serde(default, deserialize_with = "Loose::sent")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    y: Option<Loose>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    m: Loose,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    d: Loose,
+    #[cfg_attr(test, ts(optional = nullable))]
+    date: Option<String>,
+}
+
+pub(crate) fn hcal_convert(_: &Arc<Engine>, a: ConvertArgs) -> Result<Untyped> {
+    let rd = if let Some(t) = a.text.as_deref() {
+        let near = a.near.int().unwrap_or(5787);
+        let (y, m, d) = parse_hebrew(t, near).ok_or_else(|| anyhow!("התאריך העברי לא הובן"))?;
+        fixed_from_hebrew(y, m, d)
+    } else if let Some(y) = &a.y {
+        let (y, m, d) = (y.int().unwrap_or(1), a.m.int().unwrap_or(1), a.d.int().unwrap_or(1));
+        if m < 1 || m > last_month(y) || d < 1 || d > month_len(y, m) {
+            return Err(anyhow!("אין תאריך כזה"));
         }
-        // a Hebrew month: {y, m} → where it starts, its length, its name, the molad, the months around it
-        "hcal_hmonth" => {
-            let (y, m) = (a.get("y").and_then(|v| v.as_i64()).unwrap_or(5787), a.get("m").and_then(|v| v.as_i64()).unwrap_or(7));
-            let m = if m == 13 && !is_leap(y) { 12 } else { m };
-            let start = fixed_from_hebrew(y, m, 1);
-            let len = month_len(y, m);
-            let (py, pm, _) = hebrew_from_fixed(start - 1);
-            let (ny, nm, _) = hebrew_from_fixed(start + len);
-            json!({
-                "y": y, "m": m, "start": iso(start), "len": len, "dow": dow(start),
-                "name": month_name(y, m), "year": year_label(y, false), "yearFull": year_label(y, true),
-                "molad": molad_text(y, m),
-                "prev": [py, pm], "next": [ny, nm],
-                "months": months_of(y).into_iter().map(|mm| json!([mm, month_name(y, mm)])).collect::<Vec<_>>(),
-                "leap": is_leap(y),
-            })
-        }
-        // a date in both calendars: {date} or {y, m, d} (Hebrew) or {text} (a Hebrew date in letters)
-        "hcal_convert" => {
-            let rd = if let Some(t) = a.get("text").and_then(|v| v.as_str()) {
-                let near = a.get("near").and_then(|v| v.as_i64()).unwrap_or(5787);
-                let (y, m, d) = parse_hebrew(t, near).ok_or_else(|| anyhow!("התאריך העברי לא הובן"))?;
-                fixed_from_hebrew(y, m, d)
-            } else if a.get("y").is_some() {
-                let g = |k: &str| a.get(k).and_then(|v| v.as_i64()).unwrap_or(1);
-                let (y, m, d) = (g("y"), g("m"), g("d"));
-                if m < 1 || m > last_month(y) || d < 1 || d > month_len(y, m) {
-                    return Err(anyhow!("אין תאריך כזה"));
-                }
-                fixed_from_hebrew(y, m, d)
-            } else {
-                rd_of("date")?
-            };
-            let (y, m, d) = hebrew_from_fixed(rd);
-            json!({ "rd": rd, "date": iso(rd), "h": [y, m, d], "text": hebrew_text(rd), "full": format!("יום {}, {} {} {}", DAY_NAMES[dow(rd) as usize], day_label(d), month_name(y, m), year_label(y, true)), "dow": dow(rd) })
-        }
-        // the number of days between two dates
-        "hcal_diff" => {
-            let (x, y) = (rd_of("from")?, rd_of("to")?);
-            json!({ "days": y - x })
-        }
-        // everything special in a Hebrew year, for the list of the year: {y, israel, minhag}
-        "hcal_year" => {
-            let y = a.get("y").and_then(|v| v.as_i64()).unwrap_or(5787);
-            let o = Opts::from(a);
-            json!({ "y": y, "label": year_label(y, true), "leap": is_leap(y), "days": days_in_year(y), "items": holidays::year_list(y, &o) })
-        }
-        "hcal_zmanim" => zmanim::day(a)?,
-        "hcal_places" => zmanim::places(),
-        _ => return Err(anyhow!("unknown command {cmd}")),
-    })
+        fixed_from_hebrew(y, m, d)
+    } else {
+        rd_of(a.date.as_deref())?
+    };
+    let (y, m, d) = hebrew_from_fixed(rd);
+    Ok(Untyped(json!({ "rd": rd, "date": iso(rd), "h": [y, m, d], "text": hebrew_text(rd), "full": format!("יום {}, {} {} {}", DAY_NAMES[dow(rd) as usize], day_label(d), month_name(y, m), year_label(y, true)), "dow": dow(rd) })))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalDiffArgs"))]
+pub(crate) struct DiffArgs {
+    /// two days, each `YYYY-MM-DD`
+    #[cfg_attr(test, ts(optional = nullable))]
+    from: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    to: Option<String>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalDiff"))]
+pub(crate) struct Diff {
+    days: i64,
+}
+
+/// The number of days between two dates.
+pub(crate) fn hcal_diff(_: &Arc<Engine>, a: DiffArgs) -> Result<Diff> {
+    let (x, y) = (rd_of(a.from.as_deref())?, rd_of(a.to.as_deref())?);
+    Ok(Diff { days: y - x })
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalYearArgs"))]
+pub(crate) struct YearArgs {
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    y: Loose,
+    #[serde(flatten)]
+    opts: OptsIn,
+}
+
+/// Everything special in a Hebrew year, for the list of the year.
+pub(crate) fn hcal_year(_: &Arc<Engine>, a: YearArgs) -> Result<Untyped> {
+    let y = a.y.int().unwrap_or(5787);
+    let o = Opts::from(a.opts);
+    Ok(Untyped(json!({ "y": y, "label": year_label(y, true), "leap": is_leap(y), "days": days_in_year(y), "items": holidays::year_list(y, &o) })))
+}
+
+/// The times of a day at a place.
+pub(crate) fn hcal_zmanim(_: &Arc<Engine>, a: zmanim::DayArgs) -> Result<Untyped> {
+    zmanim::day(&a).map(Untyped)
+}
+
+/// The places offered, the cycles of daily learning and the times the tool knows.
+pub(crate) fn hcal_places(_: &Arc<Engine>, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(zmanim::places()))
 }
 
 #[cfg(test)]

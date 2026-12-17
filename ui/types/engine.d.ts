@@ -158,6 +158,57 @@ declare namespace Engine {
    * stop after so many were found (2000), or after so many milliseconds (250)
    */
   max?: number | null, ms?: number | null, };
+  type HcalConvertArgs = { text?: string | null, near?: Loose, y?: Loose | null, m?: Loose, d?: Loose, date?: string | null, };
+  type HcalDaysArgs = {
+  /**
+   * the first day, `YYYY-MM-DD`, and how many days (1 to 400)
+   */
+  from?: string | null, days?: Loose,
+  /**
+   * in the land of Israel (so when none is said)
+   */
+  israel?: boolean | null,
+  /**
+   * `sef` (when none is said) or `ash`: only the selichot and the Omer's words differ
+   */
+  minhag?: string | null,
+  /**
+   * the cycles of daily learning shown, by their ids (the daf when none is said)
+   */
+  learn?: string[] | null,
+  /**
+   * the user's own days, as the settings keep them
+   */
+  events?: any[] | null, };
+  type HcalDiff = { days: number, };
+  type HcalDiffArgs = {
+  /**
+   * two days, each `YYYY-MM-DD`
+   */
+  from?: string | null, to?: string | null, };
+  type HcalMonthArgs = { y?: Loose,
+  /**
+   * from Nisan = 1; Adar II = 13
+   */
+  m?: Loose, };
+  type HcalYearArgs = { y?: Loose,
+  /**
+   * in the land of Israel (so when none is said)
+   */
+  israel?: boolean | null,
+  /**
+   * `sef` (when none is said) or `ash`: only the selichot and the Omer's words differ
+   */
+  minhag?: string | null,
+  /**
+   * the cycles of daily learning shown, by their ids (the daf when none is said)
+   */
+  learn?: string[] | null,
+  /**
+   * the user's own days, as the settings keep them
+   */
+  events?: any[] | null, };
+  type HcalZmanimArgs = { date?: string | null, lat?: number | null, lon?: number | null, elev?: number | null, };
   type Highlight = { words: Array<string>, wild: Array<string>, raw: Array<string>, };
   type HistoryAddArgs = { q: string,
   /**
@@ -430,13 +481,13 @@ declare namespace Engine {
     gem_calc: { args: GemCalcArgs; answer: Untyped };
     gem_find: { args: GemFindArgs; answer: Untyped };
     has_word: { args: Nothing; answer: boolean };
-    hcal_convert: { args: any; answer: any };
-    hcal_days: { args: any; answer: any };
-    hcal_diff: { args: any; answer: any };
-    hcal_hmonth: { args: any; answer: any };
-    hcal_places: { args: any; answer: any };
-    hcal_year: { args: any; answer: any };
-    hcal_zmanim: { args: any; answer: any };
+    hcal_convert: { args: HcalConvertArgs; answer: Untyped };
+    hcal_days: { args: HcalDaysArgs; answer: Untyped };
+    hcal_diff: { args: HcalDiffArgs; answer: HcalDiff };
+    hcal_hmonth: { args: HcalMonthArgs; answer: Untyped };
+    hcal_places: { args: Nothing; answer: Untyped };
+    hcal_year: { args: HcalYearArgs; answer: Untyped };
+    hcal_zmanim: { args: HcalZmanimArgs; answer: Untyped };
     history_add: { args: HistoryAddArgs; answer: boolean };
     info: { args: OfPath; answer: Untyped };
     last_crash: { args: Nothing; answer: Untyped };

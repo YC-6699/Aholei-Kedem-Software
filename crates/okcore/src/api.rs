@@ -95,8 +95,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         // the tool "הכי גרסינן": the readings of the Bavli and the Rambam in their witnesses (crate::garsinan)
         c if c.starts_with("garsinan_") => crate::garsinan::call(&e.data_dir, c, a)?,
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
-        // the tool "לוח שנה" (crate::hcal): the Hebrew calendar and the times of the day (`hcal_*`: `cal_*` are calc's)
-        c if c.starts_with("hcal_") => crate::hcal::call(&e.data_dir, c, a)?,
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)

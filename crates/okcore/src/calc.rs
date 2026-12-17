@@ -12,12 +12,12 @@
 //! Commands (`api.rs`): `cal_info`, `cal_months`, `cal_diff`, `cal_add`, `cal_year`, `gem`, `gem_calc`, `gem_find`.
 
 use crate::booktext;
-use crate::contract::Untyped;
+use crate::contract::{Loose, Untyped};
 use crate::engine::Engine;
 use crate::hebnum::{heb, strip_all_marks};
 use anyhow::{anyhow, Result};
 use regex::Regex;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
@@ -350,25 +350,6 @@ fn am_of(era: &str, n: i64) -> Result<i64> {
 }
 
 /* ------------------------------------------------------------------ a day, from the window */
-
-/// A number as a box of the window gives it: a number, or its digits as text. Whatever else it holds is no
-/// number, and each command says what it then lacks.
-#[derive(Default)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(type = "number | string | null"))]
-pub struct Loose(Value);
-
-impl<'de> Deserialize<'de> for Loose {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Ok(Loose(Value::deserialize(d)?))
-    }
-}
-
-impl Loose {
-    fn num(&self) -> Option<i64> {
-        let v = &self.0;
-        v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
-    }
-}
 
 /// A day of a calendar (`cal`: h Hebrew, g Gregorian — when none is named —, j Julian, i Hijri, p Persian).
 #[derive(Deserialize)]

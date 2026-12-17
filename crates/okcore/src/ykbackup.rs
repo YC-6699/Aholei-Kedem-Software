@@ -15,8 +15,10 @@
 //! A settings file the user saves to carry elsewhere holds the text files themselves (`inline`); pictures,
 //! videos and models go with `yk_export`, a whole copy in a NEW folder inside the one the user chose, in
 //! the form `yk_import` reads.
-use anyhow::{anyhow, bail, Context, Result};
+use crate::contract::{Nothing, Untyped};
+use anyhow::{bail, Context, Result};
 use parking_lot::Mutex;
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -178,7 +180,8 @@ fn same_bytes(p: &Path, bytes: &[u8]) -> bool {
 /// The text files become exactly the backup's (a masechet's file the backup does not have is removed: the
 /// window keeps a backup of the present state first); pictures, videos and models are only added back,
 /// never removed. → `{put, removed, missing: [rel]}`.
-pub fn restore(data: &Path, a: &Value) -> Result<Value> {
+pub fn restore(data: &Path, a: &Backup) -> Result<Value> {
+    let a = &a.0;
     let st = store(data);
     let (mut put, mut removed, mut missing) = (0u32, 0u32, Vec::<String>::new());
     let mut listed: HashSet<String> = HashSet::new();
@@ -267,9 +270,9 @@ fn export_state() -> &'static Mutex<ExportState> {
 /// `{dir, name}` → `{ok, total, out}`: copies everything the tool holds into a NEW folder `<dir>/<name>`
 /// (`<name> (2)`… when there is one already; nothing of the user's is ever written over), as `user/…`, the
 /// form `yk_import` reads. In the background (`yk_export_status`).
-pub fn export_start(data: &Path, a: &Value) -> Result<Value> {
-    let dir = PathBuf::from(a.get("dir").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה התיקייה"))?);
-    let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("yk");
+pub fn export_start(data: &Path, a: &ExportArgs) -> Result<Value> {
+    let dir = PathBuf::from(&a.dir);
+    let name = a.name.as_deref().unwrap_or("yk");
     if name.is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) || name.starts_with('.') {
         bail!("שם תיקייה לא תקין");
     }
@@ -328,16 +331,56 @@ pub fn export_status() -> Value {
     json!({ "running": st.running, "done": st.done, "files": st.files, "total": st.total, "bytes": st.bytes, "out": st.out, "error": st.error })
 }
 
+// ---- the commands (`contract::TABLE` names each)
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkBackupArgs"))]
+pub(crate) struct BackupArgs {
+    /// the text files themselves, for a settings file the user carries away
+    #[cfg_attr(test, ts(optional = nullable))]
+    inline: Option<bool>,
+}
+
+/// What `yk_backup` gave, as a backup kept it: the user's data, read as they are (a value of another kind in
+/// it is left out, never a mistake).
+#[derive(Deserialize)]
+#[serde(transparent)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkBackup", type = "{ files?: { [rel: string]: string } | null, inline?: { [rel: string]: string } | null, big?: number | null }"))]
+pub struct Backup(pub Value);
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkExportArgs"))]
+pub struct ExportArgs {
+    /// the folder the user chose, and the name of the new folder made inside it
+    dir: String,
+    #[cfg_attr(test, ts(optional = nullable))]
+    name: Option<String>,
+}
+
+pub(crate) fn yk_backup(data: &Path, a: BackupArgs) -> Result<Untyped> {
+    snapshot(data, a.inline.unwrap_or(false)).map(Untyped)
+}
+pub(crate) fn yk_restore(data: &Path, a: Backup) -> Result<Untyped> {
+    restore(data, &a).map(Untyped)
+}
+pub(crate) fn yk_export(data: &Path, a: ExportArgs) -> Result<Untyped> {
+    export_start(data, &a).map(Untyped)
+}
+pub(crate) fn yk_export_status(_: &Path, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(export_status()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::yk::call;
+    use crate::contract::{args, run};
+    use crate::yk::{yk_read, yk_write, yk_write_b64};
 
     fn put(d: &Path, rel: &str, text: &str) {
-        call(d, "yk_write", &json!({ "rel": rel, "text": text })).unwrap();
+        run(yk_write, d, &json!({ "rel": rel, "text": text })).unwrap();
     }
     fn get(d: &Path, rel: &str) -> Value {
-        call(d, "yk_read", &json!({ "rel": rel })).unwrap()
+        run(yk_read, d, &json!({ "rel": rel })).unwrap()
     }
 
     #[test]
@@ -347,7 +390,7 @@ mod tests {
         assert_eq!(snapshot(d, false).unwrap(), Value::Null);
         put(d, "user/notes/36.json", "{\"a\":1}");
         put(d, "user/state.json", "{}");
-        let pic = call(d, "yk_write_b64", &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        let pic = run(yk_write_b64, d, &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
         assert_eq!(pic, "user/media/a.png");
         let s1 = snapshot(d, false).unwrap();
         assert_eq!(s1["files"].as_object().unwrap().len(), 3);
@@ -360,14 +403,14 @@ mod tests {
         put(d, "user/notes/36.json", "{\"a\":2}");
         put(d, "user/trans/36.json", "{}");
         std::fs::remove_file(user_path(d, "user/media/a.png").unwrap()).unwrap();
-        let r = restore(d, &s1).unwrap();
+        let r = restore(d, &Backup(s1.clone())).unwrap();
         assert_eq!((r["put"].as_u64(), r["removed"].as_u64()), (Some(2), Some(1)));
         assert_eq!(get(d, "user/notes/36.json"), "{\"a\":1}");
         assert_eq!(get(d, "user/trans/36.json"), Value::Null);
         assert_eq!(std::fs::read(user_path(d, "user/media/a.png").unwrap()).unwrap(), b"ABC");
         // names outside the tool's folder are refused
-        assert!(restore(d, &json!({ "inline": { "user/notes/../../x": "1" } })).is_err());
-        assert!(restore(d, &json!({})).is_err());
+        assert!(restore(d, &Backup(json!({ "inline": { "user/notes/../../x": "1" } }))).is_err());
+        assert!(restore(d, &Backup(json!({}))).is_err());
     }
 
     #[test]
@@ -375,12 +418,12 @@ mod tests {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         put(a.path(), "user/text/36.html", "<p>א</p>");
         put(a.path(), "user/notes/36.json", "{}");
-        call(a.path(), "yk_write_b64", &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        run(yk_write_b64, a.path(), &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
         let s = snapshot(a.path(), true).unwrap();
         assert_eq!(s["big"], 1);
         assert!(!store(a.path()).exists());
         put(b.path(), "user/notes/01.json", "{}");
-        let r = restore(b.path(), &s).unwrap();
+        let r = restore(b.path(), &Backup(s.clone())).unwrap();
         assert_eq!((r["put"].as_u64(), r["removed"].as_u64()), (Some(2), Some(1)));
         assert_eq!(get(b.path(), "user/text/36.html"), "<p>א</p>");
     }
@@ -411,9 +454,9 @@ mod tests {
         let (t, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let d = t.path();
         put(d, "user/notes/36.json", "{}");
-        call(d, "yk_write_b64", &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        run(yk_write_b64, d, &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
         std::fs::create_dir(out.path().join("גיבוי")).unwrap();
-        let r = export_start(d, &json!({ "dir": out.path(), "name": "גיבוי" })).unwrap();
+        let r = export_start(d, &args(json!({ "dir": out.path(), "name": "גיבוי" }))).unwrap();
         for _ in 0..200 {
             if export_status()["done"] == true {
                 break;
@@ -425,6 +468,6 @@ mod tests {
         let o = PathBuf::from(r["out"].as_str().unwrap());
         assert!(o.ends_with("גיבוי (2)"));
         assert_eq!(std::fs::read(o.join("user/media/a.png")).unwrap(), b"ABC");
-        assert!(export_start(d, &json!({ "dir": out.path(), "name": "../x" })).is_err());
+        assert!(export_start(d, &args(json!({ "dir": out.path(), "name": "../x" }))).is_err());
     }
 }

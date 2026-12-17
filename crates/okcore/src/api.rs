@@ -89,14 +89,10 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "book_lines_many" => crate::bookmap::lines_many(&e.data_dir, a)?,
         // the Otzaria links of every line of a book (the reader's otzLinksFor)
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
-        // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
-        // corrections, explanations, translations and media, kept in <data>/yk
-        // the tool "הכי גרסינן": the readings of the Bavli and the Rambam in their witnesses (crate::garsinan)
-        c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
+        // quick open's index of the library's names, and its ranked answers
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
-        // which books are editions, commentaries and translations of which (the reader's buildLinks)
-        // the library's list of books (the reader's scanLibrary); the next two name its books by number
+        // the library's list of books (the reader's scanLibrary); the next ones name its books by number
         "lib_scan" => crate::libscan::scan(&e.data_dir, a)?,
         "lib_dates" => crate::libscan::memo(
             "dates",
@@ -109,6 +105,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             crate::bookmeta::dates,
         )?,
         "meta_find" => crate::bookmeta::find(a)?,
+        // which books are editions, commentaries and translations of which (the reader's buildLinks)
         "lib_links" => {
             // with the Otzaria links folder: which of its commentaries go on which books
             // (of the packs' links only the pairs otz_candidates keeps: the window's summary, a small part of them)
@@ -310,16 +307,16 @@ pub(crate) fn scanned(e: &Arc<Engine>, _: Nothing) -> Result<Vec<String>> {
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct SetTextArgs {
+pub(crate) struct SetTextArgs<'a> {
     path: String,
-    text: String,
+    text: &'a str,
     /// how the text was made (`ocr` when not said)
     #[cfg_attr(test, ts(optional = nullable))]
     status: Option<String>,
 }
 
 pub(crate) fn set_text(e: &Arc<Engine>, a: SetTextArgs) -> Result<bool> {
-    e.set_text(&a.path, &a.text, a.status.as_deref().unwrap_or("ocr"))?;
+    e.set_text(&a.path, a.text, a.status.as_deref().unwrap_or("ocr"))?;
     Ok(true)
 }
 
@@ -382,9 +379,9 @@ pub(crate) fn user_put(e: &Arc<Engine>, a: crate::store::Put) -> Result<crate::s
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct SettingsBackupArgs {
+pub(crate) struct SettingsBackupArgs<'a> {
     /// the settings, as the JSON text the window made
-    text: String,
+    text: &'a str,
     /// made by the program itself: only the newest of these are kept
     #[cfg_attr(test, ts(optional = nullable))]
     auto: Option<bool>,
@@ -393,7 +390,7 @@ pub(crate) struct SettingsBackupArgs {
 }
 
 pub(crate) fn settings_backup(e: &Arc<Engine>, a: SettingsBackupArgs) -> Result<crate::backup::Saved> {
-    crate::backup::save(&e.data_dir, &a.text, a.auto.unwrap_or(false), a.note.as_deref().unwrap_or(""))
+    crate::backup::save(&e.data_dir, a.text, a.auto.unwrap_or(false), a.note.as_deref().unwrap_or(""))
 }
 
 pub(crate) fn settings_backups(e: &Arc<Engine>, _: Nothing) -> Result<Vec<crate::backup::Backup>> {
@@ -749,13 +746,13 @@ pub(crate) fn pack_swap(_: &Arc<Engine>, a: PackSwapArgs) -> Result<PackSwapped>
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct SaveTextArgs {
+pub(crate) struct SaveTextArgs<'a> {
     path: String,
-    text: String,
+    text: &'a str,
 }
 
 pub(crate) fn save_text(_: &Arc<Engine>, a: SaveTextArgs) -> Result<bool> {
-    std::fs::write(&a.path, &a.text)?;
+    std::fs::write(&a.path, a.text)?;
     Ok(true)
 }
 

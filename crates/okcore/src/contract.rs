@@ -6,17 +6,16 @@
 //! written by hand, and the window's code is checked against it (`npm run types`): a command that does not
 //! exist, an argument left out or misspelt, a field of the answer that is not there — each fails the build.
 //!
-//! The commands still served by the `match` in `api.rs` (and by the tools' own `call` functions) are in the
-//! contract by their names alone, with arguments and an answer of any type; the test reads their names from
-//! the source. A command moves here by getting a function of its own with typed arguments, and its arm there
-//! is deleted. New commands are written here only.
+//! The commands still served by the `match` in `api.rs` are in the contract by their names alone, with
+//! arguments and an answer of any type; the test reads their names from the source. A command moves here by
+//! getting a function of its own with typed arguments, and its arm there is deleted. New commands are written
+//! here only.
 //!
 //! A hot path that builds compact rows by hand (the library's list, the line links, a PDF page) keeps its
 //! form and gets a type that describes it: nothing is made slower for the sake of a type.
 
 use crate::engine::Engine;
 use anyhow::Result;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -167,24 +166,59 @@ pub static TABLE: &[Cmd] = &[
     cmd!("user_put", crate::api::user_put),
     cmd!("wipe", crate::api::wipe),
     cmd!("xlsx_read", crate::api::xlsx_read),
+    cmd!("yk_add_media", crate::yk::yk_add_media),
+    cmd!("yk_backup", crate::ykbackup::yk_backup),
+    cmd!("yk_exists", crate::yk::yk_exists),
+    cmd!("yk_export", crate::ykbackup::yk_export),
+    cmd!("yk_export_status", crate::ykbackup::yk_export_status),
+    cmd!("yk_import", crate::yk::yk_import),
+    cmd!("yk_import_status", crate::yk::yk_import_status),
+    cmd!("yk_index", crate::yk::yk_index),
+    cmd!("yk_list", crate::yk::yk_list),
+    cmd!("yk_read", crate::yk::yk_read),
+    cmd!("yk_remove", crate::yk::yk_remove),
+    cmd!("yk_remove_media", crate::yk::yk_remove_media),
+    cmd!("yk_remove_model", crate::yk::yk_remove_model),
+    cmd!("yk_restore", crate::ykbackup::yk_restore),
+    cmd!("yk_search", crate::yk::yk_search),
+    cmd!("yk_write", crate::yk::yk_write),
+    cmd!("yk_write_b64", crate::yk::yk_write_b64),
 ];
 
 pub fn find(name: &str) -> Option<&'static Cmd> {
     TABLE.binary_search_by(|c| c.name.cmp(name)).ok().map(|i| &TABLE[i])
 }
 
-fn arguments<A: DeserializeOwned>(a: &Value) -> Result<A> {
-    // the arguments are read from the value where it is (no copy of it is made)
+/// The arguments are read from the request where it is: nothing of it is copied but what the arguments' type
+/// keeps as its own. A large text (a book's text, a file as base64) is a `&str` in that type, so it stays in
+/// the request itself.
+fn arguments<'a, A: Deserialize<'a>>(a: &'a Value) -> Result<A> {
     A::deserialize(a).map_err(|e| anyhow::anyhow!("הפרמטרים של הפקודה אינם תקינים: {e}"))
 }
 
 /// For a test of a command's function: its arguments as the window sends them.
 #[cfg(test)]
-pub fn args<A: DeserializeOwned>(a: Value) -> A {
+pub fn args<A: serde::de::DeserializeOwned>(a: Value) -> A {
     arguments(&a).unwrap()
 }
 
-fn answer<R: Serialize>(r: R) -> Result<Value> {
+/// For a test of a command's function: the command as the window sends it, its answer as the window gets it.
+#[cfg(test)]
+pub fn run<'a, C, A: Deserialize<'a>, R: Serialize + 'static>(f: fn(C, A) -> Result<R>, on: C, a: &'a Value) -> Result<Value> {
+    answer(f(on, arguments(a)?)?)
+}
+
+/// The answer as the value the window gets. One that is already a tree of values (`Untyped`), or a text, goes
+/// out as it is, never copied: a library's catalog is tens of MB, a book's text several.
+fn answer<R: Serialize + 'static>(r: R) -> Result<Value> {
+    let mut r = Some(r);
+    let it: &mut dyn std::any::Any = &mut r;
+    if let Some(u) = it.downcast_mut::<Option<Untyped>>() {
+        return Ok(u.take().map(|u| u.0).unwrap_or_default());
+    }
+    if let Some(t) = it.downcast_mut::<Option<String>>() {
+        return Ok(t.take().map(Value::String).unwrap_or_default());
+    }
     Ok(serde_json::to_value(r)?)
 }
 
@@ -300,6 +334,28 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    #[test]
+    fn a_large_answer_or_argument_is_never_copied() {
+        // an answer that is a tree of values, and one that is a text: the very same memory goes out
+        let v = serde_json::json!({ "books": ["a".repeat(100)] });
+        let at = v["books"][0].as_str().unwrap().as_ptr();
+        assert_eq!(answer(Untyped(v)).unwrap()["books"][0].as_str().unwrap().as_ptr(), at);
+        let t = "b".repeat(100);
+        let at = t.as_ptr();
+        assert_eq!(answer(t).unwrap().as_str().unwrap().as_ptr(), at);
+        // an answer of another type is made into values as before
+        assert_eq!(answer(Some(3)).unwrap(), serde_json::json!(3));
+        assert_eq!(answer(()).unwrap(), Value::Null);
+        // a text of the arguments stays in the request
+        #[derive(Deserialize)]
+        struct A<'a> {
+            text: &'a str,
+        }
+        let req = serde_json::json!({ "text": "c".repeat(100) });
+        let a: A = arguments(&req).unwrap();
+        assert_eq!(a.text.as_ptr(), req["text"].as_str().unwrap().as_ptr());
+    }
+
     /// The names of the commands a `match cmd` serves in `fn <func>` of this source: the string patterns of its
     /// arms. The source is in rustfmt's form (the build checks that), so an arm begins at the indentation of
     /// the first one, and a pattern too long for one line goes on with `| "name"` one step deeper.
@@ -335,7 +391,6 @@ mod tests {
     /// Every command served outside the table, by its name.
     fn untyped() -> Vec<String> {
         let mut all = arms(include_str!("api.rs"), "call0");
-        all.extend(arms(include_str!("yk.rs"), "call"));
         all.sort();
         all.dedup();
         all

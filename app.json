@@ -32,6 +32,7 @@
     }
   ],
   "feedbackRepo": "YC-6699/Eshkolot-Feedback",
+  "feedbackUrl": "https://eshkolot.vercel.app/api/feedback",
   "repoMoves": {
     "YC-6699/Aholei-Kedem-Software": "YC-6699/Eshkolot",
     "YC-6699/Aholei-Kedem-Books": "YC-6699/Eshkolot-Books",

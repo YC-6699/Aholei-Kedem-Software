@@ -1,0 +1,119 @@
+// /api/feedback: "כתבו לנו" of the program. The program sends a report here, and only this
+// server holds the key of the private feedback repository (the project's FEEDBACK_TOKEN), so no
+// key is inside the program that users install (a key there can be taken out of the file, and
+// would let anyone read every user's report and e-mail address).
+//
+//   GET                         → {ok, ready}            (is the key set?)
+//   POST {op: "shot",  at, n, ext, data}                 → {ok, name}     one picture, base64
+//   POST {op: "report", at, kind, text, email?, version?, info?, shots?: [[n, ext], …]} → {ok, number}
+//
+// A picture goes in a request of its own (a request here is at most 4.5 MB). Nothing can be read
+// through this address, only added; sizes and the number of reports an hour are limited.
+import { createHash } from 'node:crypto';
+
+// a picture's way to GitHub may take longer than the 10 seconds a function gets by default
+export const config = { maxDuration: 30 };
+
+const REPO = process.env.FEEDBACK_REPO || 'YC-6699/Eshkolot-Feedback';
+const API = process.env.FEEDBACK_API || 'https://api.github.com';
+const MAX_TEXT = 60000, MAX_SHOT = 3.4e6 /* base64 letters */, PER_HOUR = 60, IP_HOUR = 12;
+const KINDS = { bug: 'תקלה', idea: 'בקשת פונקציה', typo: 'טעות בספר', book: 'טעות בספר' };
+
+const gh = (method, path, body) => fetch(`${API}/repos/${REPO}/${path}`, {
+  method,
+  headers: {
+    Accept: 'application/vnd.github+json', 'User-Agent': 'eshkolot-site', 'X-GitHub-Api-Version': '2022-11-28',
+    Authorization: `Bearer ${process.env.FEEDBACK_TOKEN}`, ...(body ? { 'Content-Type': 'application/json' } : {}),
+  },
+  body: body ? JSON.stringify(body) : undefined,
+  signal: AbortSignal.timeout(20000),
+});
+
+// how many requests this address made this hour (kept only as a short hash, for an hour; in the
+// site's storage when there is one, else in this server instance's memory)
+const mem = new Map();
+async function count(key, ttl) {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) {
+    try {
+      const r = await fetch(`${url}/pipeline`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify([['INCR', key], ['EXPIRE', key, ttl]]), signal: AbortSignal.timeout(3000) });
+      const n = Number((await r.json())[0].result);
+      if (n > 0) return n;
+    } catch {}
+  }
+  const now = Date.now();
+  for (const [k, v] of mem) if (v.until < now) mem.delete(k);
+  const v = mem.get(key) || { n: 0, until: now + ttl * 1000 };
+  v.n++; mem.set(key, v);
+  return v.n;
+}
+
+const str = (v, max) => (typeof v === 'string' ? v : '').trim().slice(0, max);
+const okAt = (at) => Number.isSafeInteger(at) && at > 1.6e12 && at < Date.now() + 864e5;
+const okN = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
+const okExt = (e) => e === 'png' || e === 'jpg';
+const shotName = (at, n, ext) => `shots/${at}-${n}.${ext}`;
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const out = (st, o) => { res.status(st).json(o); };
+  const ready = !!process.env.FEEDBACK_TOKEN;
+  if (req.method === 'GET') return out(200, { ok: true, ready });
+  if (req.method !== 'POST') return out(405, { error: 'method' });
+  if (!ready) return out(503, { error: 'not ready' });
+  const b = req.body;
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return out(400, { error: 'body' });
+
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'none';
+  const hour = Math.floor(Date.now() / 36e5);
+  const who = createHash('sha256').update(`${ip}|${hour}`).digest('hex').slice(0, 16);
+
+  try {
+    if (b.op === 'shot') {
+      const data = typeof b.data === 'string' ? b.data : '';
+      if (!okAt(b.at) || !okN(b.n) || !okExt(b.ext) || !data || data.length > MAX_SHOT || !/^[A-Za-z0-9+/]+=*$/.test(data)) return out(400, { error: 'shot' });
+      // only a real picture: a PNG or a JPEG by its first bytes
+      const head = Buffer.from(data.slice(0, 16), 'base64');
+      const png = head.length >= 8 && head.readUInt32BE(0) === 0x89504e47, jpg = head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+      if (!(b.ext === 'png' ? png : jpg)) return out(400, { error: 'not a picture' });
+      if (await count(`fb:s:${who}`, 3600) > IP_HOUR * 5) return out(429, { error: 'too many' });
+      const name = shotName(b.at, b.n, b.ext);
+      const r = await gh('PUT', `contents/${name}`, { message: `צילום למשוב ${b.at}`, content: data });
+      // 422: this very picture was already kept by an earlier try of the same report
+      if (!r.ok && r.status !== 422) return out(502, { error: `github ${r.status}` });
+      return out(200, { ok: true, name });
+    }
+    if (b.op === 'report') {
+      const text = str(b.text, MAX_TEXT + 1);
+      if (!okAt(b.at) || !text || text.length > MAX_TEXT) return out(400, { error: 'report' });
+      const email = str(b.email, 200), version = str(b.version, 40), info = str(b.info, 400);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return out(400, { error: 'email' });
+      const shots = Array.isArray(b.shots) ? b.shots.slice(0, 5) : [];
+      for (const s of shots) if (!Array.isArray(s) || !okN(s[0]) || !okExt(s[1])) return out(400, { error: 'shots' });
+      if (await count(`fb:r:${who}`, 3600) > IP_HOUR) return out(429, { error: 'too many' });
+      // and a limit for everyone together, by the repository itself: the reports of the last hour
+      const since = new Date(Date.now() - 36e5).toISOString();
+      const lr = await gh('GET', `issues?state=all&per_page=100&since=${since}`);
+      if (lr.ok) {
+        const n = (await lr.json()).filter((i) => !i.pull_request && Date.parse(i.created_at) > Date.now() - 36e5).length;
+        if (n >= PER_HOUR) return out(429, { error: 'too many' });
+      }
+      const kind = KINDS[b.kind] || 'משוב';
+      const first = [...(text.split('\n')[0] || '')].slice(0, 70).join('');
+      let body = `${text}\n\n---\n`;
+      if (email) body += `**מייל לבירור:** ${email}\n\n`;
+      if (version) body += `**גרסה:** ${version}\n\n`;
+      if (info) body += `**פרטי המחשב:** ${info}\n\n`;
+      shots.forEach(([n, ext], i) => {
+        body += `**צילום ${i + 1}:**\n\n![צילום ${i + 1}](https://github.com/${REPO}/blob/main/${shotName(b.at, n, ext)}?raw=true)\n\n`;
+      });
+      const r = await gh('POST', 'issues', { title: `[${kind}] ${first}`, body });
+      if (!r.ok) return out(502, { error: `github ${r.status}` });
+      return out(200, { ok: true, number: (await r.json()).number || 0 });
+    }
+    return out(400, { error: 'op' });
+  } catch (e) {
+    return out(502, { error: 'failed' });
+  }
+}

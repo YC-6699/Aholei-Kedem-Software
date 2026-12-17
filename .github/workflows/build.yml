@@ -54,12 +54,14 @@ jobs:
       - name: Test the engine
         run: cargo test -p okcore --release
 
-      - name: Check the feedback key (כתבו לנו)
-        env:
-          FEEDBACK_TOKEN: ${{ secrets.FEEDBACK_TOKEN }}
+      - name: Check the feedback address (כתבו לנו)
+        shell: pwsh
         run: |
-          if (-not $env:FEEDBACK_TOKEN) { Write-Output "::warning::The repository secret FEEDBACK_TOKEN is missing: this build cannot send feedback."; exit 0 }
-          cargo run --release -p okcore --example feedback_check
+          # the program holds no key: it sends to the site's server (app.json → feedbackUrl), which must be up and have its key
+          $u = (Get-Content app.json -Raw | ConvertFrom-Json).feedbackUrl
+          try { $r = Invoke-RestMethod -Uri $u -TimeoutSec 30; if (-not $r.ready) { Write-Output "::warning::$u answers, but the site has no FEEDBACK_TOKEN: feedback cannot be sent." } }
+          catch { Write-Output "::warning::The feedback address $u does not answer: $_" }
+          node --test site/test/feedback.test.mjs
 
       - name: Test the program in a browser
         working-directory: ui

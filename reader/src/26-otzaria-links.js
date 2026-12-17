@@ -64,7 +64,16 @@ refsFor = function(f, b, e){
 let openOtzPanel; // set in 61-settings-moved.js
 
 /* ---------------- start ---------------- */
-function afterScan(){ otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else if (S.lastPlace) go(S.lastPlace, false); else renderHome(); }
+function afterScan(){ otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else startPlace(); }
+// where the program opens (the owner's report, Dec 2026: a home tab reopened as the last book read): the open tab's own place,
+// or with S.startAt === 'home' one home tab, the other tabs closed — only at the start of the main window (a desk window keeps its tabs)
+function startPlace(){
+  if (!startPlace.done && S.startAt === 'home' && !/[?&]ws=/.test(location.search)) { S.tabs = [{ params: {} }]; S.tabIdx = 0; save(); }
+  startPlace.done = true;
+  const t = S.tabs && S.tabs[S.tabIdx];
+  if (t && t.params) { if (Object.keys(t.params).length) go(t.params, false); else renderHome(); return; }
+  if (S.lastPlace) go(S.lastPlace, false); else renderHome();
+}
 async function start(){
   applySettings();
   if (LOGO_SRC) $('#logoImg').innerHTML = LOGO_IMG('36px');

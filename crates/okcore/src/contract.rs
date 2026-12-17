@@ -6,10 +6,10 @@
 //! written by hand, and the window's code is checked against it (`npm run types`): a command that does not
 //! exist, an argument left out or misspelt, a field of the answer that is not there — each fails the build.
 //!
-//! The commands still served by the `match` in `api.rs` (and by the tools' own `call` functions) are in the
-//! contract by their names alone, with arguments and an answer of any type; the test reads their names from
-//! the source. A command moves here by getting a function of its own with typed arguments, and its arm there
-//! is deleted. New commands are written here only.
+//! The commands still served by the `match` in `api.rs` are in the contract by their names alone, with
+//! arguments and an answer of any type; the test reads their names from the source. A command moves here by
+//! getting a function of its own with typed arguments, and its arm there is deleted. New commands are written
+//! here only.
 //!
 //! A hot path that builds compact rows by hand (the library's list, the line links, a PDF page) keeps its
 //! form and gets a type that describes it: nothing is made slower for the sake of a type.
@@ -167,6 +167,23 @@ pub static TABLE: &[Cmd] = &[
     cmd!("user_put", crate::api::user_put),
     cmd!("wipe", crate::api::wipe),
     cmd!("xlsx_read", crate::api::xlsx_read),
+    cmd!("yk_add_media", crate::yk::yk_add_media),
+    cmd!("yk_backup", crate::ykbackup::yk_backup),
+    cmd!("yk_exists", crate::yk::yk_exists),
+    cmd!("yk_export", crate::ykbackup::yk_export),
+    cmd!("yk_export_status", crate::ykbackup::yk_export_status),
+    cmd!("yk_import", crate::yk::yk_import),
+    cmd!("yk_import_status", crate::yk::yk_import_status),
+    cmd!("yk_index", crate::yk::yk_index),
+    cmd!("yk_list", crate::yk::yk_list),
+    cmd!("yk_read", crate::yk::yk_read),
+    cmd!("yk_remove", crate::yk::yk_remove),
+    cmd!("yk_remove_media", crate::yk::yk_remove_media),
+    cmd!("yk_remove_model", crate::yk::yk_remove_model),
+    cmd!("yk_restore", crate::ykbackup::yk_restore),
+    cmd!("yk_search", crate::yk::yk_search),
+    cmd!("yk_write", crate::yk::yk_write),
+    cmd!("yk_write_b64", crate::yk::yk_write_b64),
 ];
 
 pub fn find(name: &str) -> Option<&'static Cmd> {
@@ -182,6 +199,12 @@ fn arguments<A: DeserializeOwned>(a: &Value) -> Result<A> {
 #[cfg(test)]
 pub fn args<A: DeserializeOwned>(a: Value) -> A {
     arguments(&a).unwrap()
+}
+
+/// For a test of a command's function: the command as the window sends it, its answer as the window gets it.
+#[cfg(test)]
+pub fn run<C, A: DeserializeOwned, R: Serialize>(f: fn(C, A) -> Result<R>, on: C, a: Value) -> Result<Value> {
+    answer(f(on, arguments(&a)?)?)
 }
 
 fn answer<R: Serialize>(r: R) -> Result<Value> {
@@ -335,7 +358,6 @@ mod tests {
     /// Every command served outside the table, by its name.
     fn untyped() -> Vec<String> {
         let mut all = arms(include_str!("api.rs"), "call0");
-        all.extend(arms(include_str!("yk.rs"), "call"));
         all.sort();
         all.dedup();
         all

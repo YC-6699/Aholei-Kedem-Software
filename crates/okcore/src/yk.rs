@@ -9,10 +9,12 @@
 //! (`import_start`; the user's folder is only read). The window names a file by its place in that tree
 //! (`user/notes/36.json`); `app/data/masechtot/NN.html` is the masechet made from the pack.
 
+use crate::contract::{Nothing, Untyped};
 use crate::okpack;
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use parking_lot::Mutex;
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -74,52 +76,142 @@ pub fn root(data_dir: &Path) -> PathBuf {
     data_dir.join("yk")
 }
 
-pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
-    let rel = || a.get("rel").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר שם הקובץ"));
-    let ribi = a.get("ribi").and_then(|v| v.as_bool()).unwrap_or(false);
-    Ok(match cmd {
-        "yk_index" => index(data_dir)?,
-        "yk_read" => read(data_dir, rel()?, ribi)?.map(Value::String).unwrap_or(Value::Null),
-        "yk_write" => {
-            write_atomic(&user_path(data_dir, rel()?)?, a.get("text").and_then(|v| v.as_str()).unwrap_or("").as_bytes())?;
-            forget_segments(rel()?);
-            json!(true)
-        }
-        "yk_write_b64" => {
-            let bytes = crate::api::b64_decode(a.get("b64").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר תוכן הקובץ"))?)?;
-            json!(add_media_bytes(data_dir, rel()?, &bytes)?)
-        }
-        "yk_remove" => {
-            // one of the tool's own files of a masechet (its corrected text, explanations, translations) or the places
-            let r = rel()?.replace('\\', "/");
-            if !(r == "user/state.json" || ["user/text/", "user/notes/", "user/trans/"].iter().any(|d| r.starts_with(d))) {
-                bail!("אין קובץ כזה של הכלי");
-            }
-            forget_segments(&r);
-            json!(std::fs::remove_file(user_path(data_dir, &r)?).is_ok())
-        }
-        "yk_exists" => json!(user_path(data_dir, rel()?)?.is_file()),
-        "yk_list" => json!(list(&user_path(data_dir, rel()?)?)),
-        "yk_path" => json!(user_path(data_dir, rel()?)?.to_string_lossy()),
-        "yk_remove_media" => json!(remove_media(data_dir, rel()?)?),
-        "yk_add_media" => add_media_files(data_dir, a)?,
-        "yk_add_model" => add_model(data_dir, a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר שם הקובץ"))?)?,
-        "yk_remove_model" => {
-            // only the tool's own copy, in its models folder
-            let name = a.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let p = user_path(data_dir, &format!("user/models/{name}"))?;
-            json!(!name.is_empty() && !name.contains(['/', '\\']) && std::fs::remove_file(p).is_ok())
-        }
-        "yk_search" => search(data_dir, a, ribi)?,
-        "yk_import" => import_start(data_dir, a)?,
-        "yk_import_status" => import_status(),
-        // the tool's files in the program's backups, and a whole copy of them in a folder (ykbackup.rs)
-        "yk_backup" => crate::ykbackup::snapshot(data_dir, a.get("inline").and_then(|v| v.as_bool()).unwrap_or(false))?,
-        "yk_restore" => crate::ykbackup::restore(data_dir, a)?,
-        "yk_export" => crate::ykbackup::export_start(data_dir, a)?,
-        "yk_export_status" => crate::ykbackup::export_status(),
-        _ => bail!("פקודה לא מוכרת: {cmd}"),
-    })
+// ------------------------------------------------------------------------------------------
+// the commands (`contract::TABLE` names each; they need only the folder of the program's data.
+// The backups' four are in ykbackup.rs)
+// ------------------------------------------------------------------------------------------
+
+/// A file of the tool's own folder, by its path inside it (`user/notes/36.json`).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkFile"))]
+pub(crate) struct OfRel {
+    rel: String,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkReadArgs"))]
+pub(crate) struct ReadArgs {
+    rel: String,
+    /// a masechet made from the library is written with רִבִּי
+    #[cfg_attr(test, ts(optional = nullable))]
+    ribi: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkWriteArgs"))]
+pub(crate) struct WriteArgs {
+    rel: String,
+    #[cfg_attr(test, ts(optional = nullable))]
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkWriteB64Args"))]
+pub(crate) struct B64Args {
+    rel: String,
+    b64: String,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkMediaArgs"))]
+pub(crate) struct PathsArgs {
+    /// the user's files (only read)
+    #[cfg_attr(test, ts(optional = nullable))]
+    paths: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkModel"))]
+pub(crate) struct NameArgs {
+    #[cfg_attr(test, ts(optional = nullable))]
+    name: Option<String>,
+}
+
+/// The masechet open in the window as it is on the screen (with what was not saved yet).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkOpenText"))]
+pub(crate) struct Cur {
+    #[cfg_attr(test, ts(optional = nullable))]
+    id: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    html: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkSearchArgs"))]
+pub(crate) struct SearchArgs {
+    #[cfg_attr(test, ts(optional = nullable))]
+    q: Option<String>,
+    /// the masechtot to search, by their ids (all of them when none is said)
+    #[cfg_attr(test, ts(optional = nullable))]
+    scope: Option<Vec<String>>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    cur: Option<Cur>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    ribi: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "YkImportArgs"))]
+pub(crate) struct ImportArgs {
+    /// a folder of the tool's files (only read)
+    dir: String,
+    /// its files win over the ones already here
+    #[cfg_attr(test, ts(optional = nullable))]
+    replace: Option<bool>,
+}
+
+pub(crate) fn yk_index(data_dir: &Path, _: Nothing) -> Result<Untyped> {
+    index(data_dir).map(Untyped)
+}
+pub(crate) fn yk_read(data_dir: &Path, a: ReadArgs) -> Result<Option<String>> {
+    read(data_dir, &a.rel, a.ribi.unwrap_or(false))
+}
+pub(crate) fn yk_write(data_dir: &Path, a: WriteArgs) -> Result<bool> {
+    write_atomic(&user_path(data_dir, &a.rel)?, a.text.as_deref().unwrap_or("").as_bytes())?;
+    forget_segments(&a.rel);
+    Ok(true)
+}
+/// A picture or a video as base64 → where it was kept.
+pub(crate) fn yk_write_b64(data_dir: &Path, a: B64Args) -> Result<String> {
+    add_media_bytes(data_dir, &a.rel, &crate::api::b64_decode(&a.b64)?)
+}
+/// Removes one of the tool's own files of a masechet (its corrected text, explanations, translations) or the
+/// places.
+pub(crate) fn yk_remove(data_dir: &Path, a: OfRel) -> Result<bool> {
+    let r = a.rel.replace('\\', "/");
+    if !(r == "user/state.json" || ["user/text/", "user/notes/", "user/trans/"].iter().any(|d| r.starts_with(d))) {
+        bail!("אין קובץ כזה של הכלי");
+    }
+    forget_segments(&r);
+    Ok(std::fs::remove_file(user_path(data_dir, &r)?).is_ok())
+}
+pub(crate) fn yk_exists(data_dir: &Path, a: OfRel) -> Result<bool> {
+    Ok(user_path(data_dir, &a.rel)?.is_file())
+}
+pub(crate) fn yk_list(data_dir: &Path, a: OfRel) -> Result<Vec<String>> {
+    Ok(list(&user_path(data_dir, &a.rel)?))
+}
+pub(crate) fn yk_remove_media(data_dir: &Path, a: OfRel) -> Result<bool> {
+    remove_media(data_dir, &a.rel)
+}
+pub(crate) fn yk_add_media(data_dir: &Path, a: PathsArgs) -> Result<Untyped> {
+    add_media_files(data_dir, a.paths.as_deref().unwrap_or_default()).map(Untyped)
+}
+/// Removes a model: only the tool's own copy, in its models folder.
+pub(crate) fn yk_remove_model(data_dir: &Path, a: NameArgs) -> Result<bool> {
+    let name = a.name.as_deref().unwrap_or("");
+    let p = user_path(data_dir, &format!("user/models/{name}"))?;
+    Ok(!name.is_empty() && !name.contains(['/', '\\']) && std::fs::remove_file(p).is_ok())
+}
+pub(crate) fn yk_search(data_dir: &Path, a: SearchArgs) -> Result<Untyped> {
+    search(data_dir, &a).map(Untyped)
+}
+pub(crate) fn yk_import(data_dir: &Path, a: ImportArgs) -> Result<Untyped> {
+    import_start(data_dir, &a).map(Untyped)
+}
+pub(crate) fn yk_import_status(_: &Path, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(import_status()))
 }
 
 // ------------------------------------------------------------------------------------------
@@ -516,9 +608,9 @@ fn media_kind(name: &str) -> Option<&'static str> {
 }
 
 /// Copies pictures and videos the user chose into the media folder (the user's files are only read).
-fn add_media_files(data_dir: &Path, a: &Value) -> Result<Value> {
+fn add_media_files(data_dir: &Path, paths: &[String]) -> Result<Value> {
     let mut out = Vec::new();
-    for p in a.get("paths").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()) {
+    for p in paths {
         let src = Path::new(p);
         let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let Some(kind) = media_kind(&name) else { continue };
@@ -535,24 +627,6 @@ fn add_media_files(data_dir: &Path, a: &Value) -> Result<Value> {
         out.push(json!({ "kind": kind, "path": rel, "name": name }));
     }
     Ok(Value::Array(out))
-}
-
-/// Copies a model page (a 3D model saved as one HTML file) into the models folder; the user's file is only read.
-fn add_model(data_dir: &Path, src: &str) -> Result<Value> {
-    let src = Path::new(src);
-    let name = src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let lower = name.to_lowercase();
-    if !(lower.ends_with(".html") || lower.ends_with(".htm")) {
-        return Err(anyhow!("מודל הוא קובץ HTML"));
-    }
-    let path = user_path(data_dir, &format!("user/models/{name}"))?;
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension("part");
-    std::fs::copy(src, &tmp)?;
-    std::fs::rename(&tmp, &path)?;
-    Ok(json!(name))
 }
 
 /// Removes a file of the media folder, unless an explanation of any masechet still shows it.
@@ -663,17 +737,18 @@ fn segments_of(data_dir: &Path, id: &str, ribi: bool) -> Result<std::sync::Arc<V
 /// `{q, scope?: [ids], cur?: {id, html}}` → `{total, results: [{id, name, daf, k, pre, hit, post}]}`: the
 /// places where the words stand (letters only), `k` = which of the places after that daf mark it is.
 /// `cur` is the masechet open in the window as it is on the screen (with what was not saved yet).
-fn search(data_dir: &Path, a: &Value, ribi: bool) -> Result<Value> {
-    let q: Vec<char> = norm(a.get("q").and_then(|v| v.as_str()).unwrap_or("")).chars().collect();
+fn search(data_dir: &Path, a: &SearchArgs) -> Result<Value> {
+    let ribi = a.ribi.unwrap_or(false);
+    let q: Vec<char> = norm(a.q.as_deref().unwrap_or("")).chars().collect();
     if q.len() < 2 {
         return Ok(json!({ "total": 0, "results": [], "short": true }));
     }
-    let scope: Vec<String> = match a.get("scope").and_then(|v| v.as_array()) {
-        Some(ids) => ids.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+    let scope: Vec<String> = match &a.scope {
+        Some(ids) => ids.clone(),
         None => (0..MASECHTOT.len()).map(id_of).collect(),
     };
-    let cur_id = a.pointer("/cur/id").and_then(|v| v.as_str()).unwrap_or("");
-    let cur_segs = a.pointer("/cur/html").and_then(|v| v.as_str()).map(segments);
+    let cur_id = a.cur.as_ref().and_then(|c| c.id.as_deref()).unwrap_or("");
+    let cur_segs = a.cur.as_ref().and_then(|c| c.html.as_deref()).map(segments);
     const MAX: usize = 400;
     const AROUND: usize = 60;
     let mut total = 0usize;
@@ -760,9 +835,9 @@ fn import_files(user: &Path) -> Vec<(PathBuf, String)> {
 
 /// `{dir, replace?}` → `{ok, files, bytes}` and the copying goes on in the background (`yk_import_status`).
 /// A file that is already here is kept (the newer work is the one in the program) unless `replace`.
-fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
-    let dir = PathBuf::from(a.get("dir").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה התיקייה"))?);
-    let replace = a.get("replace").and_then(|v| v.as_bool()).unwrap_or(false);
+fn import_start(data_dir: &Path, a: &ImportArgs) -> Result<Value> {
+    let dir = PathBuf::from(&a.dir);
+    let replace = a.replace.unwrap_or(false);
     let Some(user) = old_user_dir(&dir) else { bail!("בתיקייה הזאת לא נמצאו נתונים של ירוץ קורא (התיקייה user)") };
     if std::fs::canonicalize(&user).ok() == std::fs::canonicalize(root(data_dir).join("user")).ok() {
         bail!("זו התיקייה של התוכנה עצמה");
@@ -820,6 +895,7 @@ fn import_status() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::{args, run};
 
     const SAMPLE: &str = "<h1>תמיד</h1>\n<h2>דף כה:</h2>\nמַתְנִי׳ <strong><big>בִּשְׁלֹשָׁה</big></strong> מְקוֹמוֹת, אָמַר רַבִּי יְהוּדָה: הוֹלֵךְ לוֹ\n<h2>דף כו.</h2>\nבִּמְסִיבָּה הַהוֹלֶכֶת.\n<strong><big>גְּמָ׳</big></strong> מְנָא הָנֵי מִילֵּי? \n<h2>דף כו:</h2>\nאָמַר אַבָּיֵי.\n<br><br><big><strong>הֲדַרַן עֲלָךְ בִּשְׁלֹשָׁה מְקוֹמוֹת </strong></big><br>\n<big><strong>רָאוּהוּ אֶחָיו</strong></big> שֶׁיָּרַד.\n<b>ב</b> הֵחֵלּוּ מַעֲלִין.\n<strong><big>הֲדַרַן עֲלָךְ רָאוּהוּ אֶחָיו וּסְלִיקָא לַהּ מַסֶּכֶת תָּמִיד.</big></strong>";
 
@@ -849,7 +925,7 @@ mod tests {
         assert_eq!(segs.iter().map(|s| s.daf.as_str()).collect::<Vec<_>>(), ["", "כה:", "כו.", "כו:"]);
         let dir = tempfile::tempdir().unwrap();
         let cur = json!({ "id": "36", "html": convert(SAMPLE, false) });
-        let r = search(dir.path(), &json!({ "q": "מנא הני, מילי", "scope": ["36"], "cur": cur }), false).unwrap();
+        let r = search(dir.path(), &args(json!({ "q": "מנא הני, מילי", "scope": ["36"], "cur": cur }))).unwrap();
         assert_eq!(r["total"], 1);
         assert_eq!(r["results"][0]["daf"], "כו.");
         assert_eq!(r["results"][0]["hit"], "מנא הני מילי");
@@ -863,18 +939,18 @@ mod tests {
         assert!(user_path(d, "user/../../x").is_err());
         assert!(user_path(d, "app/x").is_err());
         assert!(user_path(d, "/etc/passwd").is_err());
-        call(d, "yk_write", &json!({ "rel": "user/notes/36.json", "text": "{\"a\":{\"html\":\"x\",\"images\":[{\"path\":\"user/media/a.png\"}]}}" })).unwrap();
-        assert!(call(d, "yk_read", &json!({ "rel": "user/notes/36.json" })).unwrap().as_str().unwrap().contains("user/media/a.png"));
-        assert_eq!(call(d, "yk_read", &json!({ "rel": "user/notes/01.json" })).unwrap(), Value::Null);
+        run(yk_write, d, json!({ "rel": "user/notes/36.json", "text": "{\"a\":{\"html\":\"x\",\"images\":[{\"path\":\"user/media/a.png\"}]}}" })).unwrap();
+        assert!(run(yk_read, d, json!({ "rel": "user/notes/36.json" })).unwrap().as_str().unwrap().contains("user/media/a.png"));
+        assert_eq!(run(yk_read, d, json!({ "rel": "user/notes/01.json" })).unwrap(), Value::Null);
         // a picture: the same bytes twice are one file, other bytes under the same name get a name of their own
-        let a = call(d, "yk_write_b64", &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
-        let b = call(d, "yk_write_b64", &json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
-        let c = call(d, "yk_write_b64", &json!({ "rel": "user/media/a.png", "b64": "QUJE" })).unwrap();
+        let a = run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        let b = run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJD" })).unwrap();
+        let c = run(yk_write_b64, d, json!({ "rel": "user/media/a.png", "b64": "QUJE" })).unwrap();
         assert_eq!((a.as_str(), b.as_str(), c.as_str()), (Some("user/media/a.png"), Some("user/media/a.png"), Some("user/media/a (2).png")));
         // a picture an explanation shows is not removed
-        assert_eq!(call(d, "yk_remove_media", &json!({ "rel": "user/media/a.png" })).unwrap(), json!(false));
-        assert_eq!(call(d, "yk_remove_media", &json!({ "rel": "user/media/a (2).png" })).unwrap(), json!(true));
-        assert_eq!(call(d, "yk_list", &json!({ "rel": "user/media" })).unwrap(), json!(["a.png"]));
+        assert_eq!(run(yk_remove_media, d, json!({ "rel": "user/media/a.png" })).unwrap(), json!(false));
+        assert_eq!(run(yk_remove_media, d, json!({ "rel": "user/media/a (2).png" })).unwrap(), json!(true));
+        assert_eq!(run(yk_list, d, json!({ "rel": "user/media" })).unwrap(), json!(["a.png"]));
     }
 
     #[test]
@@ -894,8 +970,8 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, t).unwrap();
         }
-        call(data.path(), "yk_write", &json!({ "rel": "user/notes/36.json", "text": "{\"mine\":1}" })).unwrap();
-        call(data.path(), "yk_import", &json!({ "dir": old.path().to_string_lossy() })).unwrap();
+        run(yk_write, data.path(), json!({ "rel": "user/notes/36.json", "text": "{\"mine\":1}" })).unwrap();
+        run(yk_import, data.path(), json!({ "dir": old.path().to_string_lossy() })).unwrap();
         let st = loop {
             let st = import_status();
             if st["done"] == json!(true) {
@@ -905,13 +981,13 @@ mod tests {
         };
         assert_eq!(st["error"], Value::Null);
         assert_eq!(st["masechtot"], json!(["36"]));
-        let r = |rel: &str| call(data.path(), "yk_read", &json!({ "rel": rel })).unwrap();
+        let r = |rel: &str| run(yk_read, data.path(), json!({ "rel": rel })).unwrap();
         assert_eq!(r("user/text/36.html"), json!("<p>שלום</p>"));
         assert_eq!(r("user/notes/36.json"), json!("{\"mine\":1}"), "what is already in the program is kept");
         assert_eq!(r("user/state.json"), json!("{\"last\":\"36\"}"));
         assert!(root(data.path()).join("user/media/תמונה.png").is_file());
         assert!(!root(data.path()).join("user/webview").exists() && !root(data.path()).join("user/settings.json").exists());
         assert!(old.path().join("user/text/36.html").is_file());
-        assert_eq!(call(data.path(), "yk_index", &json!({})).unwrap()["edited"], json!(["36"]));
+        assert_eq!(run(yk_index, data.path(), json!({})).unwrap()["edited"], json!(["36"]));
     }
 }

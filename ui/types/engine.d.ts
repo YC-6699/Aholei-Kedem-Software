@@ -493,6 +493,46 @@ declare namespace Engine {
    */
   replace?: boolean | null, };
   type Which = { which: string, };
+  type YkBackup = { files?: { [rel: string]: string } | null, inline?: { [rel: string]: string } | null, big?: number | null };
+  type YkBackupArgs = {
+  /**
+   * the text files themselves, for a settings file the user carries away
+   */
+  inline?: boolean | null, };
+  type YkExportArgs = {
+  /**
+   * the folder the user chose, and the name of the new folder made inside it
+   */
+  dir: string, name?: string | null, };
+  type YkFile = { rel: string, };
+  type YkImportArgs = {
+  /**
+   * a folder of the tool's files (only read)
+   */
+  dir: string,
+  /**
+   * its files win over the ones already here
+   */
+  replace?: boolean | null, };
+  type YkMediaArgs = {
+  /**
+   * the user's files (only read)
+   */
+  paths?: Array<string> | null, };
+  type YkModel = { name?: string | null, };
+  type YkOpenText = { id?: string | null, html?: string | null, };
+  type YkReadArgs = { rel: string,
+  /**
+   * a masechet made from the library is written with רִבִּי
+   */
+  ribi?: boolean | null, };
+  type YkSearchArgs = { q?: string | null,
+  /**
+   * the masechtot to search, by their ids (all of them when none is said)
+   */
+  scope?: Array<string> | null, cur?: YkOpenText | null, ribi?: boolean | null, };
+  type YkWriteArgs = { rel: string, text?: string | null, };
+  type YkWriteB64Args = { rel: string, b64: string, };
 
   interface Commands {
     align_pars: { args: any; answer: any };
@@ -631,25 +671,23 @@ declare namespace Engine {
     user_put: { args: UserPut; answer: UserKept };
     wipe: { args: Nothing; answer: boolean };
     xlsx_read: { args: OfPath; answer: Untyped };
-    yk_add_media: { args: any; answer: any };
-    yk_add_model: { args: any; answer: any };
-    yk_backup: { args: any; answer: any };
-    yk_exists: { args: any; answer: any };
-    yk_export: { args: any; answer: any };
-    yk_export_status: { args: any; answer: any };
-    yk_import: { args: any; answer: any };
-    yk_import_status: { args: any; answer: any };
-    yk_index: { args: any; answer: any };
-    yk_list: { args: any; answer: any };
-    yk_path: { args: any; answer: any };
-    yk_read: { args: any; answer: any };
-    yk_remove: { args: any; answer: any };
-    yk_remove_media: { args: any; answer: any };
-    yk_remove_model: { args: any; answer: any };
-    yk_restore: { args: any; answer: any };
-    yk_search: { args: any; answer: any };
-    yk_write: { args: any; answer: any };
-    yk_write_b64: { args: any; answer: any };
+    yk_add_media: { args: YkMediaArgs; answer: Untyped };
+    yk_backup: { args: YkBackupArgs; answer: Untyped };
+    yk_exists: { args: YkFile; answer: boolean };
+    yk_export: { args: YkExportArgs; answer: Untyped };
+    yk_export_status: { args: Nothing; answer: Untyped };
+    yk_import: { args: YkImportArgs; answer: Untyped };
+    yk_import_status: { args: Nothing; answer: Untyped };
+    yk_index: { args: Nothing; answer: Untyped };
+    yk_list: { args: YkFile; answer: Array<string> };
+    yk_read: { args: YkReadArgs; answer: string | null };
+    yk_remove: { args: YkFile; answer: boolean };
+    yk_remove_media: { args: YkFile; answer: boolean };
+    yk_remove_model: { args: YkModel; answer: boolean };
+    yk_restore: { args: YkBackup; answer: Untyped };
+    yk_search: { args: YkSearchArgs; answer: Untyped };
+    yk_write: { args: YkWriteArgs; answer: boolean };
+    yk_write_b64: { args: YkWriteB64Args; answer: string };
   }
 
   /** The commands that answer bytes (`DESK.callBin`). */

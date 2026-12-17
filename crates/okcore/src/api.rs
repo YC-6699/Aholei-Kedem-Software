@@ -89,14 +89,10 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "book_lines_many" => crate::bookmap::lines_many(&e.data_dir, a)?,
         // the Otzaria links of every line of a book (the reader's otzLinksFor)
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
-        // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
-        // corrections, explanations, translations and media, kept in <data>/yk
-        // the tool "הכי גרסינן": the readings of the Bavli and the Rambam in their witnesses (crate::garsinan)
-        c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
+        // quick open's index of the library's names, and its ranked answers
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
-        // which books are editions, commentaries and translations of which (the reader's buildLinks)
-        // the library's list of books (the reader's scanLibrary); the next two name its books by number
+        // the library's list of books (the reader's scanLibrary); the next ones name its books by number
         "lib_scan" => crate::libscan::scan(&e.data_dir, a)?,
         "lib_dates" => crate::libscan::memo(
             "dates",
@@ -109,6 +105,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             crate::bookmeta::dates,
         )?,
         "meta_find" => crate::bookmeta::find(a)?,
+        // which books are editions, commentaries and translations of which (the reader's buildLinks)
         "lib_links" => {
             // with the Otzaria links folder: which of its commentaries go on which books
             // (of the packs' links only the pairs otz_candidates keeps: the window's summary, a small part of them)

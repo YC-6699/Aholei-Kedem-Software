@@ -618,6 +618,14 @@ pub fn open(path: &str) -> Result<Value> {
         } else {
             HashMap::new()
         };
+        // the book it comments on, when the library's order names it (okorder's `base`): a work id
+        let bases: HashMap<i64, String> = if has_table(p.conn, "main", "book_extra")? {
+            let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'base'")?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter().filter_map(|(b, d)| Some((b, unzip_json(&d).ok()?.as_str()?.to_string()))).collect()
+        } else {
+            HashMap::new()
+        };
         let editions: HashMap<i64, Value> = if has_table(p.conn, "main", "book_extra")? {
             let mut st = p.conn.prepare("SELECT book, data FROM book_extra WHERE key = 'edition'")?;
             let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -650,6 +658,9 @@ pub fn open(path: &str) -> Result<Value> {
             // one of several editions of the same title in one folder (okorder's "edition"): {name, first}
             if let Some(e) = editions.get(&b["id"].as_i64().unwrap_or(0)) {
                 b["edition"] = e.clone();
+            }
+            if let Some(w) = bases.get(&b["id"].as_i64().unwrap_or(0)) {
+                b["base"] = json!(w);
             }
             Ok(b)
         })? {

@@ -28,7 +28,11 @@ use std::time::Duration;
 pub(crate) fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
-        .timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_response(Some(Duration::from_secs(60)))
+        .http_status_as_error(false)
+        .build()
+        .into()
 }
 
 /// A public GitHub address (a repository's raw files, a release's public download, GitHub's storage): never
@@ -124,10 +128,7 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub fn start(a: &Value) -> Result<Value> {
     let s = |k: &str| a.get(k).and_then(|v| v.as_str()).map(str::to_string);
     let parts: Vec<(String, u64)> = match a.get("parts").and_then(|v| v.as_array()).filter(|p| !p.is_empty()) {
-        Some(ps) => ps
-            .iter()
-            .map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0))))
-            .collect::<Result<_>>()?,
+        Some(ps) => ps.iter().map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0)))).collect::<Result<_>>()?,
         None => vec![(s("url").ok_or_else(|| anyhow!("חסרה כתובת"))?, a.get("size").and_then(|v| v.as_u64()).unwrap_or(0))],
     };
     let sha = s("sha256").ok_or_else(|| anyhow!("חסרה חתימת הקובץ (sha256)"))?.to_lowercase();
@@ -145,10 +146,7 @@ pub fn start(a: &Value) -> Result<Value> {
 pub fn start_index(data_dir: &Path, a: &Value) -> Result<Value> {
     let s = |k: &str| a.get(k).and_then(|v| v.as_str()).map(str::to_string);
     let parts: Vec<(String, u64)> = match a.get("parts").and_then(|v| v.as_array()).filter(|p| !p.is_empty()) {
-        Some(ps) => ps
-            .iter()
-            .map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0))))
-            .collect::<Result<_>>()?,
+        Some(ps) => ps.iter().map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0)))).collect::<Result<_>>()?,
         None => vec![(s("url").ok_or_else(|| anyhow!("חסרה כתובת"))?, a.get("size").and_then(|v| v.as_u64()).unwrap_or(0))],
     };
     let sha = s("sha256").ok_or_else(|| anyhow!("חסרה חתימת הקובץ (sha256)"))?.to_lowercase();
@@ -437,10 +435,16 @@ pub fn export_start(data_dir: &Path, a: &Value) -> Result<Value> {
 }
 
 fn dir_size(d: &Path) -> u64 {
-    std::fs::read_dir(d).map(|r| r.flatten().map(|e| match e.file_type() {
-        Ok(t) if t.is_dir() => dir_size(&e.path()),
-        _ => e.metadata().map(|m| m.len()).unwrap_or(0),
-    }).sum()).unwrap_or(0)
+    std::fs::read_dir(d)
+        .map(|r| {
+            r.flatten()
+                .map(|e| match e.file_type() {
+                    Ok(t) if t.is_dir() => dir_size(&e.path()),
+                    _ => e.metadata().map(|m| m.len()).unwrap_or(0),
+                })
+                .sum()
+        })
+        .unwrap_or(0)
 }
 
 fn export(job: &Job, src: &Path, dest: &Path, ix: Option<&Path>) -> Result<()> {
@@ -586,8 +590,15 @@ mod tests {
         // GitHub answers a release asset with a redirect to its storage, which refuses requests that carry the token
         let body = b"pack".to_vec();
         let sha: String = Sha256::digest(&body).iter().map(|b| format!("{b:02x}")).collect();
-        let store = serve_by(|r| if r.contains("authorization") { "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into() } else { "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npack".into() });
-        let api = serve_by(move |r| if r.contains("bearer secret") { format!("HTTP/1.1 302 Found\r\nLocation: {store}/blob\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") } else { "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into() });
+        let store =
+            serve_by(|r| if r.contains("authorization") { "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into() } else { "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\npack".into() });
+        let api = serve_by(move |r| {
+            if r.contains("bearer secret") {
+                format!("HTTP/1.1 302 Found\r\nLocation: {store}/blob\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            } else {
+                "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+            }
+        });
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("p.okpack");
         let j = start(&json!({ "url": format!("{api}/asset"), "sha256": sha, "out": out.to_string_lossy(), "token": "secret" })).unwrap();

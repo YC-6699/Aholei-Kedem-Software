@@ -75,12 +75,7 @@ pub fn is_cloud(m: &std::fs::Metadata) -> bool {
 pub fn walk(path: &str) -> Result<Value> {
     let root = std::path::Path::new(path);
     let mut out = vec![];
-    for e in walkdir::WalkDir::new(root)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
-        .filter_map(|e| e.ok())
-    {
+    for e in walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.')).filter_map(|e| e.ok()) {
         if !e.file_type().is_file() {
             continue;
         }
@@ -159,12 +154,7 @@ pub fn sig(path: &str) -> Result<Value> {
         ["txt", "docx", "doc", "odt", "pdf", "json", "xlsx"].iter().any(|x| l.ends_with(&format!(".{x}")))
     };
     let mut rows = vec![];
-    for e in walkdir::WalkDir::new(root)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !hidden(&e.file_name().to_string_lossy()))
-        .filter_map(|e| e.ok())
-    {
+    for e in walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|e| e.depth() == 0 || !hidden(&e.file_name().to_string_lossy())).filter_map(|e| e.ok()) {
         let name = e.file_name().to_string_lossy().to_string();
         if !e.file_type().is_file() || !ext_ok(&name) {
             continue;

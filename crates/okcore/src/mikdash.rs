@@ -329,11 +329,8 @@ mod tests {
         let port = serve(vec![("/v1.html", v1.clone()), ("/v2.html", v2.clone())]);
         // the manifests point at the server just started
         let base = format!("http://127.0.0.1:{port}");
-        let port2 = serve(vec![
-            ("/m1.json", m(1, &format!("{base}/v1.html"), &sha(&v1), v1.len())),
-            ("/m2.json", m(2, &format!("{base}/v2.html"), &sha(&v2), v2.len())),
-            ("/bad.json", m(3, &format!("{base}/v1.html"), &sha(b"other"), v1.len())),
-        ]);
+        let port2 =
+            serve(vec![("/m1.json", m(1, &format!("{base}/v1.html"), &sha(&v1), v1.len())), ("/m2.json", m(2, &format!("{base}/v2.html"), &sha(&v2), v2.len())), ("/bad.json", m(3, &format!("{base}/v1.html"), &sha(b"other"), v1.len()))]);
         let man = |n: &str| json!({ "id": id, "source": { "manifest": format!("http://127.0.0.1:{port2}/{n}") } });
 
         assert!(status(d.path(), id).unwrap()["installed"].is_null());
@@ -370,8 +367,11 @@ mod tests {
         let z3 = zstd::encode_all(&v3[..], 19).unwrap();
         let zbad = zstd::encode_all(&b"<html>other</html>"[..], 19).unwrap();
         let port3 = serve(vec![("/v3.okmodel", z3.clone()), ("/bad.okmodel", zbad.clone())]);
-        let mp = |file: &str, z: &[u8]| serde_json::to_vec(&json!({ "version": 3, "file": { "url": "http://127.0.0.1:1/blocked.html", "sha256": sha(&v3), "size": v3.len() },
-            "pack": { "url": format!("http://127.0.0.1:{port3}/{file}"), "sha256": sha(z), "size": z.len() } })).unwrap();
+        let mp = |file: &str, z: &[u8]| {
+            serde_json::to_vec(&json!({ "version": 3, "file": { "url": "http://127.0.0.1:1/blocked.html", "sha256": sha(&v3), "size": v3.len() },
+            "pack": { "url": format!("http://127.0.0.1:{port3}/{file}"), "sha256": sha(z), "size": z.len() } }))
+            .unwrap()
+        };
         let port4 = serve(vec![("/m3.json", mp("v3.okmodel", &z3)), ("/m3bad.json", mp("bad.okmodel", &zbad))]);
         let man4 = |n: &str| json!({ "id": id, "source": { "manifest": format!("http://127.0.0.1:{port4}/{n}") } });
         call(d.path(), "mikdash_check", &man4("m3bad.json")).unwrap();

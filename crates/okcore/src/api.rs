@@ -14,7 +14,11 @@ fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
-    const LIGHT: &[&str] = &["fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find", "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_text", "pdf_links", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close"];
+    const LIGHT: &[&str] = &[
+        "fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find",
+        "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_text", "pdf_links", "pdf_layer", "pdf_outline", "pdf_meta",
+        "pdf_close",
+    ];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
     }
@@ -292,13 +296,7 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "lib_links" => {
             // with the Otzaria links folder: which of its commentaries go on which books
             // (of the packs' links only the pairs otz_candidates keeps: the window's summary, a small part of them)
-            let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| {
-                if crate::packlinks::is_packs(p) {
-                    crate::packlinks::summary_for_window(p).ok()
-                } else {
-                    crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok()
-                }
-            });
+            let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| if crate::packlinks::is_packs(p) { crate::packlinks::summary_for_window(p).ok() } else { crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok() });
             let pairs = otz.as_ref().and_then(|s| s.get("pairs"));
             // the kept answer is known by the summary's own version, never by writing its rows out again
             let ver = otz.as_ref().map(|s| json!([s["built"], s["files"], s["links"], s["pairs"].as_array().map_or(0, |p| p.len())]));

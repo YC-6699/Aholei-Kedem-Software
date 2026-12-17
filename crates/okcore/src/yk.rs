@@ -461,14 +461,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn list(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().is_file())
-        .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| !n.ends_with(".part"))
-        .collect();
+    let mut v: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| !n.ends_with(".part")).collect();
     v.sort();
     v
 }
@@ -888,7 +881,15 @@ mod tests {
     fn the_old_folder_is_copied_and_left_as_it_was() {
         let old = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
-        for (f, t) in [("user/text/36.html", "<p>שלום</p>"), ("user/notes/36.json", "{}"), ("user/media/תמונה.png", "P"), ("user/settings.json", "{\"size\":72}"), ("user/state.json", "{\"last\":\"36\"}"), ("user/webview/x/y", "no"), ("app/app.js", "no")] {
+        for (f, t) in [
+            ("user/text/36.html", "<p>שלום</p>"),
+            ("user/notes/36.json", "{}"),
+            ("user/media/תמונה.png", "P"),
+            ("user/settings.json", "{\"size\":72}"),
+            ("user/state.json", "{\"last\":\"36\"}"),
+            ("user/webview/x/y", "no"),
+            ("app/app.js", "no"),
+        ] {
             let p = old.path().join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, t).unwrap();

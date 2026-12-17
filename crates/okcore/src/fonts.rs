@@ -19,11 +19,7 @@ struct Has {
 fn has_of(data: &[u8], index: u32) -> Has {
     let Ok(f) = ttf_parser::Face::parse(data, index) else { return Has::default() };
     let all = |cs: &[char]| cs.iter().all(|&c| f.glyph_index(c).is_some());
-    Has {
-        hebrew: all(&['א', 'ש', 'ת']),
-        niqqud: all(&['\u{05B0}', '\u{05B4}', '\u{05B7}', '\u{05B8}', '\u{05BC}']),
-        teamim: all(&['\u{0591}', '\u{0596}', '\u{05A5}', '\u{05BD}']),
-    }
+    Has { hebrew: all(&['א', 'ש', 'ת']), niqqud: all(&['\u{05B0}', '\u{05B4}', '\u{05B7}', '\u{05B8}', '\u{05BC}']), teamim: all(&['\u{0591}', '\u{0596}', '\u{05A5}', '\u{05BD}']) }
 }
 
 /// The installed families that have Hebrew letters: `[{family, niqqud, teamim}]`, by name.

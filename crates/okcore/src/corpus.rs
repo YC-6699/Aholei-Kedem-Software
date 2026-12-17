@@ -14,9 +14,9 @@
 //! file), and anything else (Word, PDF, ODT, RTF, JSON, a text without headings) as the engine converts it
 //! for the reader (booktext.rs; lines are read from the converted text kept on the disk).
 
-use crate::{booktext, platform, rsearch};
 #[cfg(test)]
 use crate::okpack;
+use crate::{booktext, platform, rsearch};
 use anyhow::{anyhow, bail, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
 use rusqlite::{params, Connection};
@@ -29,10 +29,10 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tantivy::collector::{Collector, SegmentCollector};
 use tantivy::columnar::Column;
+use tantivy::indexer::NoMergePolicy;
 use tantivy::query::{BooleanQuery, Occur, Query, RegexQuery, TermQuery};
 use tantivy::schema::{Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions, Value as _, FAST, INDEXED, STORED};
 use tantivy::tokenizer::{TextAnalyzer, WhitespaceTokenizer};
-use tantivy::indexer::NoMergePolicy;
 use tantivy::{doc, DocAddress, DocId, Index, IndexReader, IndexWriter, ReloadPolicy, Score, Searcher, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 /// Raise when the way lines are indexed changes: every book is indexed again.
@@ -297,9 +297,11 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
             let db = Connection::open(out.join("pack.sqlite"))?;
             // a build that can be taken up again must find its list whole after the program closed in its middle
             db.execute_batch(if resume { "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL;" } else { "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;" })?;
-            db.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            db.execute_batch(
+                "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 CREATE TABLE books(id INTEGER PRIMARY KEY, work TEXT NOT NULL, hash TEXT NOT NULL, state TEXT NOT NULL);
-                CREATE TABLE refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);")?;
+                CREATE TABLE refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);",
+            )?;
             for (k, v) in &want {
                 db.execute("INSERT INTO meta(key, value) VALUES (?1, ?2)", params![k, v])?;
             }
@@ -367,10 +369,20 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
 #[serde(untagged)]
 pub enum Source {
     /// a book in an Otzaria .db
-    Db { db: String, id: i64, #[serde(default)] n: Option<i64> },
+    Db {
+        db: String,
+        id: i64,
+        #[serde(default)]
+        n: Option<i64>,
+    },
     /// a book in a book pack (.okpack)
     /// `h`: the book's own hash in the pack, so a new version of the pack re-reads only the books that changed
-    Pack { pack: String, id: i64, #[serde(default)] h: Option<String> },
+    Pack {
+        pack: String,
+        id: i64,
+        #[serde(default)]
+        h: Option<String>,
+    },
     /// a text file on the disk
     File { p: String },
 }
@@ -636,11 +648,8 @@ pub fn install_pack_index(data_dir: &Path, archive: &Path) -> Result<Value> {
             }
         }
         // the archive may hold the folder itself or its contents
-        let root = if tmp.join("pack.sqlite").exists() {
-            tmp.clone()
-        } else {
-            std::fs::read_dir(&tmp)?.flatten().map(|e| e.path()).find(|p| p.join("pack.sqlite").exists()).ok_or_else(|| anyhow!("קובץ האינדקס אינו שלם"))?
-        };
+        let root =
+            if tmp.join("pack.sqlite").exists() { tmp.clone() } else { std::fs::read_dir(&tmp)?.flatten().map(|e| e.path()).find(|p| p.join("pack.sqlite").exists()).ok_or_else(|| anyhow!("קובץ האינדקס אינו שלם"))? };
         put_in_place(data_dir, &root, n)
     })();
     let _ = std::fs::remove_dir_all(&tmp);
@@ -692,7 +701,6 @@ fn build_dir(data_dir: &Path, id: &str) -> PathBuf {
     let safe: String = id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     packs_dir(data_dir).join(format!("build-{safe}.part"))
 }
-
 
 #[derive(Default)]
 struct Books {
@@ -825,9 +833,11 @@ impl Corpus {
         let reader = index.reader_builder().reload_policy(ReloadPolicy::OnCommitWithDelay).try_into()?;
         let writer = index.writer_with_num_threads(1, 64_000_000)?;
         let db = Connection::open(data_dir.join("corpus.sqlite"))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS books(key TEXT PRIMARY KEY, ord INTEGER NOT NULL, src TEXT NOT NULL, sig TEXT NOT NULL, state TEXT NOT NULL);
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS books(key TEXT PRIMARY KEY, ord INTEGER NOT NULL, src TEXT NOT NULL, sig TEXT NOT NULL, state TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS refs_t ON refs(t); CREATE INDEX IF NOT EXISTS refs_book ON refs(book);")?;
+            CREATE INDEX IF NOT EXISTS refs_t ON refs(t); CREATE INDEX IF NOT EXISTS refs_book ON refs(book);",
+        )?;
         let mut books = Books::default();
         {
             let mut st = db.prepare("SELECT key, ord, src, sig, state FROM books")?;
@@ -931,7 +941,10 @@ impl Corpus {
                         let Some(cat) = cats.get(pack).and_then(|c| c.as_ref()) else { continue };
                         let Some(ix) = packs.iter().find(|x| x.id == cat.id) else { continue };
                         if let Some((work, hash)) = cat.books.get(id) {
-                            let h = match src { Source::Pack { h: Some(h), .. } => h.clone(), _ => hash.clone() };
+                            let h = match src {
+                                Source::Pack { h: Some(h), .. } => h.clone(),
+                                _ => hash.clone(),
+                            };
                             if let Some(old) = ix.book(&(work.clone(), h)) {
                                 out.insert(k.clone(), (ix.id.clone(), old));
                             }
@@ -1075,16 +1088,25 @@ impl Corpus {
                 State::Skip => skip.push(k),
             }
         }
-        let packs: Vec<Value> = self.packs.read().iter().map(|ix| {
-            let covered = bs.cov.get(&ix.id).map(|m| m.len()).unwrap_or(0);
-            // the books of this pack in the library (its catalog's id), covered by the index or not
-            let total = bs.by_key.values().filter(|b| match (&b.src, &b.cov) {
-                (_, Some((p, _))) => p == &ix.id,
-                (Source::Pack { pack, .. }, None) => self.cats.lock().get(pack).map(|(_, c)| c.id == ix.id).unwrap_or(false),
-                _ => false,
-            }).count();
-            json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.books(), "covered": covered, "total": total })
-        }).collect();
+        let packs: Vec<Value> = self
+            .packs
+            .read()
+            .iter()
+            .map(|ix| {
+                let covered = bs.cov.get(&ix.id).map(|m| m.len()).unwrap_or(0);
+                // the books of this pack in the library (its catalog's id), covered by the index or not
+                let total = bs
+                    .by_key
+                    .values()
+                    .filter(|b| match (&b.src, &b.cov) {
+                        (_, Some((p, _))) => p == &ix.id,
+                        (Source::Pack { pack, .. }, None) => self.cats.lock().get(pack).map(|(_, c)| c.id == ix.id).unwrap_or(false),
+                        _ => false,
+                    })
+                    .count();
+                json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.books(), "covered": covered, "total": total })
+            })
+            .collect();
         json!({ "books": bs.by_key.len(), "ok": ok, "pending": pending, "skip": skip, "ready": pending == 0 && !bs.by_key.is_empty(), "corpus_version": VERSION, "packs": packs })
     }
 
@@ -1154,11 +1176,17 @@ impl Corpus {
                 // changed again while it was being read: it is in the queue again, and stays pending
                 if b.state == State::Pending && b.ord == ord && !self.queue.lock().contains(&k) {
                     b.state = st;
-                    let _ = tx.execute("UPDATE books SET state = ?1 WHERE key = ?2", params![match st {
-                        State::Ok => "ok",
-                        State::Conv => "conv",
-                        _ => "skip",
-                    }, k]);
+                    let _ = tx.execute(
+                        "UPDATE books SET state = ?1 WHERE key = ?2",
+                        params![
+                            match st {
+                                State::Ok => "ok",
+                                State::Conv => "conv",
+                                _ => "skip",
+                            },
+                            k
+                        ],
+                    );
                     let _ = tx.execute("DELETE FROM refs WHERE book = ?1", params![ord as i64]);
                     if let Ok(mut ins) = tx.prepare_cached("INSERT INTO refs(book, line, t, a, b, s) VALUES (?1, ?2, ?3, ?4, ?5, ?6)") {
                         for r in &refs {
@@ -1321,11 +1349,8 @@ impl Corpus {
                     stems = vec![skel(&cut)];
                 }
                 for st in stems {
-                    let q: Box<dyn Query> = if t.suf {
-                        Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?)
-                    } else {
-                        Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic))
-                    };
+                    let q: Box<dyn Query> =
+                        if t.suf { Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?) } else { Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic)) };
                     shoulds.push((Occur::Should, q));
                 }
             }
@@ -1520,11 +1545,7 @@ impl Corpus {
                 cut.pop();
                 st = skel(&cut);
             }
-            let q: Box<dyn Query> = if suf {
-                Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?)
-            } else {
-                Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic))
-            };
+            let q: Box<dyn Query> = if suf { Box::new(RegexQuery::from_pattern(&format!("{}.*", regex_escape(&st)), self.f.words)?) } else { Box::new(TermQuery::new(Term::from_field_text(self.f.words, &st), IndexRecordOption::Basic)) };
             shoulds.push((Occur::Should, q));
         }
         Ok(if shoulds.is_empty() { None } else { Some(Box::new(BooleanQuery::new(shoulds))) })
@@ -1567,7 +1588,11 @@ impl Corpus {
                         }
                     }
                     // words with * or ? only: every line is a candidate
-                    if musts.is_empty() { Box::new(tantivy::query::AllQuery) } else { Box::new(BooleanQuery::new(musts)) }
+                    if musts.is_empty() {
+                        Box::new(tantivy::query::AllQuery)
+                    } else {
+                        Box::new(BooleanQuery::new(musts))
+                    }
                 };
                 let (hits, searchers) = self.candidates(&*q)?;
                 *last = Some(Cached { key: key.clone(), hits, searchers });
@@ -1588,7 +1613,10 @@ impl Corpus {
             }
             let ord = hits[i].book;
             let end = hits[i..].iter().position(|h| h.book != ord).map(|p| i + p).unwrap_or(hits.len());
-            let job = { let bs = self.books.read(); bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state))) };
+            let job = {
+                let bs = self.books.read();
+                bs.keys.get(&ord).and_then(|k| bs.by_key.get(k).map(|b| (k.clone(), b.src.clone(), b.sig.clone(), b.state)))
+            };
             if let Some((k, src, sig, st)) = job {
                 if !skip.contains(&k) && only.as_ref().is_none_or(|o| o.contains(&k)) {
                     match if src.sig().as_deref() == Some(sig.as_str()) { BookBytes::open(self, &src, st).ok() } else { None } {
@@ -1727,7 +1755,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let pack = tmp.path().join("p.okpack");
         let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), ..Default::default() }).unwrap();
-        w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["קטגוריה".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default() }).unwrap();
+        w.add(okpack::BookIn {
+            work: "w1".into(), title: "ספר".into(), category: vec!["קטגוריה".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default()
+        })
+        .unwrap();
         w.finish().unwrap();
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
@@ -1792,8 +1823,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let pack = tmp.path().join("p.okpack");
         let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), version: "7".into(), ..Default::default() }).unwrap();
-        w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ (בראשית א, ב)".into()], ..Default::default() }).unwrap();
-        w.add(okpack::BookIn { work: "w2".into(), title: "שני".into(), category: vec!["ק".into()], lines: vec!["<h1>שני</h1>".into(), "<h2>פרק ב</h2>".into(), "ויכלו השמים".into(), "והארץ".into()], ..Default::default() }).unwrap();
+        w.add(okpack::BookIn {
+            work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ (בראשית א, ב)".into()], ..Default::default()
+        })
+        .unwrap();
+        w.add(okpack::BookIn {
+            work: "w2".into(), title: "שני".into(), category: vec!["ק".into()], lines: vec!["<h1>שני</h1>".into(), "<h2>פרק ב</h2>".into(), "ויכלו השמים".into(), "והארץ".into()], ..Default::default()
+        })
+        .unwrap();
         w.finish().unwrap();
         let out = tmp.path().join("ix");
         let r = build_pack_index(&pack, &out).unwrap();
@@ -1831,7 +1868,10 @@ mod tests {
         let ready = Index::open_in_dir(out.join("index")).unwrap();
         ready.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
         let mine = Index::open_in_dir(data.join("corpus")).unwrap();
-        let ords: HashMap<u64, u64> = { let bs = c.books.read(); bs.by_key.iter().map(|(k, b)| (b.ord, if k == "a" { 1 } else { 2 })).collect() };
+        let ords: HashMap<u64, u64> = {
+            let bs = c.books.read();
+            bs.by_key.iter().map(|(k, b)| (b.ord, if k == "a" { 1 } else { 2 })).collect()
+        };
         let a = docs(&ready, &|b| b);
         assert_eq!(a.len(), 4, "{a:?}");
         assert_eq!(a, docs(&mine, &|b| ords[&b]));
@@ -1843,7 +1883,14 @@ mod tests {
         let pack = tmp.path().join("p.okpack");
         let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), version: "7".into(), ..Default::default() }).unwrap();
         for i in 1..=9 {
-            w.add(okpack::BookIn { work: format!("w{i}"), title: format!("ספר {i}"), category: vec!["ק".into()], lines: vec![format!("<h1>ספר {i}</h1>"), "<h2>פרק א</h2>".into(), format!("והארץ היתה תהו {i} (בראשית א, ב)"), "ויכלו השמים".into()], ..Default::default() }).unwrap();
+            w.add(okpack::BookIn {
+                work: format!("w{i}"),
+                title: format!("ספר {i}"),
+                category: vec!["ק".into()],
+                lines: vec![format!("<h1>ספר {i}</h1>"), "<h2>פרק א</h2>".into(), format!("והארץ היתה תהו {i} (בראשית א, ב)"), "ויכלו השמים".into()],
+                ..Default::default()
+            })
+            .unwrap();
         }
         w.finish().unwrap();
         let whole = tmp.path().join("whole");
@@ -1897,7 +1944,10 @@ mod tests {
             okpack::forget(p); // Windows: a file that is open cannot be replaced
             let _ = std::fs::remove_file(p);
             let mut w = okpack::Writer::create(p, okpack::PackMeta { id: "t".into(), name: "t".into(), version: version.into(), ..Default::default() }).unwrap();
-            w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default() }).unwrap();
+            w.add(okpack::BookIn {
+                work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default()
+            })
+            .unwrap();
             w.add(okpack::BookIn { work: "w2".into(), title: "שני".into(), category: vec!["ק".into()], lines: vec!["<h1>שני</h1>".into(), "<h2>פרק ב</h2>".into(), second.into()], ..Default::default() }).unwrap();
             w.finish().unwrap();
             okpack::forget(p);
@@ -2004,7 +2054,17 @@ mod tests {
         assert_eq!(r["items"][0]["t"], "וַיְכֻלּוּ הַשָּׁמַיִם");
         assert_eq!(r["items"][0]["r"], "פרק ב");
         // the whole search (find) over chosen books only, or without some books
-        let fq = |extra: Value| { let mut a = json!({ "q": { "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] } }); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } let r = c.find(&a).unwrap(); let mut ks: Vec<String> = r["results"].as_array().unwrap().iter().map(|x| x["k"].as_str().unwrap().to_string()).collect(); ks.sort(); ks.dedup(); ks };
+        let fq = |extra: Value| {
+            let mut a = json!({ "q": { "mode": "basic", "terms": [{ "text": "הארץ", "pre": true, "plene": true, "suf": false }] } });
+            for (k, v) in extra.as_object().unwrap() {
+                a[k] = v.clone();
+            }
+            let r = c.find(&a).unwrap();
+            let mut ks: Vec<String> = r["results"].as_array().unwrap().iter().map(|x| x["k"].as_str().unwrap().to_string()).collect();
+            ks.sort();
+            ks.dedup();
+            ks
+        };
         assert_eq!(fq(json!({})), vec!["lib/b.txt", "lib/plain.txt"]);
         assert_eq!(fq(json!({ "only": ["lib/plain.txt"] })), vec!["lib/plain.txt"]);
         assert_eq!(fq(json!({ "skip": ["lib/plain.txt"] })), vec!["lib/b.txt"]);
@@ -2037,13 +2097,16 @@ mod ref_tests {
         let mut v = vec![];
         refs_of_line(3, "כמו שנאמר (בראשית א, ג) וכן (שְׁמוֹת ב׳, ד׳) ועוד (בראשית ג ה) <b>(ביצה ב.)</b> (שמות א, א-ג) (בראשית א)", &mut v);
         let got: Vec<(String, String, String, String)> = v.iter().map(|r| (r.t.clone(), r.a.clone(), r.b.clone(), r.s.clone())).collect();
-        assert_eq!(got, vec![
-            ("בראשית".into(), "א".into(), "ג".into(), "".into()),
-            ("שמות".into(), "ב׳".into(), "ד׳".into(), "".into()),
-            ("בראשית".into(), "ג".into(), "ה".into(), "".into()),
-            ("ביצה".into(), "ב".into(), "".into(), ".".into()),
-            ("שמות".into(), "א".into(), "א".into(), "".into()),
-        ]);
+        assert_eq!(
+            got,
+            vec![
+                ("בראשית".into(), "א".into(), "ג".into(), "".into()),
+                ("שמות".into(), "ב׳".into(), "ד׳".into(), "".into()),
+                ("בראשית".into(), "ג".into(), "ה".into(), "".into()),
+                ("ביצה".into(), "ב".into(), "".into(), ".".into()),
+                ("שמות".into(), "א".into(), "א".into(), "".into()),
+            ]
+        );
         let mut h = vec![];
         refs_of_line(0, "  <H1>ספר (בראשית א, א)</h1>", &mut h);
         refs_of_line(1, "<h2>(בראשית ב, א)</h2>", &mut h);

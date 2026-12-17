@@ -17,7 +17,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Where reports are sent. `OK_FEEDBACK_TO` in the environment names another address (the tests
 /// name one that answers nothing, so no test ever sends a report).
 fn url() -> String {
-    if cfg!(test) { return "http://127.0.0.1:9/feedback".into(); }
+    if cfg!(test) {
+        return "http://127.0.0.1:9/feedback".into();
+    }
     std::env::var("OK_FEEDBACK_TO").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| env!("OK_FEEDBACK_URL").to_string())
 }
 
@@ -26,17 +28,27 @@ pub fn ready() -> Value {
     json!({ "ready": !url().is_empty() })
 }
 
-fn outbox(data: &Path) -> PathBuf { data.join("feedback-outbox") }
+fn outbox(data: &Path) -> PathBuf {
+    data.join("feedback-outbox")
+}
 
-fn now_ms() -> u128 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) }
+fn now_ms() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
 
 /// `{kind, text, email?, version?, info?, images?: [base64 png]}`: sends it, or keeps it to send later.
 pub fn send(data: &Path, a: &Value) -> Result<Value> {
     let text = a.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
-    if text.is_empty() { bail!("לא נכתב דבר"); }
-    if text.len() > 60_000 { bail!("ההודעה ארוכה מדי"); }
+    if text.is_empty() {
+        bail!("לא נכתב דבר");
+    }
+    if text.len() > 60_000 {
+        bail!("ההודעה ארוכה מדי");
+    }
     let imgs = a.get("images").and_then(|v| v.as_array()).map(|v| v.len()).unwrap_or(0);
-    if imgs > 5 { bail!("אפשר לצרף עד 5 תמונות"); }
+    if imgs > 5 {
+        bail!("אפשר לצרף עד 5 תמונות");
+    }
     let mut rep = a.clone();
     rep["at"] = json!(now_ms() as u64);
     match post(&rep) {
@@ -61,10 +73,19 @@ pub fn flush(data: &Path) -> Result<Value> {
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
         files.sort();
         for f in files {
-            let Ok(rep) = std::fs::read(&f).map_err(anyhow::Error::from).and_then(|b| Ok(serde_json::from_slice::<Value>(&b)?)) else { let _ = std::fs::remove_file(&f); continue; };
+            let Ok(rep) = std::fs::read(&f).map_err(anyhow::Error::from).and_then(|b| Ok(serde_json::from_slice::<Value>(&b)?)) else {
+                let _ = std::fs::remove_file(&f);
+                continue;
+            };
             match post(&rep) {
-                Ok(_) => { let _ = std::fs::remove_file(&f); sent += 1; }
-                Err(_) => { left += 1; break; }
+                Ok(_) => {
+                    let _ = std::fs::remove_file(&f);
+                    sent += 1;
+                }
+                Err(_) => {
+                    left += 1;
+                    break;
+                }
             }
         }
     }
@@ -79,10 +100,11 @@ pub fn pending(data: &Path) -> Value {
 
 fn api(body: &Value) -> Result<Value> {
     let url = url();
-    if url.is_empty() { bail!("לא הוגדר לאן לשלוח משוב"); }
-    let res = crate::packget::agent().post(&url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json")
-        .send(serde_json::to_vec(body)?.as_slice())
-        .map_err(|e| anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})"))?;
+    if url.is_empty() {
+        bail!("לא הוגדר לאן לשלוח משוב");
+    }
+    let res =
+        crate::packget::agent().post(&url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json").send(serde_json::to_vec(body)?.as_slice()).map_err(|e| anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})"))?;
     let st = res.status().as_u16();
     let mut res = res;
     let txt = res.body_mut().with_config().limit(1024 * 1024).read_to_string().unwrap_or_default();
@@ -90,7 +112,9 @@ fn api(body: &Value) -> Result<Value> {
         200..=299 => {
             let v: Value = serde_json::from_str(&txt).unwrap_or(Value::Null);
             // a filter's own page instead of the server's answer is not "sent"
-            if v.get("ok").and_then(|x| x.as_bool()) != Some(true) { bail!("השרת לא ענה כמצופה"); }
+            if v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+                bail!("השרת לא ענה כמצופה");
+            }
             Ok(v)
         }
         429 => bail!("נשלחו הודעות רבות מדי בזמן קצר; ההודעה תישלח מאוחר יותר"),
@@ -152,18 +176,19 @@ pub fn dictate() -> Result<Value> {
 #[cfg(windows)]
 fn keys_win_h() -> Result<()> {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
-    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
-    };
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
     let seq = [key(VK_LWIN, false), key(VK_H, false), key(VK_H, true), key(VK_LWIN, true)];
     let n = unsafe { SendInput(&seq, std::mem::size_of::<INPUT>() as i32) };
-    if n as usize != seq.len() { bail!("לא ניתן לפתוח את ההכתבה של Windows"); }
+    if n as usize != seq.len() {
+        bail!("לא ניתן לפתוח את ההכתבה של Windows");
+    }
     Ok(())
 }
 
 #[cfg(not(windows))]
-fn keys_win_h() -> Result<()> { bail!("הכתבה קולית זמינה רק ב־Windows") }
+fn keys_win_h() -> Result<()> {
+    bail!("הכתבה קולית זמינה רק ב־Windows")
+}
 
 /// A picture of the program's window (the window in front, which is the program's own when the
 /// user presses the button): `{png: "data:image/png;base64,…", w, h}`.
@@ -185,7 +210,9 @@ fn grab() -> Result<(u32, u32, Vec<u8>)> {
         // only the part on the screens
         let w = (r.right - r.left).max(1);
         let h = (r.bottom - r.top).max(1);
-        if w > 16000 || h > 16000 { bail!("גודל חלון לא תקין"); }
+        if w > 16000 || h > 16000 {
+            bail!("גודל חלון לא תקין");
+        }
         let sdc = GetDC(None);
         let mdc = CreateCompatibleDC(Some(sdc));
         let bmp = CreateCompatibleBitmap(sdc, w, h);
@@ -205,8 +232,13 @@ fn grab() -> Result<(u32, u32, Vec<u8>)> {
         let _ = DeleteDC(mdc);
         ReleaseDC(None, sdc);
         ok?;
-        if lines == 0 { bail!("לא ניתן לצלם את החלון"); }
-        for px in buf.as_chunks_mut::<4>().0 { px.swap(0, 2); px[3] = 255; }
+        if lines == 0 {
+            bail!("לא ניתן לצלם את החלון");
+        }
+        for px in buf.as_chunks_mut::<4>().0 {
+            px.swap(0, 2);
+            px[3] = 255;
+        }
         Ok((w as u32, h as u32, buf))
     }
 }

@@ -300,19 +300,14 @@ struct Rec {
 }
 
 fn rows_of(v: &Value) -> Vec<Vec<String>> {
-    v.as_array()
-        .map(|rs| rs.iter().map(|r| r.as_array().map(|cs| cs.iter().map(|c| c.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default()).collect())
-        .unwrap_or_default()
+    v.as_array().map(|rs| rs.iter().map(|r| r.as_array().map(|cs| cs.iter().map(|c| c.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default()).collect()).unwrap_or_default()
 }
 
 fn docx_paragraphs(buf: &[u8]) -> Result<Vec<String>> {
     let x = crate::booktext::zip_entry(buf, "word/document.xml")?.ok_or_else(|| anyhow!("לא נמצא תוכן במסמך"))?;
     let para = regex::Regex::new(r"(?s)<w:p[ >].*?</w:p>").unwrap();
     let t = regex::Regex::new(r"<w:t(?: [^>]*)?>([^<]*)</w:t>").unwrap();
-    Ok(para
-        .find_iter(&x)
-        .map(|p| t.captures_iter(p.as_str()).map(|c| quick_xml::escape::unescape(&c[1]).map(|s| s.into_owned()).unwrap_or_else(|_| c[1].to_string())).collect::<String>())
-        .collect())
+    Ok(para.find_iter(&x).map(|p| t.captures_iter(p.as_str()).map(|c| quick_xml::escape::unescape(&c[1]).map(|s| s.into_owned()).unwrap_or_else(|_| c[1].to_string())).collect::<String>()).collect())
 }
 
 /// Every file of the input, in turn.
@@ -787,14 +782,8 @@ pub fn build(input: &Path, out: &Path, version: &str) -> Result<Value> {
 
 /// The corpora of the Tannaitic literature in the files of Otzaria's synopsis plugin (data/<letter>/*.js),
 /// by their folder's letter: (letter, corpus id, its source).
-const EXTRA: [(&str, &str, &str); 6] = [
-    ("n", "mishnah", "Digital Mishnah"),
-    ("t", "tosefta", "תורת התנאים"),
-    ("k", "mekhilta", "תורת התנאים"),
-    ("s", "sifra", "תורת התנאים"),
-    ("b", "sifrei_bam", "תורת התנאים"),
-    ("d", "sifrei_dev", "תורת התנאים"),
-];
+const EXTRA: [(&str, &str, &str); 6] =
+    [("n", "mishnah", "Digital Mishnah"), ("t", "tosefta", "תורת התנאים"), ("k", "mekhilta", "תורת התנאים"), ("s", "sifra", "תורת התנאים"), ("b", "sifrei_bam", "תורת התנאים"), ("d", "sifrei_dev", "תורת התנאים")];
 
 /// The extra corpora's records: (corpus, the file's number, its records), from the plugin's folder or file.
 fn extra_inputs(path: &Path) -> Result<Vec<(&'static str, i64, Vec<Value>)>> {
@@ -1015,6 +1004,7 @@ fn with_db<T>(data_dir: &Path, f: impl FnOnce(&Connection) -> Result<T>) -> Resu
 /// The short sign (siglum) of every witness, the same in every unit of the data: the printings and the
 /// editions by a fixed table, a whole manuscript by its city's letters and its number (מ95 = מינכן 95),
 /// and the fragments numbered in the data's order: ג12 a Geniza fragment, כ3 one from a binding, ק7 another.
+#[rustfmt::skip] // a table laid out by hand
 const SIG_FIXED: &[(&str, &str)] = &[
     ("וילנא", "וי"), ("שונצינו (רמ\"ד - רמ”ט)", "דש"), ("ונציה (ר\"פ - רפ”ג)", "דו"), ("פארה (רנ\"ז בערך)", "דפא"),
     ("פארה? (לפני רנ\"ח)", "דפא2"), ("ואד אלחגארה (ר\"מ בערך)", "דוא"), ("איטליה (רמ\"ט - רנ\"ח)", "דאי"),
@@ -1027,6 +1017,7 @@ const SIG_FIXED: &[(&str, &str)] = &[
     ("קרמונה", "קרמ"), ("פרידברג", "פרד"), ("קרלסרוהה רוכלין 2", "קר2"),
 ];
 /// A whole manuscript: its city (as the data name it) → letters, before its number.
+#[rustfmt::skip] // a table laid out by hand
 const SIG_CITY: &[(&str, &str)] = &[
     ("פירנצה", "פ"), ("מינכן", "מ"), ("אוקספורד", "א"), ("פריס", "פר"), ("וטיקן", "ות"), ("אנלאו", "אנ"),
     ("קולומביה", "קו"), ("ביהמ\"ל", "בה"), ("הספריה הבריטית", "ל"), ("גטינגן", "גט"), ("המבורג", "ה"),
@@ -1034,10 +1025,7 @@ const SIG_CITY: &[(&str, &str)] = &[
 ];
 
 fn is_geniza(name: &str, kind: &str) -> bool {
-    kind.contains("גניזה")
-        || ["CUL:", "Lewis", "BL:", "Oxford:", "JTS: ENA", "St. Peterburg", "Manchester", "AIU", "Mosseri", "HUC", "Cambridge", "Paris: AIU", "Budapest, MTA: Kaufmann"]
-            .iter()
-            .any(|p| name.starts_with(p))
+    kind.contains("גניזה") || ["CUL:", "Lewis", "BL:", "Oxford:", "JTS: ENA", "St. Peterburg", "Manchester", "AIU", "Mosseri", "HUC", "Cambridge", "Paris: AIU", "Budapest, MTA: Kaufmann"].iter().any(|p| name.starts_with(p))
 }
 
 /// id → siglum, for all the witnesses of the data (`wit` rows in id order).
@@ -1050,7 +1038,12 @@ pub fn sigla_of(rows: &[(i64, String, String)]) -> HashMap<i64, String> {
         let city = || {
             SIG_CITY.iter().find(|(c, _)| name.starts_with(&format!("{c} "))).map(|(c, l)| {
                 // the number, with a letter after it (וטיקן 109 א → ות109א); a range keeps its first number
-                let rest: String = name[c.len()..].trim().split(['–', '-']).next().unwrap_or("").chars()
+                let rest: String = name[c.len()..]
+                    .trim()
+                    .split(['–', '-'])
+                    .next()
+                    .unwrap_or("")
+                    .chars()
                     .filter_map(|ch| match ch {
                         'a' | 'A' => Some('א'),
                         'b' | 'B' => Some('ב'),
@@ -1064,14 +1057,26 @@ pub fn sigla_of(rows: &[(i64, String, String)]) -> HashMap<i64, String> {
         let whole = kind.contains("שלמים") || kind.contains("מהדורות") || kind.contains("דפוסים");
         let sig = match fixed.or_else(|| if whole || !is_geniza(name, kind) { city() } else { None }) {
             Some(s) => s,
-            None if is_geniza(name, kind) => { g += 1; format!("ג{g}") }
-            None if kind.contains("כריכות") => { b += 1; format!("כ{b}") }
-            None => { k += 1; format!("ק{k}") }
+            None if is_geniza(name, kind) => {
+                g += 1;
+                format!("ג{g}")
+            }
+            None if kind.contains("כריכות") => {
+                b += 1;
+                format!("כ{b}")
+            }
+            None => {
+                k += 1;
+                format!("ק{k}")
+            }
         };
         // two witnesses never share a sign
         let mut s = sig.clone();
         let mut n = 2;
-        while !used.insert(s.clone()) { s = format!("{sig}~{n}"); n += 1; }
+        while !used.insert(s.clone()) {
+            s = format!("{sig}~{n}");
+            n += 1;
+        }
         out.insert(*id, s);
     }
     out
@@ -1083,7 +1088,9 @@ fn sigla(data_dir: &Path, c: &Connection) -> Result<std::sync::Arc<HashMap<i64, 
     let path = PathBuf::from(installed(data_dir).and_then(|i| i["path"].as_str().map(String::from)).unwrap_or_default());
     let mut g = SIG.lock();
     if let Some((p, m)) = g.as_ref() {
-        if p == &path { return Ok(m.clone()); }
+        if p == &path {
+            return Ok(m.clone());
+        }
     }
     let mut st = c.prepare("SELECT id, name, info FROM wit ORDER BY id")?;
     let rows: Vec<(i64, String, String)> = st
@@ -1289,9 +1296,7 @@ fn neighbour(c: &Connection, corpus: &str, key: (i64, String, i64, String, i64, 
     } else {
         "SELECT id, book, sub, label FROM unit WHERE corpus=?1 AND (book_ord, book, sub_ord, sub, ord, label) < (?2, ?3, ?4, ?5, ?6, ?7) ORDER BY book_ord DESC, book DESC, sub_ord DESC, sub DESC, ord DESC, label DESC LIMIT 1"
     };
-    Ok(c.query_row(sql, params![corpus, bo, b, so, s, o, l], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "book": r.get::<_, String>(1)?, "sub": r.get::<_, String>(2)?, "label": r.get::<_, String>(3)? })))
-        .optional()?
-        .unwrap_or(Value::Null))
+    Ok(c.query_row(sql, params![corpus, bo, b, so, s, o, l], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "book": r.get::<_, String>(1)?, "sub": r.get::<_, String>(2)?, "label": r.get::<_, String>(3)? }))).optional()?.unwrap_or(Value::Null))
 }
 
 /// One unit, its words classed against the base: `{id, corpus, book, sub, label, form, prev, next,
@@ -1301,9 +1306,7 @@ fn unit(data_dir: &Path, a: &Value) -> Result<Value> {
     let id = a.get("id").and_then(|v| v.as_i64()).ok_or_else(|| anyhow!("חסר מספר"))?;
     with_db(data_dir, |c| {
         let (corpus, book, book_ord, sub, sub_ord, label, ord, form, data): (String, String, i64, String, i64, String, i64, String, Vec<u8>) = c
-            .query_row("SELECT corpus, book, book_ord, sub, sub_ord, label, ord, form, data FROM unit WHERE id=?1", [id], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
-            })
+            .query_row("SELECT corpus, book, book_ord, sub, sub_ord, label, ord, form, data FROM unit WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)))
             .optional()?
             .ok_or_else(|| anyhow!("אין יחידה כזו"))?;
         let d: Value = serde_json::from_slice(&zstd::decode_all(data.as_slice())?)?;
@@ -1398,7 +1401,13 @@ pub fn apparatus(rows: &[Vec<Option<String>>], cls: &[Vec<u8>], base: usize) -> 
     found.sort_by(|a, b| (a.0 .0, a.0 .1).cmp(&(b.0 .0, b.0 .1)).then(b.1 .1.len().cmp(&a.1 .1.len())));
     for ((from, to, text), (minor, wits)) in found {
         let lemma: Vec<String> = (from..to).filter_map(|i| word(i, base)).filter(|w| !w.is_empty()).collect();
-        let kind = if text.is_empty() { 1 } else if lemma.is_empty() { 2 } else { 0 };
+        let kind = if text.is_empty() {
+            1
+        } else if lemma.is_empty() {
+            2
+        } else {
+            0
+        };
         let v = json!([text, kind, minor as u8, wits]);
         match by_range.last_mut() {
             Some((r, list)) if *r == (from, to) => list.push(v),
@@ -1466,9 +1475,7 @@ fn search(data_dir: &Path, a: &Value) -> Result<Value> {
     }
     let bases: Vec<String> = a.get("bases").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     with_db(data_dir, |c| {
-        let names_of = |ids: &[i64]| -> Result<Vec<String>> {
-            ids.iter().map(|wid| Ok(c.query_row("SELECT name FROM wit WHERE id=?1", [wid], |r| r.get::<_, String>(0))?)).collect()
-        };
+        let names_of = |ids: &[i64]| -> Result<Vec<String>> { ids.iter().map(|wid| Ok(c.query_row("SELECT name FROM wit WHERE id=?1", [wid], |r| r.get::<_, String>(0))?)).collect() };
         let load = |data: Vec<u8>| -> Result<(Vec<i64>, Vec<Vec<Vec<Option<String>>>>)> {
             #[derive(serde::Deserialize)]
             struct Seg {
@@ -1537,8 +1544,7 @@ fn search(data_dir: &Path, a: &Value) -> Result<Value> {
         while k < ids.len() && t0.elapsed().as_millis() < 250 {
             let mut batch = vec![];
             for &id in ids.iter().skip(k).take(48) {
-                let (book, sub, label, data): (String, String, String, Vec<u8>) =
-                    c.query_row("SELECT book, sub, label, data FROM unit WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                let (book, sub, label, data): (String, String, String, Vec<u8>) = c.query_row("SELECT book, sub, label, data FROM unit WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
                 batch.push((id, book, sub, label, data));
             }
             k += batch.len();
@@ -1738,9 +1744,15 @@ mod tests {
     fn sigla_are_short_and_unique() {
         let w = |i: i64, n: &str, k: &str| (i, n.to_string(), k.to_string());
         let m = sigla_of(&[
-            w(1, "וילנא", "מהדורות"), w(2, "מינכן 95", "כתבי יד \"שלמים\""), w(3, "וטיקן 109 א", "כתבי יד \"שלמים\""),
-            w(4, "CUL: T-S F 1(1).65", "גניזה"), w(5, "JTS: ENA 2068/16", ""), w(6, "Bologna, AS: Fr. ebr. 5", "כריכות"),
-            w(7, "Graz, U: Cod. 608", "קטעים אחרים"), w(8, "קולומביה 294–295", "כתבי יד \"שלמים\""), w(9, "Erlangen: 1270.1", ""),
+            w(1, "וילנא", "מהדורות"),
+            w(2, "מינכן 95", "כתבי יד \"שלמים\""),
+            w(3, "וטיקן 109 א", "כתבי יד \"שלמים\""),
+            w(4, "CUL: T-S F 1(1).65", "גניזה"),
+            w(5, "JTS: ENA 2068/16", ""),
+            w(6, "Bologna, AS: Fr. ebr. 5", "כריכות"),
+            w(7, "Graz, U: Cod. 608", "קטעים אחרים"),
+            w(8, "קולומביה 294–295", "כתבי יד \"שלמים\""),
+            w(9, "Erlangen: 1270.1", ""),
         ]);
         let g = |i: i64| m[&i].as_str();
         assert_eq!([g(1), g(2), g(3), g(4), g(5), g(6), g(7), g(8), g(9)], ["וי", "מ95", "ות109א", "ג1", "ג2", "כ1", "ק1", "קו294", "ק2"]);

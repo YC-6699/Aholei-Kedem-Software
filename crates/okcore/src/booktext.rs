@@ -604,11 +604,7 @@ impl Tree {
         let add = |nodes: &mut Vec<Node>, stack: &Vec<usize>, e: &quick_xml::events::BytesStart, ns: ResolveResult| -> usize {
             let local = e.local_name().as_ref().to_string();
             let w = matches!(ns, ResolveResult::Bound(n) if n.as_ref() == W_NS);
-            let attrs = e
-                .attributes()
-                .flatten()
-                .map(|a| (a.key.as_ref().to_string(), unescape(a.value.as_ref())))
-                .collect();
+            let attrs = e.attributes().flatten().map(|a| (a.key.as_ref().to_string(), unescape(a.value.as_ref()))).collect();
             nodes.push(Node { local, w, attrs, kids: vec![] });
             let id = nodes.len() - 1;
             let parent = *stack.last().unwrap();

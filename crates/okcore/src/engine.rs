@@ -202,10 +202,7 @@ impl Engine {
                 // the one file that was being read: listed as faulty, not read again until it changes
                 let p = idx[0];
                 if let Ok(m) = std::fs::metadata(p) {
-                    db.execute(
-                        "INSERT OR REPLACE INTO files(path, root, mtime, size, status, pages, chars, at) VALUES (?1,'',?2,?3,?4,0,0,?5)",
-                        params![p, mtime_of(&m), m.len() as i64, CRASH_STATUS, now_s()],
-                    )?;
+                    db.execute("INSERT OR REPLACE INTO files(path, root, mtime, size, status, pages, chars, at) VALUES (?1,'',?2,?3,?4,0,0,?5)", params![p, mtime_of(&m), m.len() as i64, CRASH_STATUS, now_s()])?;
                 }
                 db.execute("DELETE FROM suspect WHERE path = ?1", params![p])?;
             } else {
@@ -450,11 +447,7 @@ impl Engine {
             rows.filter_map(|r| r.ok()).collect()
         };
         let gone: Vec<String> = known.keys().filter(|p| !on_disk.contains_key(*p)).cloned().collect();
-        let mut todo: Vec<(String, String)> = on_disk
-            .iter()
-            .filter(|(p, (_, mt, sz))| known.get(*p).map(|(km, ks)| km != mt || *ks as u64 != *sz).unwrap_or(true))
-            .map(|(p, (r, _, _))| (p.clone(), r.clone()))
-            .collect();
+        let mut todo: Vec<(String, String)> = on_disk.iter().filter(|(p, (_, mt, sz))| known.get(*p).map(|(km, ks)| km != mt || *ks as u64 != *sz).unwrap_or(true)).map(|(p, (r, _, _))| (p.clone(), r.clone())).collect();
         // small files first: the index becomes useful sooner
         todo.sort_by_key(|(p, _)| on_disk.get(p).map(|x| x.2).unwrap_or(0));
         if !gone.is_empty() {
@@ -598,10 +591,7 @@ impl Engine {
                     let Some(m) = m else { continue };
                     self.add_doc(&w, &p, &r, mtime_of(&m), m.len(), &ex.status, &ex.text)?;
                     let st = status_str(&ex.status);
-                    db.execute(
-                        "INSERT OR REPLACE INTO files(path, root, mtime, size, status, pages, chars, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                        params![p, r, mtime_of(&m), m.len() as i64, st, ex.pages, ex.text.len() as i64, now_s()],
-                    )?;
+                    db.execute("INSERT OR REPLACE INTO files(path, root, mtime, size, status, pages, chars, at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)", params![p, r, mtime_of(&m), m.len() as i64, st, ex.pages, ex.text.len() as i64, now_s()])?;
                     db.execute("DELETE FROM suspect WHERE path = ?1", params![p])?;
                     let mut pr = self.progress.lock();
                     pr.done += 1;

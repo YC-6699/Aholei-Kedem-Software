@@ -129,11 +129,7 @@ impl Res {
         self.by.entry(uv.to_string()).or_default()
     }
     fn to_json(&self) -> Value {
-        json!(self
-            .order
-            .iter()
-            .map(|uv| json!([uv, self.by[uv].iter().map(|b| json!([b.key, b.label, b.idx, b.v1])).collect::<Vec<_>>()]))
-            .collect::<Vec<_>>())
+        json!(self.order.iter().map(|uv| json!([uv, self.by[uv].iter().map(|b| json!([b.key, b.label, b.idx, b.v1])).collect::<Vec<_>>()])).collect::<Vec<_>>())
     }
 }
 
@@ -661,7 +657,10 @@ mod tests {
     #[test]
     fn a_commentary_on_a_daf_goes_line_by_line_by_its_opening_words() {
         let b = crate::bookparse::parse_book("<h1>ביצה</h1>\n<h2>דף ב.</h2>\nבֵּיצָה שֶׁנּוֹלְדָה בְּיוֹם טוֹב\nהַשּׁוֹחֵט חַיָּה וָעוֹף בְּיוֹם טוֹב\nגְּמָ׳ בְּמַאי עָסְקִינַן\n<h2>דף ב:</h2>\nאָמַר רַב נַחְמָן לְעוֹלָם\n", "ביצה");
-        let c = crate::bookparse::parse_book("<h1>רש\"י על ביצה</h1>\n<h2>דף ב.</h2>\n<b><b></b><i></i>ביצה שנולדה</b> - בתרנגולת\nעוד דבור בלי מילים מתאימות\n<b>השוחט חיה</b> - ועוף\nבמאי עסקינן- בגמרא\n<h2>דף ב:</h2>\nאמר רב נחמן. לעולם\n", "רש\"י על ביצה");
+        let c = crate::bookparse::parse_book(
+            "<h1>רש\"י על ביצה</h1>\n<h2>דף ב.</h2>\n<b><b></b><i></i>ביצה שנולדה</b> - בתרנגולת\nעוד דבור בלי מילים מתאימות\n<b>השוחט חיה</b> - ועוף\nבמאי עסקינן- בגמרא\n<h2>דף ב:</h2>\nאמר רב נחמן. לעולם\n",
+            "רש\"י על ביצה",
+        );
         let r = by_opening_words(&c, &b).expect("found");
         let mut at: Vec<(String, Vec<usize>)> = r.order.iter().flat_map(|uv| r.by[uv].iter().map(|bl| (bl.key.clone(), bl.idx.clone()))).collect();
         at.sort();

@@ -676,12 +676,15 @@ impl Worker {
         let doc = unsafe { (self.api.FPDF_LoadCustomDocument)(&mut *acc, std::ptr::null()) };
         if doc.is_null() {
             let e = unsafe { (self.api.FPDF_GetLastError)() };
-            bail!("{}", match e {
-                4 => "המסמך מוגן בסיסמה",
-                3 => "הקובץ אינו מסמך PDF תקין",
-                2 => "הקובץ לא נקרא",
-                _ => "המסמך לא נפתח",
-            });
+            bail!(
+                "{}",
+                match e {
+                    4 => "המסמך מוגן בסיסמה",
+                    3 => "הקובץ אינו מסמך PDF תקין",
+                    2 => "הקובץ לא נקרא",
+                    _ => "המסמך לא נפתח",
+                }
+            );
         }
         let n = unsafe { (self.api.FPDF_GetPageCount)(doc) };
         while self.docs.len() >= DOCS_KEPT {
@@ -942,7 +945,13 @@ impl Worker {
             let cb = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
             if let (Some(lb), Some(_)) = (last, bx.as_ref()) {
                 let hgt = (lb[3] - lb[1]).max(cb[3] - cb[1]).max(1.0);
-                let gap = if cb[0] > lb[2] { cb[0] - lb[2] } else if lb[0] > cb[2] { lb[0] - cb[2] } else { 0.0 };
+                let gap = if cb[0] > lb[2] {
+                    cb[0] - lb[2]
+                } else if lb[0] > cb[2] {
+                    lb[0] - cb[2]
+                } else {
+                    0.0
+                };
                 let off = ((cb[1] + cb[3]) / 2.0 - (lb[1] + lb[3]) / 2.0).abs();
                 // far from the last letter (another column), or on another line
                 if gap > 3.0 * hgt || off > 0.7 * hgt {

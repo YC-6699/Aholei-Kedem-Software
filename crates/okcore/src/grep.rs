@@ -37,7 +37,17 @@ impl Query {
             q.to_string()
         } else {
             let t: String = if ignore_marks {
-                q.chars().filter_map(|c| if c == '\u{05BE}' { Some(' ') } else if is_mark(c) { None } else { Some(c) }).collect()
+                q.chars()
+                    .filter_map(|c| {
+                        if c == '\u{05BE}' {
+                            Some(' ')
+                        } else if is_mark(c) {
+                            None
+                        } else {
+                            Some(c)
+                        }
+                    })
+                    .collect()
             } else {
                 q.to_string()
             };
@@ -86,7 +96,18 @@ impl Query {
     pub fn line(&self, plain: &str) -> Option<String> {
         let hay: String;
         let h = if self.ignore_marks {
-            hay = plain.chars().map(|c| if c == '\u{05BE}' { ' ' } else if is_mark(c) { '\u{200B}' } else { c }).collect();
+            hay = plain
+                .chars()
+                .map(|c| {
+                    if c == '\u{05BE}' {
+                        ' '
+                    } else if is_mark(c) {
+                        '\u{200B}'
+                    } else {
+                        c
+                    }
+                })
+                .collect();
             hay.as_str()
         } else {
             plain
@@ -97,14 +118,7 @@ impl Query {
         let s = ms.saturating_sub(60);
         let e = (me + 60).min(n);
         let part = |a: usize, b: usize| esc(&ch[a..b].iter().collect::<String>());
-        Some(format!(
-            "{}{}<mark>{}</mark>{}{}",
-            if s > 0 { "…" } else { "" },
-            part(s, ms),
-            part(ms, me),
-            part(me, e),
-            if e < n { "…" } else { "" }
-        ))
+        Some(format!("{}{}<mark>{}</mark>{}{}", if s > 0 { "…" } else { "" }, part(s, ms), part(ms, me), part(me, e), if e < n { "…" } else { "" }))
     }
 }
 

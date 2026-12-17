@@ -14,7 +14,9 @@ use std::sync::Arc;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     // the test server never sends "כתבו לנו" reports to the real address (a test of the sending names its own, see feedback.rs)
-    if std::env::var_os("OK_FEEDBACK_TO").is_none() { std::env::set_var("OK_FEEDBACK_TO", "http://127.0.0.1:9/feedback"); }
+    if std::env::var_os("OK_FEEDBACK_TO").is_none() {
+        std::env::set_var("OK_FEEDBACK_TO", "http://127.0.0.1:9/feedback");
+    }
     let data = args.get(1).cloned().unwrap_or_else(|| "devdata".into());
     let ui = Arc::new(args.get(2).cloned().unwrap_or_else(|| "ui/dist".into()));
     let port = args.get(3).cloned().unwrap_or_else(|| "8790".into());

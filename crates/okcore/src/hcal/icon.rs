@@ -67,10 +67,7 @@ impl ttf_parser::OutlineBuilder for Path {
         for i in 1..=10 {
             let t = i as f32 / 10.0;
             let u = 1.0 - t;
-            let p = (
-                u * u * u * p0.0 + 3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t * x,
-                u * u * u * p0.1 + 3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t * y,
-            );
+            let p = (u * u * u * p0.0 + 3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t * x, u * u * u * p0.1 + 3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t * y);
             self.segs.push((self.last, p));
             self.last = p;
         }

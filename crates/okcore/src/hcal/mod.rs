@@ -137,7 +137,9 @@ fn greg_leap(y: i64) -> bool {
 }
 pub fn fixed_from_greg(y: i64, m: i64, d: i64) -> i64 {
     let p = y - 1;
-    365 * p + p.div_euclid(4) - p.div_euclid(100) + p.div_euclid(400) + (367 * m - 362).div_euclid(12)
+    365 * p + p.div_euclid(4) - p.div_euclid(100)
+        + p.div_euclid(400)
+        + (367 * m - 362).div_euclid(12)
         + if m <= 2 {
             0
         } else if greg_leap(y) {
@@ -292,11 +294,7 @@ pub fn hebrew_text(rd: i64) -> String {
 
 /// A Hebrew date written in letters: "כ״ד כסלו תשפ״ז", "כד בכסלו ה'תשפ"ז", "ט"ו שבט" (this year), "1 ניסן 5787".
 pub fn parse_hebrew(text: &str, near_year: i64) -> Option<(i64, i64, i64)> {
-    let words: Vec<String> = text
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|w| !w.is_empty())
-        .map(|w| w.to_string())
-        .collect();
+    let words: Vec<String> = text.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).map(|w| w.to_string()).collect();
     if words.is_empty() {
         return None;
     }
@@ -413,14 +411,7 @@ pub fn molad_text(y: i64, m: i64) -> String {
         "בערב"
     };
     let h12 = if ml.hour % 12 == 0 { 12 } else { ml.hour % 12 };
-    format!(
-        "יום {}, {}:{:02} {}{}",
-        DAY_NAMES[dow(ml.rd) as usize],
-        h12,
-        ml.minute,
-        part,
-        if ml.chalakim > 0 { format!(" ו־{} חלקים", ml.chalakim) } else { String::new() }
-    )
+    format!("יום {}, {}:{:02} {}{}", DAY_NAMES[dow(ml.rd) as usize], h12, ml.minute, part, if ml.chalakim > 0 { format!(" ו־{} חלקים", ml.chalakim) } else { String::new() })
 }
 
 /// The settings that change what a day holds.
@@ -436,11 +427,7 @@ impl Opts {
         Opts {
             israel: a.get("israel").and_then(|v| v.as_bool()).unwrap_or(true),
             ashkenaz: a.get("minhag").and_then(|v| v.as_str()).unwrap_or("sef") != "sef",
-            learn: a
-                .get("learn")
-                .and_then(|v| v.as_array())
-                .map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                .unwrap_or_else(|| vec!["daf".into()]),
+            learn: a.get("learn").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| vec!["daf".into()]),
             events: a.get("events").and_then(|v| v.as_array()).cloned().unwrap_or_default(),
         }
     }
@@ -491,9 +478,7 @@ pub fn day_info(rd: i64, o: &Opts, yc: &mut holidays::YearCache) -> Value {
 }
 
 pub fn call(_data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
-    let rd_of = |k: &str| -> Result<i64> {
-        a.get(k).and_then(|v| v.as_str()).and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין"))
-    };
+    let rd_of = |k: &str| -> Result<i64> { a.get(k).and_then(|v| v.as_str()).and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין")) };
     Ok(match cmd {
         // days in a row: {from: "YYYY-MM-DD", days: n, israel, minhag, learn: [ids], events: [...]}
         "hcal_days" => {

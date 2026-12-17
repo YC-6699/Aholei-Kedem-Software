@@ -71,10 +71,17 @@ pub fn canon_resort(names: &[String], section: Option<&str>) -> Option<Vec<usize
 
 /// Gershayim and geresh as plain quotes (" and '), as the owner wants the names written (Dec 2026).
 pub fn plain_quotes(t: &str) -> String {
-    t.chars().map(|c| match c { '״' | '“' | '”' => '"', '׳' | '‘' | '’' => '\'', c => c }).collect()
+    t.chars()
+        .map(|c| match c {
+            '״' | '“' | '”' => '"',
+            '׳' | '‘' | '’' => '\'',
+            c => c,
+        })
+        .collect()
 }
 
 /// Words after which letters with quotes are surely a number: חלק א', סימן כ"א …
+#[rustfmt::skip] // a table laid out by hand
 const NUMBERED: &[&str] = &[
     "חלק", "חלקים", "סימן", "סימנים", "כרך", "כרכים", "פרק", "פרקים", "סעיף", "סעיפים", "דף", "עמוד", "אות", "שער", "מאמר", "מערכת",
     "קונטרס", "גליון", "גיליון", "חוברת", "מהדורה", "תשובה", "שאלה", "הלכה", "משנה", "דרוש", "דרשה", "שיעור", "מכתב", "מחברת", "מדור",
@@ -87,8 +94,19 @@ fn heb_number(w: &str) -> Option<u32> {
     let v = |c: char| -> Option<(u32, u8)> {
         Some(match c {
             'א'..='ט' => (c as u32 - 'א' as u32 + 1, 0),
-            'י' => (10, 1), 'כ' | 'ך' => (20, 1), 'ל' => (30, 1), 'מ' | 'ם' => (40, 1), 'נ' | 'ן' => (50, 1), 'ס' => (60, 1), 'ע' => (70, 1), 'פ' | 'ף' => (80, 1), 'צ' | 'ץ' => (90, 1),
-            'ק' => (100, 2), 'ר' => (200, 2), 'ש' => (300, 2), 'ת' => (400, 2),
+            'י' => (10, 1),
+            'כ' | 'ך' => (20, 1),
+            'ל' => (30, 1),
+            'מ' | 'ם' => (40, 1),
+            'נ' | 'ן' => (50, 1),
+            'ס' => (60, 1),
+            'ע' => (70, 1),
+            'פ' | 'ף' => (80, 1),
+            'צ' | 'ץ' => (90, 1),
+            'ק' => (100, 2),
+            'ר' => (200, 2),
+            'ש' => (300, 2),
+            'ת' => (400, 2),
             _ => return None,
         })
     };
@@ -180,7 +198,12 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     let fx = |t: &str| fix_name(t, quotes, numbers);
     let fxp = |p: Vec<String>| -> Vec<String> { p.iter().map(|x| fx(x)).collect() };
     // a key of the order's rules ("c:<folder>" or "w:<work>") with the folder's name as the names' rules write it
-    let fxk = |k: &str| -> String { match k.strip_prefix("c:") { Some(n) => format!("c:{}", fx(n)), None => k.to_string() } };
+    let fxk = |k: &str| -> String {
+        match k.strip_prefix("c:") {
+            Some(n) => format!("c:{}", fx(n)),
+            None => k.to_string(),
+        }
+    };
     let mut doubts: Vec<Value> = vec![];
     // ---- the source's tree
     let cats: Vec<(i64, Option<i64>, String, i64, Option<String>)> = {
@@ -445,10 +468,7 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     let desc: HashMap<Vec<String>, Option<String>> = cats.iter().zip(&final_cats).filter(|(c, _)| c.4.is_some()).map(|(c, f)| (f.clone(), c.4.clone())).collect();
     for p in &paths {
         let parent = if p.len() > 1 { Some(ids[&p[..p.len() - 1].to_vec()]) } else { None };
-        tx.execute(
-            "INSERT INTO category (id, parent, title, ord, description) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![ids[p], parent, p.last().unwrap(), cat_ord.get(p).copied().unwrap_or(0), desc.get(p).cloned().flatten()],
-        )?;
+        tx.execute("INSERT INTO category (id, parent, title, ord, description) VALUES (?1, ?2, ?3, ?4, ?5)", params![ids[p], parent, p.last().unwrap(), cat_ord.get(p).copied().unwrap_or(0), desc.get(p).cloned().flatten()])?;
     }
     for (i, b) in placed.iter().enumerate() {
         let cat = if b.2.is_empty() { None } else { Some(ids[&b.2]) };
@@ -458,11 +478,14 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     for (id, e) in &editions {
         crate::okpack::put_extra(&tx, *id, "edition", e)?;
     }
-    let fl: Vec<Value> = flags.iter().map(|(k, v)| {
-        let mut o = v.clone();
-        o["path"] = json!(k.split('\u{1f}').collect::<Vec<_>>());
-        o
-    }).collect();
+    let fl: Vec<Value> = flags
+        .iter()
+        .map(|(k, v)| {
+            let mut o = v.clone();
+            o["path"] = json!(k.split('\u{1f}').collect::<Vec<_>>());
+            o
+        })
+        .collect();
     if fl.is_empty() {
         tx.execute("DELETE FROM pack WHERE key = 'cat_flags'", [])?;
     } else {
@@ -561,7 +584,11 @@ mod tests {
             okpack::build_from_otzaria(&OtzariaSource { books, metadata: None, work_prefix: name.into(), source: "t".into(), license: "t".into() }, &out, PackMeta { id: name.into(), priority: prio, ..Default::default() }).unwrap();
             out
         };
-        let a = make("a", &["הלכה/מחברי זמננו/שמירת שבת כהלכתה - א.txt", "הלכה/מחברי זמננו/קיצור ילקוט יוסף/א.txt", "גמרא/פני יהושע/פני יהושע על שבת.txt", "גמרא/פני יהושע/פני יהושע על ברכות.txt", "מוסר/מסילת ישרים.txt", "מוסר/תומר דבורה.txt"], 10);
+        let a = make(
+            "a",
+            &["הלכה/מחברי זמננו/שמירת שבת כהלכתה - א.txt", "הלכה/מחברי זמננו/קיצור ילקוט יוסף/א.txt", "גמרא/פני יהושע/פני יהושע על שבת.txt", "גמרא/פני יהושע/פני יהושע על ברכות.txt", "מוסר/מסילת ישרים.txt", "מוסר/תומר דבורה.txt"],
+            10,
+        );
         let b = make("b", &["מוסר/אורחות צדיקים.txt", "מוסר/נתיבות/א.txt", "הלכה/מחברי זמננו/אוצר הלכות רבית.txt", "הלכה/מחברי זמננו/ארחות שבת/א.txt", "גמרא/פני יהושע/פני יהושע על בבא קמא.txt", "גמרא/פני יהושע/פני יהושע על פסחים.txt"], 20);
         // the library's order is applied to the first pack only (as to the open packs, not to a private one)
         apply(&a, &json!({ "bold": [["מוסר"]], "order": [{ "path": ["מוסר"], "alpha": true, "first": [], "last": [] }] })).unwrap();
@@ -628,5 +655,4 @@ mod tests {
         // not a folder of such names
         assert!(sorted(&["מבוא", "שערים", "על שבת"], None).is_none());
     }
-
 }

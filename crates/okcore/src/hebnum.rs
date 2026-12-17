@@ -79,6 +79,7 @@ pub fn heb(n: i64) -> String {
     if n <= 0 {
         return n.to_string();
     }
+    #[rustfmt::skip] // a table laid out by hand
     const T: &[(i64, char)] = &[(400, 'ת'), (300, 'ש'), (200, 'ר'), (100, 'ק'), (90, 'צ'), (80, 'פ'), (70, 'ע'), (60, 'ס'), (50, 'נ'), (40, 'מ'), (30, 'ל'), (20, 'כ'), (10, 'י'), (9, 'ט'), (8, 'ח'), (7, 'ז'), (6, 'ו'), (5, 'ה'), (4, 'ד'), (3, 'ג'), (2, 'ב'), (1, 'א')];
     let mut s: Vec<char> = Vec::new();
     let mut x = n;
@@ -352,10 +353,13 @@ pub fn parse_heading(text: &str) -> Ph {
     if let Some(m) = digits_re().captures(t2) {
         let a: i64 = m[1].parse().unwrap_or(0);
         let b: Option<i64> = m.get(2).and_then(|x| x.as_str().parse().ok());
-        return Ph::num(a, match b {
-            Some(b) if b > a => b,
-            _ => a,
-        });
+        return Ph::num(
+            a,
+            match b {
+                Some(b) if b > a => b,
+                _ => a,
+            },
+        );
     }
     Ph::other()
 }

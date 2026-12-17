@@ -141,13 +141,7 @@ fn index(dir: &str) -> Result<Arc<Index>> {
                 outs.push((pi, from, src, v));
             }
         }
-        let rels: HashSet<(i64, i64)> = crate::okpack::relations(path)?
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|r| matches!(r[1].as_str(), Some("base" | "targum")))
-            .filter_map(|r| Some((r[0].as_i64()?, r[2].as_i64()?)))
-            .collect();
+        let rels: HashSet<(i64, i64)> = crate::okpack::relations(path)?.as_array().into_iter().flatten().filter(|r| matches!(r[1].as_str(), Some("base" | "targum"))).filter_map(|r| Some((r[0].as_i64()?, r[2].as_i64()?))).collect();
         let db_order = !rels.is_empty();
         let mut here: HashMap<(u32, u32), usize> = HashMap::new();
         let (kinds, rows) = crate::okpack::link_pair_rows(path)?;
@@ -428,7 +422,8 @@ mod tests {
         std::fs::write(f.join("פירוש.txt"), "<h1>פירוש</h1>\nעל א\nעל ג\n").unwrap();
         std::fs::write(f.join("פירוש_links.json"), r#"[{"line_index_1":2,"line_index_2":3,"path_2":"ספר.txt","Conection Type":"commentary"},{"line_index_1":3,"line_index_2":5,"path_2":"ספר.txt","Conection Type":"commentary"}]"#).unwrap();
         let out = dir.path().join("o.okpack");
-        crate::okpack::build_from_otzaria(&crate::okpack::OtzariaSource { books, metadata: None, work_prefix: "x".into(), source: "t".into(), license: "t".into() }, &out, crate::okpack::PackMeta { id: "o".into(), ..Default::default() }).unwrap();
+        crate::okpack::build_from_otzaria(&crate::okpack::OtzariaSource { books, metadata: None, work_prefix: "x".into(), source: "t".into(), license: "t".into() }, &out, crate::okpack::PackMeta { id: "o".into(), ..Default::default() })
+            .unwrap();
         let d = format!("{PREFIX}\n{}", out.to_string_lossy());
         let s = summary(&d).unwrap();
         assert_eq!(s["pairs"], json!([["פירוש", "ספר", 2, 2, 0, false]]));
@@ -447,9 +442,15 @@ mod tests {
         let g = books2.join("מפרשים");
         std::fs::create_dir_all(&g).unwrap();
         std::fs::write(g.join("ביאור.txt"), "<h1>ביאור</h1>\nלפסוק ב\n").unwrap();
-        std::fs::write(g.join("ביאור_links.json"), r#"[{"line_index_1":2,"line_index_2":4,"path_2":"ספר.txt","Conection Type":"commentary"},{"line_index_1":2,"line_index_2":1,"path_2":"הערות על ביאור.txt","Conection Type":"footnotes"}]"#).unwrap();
+        std::fs::write(g.join("ביאור_links.json"), r#"[{"line_index_1":2,"line_index_2":4,"path_2":"ספר.txt","Conection Type":"commentary"},{"line_index_1":2,"line_index_2":1,"path_2":"הערות על ביאור.txt","Conection Type":"footnotes"}]"#)
+            .unwrap();
         let out2 = dir.path().join("e.okpack");
-        crate::okpack::build_from_otzaria(&crate::okpack::OtzariaSource { books: books2, metadata: None, work_prefix: "e".into(), source: "t".into(), license: "t".into() }, &out2, crate::okpack::PackMeta { id: "e".into(), ..Default::default() }).unwrap();
+        crate::okpack::build_from_otzaria(
+            &crate::okpack::OtzariaSource { books: books2, metadata: None, work_prefix: "e".into(), source: "t".into(), license: "t".into() },
+            &out2,
+            crate::okpack::PackMeta { id: "e".into(), ..Default::default() },
+        )
+        .unwrap();
         let d2 = format!("{d}\n{}", out2.to_string_lossy());
         let (l1, l2, _, _) = pair_for(&d2, &["ביאור"], &["ספר"]).unwrap().unwrap();
         assert_eq!((l1, l2), (vec![2], vec![4]));

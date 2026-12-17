@@ -23,9 +23,21 @@ fn main() -> anyhow::Result<()> {
     let s = &u["segs"][0];
     let names: Vec<String> = u["wits"].as_array().unwrap().iter().map(|w| w["n"].as_str().unwrap().to_string()).collect();
     for (j, n) in names.iter().enumerate().take(10) {
-        let line: Vec<String> = s["r"].as_array().unwrap().iter().zip(s["c"].as_array().unwrap()).take(40)
-            .map(|(r, c)| match (r[j].as_str(), c[j].as_u64().unwrap()) { (None, _) => "·".into(), (Some(""), 0) => "".into(), (Some(""), k) => format!("[{k}∅]"), (Some(w), 0) => w.into(), (Some(w), k) => format!("[{k}{w}]") })
-            .filter(|x: &String| !x.is_empty()).collect();
+        let line: Vec<String> = s["r"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(s["c"].as_array().unwrap())
+            .take(40)
+            .map(|(r, c)| match (r[j].as_str(), c[j].as_u64().unwrap()) {
+                (None, _) => "·".into(),
+                (Some(""), 0) => "".into(),
+                (Some(""), k) => format!("[{k}∅]"),
+                (Some(w), 0) => w.into(),
+                (Some(w), k) => format!("[{k}{w}]"),
+            })
+            .filter(|x: &String| !x.is_empty())
+            .collect();
         println!("{n}: {}", line.join(" "));
     }
     for e in s["a"].as_array().unwrap().iter().take(12) {
@@ -39,10 +51,15 @@ fn main() -> anyhow::Result<()> {
             let r = okcore::garsinan::call(&d, "garsinan_search", &json!({ "q": q, "corpus": corpus, "from": from }))?;
             calls += 1;
             for h in r["hits"].as_array().unwrap() {
-                if n < 5 { println!("HIT {} {} {} b={} {}", h["book"], h["label"], h["s"], h["b"], h["wits"].as_array().unwrap().len()); }
+                if n < 5 {
+                    println!("HIT {} {} {} b={} {}", h["book"], h["label"], h["s"], h["b"], h["wits"].as_array().unwrap().len());
+                }
                 n += 1;
             }
-            match r["next"].as_u64() { Some(k) => from = k, None => break }
+            match r["next"].as_u64() {
+                Some(k) => from = k,
+                None => break,
+            }
         }
         println!("search: {n} units, {calls} calls, {} ms", t.elapsed().as_millis());
         let r = okcore::garsinan::call(&d, "garsinan_search", &json!({ "q": q, "id": f["id"] }))?;
@@ -50,4 +67,8 @@ fn main() -> anyhow::Result<()> {
     }
     Ok(())
 }
-fn tempfile_dir() -> std::path::PathBuf { let d = std::env::temp_dir().join("garsinan-probe"); let _ = std::fs::create_dir_all(&d); d }
+fn tempfile_dir() -> std::path::PathBuf {
+    let d = std::env::temp_dir().join("garsinan-probe");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}

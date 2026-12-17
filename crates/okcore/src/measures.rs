@@ -20,6 +20,7 @@ struct Kind {
     opinions: &'static [Opinion],
 }
 
+#[rustfmt::skip] // a table laid out by hand
 const KINDS: &[Kind] = &[
     Kind {
         name: "אורך",

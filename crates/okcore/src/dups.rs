@@ -319,11 +319,7 @@ fn find(dd: &std::path::Path, all: &[Book], j: &Job) -> Vec<Value> {
             return x.clone();
         }
         let b = &all[i];
-        let text = if b.ext == "pdf" {
-            disk(b).and_then(|p| booktext::cached(dd, &p))
-        } else {
-            booktext::Src::from_args(&b.src).ok().and_then(|s| booktext::get(dd, &s).ok()).map(|t| t.text)
-        };
+        let text = if b.ext == "pdf" { disk(b).and_then(|p| booktext::cached(dd, &p)) } else { booktext::Src::from_args(&b.src).ok().and_then(|s| booktext::get(dd, &s).ok()).map(|t| t.text) };
         let r = text.map(|t| Arc::new(shingles(&t)));
         if cache.len() > 400 {
             cache.clear();
@@ -370,7 +366,18 @@ fn find(dd: &std::path::Path, all: &[Book], j: &Job) -> Vec<Value> {
             }
         }
     }
-    let rank = |b: &Book| (if b.mine { 0 } else if b.db { 2 } else { 1 }, if b.ext == "pdf" { 1 } else { 0 });
+    let rank = |b: &Book| {
+        (
+            if b.mine {
+                0
+            } else if b.db {
+                2
+            } else {
+                1
+            },
+            if b.ext == "pdf" { 1 } else { 0 },
+        )
+    };
     groups
         .into_iter()
         .filter(|(_, items)| items.len() >= 2)

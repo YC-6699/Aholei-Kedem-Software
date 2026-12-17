@@ -25,11 +25,15 @@ pub struct OpenFile(pub std::sync::Mutex<Option<String>>);
 /// The library file among the program's arguments, if any: an existing file with the library files' extension
 /// (or the older .okpack / .okdelta)
 pub fn pack_file_arg(argv: &[String]) -> Option<String> {
-    argv.iter().skip(1).filter(|a| !a.starts_with("--")).find(|a| {
-        let p = std::path::Path::new(a.as_str());
-        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        (ext == env!("OK_PACK_EXT") || ext == "okpack" || ext == "okdelta") && p.is_file()
-    }).cloned()
+    argv.iter()
+        .skip(1)
+        .filter(|a| !a.starts_with("--"))
+        .find(|a| {
+            let p = std::path::Path::new(a.as_str());
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            (ext == env!("OK_PACK_EXT") || ext == "okpack" || ext == "okdelta") && p.is_file()
+        })
+        .cloned()
 }
 
 #[tauri::command]
@@ -106,10 +110,7 @@ async fn print_now(window: tauri::WebviewWindow, opts: serde_json::Value) -> Res
             })
             .map_err(|e| e.to_string())?;
         drop(tx);
-        tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(900)))
-            .await
-            .map_err(|e| e.to_string())?
-            .map_err(|_| "ההדפסה לא הסתיימה".to_string())?
+        tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(900))).await.map_err(|e| e.to_string())?.map_err(|_| "ההדפסה לא הסתיימה".to_string())?
     }
     #[cfg(not(windows))]
     {

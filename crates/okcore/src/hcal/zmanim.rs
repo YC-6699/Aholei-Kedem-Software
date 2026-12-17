@@ -23,10 +23,7 @@ fn sun(t: f64) -> (f64, f64) {
     let obl = obl0 + 0.00256 * rad(omega).cos();
     let decl = deg((rad(obl).sin() * rad(app).sin()).asin());
     let y = (rad(obl) / 2.0).tan().powi(2);
-    let eq = 4.0
-        * deg(y * (2.0 * rad(l0)).sin() - 2.0 * e * rad(m).sin() + 4.0 * e * y * rad(m).sin() * (2.0 * rad(l0)).cos()
-            - 0.5 * y * y * (4.0 * rad(l0)).sin()
-            - 1.25 * e * e * (2.0 * rad(m)).sin());
+    let eq = 4.0 * deg(y * (2.0 * rad(l0)).sin() - 2.0 * e * rad(m).sin() + 4.0 * e * y * rad(m).sin() * (2.0 * rad(l0)).cos() - 0.5 * y * y * (4.0 * rad(l0)).sin() - 1.25 * e * e * (2.0 * rad(m)).sin());
     (eq, decl)
 }
 fn century(rd: i64, minutes: f64) -> f64 {

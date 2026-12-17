@@ -32,10 +32,8 @@ fn fmod(a: i64, b: i64) -> i64 {
 
 // the Gregorian and the Hebrew calendars are the calendar tool's (hcal): one copy of the arithmetic
 use crate::hcal::{
-    days_in_year as heb_year_days, fixed_from_greg, fixed_from_hebrew as fixed_from_heb, greg_from_fixed, greg_month_len as greg_days,
-    hebrew_from_fixed as heb_from_fixed, is_leap as heb_leap, last_month as heb_last_month, month_len as heb_month_days,
-    month_name as heb_month_name, months_of as heb_months_in_order, new_year as heb_new_year, DAY_NAMES as DAYS, EPOCH as HEB_EPOCH,
-    GREG_MONTHS,
+    days_in_year as heb_year_days, fixed_from_greg, fixed_from_hebrew as fixed_from_heb, greg_from_fixed, greg_month_len as greg_days, hebrew_from_fixed as heb_from_fixed, is_leap as heb_leap, last_month as heb_last_month,
+    month_len as heb_month_days, month_name as heb_month_name, months_of as heb_months_in_order, new_year as heb_new_year, DAY_NAMES as DAYS, EPOCH as HEB_EPOCH, GREG_MONTHS,
 };
 
 // Julian: years before 1 are counted as astronomers do here too (0 = 1 BCE)
@@ -44,19 +42,42 @@ fn jul_leap(y: i64) -> bool {
 }
 const JUL_EPOCH: i64 = -1; // fixed_from_greg(0, 12, 30)
 pub fn fixed_from_jul(y: i64, m: i64, d: i64) -> i64 {
-    JUL_EPOCH - 1 + 365 * (y - 1) + fdiv(y - 1, 4) + fdiv(367 * m - 362, 12)
-        + if m <= 2 { 0 } else if jul_leap(y) { -1 } else { -2 }
+    JUL_EPOCH - 1
+        + 365 * (y - 1)
+        + fdiv(y - 1, 4)
+        + fdiv(367 * m - 362, 12)
+        + if m <= 2 {
+            0
+        } else if jul_leap(y) {
+            -1
+        } else {
+            -2
+        }
         + d
 }
 pub fn jul_from_fixed(date: i64) -> (i64, i64, i64) {
     let y = fdiv(4 * (date - JUL_EPOCH) + 1464, 1461);
     let prior = date - fixed_from_jul(y, 1, 1);
-    let corr = if date < fixed_from_jul(y, 3, 1) { 0 } else if jul_leap(y) { 1 } else { 2 };
+    let corr = if date < fixed_from_jul(y, 3, 1) {
+        0
+    } else if jul_leap(y) {
+        1
+    } else {
+        2
+    };
     let m = fdiv(12 * (prior + corr) + 373, 367);
     (y, m, date - fixed_from_jul(y, m, 1) + 1)
 }
 fn jul_days(y: i64, m: i64) -> i64 {
-    if m == 2 { if jul_leap(y) { 29 } else { 28 } } else { greg_days(1, m) }
+    if m == 2 {
+        if jul_leap(y) {
+            29
+        } else {
+            28
+        }
+    } else {
+        greg_days(1, m)
+    }
 }
 /// the first day of the Gregorian calendar: 15 October 1582
 fn reform() -> i64 {
@@ -77,7 +98,15 @@ pub fn hijri_from_fixed(date: i64) -> (i64, i64, i64) {
     (y, m, date - fixed_from_hijri(y, m, 1) + 1)
 }
 fn hijri_days(y: i64, m: i64) -> i64 {
-    if m % 2 == 1 { 30 } else if m < 12 { 29 } else if fmod(14 + 11 * y, 30) < 11 { 30 } else { 29 }
+    if m % 2 == 1 {
+        30
+    } else if m < 12 {
+        29
+    } else if fmod(14 + 11 * y, 30) < 11 {
+        30
+    } else {
+        29
+    }
 }
 const HIJRI_MONTHS: [&str; 12] = ["מוחרם", "צפר", "רביע אל-אוול", "רביע אל-ת׳אני", "ג׳ומאדא אל-אולא", "ג׳ומאדא אל-אח׳רה", "רג׳ב", "שעבאן", "רמדאן", "שוואל", "ד׳ו אל-קעדה", "ד׳ו אל-חג׳ה"];
 
@@ -156,7 +185,13 @@ pub fn persian_from_fixed(f: i64) -> (i64, i64, i64) {
     (jy, 7 + tdiv(k, 30), tmod(k, 30) + 1)
 }
 fn persian_days(y: i64, m: i64) -> i64 {
-    if m <= 6 { 31 } else if m < 12 || persian_cal(y).0 == 0 { 30 } else { 29 }
+    if m <= 6 {
+        31
+    } else if m < 12 || persian_cal(y).0 == 0 {
+        30
+    } else {
+        29
+    }
 }
 
 // The Indian national calendar (Saka): the year begins on 22 March (21 in a Gregorian leap year)
@@ -173,7 +208,12 @@ fn indian_from_fixed(f: i64) -> (i64, i64, i64) {
         (1, day + 1)
     } else {
         day -= chaitra;
-        if day < 5 * 31 { (2 + day / 31, day % 31 + 1) } else { day -= 5 * 31; (7 + day / 30, day % 30 + 1) }
+        if day < 5 * 31 {
+            (2 + day / 31, day % 31 + 1)
+        } else {
+            day -= 5 * 31;
+            (7 + day / 30, day % 30 + 1)
+        }
     };
     (gy - 78, m, d)
 }
@@ -244,7 +284,11 @@ fn more_rows(f: i64) -> Value {
 
 /// a year of the common count as it is written: 0 and below are before it
 fn ce_text(y: i64) -> String {
-    if y > 0 { y.to_string() } else { format!("{} לפנה״ס", 1 - y) }
+    if y > 0 {
+        y.to_string()
+    } else {
+        format!("{} לפנה״ס", 1 - y)
+    }
 }
 /// a Hebrew year in letters: with the thousands (ה׳תשפ״ז) or without (תשפ״ז)
 pub fn heb_year_text(y: i64, thousands: bool) -> String {
@@ -482,7 +526,11 @@ pub fn add(a: &Value) -> Result<Value> {
             let jul = f < reform();
             let (y, m, d) = if jul { jul_from_fixed(f) } else { greg_from_fixed(f) };
             let (ny, nm, nd) = civil_add(y, m, d, if unit == "y" { 12 * n } else { n }, jul);
-            if jul { fixed_from_jul(ny, nm, nd) } else { fixed_from_greg(ny, nm, nd) }
+            if jul {
+                fixed_from_jul(ny, nm, nd)
+            } else {
+                fixed_from_greg(ny, nm, nd)
+            }
         }
         _ => return Err(anyhow!("אין יחידה כזאת")),
     };
@@ -641,11 +689,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
 
 /// the letters of a text, without niqqud, teamim and everything that is not a letter, word by word
 pub fn words_of(s: &str) -> Vec<String> {
-    strip_all_marks(s)
-        .split(|c: char| !(('א'..='ת').contains(&c)))
-        .filter(|w| !w.is_empty())
-        .map(String::from)
-        .collect()
+    strip_all_marks(s).split(|c: char| !(('א'..='ת').contains(&c))).filter(|w| !w.is_empty()).map(String::from).collect()
 }
 /// a letter replaced by its pair: אתב״ש (i ↔ 21 − i) or אלב״ם (the first half ↔ the second)
 fn swap(w: &str, atbash: bool) -> String {
@@ -656,7 +700,11 @@ fn swap(w: &str, atbash: bool) -> String {
             Some(i) => {
                 let j = if atbash { 21 - i } else { (i + 11) % 22 };
                 let x = LETTERS[j];
-                if k + 1 == n { final_of(x) } else { x }
+                if k + 1 == n {
+                    final_of(x)
+                } else {
+                    x
+                }
             }
             None => c,
         })
@@ -666,8 +714,30 @@ fn swap(w: &str, atbash: bool) -> String {
 pub fn value(words: &[String], method: &str) -> u64 {
     let one = |w: &str| -> u64 {
         match method {
-            "big" => w.chars().map(|c| match c { 'ך' => 500, 'ם' => 600, 'ן' => 700, 'ף' => 800, 'ץ' => 900, _ => val(c) as u64 }).sum(),
-            "small" => w.chars().map(|c| { let v = val(c) as u64; if v >= 100 { v / 100 } else if v >= 10 { v / 10 } else { v } }).sum(),
+            "big" => w
+                .chars()
+                .map(|c| match c {
+                    'ך' => 500,
+                    'ם' => 600,
+                    'ן' => 700,
+                    'ף' => 800,
+                    'ץ' => 900,
+                    _ => val(c) as u64,
+                })
+                .sum(),
+            "small" => w
+                .chars()
+                .map(|c| {
+                    let v = val(c) as u64;
+                    if v >= 100 {
+                        v / 100
+                    } else if v >= 10 {
+                        v / 10
+                    } else {
+                        v
+                    }
+                })
+                .sum(),
             "ord" => w.chars().map(|c| ord(c).map(|i| i as u64 + 1).unwrap_or(0)).sum(),
             "milui" => w.chars().map(|c| ord(c).map(|i| letters_value(NAMES[i]) as u64).unwrap_or(0)).sum(),
             "atbash" => letters_value(&swap(w, true)) as u64,
@@ -688,7 +758,11 @@ pub fn number_letters(n: u64) -> String {
     }
     let (k, r) = (n / 1000, n % 1000);
     let head = number_letters(k).replace(['׳', '״'], "");
-    if r == 0 { format!("{}׳", head) } else { format!("{}׳{}", head, heb(r as i64)) }
+    if r == 0 {
+        format!("{}׳", head)
+    } else {
+        format!("{}׳{}", head, heb(r as i64))
+    }
 }
 
 /// `gem {text}` → the value of the text in every method, and the letters when a number was written
@@ -749,11 +823,7 @@ fn tokens(s: &str) -> Result<Vec<Tok>> {
             let w: String = ch[st..i].iter().collect();
             // a thousands letter: ה׳תשפז
             let wc: Vec<char> = w.chars().collect();
-            let v = if wc.len() >= 3 && matches!(wc[1], '׳' | '\'') && val(wc[0]) < 10 {
-                val(wc[0]) as f64 * 1000.0 + letters_value(&wc[2..].iter().collect::<String>()) as f64
-            } else {
-                letters_value(&w) as f64
-            };
+            let v = if wc.len() >= 3 && matches!(wc[1], '׳' | '\'') && val(wc[0]) < 10 { val(wc[0]) as f64 * 1000.0 + letters_value(&wc[2..].iter().collect::<String>()) as f64 } else { letters_value(&w) as f64 };
             out.push(Tok::Num(v));
         } else {
             return Err(anyhow!("התו „{}” אינו מובן", c));

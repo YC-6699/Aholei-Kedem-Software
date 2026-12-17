@@ -926,3 +926,8 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 .cmpfix[hidden]{display:none}
 body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .cmpb[hidden],.cmpn[hidden]{display:none}
+
+/* the program's own tip (89-tips.js): one small rounded window instead of Windows' yellow box */
+#otip{position:fixed;z-index:2147483000;left:0;top:0;max-width:min(380px,70vw);padding:5px 10px;border-radius:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.16);font:12.5px/1.45 var(--ui);white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s}
+#otip.on{opacity:1;visibility:visible}
+@media print{#otip{display:none}}

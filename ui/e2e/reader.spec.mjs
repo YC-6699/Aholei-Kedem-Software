@@ -868,3 +868,21 @@ test('a library file dropped on the window is never added as a book: it goes to 
   await expect(page.locator('#abList')).toContainText('ספר.txt');
   await expect(page.locator('#abList')).not.toContainText('eshkolot');
 });
+
+test('the tip of a button is the program\'s own small window, and the button keeps its title', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  const title = await page.locator('#tbTools').getAttribute('title');
+  expect(title).toBeTruthy();
+  await page.locator('#tbTools').hover();
+  await expect(page.locator('#otip.on')).toHaveText(title);
+  // while the mouse is there Windows' own tip has nothing to show
+  expect(await page.locator('#tbTools').getAttribute('title')).toBeNull();
+  await page.mouse.move(700, 600);
+  await expect(page.locator('#otip.on')).toHaveCount(0);
+  expect(await page.locator('#tbTools').getAttribute('title')).toBe(title);
+  // a click hides it at once
+  await page.locator('#tbSet').hover();
+  await expect(page.locator('#otip.on')).toHaveCount(1);
+  await page.mouse.down(); await page.mouse.up();
+  await expect(page.locator('#otip.on')).toHaveCount(0);
+});

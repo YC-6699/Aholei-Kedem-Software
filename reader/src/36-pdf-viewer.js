@@ -1184,10 +1184,6 @@ function pdfMenuAt(btn, of, html, pick){
   document.addEventListener('pointerdown', out, true);
   $$('[data-pm]', m).forEach(b => b.onclick = () => { close(); pick(b.dataset.pm); });
 }
-queueMicrotask(() => { // (after every file has set its own syncTab)
-  const st0 = syncTab;
-  syncTab = function(){ st0(); if (ST.mode === 'pdf' && $('#pdfv') && ST.bookId != null) pdfNavTools(LIB.files[ST.bookId]); };
-});
 
 /* (printing: 37-pdf-print.js) */
 /* ---------- the menu "תצוגה": every way of showing the document, in one place ---------- */

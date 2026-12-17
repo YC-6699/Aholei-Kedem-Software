@@ -126,16 +126,4 @@ function tabRestore(v){
     else if (t && was === t) TABV.seq++;
     return r;
   };
-  // syncTab writes the tab anew (a new object, 10-navigation.js): the one shown, and its spot, are that tab still;
-  // a place opened inside the tab (a book, a chapter) is a new spot, and the old one is not kept for it
-  const sy = syncTab;
-  syncTab = function(){
-    const old = S.tabs && S.tabs[S.tabIdx];
-    const r = sy.apply(this, arguments);
-    const t = S.tabs && S.tabs[S.tabIdx];
-    if (t && old && t !== old) { if (TABV.t === old) TABV.t = t; if (old.view && !t.view) t.view = old.view; }
-    if (!TABV.t) TABV.t = t || null;
-    if (t && t.view && t.params && t.view.key !== tabPlaceKey(t.params)) delete t.view;
-    return r;
-  };
 }

@@ -361,27 +361,6 @@ pub fn summary(dir: &str, cache: &Path) -> Result<Value> {
     Ok(json!({ "pairs": rows, "files": files, "links": links, "built": built }))
 }
 
-/// The full line links of the given pairs ([[src, tgt], …]).
-pub fn pairs(dir: &str, cache: &Path, keys: &[(String, String)]) -> Result<Value> {
-    if crate::packlinks::is_packs(dir) {
-        return crate::packlinks::pairs(dir, keys);
-    }
-    let _g = LOCK.lock();
-    let c = ready(dir, cache)?;
-    let mut st = c.prepare("SELECT data FROM chunk WHERE src=?1 AND tgt=?2 ORDER BY rowid")?;
-    let mut out = vec![];
-    for (src, tgt) in keys {
-        let (mut l1, mut l2, mut ty, mut he) = (vec![], vec![], vec![], vec![]);
-        let mut q = st.query(params![src, tgt])?;
-        while let Some(r) = q.next()? {
-            let b: Vec<u8> = r.get(0)?;
-            decode(&b, &mut l1, &mut l2, &mut ty, &mut he)?;
-        }
-        out.push(json!({ "src": src, "tgt": tgt, "l1": l1, "l2": l2, "ty": ty, "he": he }));
-    }
-    Ok(Value::Array(out))
-}
-
 /// Line links of one pair, as the reader keeps them: (l1, l2, ty, he).
 pub type PairLists = (Vec<i32>, Vec<i32>, Vec<u8>, Vec<String>);
 
@@ -504,12 +483,10 @@ mod tests {
         assert_eq!(p[3], 2);
         assert_eq!(p[5], false);
         assert!(looks_like_daf("ביצה ב., א") && looks_like_daf("שבת קיב:") && !looks_like_daf("בראשית א, ב"));
-        let full = pairs(links.to_str().unwrap(), &cache, &[("רשי על בראשית".into(), "בראשית".into()), ("רשי על בראשית".into(), "שמות".into())]).unwrap();
-        assert_eq!(full[0]["l1"], json!([3, 4]));
-        assert_eq!(full[0]["l2"], json!([5, 6]));
-        assert_eq!(full[0]["ty"], json!([0, 0]));
-        assert_eq!(full[1]["he"], json!([""]));
-        assert_eq!(full[1]["ty"], json!([4]));
+        let (l1, l2, ty, _) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["בראשית"]).unwrap().unwrap();
+        assert_eq!((l1, l2, ty), (vec![3, 4], vec![5, 6], vec![0, 0]));
+        let (_, _, ty, he) = pair_for(links.to_str().unwrap(), &cache, &["רשי על בראשית"], &["שמות"]).unwrap().unwrap();
+        assert_eq!((ty, he), (vec![4], vec![String::new()]));
         // a second call uses the cache; a changed folder rebuilds it
         std::fs::write(links.join("תוספות_links.json"), r#"[{"path_2":"שבת.txt","line_index_1":1,"line_index_2":2,"type":"commentary","heRef_2":"שבת ב., א"}]"#).unwrap();
         let s2 = summary(t.path().to_str().unwrap(), &cache).unwrap();

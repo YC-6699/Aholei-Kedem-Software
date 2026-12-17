@@ -9,8 +9,8 @@ const crSep = () => `<span class="crsep">${ICON('sep')}</span>`;
 
 function navPlain(){
   NAV.f = null; NAV.b = null; NAV.subs = []; NAV.sub = -1;
-  const p = parseHash();
-  const t = p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx ? 'הספרייה' : p.search ? 'חיפוש' : p.guide ? 'מדריך' : p.dups ? 'ספרים כפולים' : p.sec ? String(p.sec) : 'דף הבית';
+  const p = parseHash(), v = tabViewOf(p);
+  const t = v ? (v.crumb || v.title)() : p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx ? 'הספרייה' : p.search ? 'חיפוש' : p.guide ? 'מדריך' : p.dups ? 'ספרים כפולים' : p.sec ? String(p.sec) : 'דף הבית';
   $('#crumbs2').innerHTML = `<span class="crhere">${esc(t)}</span>`;
   $('#nvTools').innerHTML = '';
   navArrows();
@@ -159,14 +159,6 @@ function navStar(){
     bar.hidden = true;
     if (NAV.wantLast) { NAV.wantLast = false; if (NAV.subs.length) requestAnimationFrame(() => navSubGo(NAV.subs.length - 1)); }
     frameApply();
-  };
-}
-{
-  const st1 = syncTab;
-  syncTab = function(){
-    st1();
-    if (ST.bookId == null) navPlain();
-    else if (!NAV.f || NAV.f.id !== ST.bookId) { const f = LIB.files[ST.bookId]; if (f) { navCrumbs(f, null); $('#nvTools').innerHTML = ''; } }
   };
 }
 

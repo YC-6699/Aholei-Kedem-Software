@@ -86,7 +86,7 @@ fn a_file_the_window_was_reading_is_blocked() {
     let data = t.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("running.marker"), "1 0").unwrap();
-    std::fs::write(data.join("activity-ipc.txt"), "call otz_pairs\tC:\\Otzaria\nread\tC:\\big.json").unwrap();
+    std::fs::write(data.join("activity-ipc.txt"), "call otz_summary\tC:\\Otzaria\nread\tC:\\big.json").unwrap();
     let e = Engine::open(&data).unwrap();
     let bad = okcore::api::call(&e, "bad_files", &serde_json::json!({})).unwrap();
     assert_eq!(bad, serde_json::json!(["C:\\big.json"]));

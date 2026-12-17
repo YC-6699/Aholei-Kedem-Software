@@ -51,5 +51,4 @@ function openNotebook(){
   };
 }
 /* the dates and gematria (once a window here) are the tool חישובים, a tab of its own */
-let openTools; // set in 73-calc.js
 

@@ -544,11 +544,6 @@ declare namespace Engine {
    * the links folder
    */
   otz?: string | null, };
-  type OtzPairsArgs = { path: string,
-  /**
-   * the pairs asked for: (the commentary, its book), by their titles
-   */
-  keys: Array<[string, string]>, };
   type OtzdbBookArgs = { path: string, id?: number | null,
   /**
    * only so many lines from the book's start
@@ -919,7 +914,6 @@ declare namespace Engine {
     open_url: { args: OpenUrlArgs; answer: boolean };
     open_word: { args: OfPath; answer: boolean };
     otz_lines: { args: OtzLinesArgs; answer: Untyped };
-    otz_pairs: { args: OtzPairsArgs; answer: Untyped };
     otz_summary: { args: OfPath; answer: Untyped };
     otzdb_book: { args: OtzdbBookArgs; answer: string };
     otzdb_open: { args: OfPath; answer: Untyped };

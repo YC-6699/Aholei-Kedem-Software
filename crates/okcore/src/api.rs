@@ -467,18 +467,6 @@ pub(crate) fn otz_summary(e: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
     Ok(Untyped(if crate::packlinks::is_packs(&a.path) { crate::packlinks::summary_for_window(&a.path)? } else { crate::otzlinks::summary(&a.path, &e.data_dir.join("otzlinks.sqlite"))? }))
 }
 
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub(crate) struct OtzPairsArgs {
-    path: String,
-    /// the pairs asked for: (the commentary, its book), by their titles
-    keys: Vec<(String, String)>,
-}
-
-pub(crate) fn otz_pairs(e: &Arc<Engine>, a: OtzPairsArgs) -> Result<Untyped> {
-    Ok(Untyped(crate::otzlinks::pairs(&a.path, &e.data_dir.join("otzlinks.sqlite"), &a.keys)?))
-}
-
 pub(crate) fn otzdb_open(_: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
     Ok(Untyped(otzdb::open(&a.path)?))
 }

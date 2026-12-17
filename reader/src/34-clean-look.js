@@ -182,24 +182,20 @@ function torahLoc(f, b, idx){
   Object.assign(CAT2SEC, { 'משנה': 'mishna', 'תוספתא': 'tosefta', 'תלמוד בבלי': 'bavli', 'תלמוד ירושלמי': 'yerushalmi' });
 })();
 const CHZ_SEC = { mikra: 'tanakh', mishna: 'משנה', bavli: 'בבלי', tosefta: 'תוספתא', yerushalmi: 'ירושלמי' };
-renderHome = function(msg){
-  markTree(); setTimeout(syncTab, 0);
-  const n = LIB.ready ? homeCounts() : {};
-  const tile = s => `<a class="t5" data-sec="${s.id}" title="${esc(s.desc || '')}"><span class="i">${s.icon}</span><span><span class="n">${esc(s.name)}</span><br><span class="c">${(n[s.id] || 0).toLocaleString()} ספרים</span></span></a>`;
-  const chrono = HOME_SECTIONS.filter(s => !s.topic && n[s.id]), topic = HOME_SECTIONS.filter(s => s.topic && n[s.id]);
+// the home page while the library is still being read (renderHome, 54-home.js)
+function homeWaiting(msg){
   const last = S.lastPlace && LIB.byPath.get(S.lastPlace.p);
   const recent = (S.history || []).slice(0, 8);
   $('#view').innerHTML = `<div id="home5">
     <div class="hh">${LOGO_IMG('54px')}<h1>@@APP_NAME@@</h1><span class="grow"></span>
       ${last ? `<button class="big" id="hCont">▶ המשך: ${esc(last.title)}</button>` : ''}</div>
     ${msg ? `<div class="notice">${esc(msg)}</div>` : ''}
-    ${LIB.ready ? `<div class="grid5">${chrono.map(tile).join('')}</div>${topic.length ? `<h3>לפי נושא</h3><div class="grid5">${topic.map(tile).join('')}</div>` : ''}` : '<div class="loading">טוען את הספרייה…</div>'}
+    <div class="loading">טוען את הספרייה…</div>
     ${recent.length ? `<h3>נקראו לאחרונה</h3><div class="rec">${recent.map((h, i) => `<a data-hist="${i}">${esc(h.title)} ${esc(h.label || '')}</a>`).join('')}</div>` : ''}
   </div>`;
-  $$('#home5 [data-sec]').forEach(a => a.onclick = () => { const id = a.dataset.sec; if (CHZ_SEC[id]) openChooser(CHZ_SEC[id]); else go({ sec: id }); });
   $$('#home5 [data-hist]').forEach(d => d.onclick = () => go(S.history[+d.dataset.hist].params));
   if ($('#hCont')) $('#hCont').onclick = () => go(S.lastPlace);
-};
+}
 {
   const rs0 = renderSection;
   renderSection = function(id){ if (CHZ_SEC[id]) { history.replaceState(null, '', '#'); renderHome(); openChooser(CHZ_SEC[id]); return; } rs0(id); };

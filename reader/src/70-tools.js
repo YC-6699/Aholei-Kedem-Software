@@ -19,8 +19,10 @@ const TOOLS = {
     if (typeof setRedraw === 'function' && document.body.classList.contains('set-open') && SETW.cur === 'tools') setRedraw();
   },
   on: id => !(S.toolsOff || []).includes(id),
+  // a tool turned on or off; its own `toggled(on)` hears of it
   set(id, on){
     const off = new Set(S.toolsOff || []); on ? off.delete(id) : off.add(id); S.toolsOff = [...off]; save();
+    const t = this.list.find(x => x.id === id); if (t && t.toggled) t.toggled(on);
   },
 };
 if (!Array.isArray(S.toolsOff)) S.toolsOff = [];
@@ -32,7 +34,7 @@ TOOLS.add({ id: 'nb', icon: 'notebook', name: 'מחברת', about: 'קטעים �
 TOOLS.add({ id: 'links', icon: 'link', name: 'קישורים בין ספרים', about: 'מפרשים, תרגומים ומהדורות של כל ספר', open: () => (typeof openOtzPanel === 'function' ? openOtzPanel() : openLinks()) });
 TOOLS.add({ id: 'dups', icon: 'dups', name: 'ספרים כפולים', about: 'אותו ספר ביותר ממקום אחד', open: () => go({ dups: 1 }) });
 TOOLS.add({ id: 'gloss', icon: 'abc', name: 'המילון האישי', about: 'מילים ופירושים שהוספתם', open: () => openGlossary() });
-TOOLS.add({ id: 'calc', icon: 'calc', name: 'חשבון ושיעורים', about: 'המרת תאריכים ושנים, גימטריה, מידות ושיעורים', open: () => openTools() }); // its tab and settings: 73-calc.js
+TOOLS.add({ id: 'calc', icon: 'calc', name: 'חשבון ושיעורים', about: 'המרת תאריכים ושנים, גימטריה, מידות ושיעורים', open: () => calcOpen() }); // its tab and settings: 73-calc.js
 
 // the menu under the button: only the tools turned on, and the way to this list in the settings
 toolsMenu = function(){

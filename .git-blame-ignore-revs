@@ -6,3 +6,6 @@
 
 # The reader's desktop files without their `if (DESK) {` wrappers: indentation only (Dec 2026, the languages plan, stage 2)
 0e5d2fd6f68b4429c38d772c7566da05fb164c9a
+
+# The tools' files without their `if (DESK) {` wrappers: indentation only (Dec 2026, the languages plan, stage 2)
+4c967be3a370d1a4cbd2adadc3b6af94e3eee8a7

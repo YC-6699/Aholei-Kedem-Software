@@ -1,19 +1,79 @@
 /* =====================================================================
    ניווט: לשוניות, פירורי לחם, ספר קודם/הבא, ניווט בטבלה, קיצורים
    ===================================================================== */
-function tabTitle(params){ if (params.search) return 'חיפוש'; if (params.guide) return 'מדריך'; const f = LIB.byPath.get(params.p); if (!f) return 'בית'; const b = CACHE.get(f.id); const u = b && b.units[+params.u || 0]; return f.title + (u && u.title ? ' ' + u.title : ''); }
+/* A tab that is neither a book nor a page of the library but a tool with a page of its own (ירוץ קורא, the calendar, the
+   Temple model …). Each such tool adds itself here from its own file, and the tabs, the row under them and the home
+   page's function serve it by this list — no tool replaces a function of theirs:
+     key      its word in the place (#yk=1)
+     show()   draws it (called by renderHome when the place is its own)
+     leave()  the place shown is another's (called by route and by renderHome): hide or remove what it keeps outside #view
+     title()  the name of its tab
+     crumb()  what the row under the tabs says, when that is not the tab's name
+     tabsDrawn()  after the tabs were drawn (a tool that keeps a frame alive learns here that its tab was closed) */
+/** @type {{ key: string, show: () => any, leave?: () => void, title: () => string, crumb?: () => string, tabsDrawn?: () => void }[]} */
+const TABVIEWS = [];
+// the tool whose place this is (the one added last, if a place ever names two)
+function tabViewOf(p){ for (let i = TABVIEWS.length - 1; i >= 0; i--) if (p && p[TABVIEWS[i].key]) return TABVIEWS[i]; return null; }
+// the name of a tab at a place
+function tabTitle(p){
+  const v = tabViewOf(p); if (v) return v.title();
+  if (p.search) return 'חיפוש'; if (p.guide) return 'מדריך';
+  if (p.p) { const f = LIB.byPath.get(p.p); if (!f) return 'בית'; const b = CACHE.get(f.id); const u = b && b.units[+p.u || 0]; return f.title + (u && u.title ? ' ' + u.title : ''); }
+  return p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx || p.sec ? 'הספרייה' : p.dups ? 'ספרים כפולים' : 'דף הבית';
+}
+const tabUnnamed = t => !t.title || t.title === 'בית' || t.title === 'דף הבית';
+/* The tab shown takes the place shown: its place and name are written anew (a new object), its way back and forward
+   (59-tabs.js) stay with it and the place it left is one step back, and the row under the tabs says where it is. */
 function syncTab(){
+  const i = S.tabIdx, old = S.tabs && S.tabs[i];
   S.tabs = S.tabs && S.tabs.length ? S.tabs : [{ params: {} }];
   if (S.tabIdx == null || S.tabIdx >= S.tabs.length) S.tabIdx = 0;
-  const p = parseHash(); S.tabs[S.tabIdx] = { params: p, title: (p.p || p.search || p.guide) ? tabTitle(p) : 'בית' };
+  const p = parseHash();
+  /** @type {{ params: object, title: string, back?: object[], fwd?: object[], view?: { key: string } }} */
+  const t = S.tabs[S.tabIdx] = { params: p, title: tabTitle(p) };
+  if (S.tabIdx === i) {
+    t.back = old && Array.isArray(old.back) ? old.back : []; t.fwd = old && Array.isArray(old.fwd) ? old.fwd : [];
+    const prev = old && old.params;
+    if (prev && tabPlaceKey(prev) !== tabPlaceKey(p)) { t.back.push(prev); if (t.back.length > TABH.max) t.back.splice(0, t.back.length - TABH.max); t.fwd.length = 0; }
+  }
   save(); drawTabs();
+  // the row under the tabs (51-navrow.js): a book keeps its breadcrumb, every other place has one plain step
+  if (ST.bookId == null) navPlain();
+  else if (!NAV.f || NAV.f.id !== ST.bookId) { const f = LIB.files[ST.bookId]; if (f) { navCrumbs(f, null); $('#nvTools').innerHTML = ''; } }
+  navArrows();
+  if (S.bookZoom) bookFsApply();   // every book shown (and every other page) gets its own size of letters (81-book-view.js)
+  // the tab shown, and its spot (86-tab-place.js), are that tab still; a place opened inside the tab is a new spot,
+  // and the old one is not kept for it
+  if (old) { if (TABV.t === old) TABV.t = t; if (old.view) t.view = old.view; }
+  if (!TABV.t) TABV.t = t;
+  if (t.view && t.view.key !== tabPlaceKey(p)) delete t.view;
+  if (ST.mode === 'pdf' && $('#pdfv') && ST.bookId != null) pdfNavTools(LIB.files[ST.bookId]);   // (36-pdf-viewer.js)
 }
 function drawTabs(){
-  const el = $('#tabs'); if (!el) return;
-  el.innerHTML = (S.tabs || []).map((t, i) => `<span class="tab ${i === S.tabIdx ? 'cur' : ''}" data-t="${i}" title="${esc(t.title || '')}">${esc((t.title || 'בית').slice(0, 34))}<b data-close="${i}" title="סגור">✕</b></span>`).join('') + `<span class="tab add" id="tabAdd" title="לשונית חדשה (Ctrl+T)">＋</span>`;
+  // a tab not shown yet (several opened at once) has its own name, not the home's: a tool's, a book's, a file's
+  for (const t of S.tabs || []) {
+    if (!t || !t.params) continue;
+    const v = tabViewOf(t.params), pr = t.params;
+    if (v) { if (tabUnnamed(t)) t.title = v.title(); }
+    else if (!t.title) { if (pr.p) t.title = tabTitle(pr); else if (pr.fpv) t.title = String(pr.fpv).split(/[\\/]/).pop(); }
+  }
+  const el = $('#tabs');
+  // a tab: (on the active one) the second outward curve, its title, the close button
+  el.innerHTML = (S.tabs || []).map((t, i) => `<span class="tab ${i === S.tabIdx ? 'cur' : ''}" data-t="${i}" title="${esc(t.title || '')}">${i === S.tabIdx ? '<i class="ce"></i>' : ''}<span class="tt">${esc((t.title || 'בית').slice(0, 34))}</span><b data-close="${i}" title="סגור" role="button" aria-label="סגירת הלשונית">${ICON('close')}</b></span>`).join('')
+    + `<span class="tab add" id="tabAdd" title="לשונית חדשה">${ICON('plus')}</span>`;
   $$('.tab[data-t]', el).forEach(t => t.onclick = ev => { if (ev.target.dataset.close) return; S.tabIdx = +t.dataset.t; save(); const pr = S.tabs[S.tabIdx].params || {}; ST.hl = null; go(pr); });
-  $$('[data-close]', el).forEach(x => x.onclick = ev => { ev.stopPropagation(); const i = +x.dataset.close; S.tabs.splice(i, 1); if (!S.tabs.length) S.tabs = [{ params: {} }]; if (S.tabIdx >= i) S.tabIdx = Math.max(0, S.tabIdx - 1); save(); go(S.tabs[S.tabIdx].params || {}); });
+  $$('[data-close]', el).forEach(x => x.onclick = ev => {
+    ev.stopPropagation(); const i = +x.dataset.close;
+    keysKeepTab(S.tabs[i]);   // kept while the program runs, so it can be opened again (80-shortcuts.js)
+    S.tabs.splice(i, 1); if (!S.tabs.length) S.tabs = [{ params: {} }]; if (S.tabIdx >= i) S.tabIdx = Math.max(0, S.tabIdx - 1); save(); go(S.tabs[S.tabIdx].params || {});
+  });
   $('#tabAdd').onclick = () => openInNewTab({});
+  try { markRail(); } catch(e) {}
+  // closing keeps the widths while the mouse is on the tabs row (59-tabs.js)
+  if (TABH.w) $$('.tab[data-t]', el).forEach(tb => { tb.style.flex = `0 0 ${TABH.w}px`; });
+  el.style.paddingInlineStart = TABH.pad ? (12 + TABH.pad) + 'px' : '';
+  navArrows();
+  for (const v of TABVIEWS) if (v.tabsDrawn) v.tabsDrawn();
 }
 function openInNewTab(params){ S.tabs = S.tabs || []; S.tabs.push({ params, title: '' }); S.tabIdx = S.tabs.length - 1; save(); ST.hl = null; go(params); }
 function siblingsOf(f){

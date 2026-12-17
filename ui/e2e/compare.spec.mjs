@@ -105,28 +105,13 @@ test('compare a book with another edition: chosen from the library, two columns 
   await expect(page.locator('#cmpBody td.b ins').first()).toBeVisible();
 });
 
-test("the book's contents: one button where the PDF viewer has its side panel's, a panel with the headings; not in the menu", async ({ page }) => {
+test("a text book has no contents button beside it (only the PDF viewer has a side panel), and the menu has no row of the contents", async ({ page }) => {
   await page.goto(READER);
   await page.waitForFunction(() => LIB.ready && LIB.files.some(f => f.title === 'ספר המידות'));
-  const p = await page.evaluate(() => { S.tocSide = false; save(); return LIB.files.find(f => f.title === 'ספר המידות' && !/מהדורה נוספת/.test(f.path)).path; });
+  const p = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר המידות' && !/מהדורה נוספת/.test(f.path)).path);
   await page.evaluate(p => go({ p, u: 0, m: 'plain' }), p);
-  await expect(page.locator('#tocBtn')).toBeVisible();
-  await expect(page.locator('#tocSide')).toBeHidden();
-  await page.locator('#tocBtn').click();
-  await expect(page.locator('#tocSide .tsb button')).toHaveText(['פרק א', 'פרק ב']);
-  await expect(page.locator('#tocSide .tsb button.on')).toHaveText('פרק א');
-  await page.locator('#tocSide .tsb button').nth(1).click();
-  await expect(page.locator('#tocSide .tsb button.on')).toHaveText('פרק ב');
-  expect(await page.evaluate(() => [ST.unit, S.tocSide])).toEqual([1, true]);
-  // in the menu ⋯ no row of the contents
+  await expect(page.locator('#content')).toContainText('פרק א');
+  await expect(page.locator('#tocBtn, #tocSide')).toHaveCount(0);
   await page.locator('#bMore5').click();
   await expect(page.locator('#barMore .bt:visible', { hasText: 'תוכן עניינים' })).toHaveCount(0);
-  await page.locator('#bMore5').click();
-  await page.locator('#tocBtn').click();
-  await expect(page.locator('#tocSide')).toBeHidden();
-  // a book of one part has nothing to list
-  const o = await page.evaluate(() => LIB.files.find(f => f.title === 'ספר אחר לגמרי').path);
-  await page.evaluate(o => go({ p: o, u: 0, m: 'plain' }), o);
-  await expect(page.locator('#content')).toContainText('שורה שאין לה קשר');
-  await expect(page.locator('#tocBtn')).toHaveCount(0);
 });

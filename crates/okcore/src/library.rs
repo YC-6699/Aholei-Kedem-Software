@@ -3,6 +3,7 @@
 //! commentaries or translations of which base text, found from the books' names, titles and folders.
 //! The window gets the result and keeps only the user's own links and the labels' last touches.
 
+use crate::contract::lenient;
 use crate::hebnum::{js_trim, norm};
 use regex::Regex;
 use serde::Deserialize;
@@ -78,22 +79,29 @@ fn js_split<'a>(re: &Regex, s: &'a str) -> Vec<&'a str> {
     re.split(s).collect()
 }
 
-#[derive(Deserialize)]
+/// One book of the library, as `lib_links` gets it.
+#[derive(Deserialize, Hash)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LinkFile"))]
 pub struct FileIn {
+    /// the window's number of the book: the answer names books by it
     pub id: i64,
+    /// the place in the library: "root/folder/name.ext"
     pub path: String,
     /// the name without the extension (else taken from the path)
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub name: Option<String>,
     #[serde(default)]
     pub title: String,
     /// other names of the book (a pack book that the library's order renamed keeps its source title here), so
     /// that commentaries named after the old title ("… על טור") still find it
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
     pub aliases: Vec<String>,
     /// the id of the book it comments on, when the library's order names it by work id (okorder's `base`,
     /// through `libscan::links_files`): stronger than every guess by names
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub base: Option<i64>,
 }
 
@@ -128,8 +136,13 @@ struct Hit {
 /// the library's order. Answers, per book: [title, coll, commRoot, commish, k2, target id, role, label,
 /// group], and the maps keyMap / shortMap / titleMap.
 /// `otz`: the Otzaria links' summary (otzlinks::summary → pairs), when the library has them.
+#[cfg(test)]
 pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
-    let list: Vec<FileIn> = serde_json::from_value(a.get("files").cloned().unwrap_or_default())?;
+    links_of(Vec::<FileIn>::deserialize(&a["files"])?, otz)
+}
+
+/// The same, for the books as they were read.
+pub fn links_of(list: Vec<FileIn>, otz: Option<&Value>) -> anyhow::Result<Value> {
     let alias_of: Vec<Vec<String>> = list.iter().map(|x| x.aliases.clone()).collect();
     let base_of: Vec<Option<i64>> = list.iter().map(|x| x.base).collect();
     let mut fs: Vec<F> = list
@@ -561,8 +574,8 @@ pub fn keep_known(key: u64) {
     KNOWN_KEY.store(key, std::sync::atomic::Ordering::SeqCst);
 }
 /// lib_links answered `key` from what it kept: the library's names are that answer's again, made from it and
-/// from the files it was asked about (`[{id, path, …}]`, in the order they were given).
-pub fn recall_known(key: u64, answer: &Value, files: impl FnOnce() -> Value) {
+/// from the files it was asked about, in the order they were given.
+pub fn recall_known(key: u64, answer: &Value, files: impl FnOnce() -> Vec<FileIn>) {
     if KNOWN_KEY.load(std::sync::atomic::Ordering::SeqCst) == key && known().read().is_some() {
         return;
     }
@@ -572,9 +585,8 @@ pub fn recall_known(key: u64, answer: &Value, files: impl FnOnce() -> Value) {
 }
 /// What `remember` kept when `links` gave `answer` for `files`, from the answer itself: it names books by the
 /// window's ids, `Known` by their place in the list.
-fn known_from(answer: &Value, files: &Value) -> Known {
-    let files = files.as_array().map(|v| v.as_slice()).unwrap_or(&[]);
-    let at: HashMap<i64, usize> = files.iter().enumerate().filter_map(|(i, f)| Some((f["id"].as_i64()?, i))).collect();
+fn known_from(answer: &Value, files: &[FileIn]) -> Known {
+    let at: HashMap<i64, usize> = files.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
     let pairs = |k: &str| answer[k].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
     Known {
         key_map: pairs("keyMap").iter().filter_map(|e| Some((e[0].as_str()?.to_string(), *at.get(&e[1].as_i64()?)?))).collect(),
@@ -585,7 +597,7 @@ fn known_from(answer: &Value, files: &Value) -> Known {
                 Some((e[0].as_str()?.to_string(), list))
             })
             .collect(),
-        paths: files.iter().map(|f| f["path"].as_str().unwrap_or("").to_string()).collect(),
+        paths: files.iter().map(|f| f.path.clone()).collect(),
     }
 }
 
@@ -704,32 +716,58 @@ fn qk_loose(s: &str) -> String {
         .join(" ")
 }
 
-/// The books for quick open: [[id, title, name, folders, author, main], …]
-pub fn qk_index(a: &Value) -> anyhow::Result<Value> {
-    let rows: Vec<(i64, String, String, String, String, bool)> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
-    let idx: Vec<Qk> = rows
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QkIndexArgs<'a> {
+    /// The library's books, a row each: [id, title, name, folders, author, a book of the user's own]. Read where
+    /// they are in the request: a library is tens of thousands of rows.
+    #[serde(borrow)]
+    books: Vec<(i64, &'a str, &'a str, &'a str, &'a str, bool)>,
+}
+
+/// The books for quick open (kept until the next list); answers how many.
+pub(crate) fn qk_index(_: &std::path::Path, a: QkIndexArgs) -> anyhow::Result<usize> {
+    let idx: Vec<Qk> = a
+        .books
         .into_iter()
         .map(|(id, title, name, dirs, au, main)| {
-            let tt = if title.is_empty() { name.clone() } else { title.clone() };
-            let (t, n, d, au) = (norm(&tt), norm(&name), norm(&dirs), norm(&au));
-            let lt = format!("{} {}", qk_loose(&tt), qk_loose(&name));
+            let tt = if title.is_empty() { name } else { title };
+            let (t, n, d, au) = (norm(tt), norm(name), norm(dirs), norm(au));
+            let lt = format!("{} {}", qk_loose(tt), qk_loose(name));
             let all = format!("{t} {n} {au} {d}");
-            Qk { id, main, title_len: ulen(if title.is_empty() { &name } else { &title }), t, n, all, lt }
+            Qk { id, main, title_len: ulen(tt), t, n, all, lt }
         })
         .collect();
     let n = idx.len();
     *qk().lock() = idx;
-    Ok(json!(n))
+    Ok(n)
 }
 
-/// The reader's qkBooks: the best books for what was typed. `recent`: { id: place in the history }.
-pub fn qk_find(a: &Value) -> anyhow::Result<Value> {
-    let q = a.get("q").and_then(|v| v.as_str()).unwrap_or("");
-    let max = a.get("max").and_then(|v| v.as_u64()).unwrap_or(40) as usize;
-    let recent: HashMap<String, f64> = serde_json::from_value(a.get("recent").cloned().unwrap_or_default()).unwrap_or_default();
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QkFindArgs {
+    /// What was typed.
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    q: Option<String>,
+    /// How many books at most (40).
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    max: Option<u64>,
+    /// The books read last: { id: its place in the history, 0 the newest }.
+    #[serde(default, deserialize_with = "lenient::whole")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    recent: Option<HashMap<String, f64>>,
+}
+
+/// The reader's qkBooks: the ids of the best books for what was typed, the best first.
+pub(crate) fn qk_find(_: &std::path::Path, a: QkFindArgs) -> anyhow::Result<Vec<i64>> {
+    let q = a.q.as_deref().unwrap_or("");
+    let max = a.max.unwrap_or(40) as usize;
+    let recent = a.recent.unwrap_or_default();
     let nq = norm(q);
     if nq.is_empty() {
-        return Ok(json!([]));
+        return Ok(vec![]);
     }
     let toks: Vec<&str> = nq.split(' ').collect();
     let lq = qk_loose(q);
@@ -766,7 +804,7 @@ pub fn qk_find(a: &Value) -> anyhow::Result<Value> {
         out.push((s, x.title_len, x));
     }
     out.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
-    Ok(json!(out.iter().take(max).map(|x| x.2.id).collect::<Vec<_>>()))
+    Ok(out.iter().take(max).map(|x| x.2.id).collect())
 }
 
 #[cfg(test)]
@@ -805,7 +843,7 @@ mod tests {
             if kept.paths.len() != 5 || kept.paths[3] != "ספרייה/תלמוד בבלי/סדר מועד/שבת.txt" {
                 continue;
             }
-            let again = known_from(&answer, &list);
+            let again = known_from(&answer, &Vec::<FileIn>::deserialize(&list).unwrap());
             assert!(!kept.key_map.is_empty() && !kept.short_map.is_empty());
             assert_eq!(kept.key_map, again.key_map);
             assert_eq!(kept.short_map, again.short_map);

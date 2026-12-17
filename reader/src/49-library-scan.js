@@ -11,6 +11,7 @@ if (DESK) {
     const eng = roots.filter(r => r.pack || (r.handle instanceof DESK.DDirHandle));
     if (!eng.length) { LIB.scanN = null; return scanRaw0(opts, roots); }
     $('#libstat').textContent = 'סורק את התיקיות…';
+    /** @type {Engine.LibRoot[]} */
     const req = eng.map(r => r.pack ? { name: r.name, kind: 'packs', packs: PACKS.list.map(h => ({ path: h.path })) } : { name: r.name, kind: 'dir', path: r.handle.path });
     let res;
     try { res = await DESK.call('lib_scan', { roots: req, exact: S.exactTexts !== false }); }   // exact: the setting "more exact texts" (libscan.rs)

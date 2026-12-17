@@ -5,10 +5,14 @@
 //! — the links between the books (`lib_links`) and their dates (`lib_dates`) — name them by number instead of
 //! sending the whole library back and forth.
 
+use crate::bookmeta::DateFile;
+use crate::contract::{lenient, Untyped};
 use crate::fsx;
+use crate::library::FileIn;
 use anyhow::Result;
 use parking_lot::Mutex;
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -161,27 +165,70 @@ fn pack_key(paths: &[String]) -> String {
         .join("\n")
 }
 
-/// `lib_scan {roots:[{name, kind:'dir', path} | {name, kind:'packs', packs:[{path}]}]}`: every root's files,
-/// in the order the reader collected them. Answers `{scan, roots:[{g0, rows, …}]}` (rows are short arrays,
-/// see scan_dir and pack_root; a pack root also has the catalog's `packs`, `cats` and `errors`). The n-th row
-/// of a root is book number g0 + n of this scan, for `lib_links` and `lib_dates`.
-pub fn scan(data_dir: &Path, a: &Value) -> Result<Value> {
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LibScanArgs"))]
+pub struct ScanArgs {
+    /// The library's places, in the reader's order (one of a kind the engine does not know has no books).
+    #[serde(default, deserialize_with = "lenient::each")]
+    roots: Vec<Option<Root>>,
+    /// The setting "more exact texts where there are" ([`EXACT`]; on when not sent).
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    exact: Option<bool>,
+}
+
+/// A place of the library.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LibRoot"))]
+pub enum Root {
+    /// A folder of the user's.
+    Dir {
+        #[serde(default, deserialize_with = "lenient::text")]
+        #[cfg_attr(test, ts(type = "string"))]
+        name: Option<String>,
+        #[serde(default, deserialize_with = "lenient::text")]
+        #[cfg_attr(test, ts(type = "string"))]
+        path: Option<String>,
+    },
+    /// The installed packs, together.
+    Packs {
+        #[serde(default, deserialize_with = "lenient::text")]
+        #[cfg_attr(test, ts(type = "string"))]
+        name: Option<String>,
+        #[serde(default, deserialize_with = "lenient::each")]
+        packs: Vec<Option<PackAt>>,
+    },
+}
+
+/// An installed pack, by its file.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PackAt {
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(type = "string"))]
+    path: Option<String>,
+}
+
+/// `lib_scan`: every root's files, in the order the reader collected them. Answers `{scan, roots:[{g0, rows, …}]}`
+/// (rows are short arrays, see scan_dir and pack_root; a pack root also has the catalog's `packs`, `cats` and
+/// `errors`). The n-th row of a root is book number g0 + n of this scan, for `lib_links` and `lib_dates`.
+pub(crate) fn lib_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
     let mut entries: Vec<Entry> = vec![];
     let mut out_roots = vec![];
-    let exact = a["exact"].as_bool().unwrap_or(true);
+    let exact = a.exact.unwrap_or(true);
     EXACT.store(exact, std::sync::atomic::Ordering::Relaxed);
-    for r in a["roots"].as_array().cloned().unwrap_or_default() {
-        let name = r["name"].as_str().unwrap_or("").to_string();
-        let res = match r["kind"].as_str().unwrap_or("") {
-            "dir" => scan_dir(data_dir, &name, r["path"].as_str().unwrap_or(""), &mut entries),
-            "packs" => scan_packs(&name, r["packs"].as_array().cloned().unwrap_or_default(), exact, &mut entries),
-            _ => Ok(json!({ "g0": entries.len(), "rows": [] })),
+    for r in a.roots {
+        let res = match r {
+            Some(Root::Dir { name, path }) => scan_dir(data_dir, name.as_deref().unwrap_or(""), path.as_deref().unwrap_or(""), &mut entries),
+            Some(Root::Packs { name, packs }) => scan_packs(name.as_deref().unwrap_or(""), packs.into_iter().filter_map(|p| p?.path).collect(), exact, &mut entries),
+            None => Ok(json!({ "g0": entries.len(), "rows": [] })),
         };
         out_roots.push(res.unwrap_or_else(|e| json!({ "error": e.to_string(), "g0": 0, "rows": [] })));
     }
     save_titles(data_dir);
     let n = keep(entries);
-    Ok(json!({ "scan": n, "roots": out_roots }))
+    Ok(Untyped(json!({ "scan": n, "roots": out_roots })))
 }
 
 fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) -> Result<Value> {
@@ -322,100 +369,147 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>
     Ok((v, rows))
 }
 
-fn scan_packs(root: &str, packs: Vec<Value>, exact: bool, entries: &mut Vec<Entry>) -> Result<Value> {
-    let paths: Vec<String> = packs.iter().filter_map(|p| p["path"].as_str().map(String::from)).collect();
+fn scan_packs(root: &str, paths: Vec<String>, exact: bool, entries: &mut Vec<Entry>) -> Result<Value> {
     let (pr, rows) = pack_root(root, &paths, exact)?;
     let g0 = entries.len();
     entries.extend(pr.entries.iter().map(|(path, title, aliases, work, base)| Entry { path: path.clone(), title: title.clone(), aliases: aliases.clone(), work: work.clone(), base: base.clone() }));
     Ok(json!({ "g0": g0, "rows": rows, "packs": pr.packs, "cats": pr.cats, "errors": pr.errors }))
 }
 
-/// the input of `lib_links` from a scan: `{scan, gs:[g…], ids:[id…]}` → files `[{id, path, title}]`
-pub fn links_files(a: &Value) -> Option<Value> {
-    let sc = get(a["scan"].as_u64()?)?;
-    let gs = a["gs"].as_array()?;
-    let ids = a["ids"].as_array()?;
-    let sel: Vec<(&Entry, &Value)> = gs.iter().zip(ids).filter_map(|(g, id)| Some((sc.get(g.as_u64()? as usize)?, id))).collect();
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LibLinksArgs"))]
+pub struct LinksArgs {
+    /// The scan whose books `gs` names by number (`lib_scan`'s answer), with the window's id of each in `ids`.
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    scan: Option<u64>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    gs: Option<Vec<u64>>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    ids: Option<Vec<i64>>,
+    /// The books in full, when they are not all of one scan.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
+    files: Option<Vec<FileIn>>,
+    /// The Otzaria links folder, or the installed packs as their source (`@packs` …), when the library has links.
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    otz: Option<String>,
+}
+
+/// `lib_links`: which books are editions, commentaries and translations of which (the reader's buildLinks,
+/// crate::library::links_of).
+pub(crate) fn lib_links(data_dir: &Path, a: LinksArgs) -> Result<Untyped> {
+    use std::hash::Hash;
+    // with the Otzaria links folder: which of its commentaries go on which books
+    // (of the packs' links only the pairs otz_candidates keeps: the window's summary, a small part of them)
+    let otz = a.otz.as_deref().and_then(|p| if crate::packlinks::is_packs(p) { crate::packlinks::summary_for_window(p).ok() } else { crate::otzlinks::summary(p, &data_dir.join("otzlinks.sqlite")).ok() });
+    let pairs = otz.as_ref().and_then(|s| s.get("pairs"));
+    // the kept answer is known by the summary's own version, never by writing its rows out again
+    let ver = otz.as_ref().map(|s| json!([s["built"], s["files"], s["links"], s["pairs"].as_array().map_or(0, |p| p.len())]).to_string());
+    // books of a scan are known by the scan's content and their short lists, without making the whole input first
+    let by_num = a.scan.and_then(|n| Some((content(n)?, get(n)?, a.gs.as_ref()?, a.ids.as_ref()?)));
+    let mut files = a.files;
+    if by_num.is_none() && files.is_none() {
+        anyhow::bail!("חסר הפרמטר files");
+    }
+    let mut h = hasher("links");
+    ver.hash(&mut h);
+    match &by_num {
+        Some((c, _, gs, ids)) => (c, gs, ids).hash(&mut h),
+        None => files.hash(&mut h),
+    }
+    let mut make = Some(|| match &by_num {
+        Some((_, sc, gs, ids)) => links_files(sc, gs, ids),
+        None => files.take().unwrap_or_default(),
+    });
+    let (v, key, hit) = memo_k(h, || crate::library::links_of((make.take().expect("once"))(), pairs))?;
+    // the library's names (for resolving references) are this answer's, also when it was kept from before
+    match make.take() {
+        Some(make) if hit => crate::library::recall_known(key, &v, make),
+        _ => crate::library::keep_known(key),
+    }
+    Ok(Untyped(v))
+}
+
+/// The input of `lib_links` from a scan: the books numbered `gs`, each with the window's id of it.
+fn links_files(sc: &[Entry], gs: &[u64], ids: &[i64]) -> Vec<FileIn> {
+    let sel: Vec<(&Entry, i64)> = gs.iter().zip(ids).filter_map(|(g, id)| Some((sc.get(*g as usize)?, *id))).collect();
     // a book whose base the library's order names (okorder `base`) gets that book's id, when it is in the list
-    let by_work: HashMap<&str, &Value> = if sel.iter().any(|(e, _)| !e.base.is_empty()) { sel.iter().filter(|(e, _)| !e.work.is_empty()).map(|(e, id)| (e.work.as_str(), *id)).collect() } else { HashMap::new() };
-    let files: Vec<Value> = sel
-        .iter()
-        .map(|(e, id)| {
-            let mut f = json!({ "id": id, "path": e.path, "title": e.title });
-            if !e.aliases.is_empty() {
-                f["aliases"] = json!(e.aliases);
-            }
-            if let Some(b) = by_work.get(e.base.as_str()).filter(|_| !e.base.is_empty()) {
-                f["base"] = (*b).clone();
-            }
-            f
+    let by_work: HashMap<&str, i64> = if sel.iter().any(|(e, _)| !e.base.is_empty()) { sel.iter().filter(|(e, _)| !e.work.is_empty()).map(|(e, id)| (e.work.as_str(), *id)).collect() } else { HashMap::new() };
+    sel.iter().map(|(e, id)| FileIn { id: *id, path: e.path.clone(), name: None, title: e.title.clone(), aliases: e.aliases.clone(), base: by_work.get(e.base.as_str()).filter(|_| !e.base.is_empty()).copied() }).collect()
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "LibDatesArgs"))]
+pub struct DatesArgs<'a> {
+    /// The scan whose books `rows` names by number (`lib_scan`'s answer).
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    scan: Option<u64>,
+    /// A row a book: [its number, its label, its title, the place of its commentaries' folder or -1, the title
+    /// of the book it comments on]. Read where they are in the request.
+    #[serde(borrow, default)]
+    #[cfg_attr(test, ts(optional))]
+    rows: Option<Vec<(u64, &'a str, &'a str, i64, Option<&'a str>)>>,
+    /// The books in full, when they are not all of one scan.
+    #[serde(borrow, default)]
+    #[cfg_attr(test, ts(optional))]
+    files: Option<Vec<DateFile<'a>>>,
+}
+
+/// `lib_dates`: for every book, [its date or null, Otzaria's record or null] (crate::bookmeta).
+pub(crate) fn lib_dates(_: &Path, a: DatesArgs) -> Result<Untyped> {
+    use std::hash::Hash;
+    let by_num = a.scan.and_then(|n| Some((content(n)?, get(n)?, a.rows.as_ref()?)));
+    let mut h = hasher("dates");
+    match &by_num {
+        Some((c, _, rows)) => (c, rows).hash(&mut h),
+        None => a.files.hash(&mut h),
+    }
+    let (v, _, _) = memo_k(h, || {
+        Ok(match &by_num {
+            // a book's name and folders are its path's, in the scan
+            Some((_, sc, rows)) => crate::bookmeta::dates(rows.iter().filter_map(|&(g, label, title, comm_root, target)| {
+                let e = sc.get(g as usize)?;
+                let mut parts: Vec<&str> = e.path.split('/').collect();
+                let file = parts.pop().unwrap_or("");
+                let name = match file.rfind('.') {
+                    Some(i) if i + 1 < file.len() => &file[..i],
+                    _ => file,
+                };
+                Some(DateFile { label: Some(label), name: Some(name), title: Some(title), dirs: Some(parts), comm_root: Some(comm_root), target })
+            })),
+            None => crate::bookmeta::dates(a.files.unwrap_or_default().into_iter()),
         })
-        .collect();
-    Some(json!(files))
+    })?;
+    Ok(Untyped(v))
 }
 
-/// the input of `lib_dates` from a scan: `{scan, rows:[[g, label, title, commRoot, target title|null]…]}`
-/// → files `[{label, name, title, dirs, commRoot, target}]`
-pub fn dates_files(a: &Value) -> Option<Value> {
-    let sc = get(a["scan"].as_u64()?)?;
-    let rows = a["rows"].as_array()?;
-    let files: Vec<Value> = rows
-        .iter()
-        .filter_map(|r| {
-            let e = sc.get(r[0].as_u64()? as usize)?;
-            let mut parts: Vec<&str> = e.path.split('/').collect();
-            let file = parts.pop().unwrap_or("");
-            let name = match file.rfind('.') {
-                Some(i) if i + 1 < file.len() => &file[..i],
-                _ => file,
-            };
-            Some(json!({ "label": r[1], "name": name, "title": r[2], "dirs": parts, "commRoot": r[3], "target": r[4] }))
-        })
-        .collect();
-    Some(json!(files))
+type Hasher = std::collections::hash_map::DefaultHasher;
+/// The start of the key of a kept answer: its kind; the command adds what it was asked.
+fn hasher(kind: &str) -> Hasher {
+    use std::hash::Hash;
+    let mut h = Hasher::new();
+    kind.hash(&mut h);
+    h
 }
 
-/// the answer of `lib_links` / `lib_dates` for the same books is kept (a rescan of an unchanged library,
-/// another window): the last few answers, by a hash of what was asked. A request by book numbers is hashed
-/// by its scan's content and its own short list, without building the whole input first.
-pub fn memo(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -> Value, f: impl FnOnce(&Value) -> Result<Value>) -> Result<Value> {
-    memo_k(kind, a, extra, input, f).map(|(v, _, _)| v)
-}
-
-/// The same, with the answer's key and whether it was kept from before.
-pub fn memo_k(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -> Value, f: impl FnOnce(&Value) -> Result<Value>) -> Result<(Value, u64, bool)> {
-    use std::hash::{Hash, Hasher};
+/// The answer of `lib_links` / `lib_dates` for the same books is kept (a rescan of an unchanged library,
+/// another window): the last few answers, by a hash of what was asked (`asked`). Answers the value, its key
+/// and whether it was kept from before.
+fn memo_k(asked: Hasher, f: impl FnOnce() -> Result<Value>) -> Result<(Value, u64, bool)> {
+    use std::hash::Hasher as _;
     static M: OnceLock<Mutex<Vec<(u64, Arc<Packed>)>>> = OnceLock::new();
     let m = M.get_or_init(|| Mutex::new(vec![]));
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    kind.hash(&mut h);
-    extra.map(|x| x.to_string()).hash(&mut h);
-    let mut input = Some(input);
-    let by_num = a["scan"].as_u64().and_then(content);
-    let built = match by_num {
-        Some(c) => {
-            c.hash(&mut h);
-            for k in ["gs", "ids", "rows"] {
-                a.get(k).map(|v| v.to_string()).hash(&mut h);
-            }
-            None
-        }
-        None => {
-            let v = (input.take().expect("input"))();
-            v.to_string().hash(&mut h);
-            Some(v)
-        }
-    };
-    let key = h.finish();
+    let key = asked.finish();
     let kept = m.lock().iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone());
     if let Some(v) = kept {
         return Ok((v.get(), key, true));
     }
-    let input = match built {
-        Some(v) => v,
-        None => (input.take().expect("input"))(),
-    };
-    let v = f(&input)?;
+    let v = f()?;
     let mut l = m.lock();
     l.push((key, Arc::new(Packed::of(&v))));
     if l.len() > 8 {
@@ -427,6 +521,11 @@ pub fn memo_k(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `lib_scan` as the window sends it.
+    fn scan(data_dir: &Path, a: &Value) -> Value {
+        crate::contract::run(lib_scan, data_dir, a).unwrap()
+    }
 
     #[test]
     fn a_kept_value_comes_back_as_it_was() {
@@ -465,7 +564,7 @@ mod tests {
         std::fs::write(lib.join(".git").join("x.txt"), "x").unwrap();
         let data = base.join("data");
         std::fs::create_dir_all(&data).unwrap();
-        let r = scan(&data, &json!({ "roots": [{ "name": "שלי", "kind": "dir", "path": lib.to_string_lossy() }] })).unwrap();
+        let r = scan(&data, &json!({ "roots": [{ "name": "שלי", "kind": "dir", "path": lib.to_string_lossy() }] }));
         let rows = r["roots"][0]["rows"].as_array().unwrap();
         let mut got: Vec<(String, Value)> = rows.iter().map(|e| (e[0].as_str().unwrap().to_string(), e[4].clone())).collect();
         got.sort_by(|a, b| a.0.cmp(&b.0));
@@ -475,10 +574,18 @@ mod tests {
         // the next steps get the books by number
         let n = r["scan"].as_u64().unwrap();
         let g = r["roots"][0]["g0"].as_u64().unwrap() + rows.iter().position(|e| e[0] == "תנך/בראשית.txt").unwrap() as u64;
-        let f = links_files(&json!({ "scan": n, "gs": [g], "ids": [7] })).unwrap();
-        assert_eq!(f, json!([{ "id": 7, "path": "שלי/תנך/בראשית.txt", "title": "ספר בראשית" }]));
-        let d = dates_files(&json!({ "scan": n, "rows": [[g, "רשי", "ספר בראשית", -1, null]] })).unwrap();
-        assert_eq!(d, json!([{ "label": "רשי", "name": "בראשית", "title": "ספר בראשית", "dirs": ["שלי", "תנך"], "commRoot": -1, "target": null }]));
+        let f = links_files(&get(n).unwrap(), &[g], &[7]);
+        assert_eq!((f.len(), f[0].id, f[0].path.as_str(), f[0].title.as_str(), f[0].base), (1, 7, "שלי/תנך/בראשית.txt", "ספר בראשית", None));
+        // the dates of a book named by its number are those of the same book given in full (its name and
+        // folders are its path's): Rashi, by the folder of the commentaries it is in
+        let by_num = crate::contract::run(lib_dates, data.as_path(), &json!({ "scan": n, "rows": [[g, "", "ספר בראשית", 0, null]] })).unwrap();
+        let full = crate::contract::run(lib_dates, data.as_path(), &json!({ "files": [{ "label": "", "name": "בראשית", "title": "ספר בראשית", "dirs": ["שלי", "תנך"], "commRoot": 0, "target": null }] })).unwrap();
+        assert_eq!(by_num, full);
+        assert_eq!(by_num.as_array().map(|l| l.len()), Some(1));
+        // a scan the engine no longer keeps, and no books in full: nothing to tie, said as an error
+        assert!(crate::contract::run(lib_links, data.as_path(), &json!({ "scan": 0, "gs": [g], "ids": [7] })).is_err());
+        let l = crate::contract::run(lib_links, data.as_path(), &json!({ "scan": n, "gs": [g], "ids": [7] })).unwrap();
+        assert_eq!((l["n"].as_u64(), l["files"][0][0].as_str()), (Some(1), Some("ספר בראשית")), "{l}");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -502,7 +609,7 @@ mod tests {
         okpack::set_extra(&e, "e/lost", "replaces", &json!("o/nothing")).unwrap();
         let packs = json!([{ "path": o.to_string_lossy() }, { "path": e.to_string_lossy() }]);
         let rows = |exact: bool| {
-            let r = scan(dir.path(), &json!({ "exact": exact, "roots": [{ "name": "ספרייה", "kind": "packs", "packs": packs }] })).unwrap();
+            let r = scan(dir.path(), &json!({ "exact": exact, "roots": [{ "name": "ספרייה", "kind": "packs", "packs": packs }] }));
             r["roots"][0].clone()
         };
         for exact in [true, false] {
@@ -537,12 +644,11 @@ mod tests {
         let c = mk("c", 40, &[("c/tos", "תוספתא שבת", &["תוספתא", "מהדורת על התורה"]), ("c/lib", "מסורת התוספתא תוספתא שבת", &["תוספתא", "מחברי זמננו", "ר' שאול ליברמן", "מסורת התוספתא"])]);
         okpack::set_extra(&c, "c/lib", "base", &json!("c/tos")).unwrap();
         let packs = json!([{ "path": o.to_string_lossy() }, { "path": c.to_string_lossy() }]);
-        let r = scan(dir.path(), &json!({ "roots": [{ "name": "ספרייה", "kind": "packs", "packs": packs }] })).unwrap();
+        let r = scan(dir.path(), &json!({ "roots": [{ "name": "ספרייה", "kind": "packs", "packs": packs }] }));
         let rows = r["roots"][0]["rows"].as_array().unwrap().clone();
         let g0 = r["roots"][0]["g0"].as_u64().unwrap() as usize;
         let gs: Vec<usize> = (g0..g0 + rows.len()).collect();
-        let files = links_files(&json!({ "scan": r["scan"], "gs": gs, "ids": gs })).unwrap();
-        let out = crate::library::links(&json!({ "files": files }), None).unwrap();
+        let out = crate::contract::run(lib_links, dir.path(), &json!({ "scan": r["scan"], "gs": gs, "ids": gs })).unwrap();
         let at = |work: &str| rows.iter().position(|x| x[6] == work).unwrap();
         let lib = &out["files"][at("c/lib")];
         assert_eq!(lib[5], json!(gs[at("c/tos")]), "{lib}");

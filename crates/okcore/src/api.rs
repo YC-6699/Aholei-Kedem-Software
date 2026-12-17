@@ -53,48 +53,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pdf_available" => crate::pdfview::available(&e.data_dir),
         "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
         "pdf_export" => crate::pdfview::export(&e.data_dir, a)?,
-        // quick open's index of the library's names, and its ranked answers
-        "qk_index" => crate::library::qk_index(a)?,
-        "qk_find" => crate::library::qk_find(a)?,
-        // the library's list of books (the reader's scanLibrary); the next ones name its books by number
-        "lib_scan" => crate::libscan::scan(&e.data_dir, a)?,
-        "lib_dates" => crate::libscan::memo(
-            "dates",
-            a,
-            None,
-            || match crate::libscan::dates_files(a) {
-                Some(files) => json!({ "files": files }),
-                None => json!({ "files": a.get("files").cloned().unwrap_or_default() }),
-            },
-            crate::bookmeta::dates,
-        )?,
-        "meta_find" => crate::bookmeta::find(a)?,
-        // which books are editions, commentaries and translations of which (the reader's buildLinks)
-        "lib_links" => {
-            // with the Otzaria links folder: which of its commentaries go on which books
-            // (of the packs' links only the pairs otz_candidates keeps: the window's summary, a small part of them)
-            let otz = a.get("otz").and_then(|v| v.as_str()).and_then(|p| if crate::packlinks::is_packs(p) { crate::packlinks::summary_for_window(p).ok() } else { crate::otzlinks::summary(p, &e.data_dir.join("otzlinks.sqlite")).ok() });
-            let pairs = otz.as_ref().and_then(|s| s.get("pairs"));
-            // the kept answer is known by the summary's own version, never by writing its rows out again
-            let ver = otz.as_ref().map(|s| json!([s["built"], s["files"], s["links"], s["pairs"].as_array().map_or(0, |p| p.len())]));
-            let (v, key, hit) = crate::libscan::memo_k(
-                "links",
-                a,
-                ver.as_ref(),
-                || match crate::libscan::links_files(a) {
-                    Some(files) => json!({ "files": files }),
-                    None => json!({ "files": a.get("files").cloned().unwrap_or_default() }),
-                },
-                |input| crate::library::links(input, pairs),
-            )?;
-            // the library's names (for resolving references) are this answer's, also when it was kept from before
-            if hit {
-                crate::library::recall_known(key, &v, || crate::libscan::links_files(a).unwrap_or_else(|| a.get("files").cloned().unwrap_or_default()));
-            } else {
-                crate::library::keep_known(key);
-            }
-            v
-        }
         // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
         "align_rows" => crate::synopsis::align_rows_many(a)?,
         "align_pars" => crate::synopsis::align_pars_many(a)?,

@@ -2,13 +2,15 @@
 use serde_json::json;
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let d = tempfile_dir();
-    okcore::garsinan::call(&d, "garsinan_import", &json!({ "path": a[0] }))?;
+    // the commands as the window sends them, through an engine of its own in a folder for this
+    let e = okcore::engine::Engine::open(&tempfile_dir())?;
+    let call = |cmd: &str, a: serde_json::Value| okcore::api::call(&e, cmd, &a);
+    call("garsinan_import", json!({ "path": a[0] }))?;
     let (corpus, book) = (&a[1], &a[2]);
     let (sub, label) = if a.len() > 4 { (a[3].clone(), a[4].clone()) } else { (String::new(), a[3].clone()) };
-    let f = okcore::garsinan::call(&d, "garsinan_find", &json!({ "corpus": corpus, "book": book, "sub": sub, "label": label }))?;
+    let f = call("garsinan_find", json!({ "corpus": corpus, "book": book, "sub": sub, "label": label }))?;
     let t = std::time::Instant::now();
-    let u = okcore::garsinan::call(&d, "garsinan_unit", &json!({ "id": f["id"] }))?;
+    let u = call("garsinan_unit", json!({ "id": f["id"] }))?;
     eprintln!("{} ms, {} bytes", t.elapsed().as_millis(), u.to_string().len());
     let base = u["base"].as_u64().unwrap() as usize;
     let mut counts = [0usize; 7];
@@ -48,7 +50,7 @@ fn main() -> anyhow::Result<()> {
         let t = std::time::Instant::now();
         let (mut from, mut n, mut calls) = (0u64, 0usize, 0);
         loop {
-            let r = okcore::garsinan::call(&d, "garsinan_search", &json!({ "q": q, "corpus": corpus, "from": from }))?;
+            let r = call("garsinan_search", json!({ "q": q, "corpus": corpus, "from": from }))?;
             calls += 1;
             for h in r["hits"].as_array().unwrap() {
                 if n < 5 {
@@ -62,7 +64,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
         println!("search: {n} units, {calls} calls, {} ms", t.elapsed().as_millis());
-        let r = okcore::garsinan::call(&d, "garsinan_search", &json!({ "q": q, "id": f["id"] }))?;
+        let r = call("garsinan_search", json!({ "q": q, "id": f["id"] }))?;
         println!("in this unit: {}", r["pos"].as_array().unwrap().len());
     }
     Ok(())

@@ -26,11 +26,13 @@
 //! into `<data>/garsinan` (`data-<sha256 head>.sqlite`, `installed.json`), checked by its sha256 before it is
 //! used, like the Temple model (`mikdash.rs`); `garsinan_import {path}` takes a copy of such a file the user has.
 
+use crate::contract::{Loose, Nothing, OfPath, Untyped};
 use crate::hebnum::{gem, ordinal_words, strip_all_marks};
 use crate::packget;
 use anyhow::{anyhow, bail, Context, Result};
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1186,11 +1188,19 @@ fn status(data_dir: &Path) -> Result<Value> {
     Ok(json!({ "installed": installed(data_dir), "busy": busy, "error": *LAST_ERROR.lock(), "manifest": MANIFEST }))
 }
 
-fn check(data_dir: &Path, a: &Value) -> Result<Value> {
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GarsinanCheckArgs"))]
+pub(crate) struct CheckArgs {
+    /// another manifest (for testing); the program's own when none or empty
+    #[cfg_attr(test, ts(optional = nullable))]
+    url: Option<String>,
+}
+
+fn check(data_dir: &Path, a: &CheckArgs) -> Result<Value> {
     if PENDING.lock().is_some() {
         return status(data_dir);
     }
-    let url = a.get("url").and_then(|v| v.as_str()).filter(|u| !u.is_empty()).unwrap_or(MANIFEST);
+    let url = a.url.as_deref().filter(|u| !u.is_empty()).unwrap_or(MANIFEST);
     if url.is_empty() {
         return Err(anyhow!("נתוני הנוסחאות עוד לא פורסמו"));
     }
@@ -1231,8 +1241,8 @@ fn check(data_dir: &Path, a: &Value) -> Result<Value> {
 }
 
 /// A data file the user has (`{path}`): copied into the program's folder (the user's file is only read).
-fn import(data_dir: &Path, a: &Value) -> Result<Value> {
-    let src = PathBuf::from(a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר קובץ"))?);
+fn import(data_dir: &Path, a: &OfPath) -> Result<Value> {
+    let src = PathBuf::from(&a.path);
     let version = check_file(&src)?;
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -1303,8 +1313,8 @@ fn neighbour(c: &Connection, corpus: &str, key: (i64, String, i64, String, i64, 
 /// One unit, its words classed against the base: `{id, corpus, book, sub, label, form, prev, next,
 /// wits: [{n, s (siglum), info}], base, segs: [{p, r: [[word | null, …]], c: [[class, …]]}]}`. `base` = a witness's
 /// name (the first of `bases` the unit has, else the first witness).
-fn unit(data_dir: &Path, a: &Value) -> Result<Value> {
-    let id = a.get("id").and_then(|v| v.as_i64()).ok_or_else(|| anyhow!("חסר מספר"))?;
+fn unit(data_dir: &Path, a: &UnitArgs) -> Result<Value> {
+    let id = a.id.int().ok_or_else(|| anyhow!("חסר מספר"))?;
     with_db(data_dir, |c| {
         let (corpus, book, book_ord, sub, sub_ord, label, ord, form, data): (String, String, i64, String, i64, String, i64, String, Vec<u8>) = c
             .query_row("SELECT corpus, book, book_ord, sub, sub_ord, label, ord, form, data FROM unit WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)))
@@ -1320,12 +1330,8 @@ fn unit(data_dir: &Path, a: &Value) -> Result<Value> {
         }
         let names: Vec<&str> = wits.iter().map(|w| w["n"].as_str().unwrap_or("")).collect();
         let mut bases: Vec<String> = vec![];
-        if let Some(b) = a.get("base").and_then(|v| v.as_str()) {
-            bases.push(b.to_string());
-        }
-        if let Some(l) = a.get("bases").and_then(|v| v.as_array()) {
-            bases.extend(l.iter().filter_map(|x| x.as_str().map(String::from)));
-        }
+        bases.extend(a.base.clone());
+        bases.extend(a.bases.strs().unwrap_or_default());
         let base = pick_base(&names, &bases);
         let mut segs = vec![];
         for s in d["s"].as_array().cloned().unwrap_or_default() {
@@ -1468,13 +1474,12 @@ fn find_in(text: &str, at: &[(usize, usize)], q: &str) -> Vec<Vec<usize>> {
 /// `from`: `{hits: [{id, book, sub, label, wits: [names], s: words around it, b: the base has it}], next,
 /// total}` (`next` null at the end). The words are compared by their letters only (no marks, no finals),
 /// and a word may be a part of one (as in the synopses themselves).
-fn search(data_dir: &Path, a: &Value) -> Result<Value> {
-    let q = a.get("q").and_then(|v| v.as_str()).unwrap_or("");
-    let q = q.split_whitespace().map(letters).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+fn search(data_dir: &Path, a: &SearchArgs) -> Result<Value> {
+    let q = a.q.as_deref().unwrap_or("").split_whitespace().map(letters).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
     if q.is_empty() {
         bail!("אין מה לחפש");
     }
-    let bases: Vec<String> = a.get("bases").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let bases = a.bases.strs().unwrap_or_default();
     with_db(data_dir, |c| {
         let names_of = |ids: &[i64]| -> Result<Vec<String>> { ids.iter().map(|wid| Ok(c.query_row("SELECT name FROM wit WHERE id=?1", [wid], |r| r.get::<_, String>(0))?)).collect() };
         let load = |data: Vec<u8>| -> Result<(Vec<i64>, Vec<Vec<Vec<Option<String>>>>)> {
@@ -1490,7 +1495,7 @@ fn search(data_dir: &Path, a: &Value) -> Result<Value> {
             let d: D = serde_json::from_slice(&zstd::decode_all(data.as_slice())?)?;
             Ok((d.w, d.s.into_iter().map(|s| s.r).collect()))
         };
-        if let Some(id) = a.get("id").and_then(|v| v.as_i64()) {
+        if let Some(id) = a.id {
             let data: Vec<u8> = c.query_row("SELECT data FROM unit WHERE id=?1", [id], |r| r.get(0)).optional()?.ok_or_else(|| anyhow!("אין יחידה כזו"))?;
             let (w, segs) = load(data)?;
             let mut pos = vec![];
@@ -1504,9 +1509,9 @@ fn search(data_dir: &Path, a: &Value) -> Result<Value> {
             }
             return Ok(json!({ "pos": pos }));
         }
-        let corpus = a.get("corpus").and_then(|v| v.as_str()).unwrap_or("bavli");
-        let book = a.get("book").and_then(|v| v.as_str()).unwrap_or("");
-        let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+        let corpus = a.corpus.as_deref().unwrap_or("bavli");
+        let book = a.book.as_deref().unwrap_or("");
+        let from = a.from.unwrap_or(0) as usize;
         let mut st = c.prepare("SELECT id FROM unit WHERE corpus=?1 AND (?2='' OR book=?2) ORDER BY book_ord, book, sub_ord, sub, ord, label")?;
         let ids: Vec<i64> = st.query_map(params![corpus, book], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         // the units are read from the file in turn and searched side by side, a batch at a time
@@ -1562,13 +1567,12 @@ fn search(data_dir: &Path, a: &Value) -> Result<Value> {
 /// `hidden`, against the base of `bases`; `minor` = spelling differences left out of the apparatus. Three
 /// sheets: the apparatus, the words of every witness place by place (a colour for each kind of difference)
 /// and the witnesses' details.
-fn export(data_dir: &Path, a: &Value) -> Result<Value> {
+fn export(data_dir: &Path, a: &ExportArgs) -> Result<Value> {
     use rust_xlsxwriter::{Color, Format, FormatBorder, Workbook};
-    let path = a.get("path").and_then(|v| v.as_str()).filter(|p| !p.is_empty()).ok_or_else(|| anyhow!("חסר שם קובץ"))?;
-    let u = unit(data_dir, a)?;
-    let strs = |k: &str| -> Vec<String> { a.get(k).and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
-    let (hidden, order) = (strs("hidden"), strs("order"));
-    let hide_minor = a.get("minor").and_then(|v| v.as_bool()).unwrap_or(true);
+    let path = Some(a.path.as_str()).filter(|p| !p.is_empty()).ok_or_else(|| anyhow!("חסר שם קובץ"))?;
+    let u = unit(data_dir, &a.unit)?;
+    let (hidden, order) = (a.hidden.strs().unwrap_or_default(), a.order.strs().unwrap_or_default());
+    let hide_minor = a.minor.0.as_bool().unwrap_or(true);
     let wits = u["wits"].as_array().cloned().unwrap_or_default();
     let names: Vec<String> = wits.iter().map(|w| w["n"].as_str().unwrap_or("").to_string()).collect();
     let base = u["base"].as_u64().unwrap_or(0) as usize;
@@ -1678,13 +1682,13 @@ fn export(data_dir: &Path, a: &Value) -> Result<Value> {
 
 /// A unit by its place: `{corpus, book, sub?, label}` (a daf as a number or in letters; the names loosely)
 /// → `{id}` or null.
-fn find(data_dir: &Path, a: &Value) -> Result<Value> {
-    let s = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-    let corpus = s("corpus");
+fn find(data_dir: &Path, a: &FindArgs) -> Result<Value> {
+    let s = |x: &Option<String>| x.as_deref().unwrap_or("").trim().to_string();
+    let corpus = s(&a.corpus);
     let key = |x: &str| letters(x.strip_prefix("מסכת ").unwrap_or(x));
-    let (book, sub) = (key(&s("book")), key(&s("sub")));
-    let label = s("label");
-    let want_daf = a.get("daf").and_then(|v| v.as_i64()).or_else(|| gem(&label).map(|v| v as i64));
+    let (book, sub) = (key(&s(&a.book)), key(&s(&a.sub)));
+    let label = s(&a.label);
+    let want_daf = a.daf.int().or_else(|| gem(&label).map(|v| v as i64));
     with_db(data_dir, |c| {
         let mut st = c.prepare("SELECT id, book, sub, label, ord FROM unit WHERE corpus=?1 ORDER BY book_ord, sub_ord, ord")?;
         let rows = st.query_map([&corpus], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i64>(4)?)))?;
@@ -1707,39 +1711,134 @@ fn find(data_dir: &Path, a: &Value) -> Result<Value> {
                 return Ok(json!({ "id": id }));
             }
         }
-        Ok(match (first_of_book, a.get("near").and_then(|v| v.as_bool()).unwrap_or(false)) {
+        Ok(match (first_of_book, a.near.unwrap_or(false)) {
             (Some(id), true) => json!({ "id": id, "near": true }),
             _ => Value::Null,
         })
     })
 }
 
-pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
-    Ok(match cmd {
-        "garsinan_status" => status(data_dir)?,
-        "garsinan_check" => check(data_dir, a)?,
-        "garsinan_import" => import(data_dir, a)?,
-        "garsinan_remove" => {
-            if let Some(p) = PENDING.lock().take() {
-                packget::stop(p.job);
-            }
-            *DB.lock() = None;
-            let _ = std::fs::remove_dir_all(root(data_dir));
-            *LAST_ERROR.lock() = None;
-            Value::Null
-        }
-        "garsinan_toc" => toc(data_dir)?,
-        "garsinan_unit" => unit(data_dir, a)?,
-        "garsinan_find" => find(data_dir, a)?,
-        "garsinan_search" => search(data_dir, a)?,
-        "garsinan_export" => export(data_dir, a)?,
-        _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
-    })
+// ================================================================ the commands
+// (`contract::TABLE` names each; they need only the folder of the program's data. The answers are still trees
+// of values, described where each is built.)
+
+/// A unit and the base its witnesses are classed against.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GarsinanUnitArgs"))]
+pub(crate) struct UnitArgs {
+    /// the unit's number (it may come from a tab's address: what is no number is "none")
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    id: Loose,
+    /// witnesses' names: the first of them the unit has is its base (`base` before `bases`)
+    #[cfg_attr(test, ts(optional = nullable))]
+    base: Option<String>,
+    /// (the user's choices, as the settings keep them)
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
+    bases: Loose,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GarsinanSearchArgs"))]
+pub(crate) struct SearchArgs {
+    #[cfg_attr(test, ts(optional = nullable))]
+    q: Option<String>,
+    /// in this unit only; else in the units of `corpus` (the Bavli when none), of `book` only when it is named,
+    /// from the unit numbered `from` in their order
+    #[cfg_attr(test, ts(optional = nullable))]
+    id: Option<i64>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    corpus: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    book: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    from: Option<u64>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
+    bases: Loose,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GarsinanExportArgs"))]
+pub(crate) struct ExportArgs {
+    #[serde(flatten)]
+    unit: UnitArgs,
+    /// the Excel file to write
+    path: String,
+    /// the witnesses hidden, the witnesses' order, spelling differences left out (so when none is said):
+    /// the user's choices, as the settings keep them
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
+    hidden: Loose,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
+    order: Loose,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "boolean | null"))]
+    minor: Loose,
+}
+
+/// A unit by its place.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GarsinanPlace"))]
+pub(crate) struct FindArgs {
+    #[cfg_attr(test, ts(optional = nullable))]
+    corpus: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    book: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    sub: Option<String>,
+    /// the daf or the chapter in letters or words, or `daf`, its number (read from the book's own heading)
+    #[cfg_attr(test, ts(optional = nullable))]
+    label: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
+    daf: Loose,
+    /// when the place is not there, the first unit of its book
+    #[cfg_attr(test, ts(optional = nullable))]
+    near: Option<bool>,
+}
+
+pub(crate) fn garsinan_status(data_dir: &Path, _: Nothing) -> Result<Untyped> {
+    status(data_dir).map(Untyped)
+}
+pub(crate) fn garsinan_check(data_dir: &Path, a: CheckArgs) -> Result<Untyped> {
+    check(data_dir, &a).map(Untyped)
+}
+pub(crate) fn garsinan_import(data_dir: &Path, a: OfPath) -> Result<Untyped> {
+    import(data_dir, &a).map(Untyped)
+}
+/// Removes the data: only the program's own folder of them.
+pub(crate) fn garsinan_remove(data_dir: &Path, _: Nothing) -> Result<()> {
+    if let Some(p) = PENDING.lock().take() {
+        packget::stop(p.job);
+    }
+    *DB.lock() = None;
+    let _ = std::fs::remove_dir_all(root(data_dir));
+    *LAST_ERROR.lock() = None;
+    Ok(())
+}
+pub(crate) fn garsinan_toc(data_dir: &Path, _: Nothing) -> Result<Untyped> {
+    toc(data_dir).map(Untyped)
+}
+pub(crate) fn garsinan_unit(data_dir: &Path, a: UnitArgs) -> Result<Untyped> {
+    unit(data_dir, &a).map(Untyped)
+}
+pub(crate) fn garsinan_find(data_dir: &Path, a: FindArgs) -> Result<Untyped> {
+    find(data_dir, &a).map(Untyped)
+}
+pub(crate) fn garsinan_search(data_dir: &Path, a: SearchArgs) -> Result<Untyped> {
+    search(data_dir, &a).map(Untyped)
+}
+pub(crate) fn garsinan_export(data_dir: &Path, a: ExportArgs) -> Result<Untyped> {
+    export(data_dir, &a).map(Untyped)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::args;
 
     #[test]
     fn sigla_are_short_and_unique() {
@@ -1848,7 +1947,7 @@ mod tests {
         assert_eq!(st["rambam"], 3);
         // installed by hand
         let data = d.path().join("data");
-        let r = import(&data, &json!({ "path": out.to_string_lossy() })).unwrap();
+        let r = import(&data, &args(json!({ "path": out.to_string_lossy() }))).unwrap();
         assert_eq!(r["installed"]["version"], "1");
         let t = toc(&data).unwrap();
         assert_eq!(t["bavli"][0]["n"], "ברכות");
@@ -1861,7 +1960,7 @@ mod tests {
         assert_eq!(t["rambam"][0]["s"][1]["n"], "הלכות דעות");
 
         let id = t["bavli"][0]["u"][0][0].as_i64().unwrap();
-        let u = unit(&data, &json!({ "id": id })).unwrap();
+        let u = unit(&data, &args(json!({ "id": id }))).unwrap();
         assert_eq!(u["wits"][0]["n"], "וילנא");
         assert_eq!(u["wits"][1]["info"]["trad"], "אשכנזי");
         assert_eq!(u["wits"][2]["info"]["kind"], "גניזה");
@@ -1879,12 +1978,12 @@ mod tests {
         assert!(u["prev"].is_null());
         assert_eq!(u["next"]["label"], "ג");
         // another base
-        let u2 = unit(&data, &json!({ "id": id, "base": "מינכן 95" })).unwrap();
+        let u2 = unit(&data, &args(json!({ "id": id, "base": "מינכן 95" }))).unwrap();
         assert_eq!(u2["base"], 1);
 
         // a Rambam chapter: aligned to Frankel, the halacha's number dropped, added words in places of their own
-        let f = find(&data, &json!({ "corpus": "rambam", "book": "ספר המדע", "sub": "הלכות יסודי התורה", "label": "פרק שני" })).unwrap();
-        let u = unit(&data, &json!({ "id": f["id"] })).unwrap();
+        let f = find(&data, &args(json!({ "corpus": "rambam", "book": "ספר המדע", "sub": "הלכות יסודי התורה", "label": "פרק שני" }))).unwrap();
+        let u = unit(&data, &args(json!({ "id": f["id"] }))).unwrap();
         assert_eq!(u["wits"][u["base"].as_u64().unwrap() as usize]["n"], "רמב\"ם יד שבתי פרנקל");
         let s = &u["segs"][0];
         let words = |j: usize| s["r"].as_array().unwrap().iter().map(|r| r[j].as_str().unwrap_or("-").to_string()).collect::<Vec<_>>();
@@ -1894,17 +1993,17 @@ mod tests {
         assert_eq!(s["r"][0][2], Value::Null);
         assert_eq!(u["segs"][1]["r"].as_array().unwrap().len(), 4);
         // the chapter in rows
-        let f = find(&data, &json!({ "corpus": "rambam", "book": "ספר המדע", "sub": "הלכות דעות", "label": "פרק ששי" })).unwrap();
-        let u = unit(&data, &json!({ "id": f["id"] })).unwrap();
+        let f = find(&data, &args(json!({ "corpus": "rambam", "book": "ספר המדע", "sub": "הלכות דעות", "label": "פרק ששי" }))).unwrap();
+        let u = unit(&data, &args(json!({ "id": f["id"] }))).unwrap();
         assert_eq!(u["form"], "rows");
         assert_eq!(u["segs"][0]["r"][2][1], "של");
         assert_eq!(u["segs"][1]["r"][0][1], Value::Null);
         // a daf by number
-        let f2 = find(&data, &json!({ "corpus": "rambam", "sub": "רמב\"ם הלכות דעות", "daf": 6 })).unwrap();
+        let f2 = find(&data, &args(json!({ "corpus": "rambam", "sub": "רמב\"ם הלכות דעות", "daf": 6 }))).unwrap();
         assert_eq!(f2["id"], f["id"]);
-        let f = find(&data, &json!({ "corpus": "bavli", "book": "מסכת ברכות", "daf": 3 })).unwrap();
+        let f = find(&data, &args(json!({ "corpus": "bavli", "book": "מסכת ברכות", "daf": 3 }))).unwrap();
         assert!(f["id"].as_i64().is_some());
-        call(&data, "garsinan_remove", &json!({})).unwrap();
+        garsinan_remove(&data, Nothing {}).unwrap();
         assert!(!root(&data).exists());
     }
 
@@ -1947,23 +2046,23 @@ mod tests {
         let r = build_with(&dir.join("in.jsonl"), Some(&dir.join("plugin")), &out, "1").unwrap();
         assert_eq!(r["extra"], json!(1));
         let data = dir.join("data");
-        call(&data, "garsinan_import", &json!({ "path": out.to_string_lossy() })).unwrap();
-        let t = call(&data, "garsinan_toc", &json!({})).unwrap();
+        import(&data, &args(json!({ "path": out.to_string_lossy() }))).unwrap();
+        let t = toc(&data).unwrap();
         assert_eq!(t["corpora"], json!(["mishnah"]));
         let id = t["mishnah"][0]["u"][0][0].as_i64().unwrap();
-        let u = call(&data, "garsinan_unit", &json!({ "id": id })).unwrap();
+        let u = unit(&data, &args(json!({ "id": id }))).unwrap();
         assert_eq!(u["wits"][0]["info"]["note"], json!("כתב יד קאופמן, בודפשט"));
         // spelling only: מאימתי, בערבין
         assert!(u["segs"][0]["a"].as_array().unwrap().iter().all(|e| e[3][0][2] == json!(1)));
-        let f = call(&data, "garsinan_search", &json!({ "q": "קורין את", "corpus": "mishnah" })).unwrap();
+        let f = search(&data, &args(json!({ "q": "קורין את", "corpus": "mishnah" }))).unwrap();
         assert_eq!(f["hits"][0]["wits"], json!(["קאופמן", "פרמה"]));
         assert_eq!(f["hits"][0]["s"], json!("מאמתי «קורין את» שמע בערבים"));
-        let p = call(&data, "garsinan_search", &json!({ "q": "בערבים", "id": id })).unwrap();
+        let p = search(&data, &args(json!({ "q": "בערבים", "id": id }))).unwrap();
         assert_eq!(p["pos"], json!([[0, 4, 0]]));
         let x = dir.join("out.xlsx");
-        call(&data, "garsinan_export", &json!({ "id": id, "path": x.to_string_lossy() })).unwrap();
+        export(&data, &args(json!({ "id": id, "path": x.to_string_lossy() }))).unwrap();
         assert!(std::fs::metadata(&x).unwrap().len() > 1000);
-        call(&data, "garsinan_remove", &json!({})).unwrap();
+        garsinan_remove(&data, Nothing {}).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

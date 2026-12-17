@@ -19,6 +19,7 @@ use anyhow::Result;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::Path;
 use std::sync::Arc;
 
 pub struct Cmd {
@@ -29,13 +30,30 @@ pub struct Cmd {
     ts: fn(&mut ts::Types) -> (String, String),
 }
 
+/// What a command's function works on, its first parameter: the engine, or only the folder of the program's
+/// data, for a tool that keeps files of its own there and needs nothing else of the engine (its tests then
+/// need no engine either).
+pub trait On<'a> {
+    fn of(e: &'a Arc<Engine>) -> Self;
+}
+impl<'a> On<'a> for &'a Arc<Engine> {
+    fn of(e: &'a Arc<Engine>) -> Self {
+        e
+    }
+}
+impl<'a> On<'a> for &'a Path {
+    fn of(e: &'a Arc<Engine>) -> Self {
+        &e.data_dir
+    }
+}
+
 /// One line of the table: the command's name and the function that serves it,
-/// `fn(&Arc<Engine>, Arguments) -> Result<Answer>`.
+/// `fn(&Arc<Engine>, Arguments) -> Result<Answer>` (or `fn(&Path, Arguments) -> …`, see [`On`]).
 macro_rules! cmd {
     ($name:literal, $f:path) => {
         Cmd {
             name: $name,
-            run: |e, a| answer($f(e, arguments(a)?)?),
+            run: |e, a| answer($f(On::of(e), arguments(a)?)?),
             #[cfg(test)]
             ts: |t| ts::of($f, t),
         }
@@ -65,10 +83,26 @@ pub static TABLE: &[Cmd] = &[
     cmd!("fs_sig", crate::api::fs_sig),
     cmd!("fs_stat", crate::api::fs_stat),
     cmd!("fs_walk", crate::api::fs_walk),
+    cmd!("garsinan_check", crate::garsinan::garsinan_check),
+    cmd!("garsinan_export", crate::garsinan::garsinan_export),
+    cmd!("garsinan_find", crate::garsinan::garsinan_find),
+    cmd!("garsinan_import", crate::garsinan::garsinan_import),
+    cmd!("garsinan_remove", crate::garsinan::garsinan_remove),
+    cmd!("garsinan_search", crate::garsinan::garsinan_search),
+    cmd!("garsinan_status", crate::garsinan::garsinan_status),
+    cmd!("garsinan_toc", crate::garsinan::garsinan_toc),
+    cmd!("garsinan_unit", crate::garsinan::garsinan_unit),
     cmd!("gem", crate::calc::gem_cmd),
     cmd!("gem_calc", crate::calc::gem_calc),
     cmd!("gem_find", crate::calc::gem_find),
     cmd!("has_word", crate::api::has_word),
+    cmd!("hcal_convert", crate::hcal::hcal_convert),
+    cmd!("hcal_days", crate::hcal::hcal_days),
+    cmd!("hcal_diff", crate::hcal::hcal_diff),
+    cmd!("hcal_hmonth", crate::hcal::hcal_hmonth),
+    cmd!("hcal_places", crate::hcal::hcal_places),
+    cmd!("hcal_year", crate::hcal::hcal_year),
+    cmd!("hcal_zmanim", crate::hcal::hcal_zmanim),
     cmd!("history_add", crate::api::history_add),
     cmd!("info", crate::api::info),
     cmd!("last_crash", crate::api::last_crash),
@@ -76,6 +110,9 @@ pub static TABLE: &[Cmd] = &[
     cmd!("mark_ranges", crate::api::mark_ranges),
     cmd!("measure", crate::api::measure),
     cmd!("measures", crate::api::measures),
+    cmd!("mikdash_check", crate::mikdash::mikdash_check),
+    cmd!("mikdash_remove", crate::mikdash::mikdash_remove),
+    cmd!("mikdash_status", crate::mikdash::mikdash_status),
     cmd!("net_json", crate::api::net_json),
     cmd!("ocr_available", crate::api::ocr_available),
     cmd!("ocr_image", crate::api::ocr_image),
@@ -141,6 +178,12 @@ fn arguments<A: DeserializeOwned>(a: &Value) -> Result<A> {
     A::deserialize(a).map_err(|e| anyhow::anyhow!("הפרמטרים של הפקודה אינם תקינים: {e}"))
 }
 
+/// For a test of a command's function: its arguments as the window sends them.
+#[cfg(test)]
+pub fn args<A: DeserializeOwned>(a: Value) -> A {
+    arguments(&a).unwrap()
+}
+
 fn answer<R: Serialize>(r: R) -> Result<Value> {
     Ok(serde_json::to_value(r)?)
 }
@@ -163,6 +206,42 @@ pub struct OfPath {
 #[serde(transparent)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(type = "any"))]
 pub struct Untyped(pub Value);
+
+/// A value as a box of the window gives it, or as the user's own data hold it (mostly a number): whatever came
+/// is kept, and each command reads it by its own rule and says what it lacks when it is not what it needs.
+#[derive(Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(type = "number | string | null"))]
+pub struct Loose(pub Value);
+
+impl<'de> Deserialize<'de> for Loose {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Loose(Value::deserialize(d)?))
+    }
+}
+
+impl Loose {
+    /// A whole number: one written as a number (a fraction loses its part), or its digits as text.
+    pub fn num(&self) -> Option<i64> {
+        let v = &self.0;
+        v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    }
+    /// Only a whole number written as a number.
+    pub fn int(&self) -> Option<i64> {
+        self.0.as_i64()
+    }
+    /// Only a number written as a number.
+    pub fn float(&self) -> Option<f64> {
+        self.0.as_f64()
+    }
+    /// The strings of a list (what is no string is left out); none when it is no list.
+    pub fn strs(&self) -> Option<Vec<String>> {
+        self.0.as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+    }
+    /// A field that was sent at all, whatever it holds (`null` too): for `deserialize_with`, on an `Option<Loose>`.
+    pub fn sent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Loose>, D::Error> {
+        Loose::deserialize(d).map(Some)
+    }
+}
 
 #[cfg(test)]
 mod ts {
@@ -211,7 +290,7 @@ mod ts {
         }
     }
 
-    pub fn of<A: TS + 'static, R: TS + 'static>(_: fn(&Arc<Engine>, A) -> Result<R>, t: &mut Types) -> (String, String) {
+    pub fn of<C, A: TS + 'static, R: TS + 'static>(_: fn(C, A) -> Result<R>, t: &mut Types) -> (String, String) {
         (t.name::<A>(), t.name::<R>())
     }
 }
@@ -256,9 +335,7 @@ mod tests {
     /// Every command served outside the table, by its name.
     fn untyped() -> Vec<String> {
         let mut all = arms(include_str!("api.rs"), "call0");
-        for (src, func) in [(include_str!("garsinan.rs"), "call"), (include_str!("hcal/mod.rs"), "call"), (include_str!("mikdash.rs"), "call"), (include_str!("yk.rs"), "call")] {
-            all.extend(arms(src, func));
-        }
+        all.extend(arms(include_str!("yk.rs"), "call"));
         all.sort();
         all.dedup();
         all

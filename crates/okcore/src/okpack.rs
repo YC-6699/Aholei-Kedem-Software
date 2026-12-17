@@ -1285,6 +1285,12 @@ pub(crate) fn canon_rank_for_test(t: &str) -> Option<usize> {
 /// order, folders first, then books: by name, but books named for the Bible, the tractates or the
 /// parts of the Shulchan Aruch (most of them) in that order (`CANON`), the books of all packs together.
 /// A category ordered by name (`alpha`) is put in order in `catalog` itself.
+/// The folders of the generations, in their order; any other name comes before them (0).
+const ERAS: [&str; 6] = ["תנאים", "אמוראים", "גאונים", "ראשונים", "אחרונים", "מחברי זמננו"];
+fn era_rank(name: &str) -> usize {
+    ERAS.iter().position(|e| *e == name.trim()).map(|i| i + 1).unwrap_or(0)
+}
+
 fn mix_by_name(
     ordered: &[bool],
     flags: &BTreeMap<Vec<String>, serde_json::Map<String, Value>>,
@@ -1323,7 +1329,9 @@ fn mix_by_name(
             .filter(|(k, o)| *o == OTZ_DEFAULT || *o >= BOOKS_FROM - 1 || !cat_src.get(k).map(|&p| ordered.get(p).copied().unwrap_or(false)).unwrap_or(false))
             .map(|(k, _)| (k.clone(), k.last().cloned().unwrap_or_default()))
             .collect();
-        free.sort_by(|a, b| by_name(&a.1, &b.1));
+        // the folders of an era (ראשונים, אחרונים …) come after the others, in the order of the generations:
+        // under תוספתא, "דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", then "אחרונים", "מחברי זמננו"
+        free.sort_by(|a, b| era_rank(&a.1).cmp(&era_rank(&b.1)).then(by_name(&a.1, &b.1)));
         for (k, _) in free {
             cat_ord.insert(k, n);
             n += 1;
@@ -3092,6 +3100,33 @@ mod tests {
         let id = open(&p).unwrap()["books"][0]["id"].as_i64().unwrap();
         assert_eq!(book_text(&p, id).unwrap(), text);
         assert_eq!(verify(&p).unwrap(), (1, vec![]));
+    }
+
+    #[test]
+    fn where_packs_meet_without_an_order_the_folders_of_the_eras_come_last_in_their_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |name: &str, folders: &[&str]| {
+            let path = dir.path().join(format!("{name}.okpack"));
+            let mut w = Writer::create(&path, PackMeta { id: name.into(), name: name.into(), ..Default::default() }).unwrap();
+            for f in folders {
+                w.add(book(&format!("{name}/{f}"), "ספר", &["תוספתא", f], "טקסט")).unwrap();
+            }
+            w.finish().unwrap();
+            path.to_string_lossy().to_string()
+        };
+        let a = mk("a", &["דפוס וילנא", "מהדורת ליברמן"]);
+        let b = mk("b", &["מחברי זמננו", "אחרונים", "נוסח על התורה"]);
+        let cat = catalog(&[a, b]).unwrap();
+        let mut kids: Vec<(i64, String)> = cat["cats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["path"].as_array().unwrap().len() == 2)
+            .map(|c| (c["ord"].as_i64().unwrap(), c["path"][1].as_str().unwrap().to_string()))
+            .collect();
+        kids.sort();
+        let names: Vec<&str> = kids.iter().map(|k| k.1.as_str()).collect();
+        assert_eq!(names, ["דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", "אחרונים", "מחברי זמננו"]);
     }
 
     #[test]

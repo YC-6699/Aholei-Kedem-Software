@@ -122,7 +122,7 @@ function lxFit(n, W, H){
 }
 function lxTile(x){
   return x.f
-    ? `<button class="lx3t book" data-p="${esc(x.f.path)}" title="${esc(x.f.title + (x.a ? ' – ' + x.a : ''))}">${ICON('book')}<b>${esc(x.f.title)}</b>${x.a ? `<small>${esc(x.a)}</small>` : ''}</button>`
+    ? `<button class="lx3t book" data-p="${esc(x.f.path)}" title="${esc(x.f.title + (x.a ? ' – ' + x.a : ''))}">${ICON('book')}<b>${esc(x.s || x.f.title)}</b>${x.a ? `<small>${esc(x.a)}</small>` : ''}</button>`
     : `<button class="lx3t dir" data-k="${esc(x.key)}">${ICON('folder')}<b>${esc(x.label)}</b></button>`;
 }
 function lxItems(key, q){
@@ -130,8 +130,8 @@ function lxItems(key, q){
     const qt = q.split(' ');
     return LIB.files.filter(f => f.supported && (typeof libShown !== 'function' || libShown(f)) && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t))).slice(0, 300).map(f => ({ f, a: authorOf(f) }));
   }
-  const k = libKids(key);
-  return k.dirs.map(d => ({ key: d.key, label: d.label })).concat(k.files.map(f => ({ f, a: authorOf(f) })));
+  const k = libKids(key), short = shortNames(k.files);   // the level's name stays above it: "תרגום אונקלוס על בראשית" → "בראשית"
+  return k.dirs.map(d => ({ key: d.key, label: d.label })).concat(k.files.map(f => ({ f, a: authorOf(f), s: short.get(f) })));
 }
 // one level as an element of its own (two of them live side by side while the motion runs)
 function lxLevel(items){

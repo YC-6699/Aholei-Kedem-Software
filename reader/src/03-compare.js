@@ -37,7 +37,7 @@ function cmpChoose(f, g){
 // the chooser: suggested, recent, and the whole library by name
 function cmpChooserHtml(f){
   const sug = cmpSuggest(f), rec = (S.cmpRecent || []).map(p => LIB.byPath.get(p)).filter(g => g && g.id !== f.id && !sug.includes(g));
-  const row = g => `<button class="cmpr" data-g="${g.id}" title="${esc(g.path)}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`;
+  const row = g => `<button class="cmpr" data-g="${g.id}" title="${esc(placeTip(g))}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`;
   const grp = (h, l) => l.length ? `<div class="mgpg"><div class="mgpgh">${h}</div>${l.map(row).join('')}</div>` : '';
   return `<input type="search" class="mgps cmpq" placeholder="חיפוש ספר בספרייה לפי שם" aria-label="חיפוש ספר בספרייה">
     <div class="mgpl cmpl"><div class="cmpfix">${grp('נוסחים ומהדורות של הספר', sug)}${grp('השוואות אחרונות', rec)}${sug.length || rec.length ? '' : '<div class="cmpno">כתבו את שם הספר שאליו תרצו להשוות.</div>'}</div><div class="cmphits"></div></div>`;
@@ -55,7 +55,7 @@ function cmpChooserWire(el, f){
     const l = [];
     for (const g of LIB.files) { if (g.id === f.id || g.target != null || !shown(g)) continue; const h = norm((g.title || g.name) + ' ' + (g.label || '')); if (ts.every(t => h.includes(t))) { l.push([h.startsWith(ts[0]) ? 0 : 1, (g.title || '').length, g]); if (l.length > 600) break; } }
     l.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    hits.innerHTML = l.length ? `<div class="mgpg"><div class="mgpgh">בספרייה</div>${l.slice(0, 80).map(([, , g]) => `<button class="cmpr" data-g="${g.id}" title="${esc(g.path)}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`).join('')}</div>` : '<div class="cmpno">לא נמצא ספר בשם הזה.</div>';
+    hits.innerHTML = l.length ? `<div class="mgpg"><div class="mgpgh">בספרייה</div>${l.slice(0, 80).map(([, , g]) => `<button class="cmpr" data-g="${g.id}" title="${esc(placeTip(g))}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`).join('')}</div>` : '<div class="cmpno">לא נמצא ספר בשם הזה.</div>';
   }, 120); };
   setTimeout(() => q.focus(), 0);
 }

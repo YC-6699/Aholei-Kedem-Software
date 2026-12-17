@@ -316,7 +316,7 @@ test('in the list, books of a folder that are all "X על …" are named by what
   // a book's row has no number beside it; a folder's has the count of its books
   await expect(page.locator('#tree .tn.file .badge')).toHaveCount(0);
   await expect(page.locator('#tree .tn.dir .badge').first()).toBeVisible();
-  await expect(rows.filter({ hasText: 'בראשית' })).toHaveAttribute('title', 'מוסר ‹ תרגום ‹ תרגום אונקלוס על בראשית');
+  await expect(rows.filter({ hasText: 'בראשית' })).toHaveAttribute('title', 'מוסר › תרגום › תרגום אונקלוס על בראשית');
   await rows.filter({ hasText: 'בראשית' }).click();
   await expect(page.locator('#view')).toContainText('בקדמין');
   await expect(page.locator('#tabs')).toContainText('תרגום אונקלוס על בראשית');

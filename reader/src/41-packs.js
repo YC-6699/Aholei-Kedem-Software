@@ -106,11 +106,12 @@ if (DESK) {
     const BIG = 2147483647 * 4;
     const rec = (n, top) => {
       let x = '';
+      const fs = n.files.filter(vis), short = shortNames(fs);   // "תרגום אונקלוס על בראשית" → "בראשית" (88-short-names.js)
       const items = [...n.dirs.values()].map(d => ({ d, o: ordOf(PACKS.dirOrd, d.path), name: d.name }))
-        .concat(n.files.filter(vis).map(f => ({ f, o: f.ord ?? BIG, name: f.name })))
+        .concat(fs.map(f => ({ f, o: f.ord ?? BIG, name: f.name })))
         .sort((a, b) => a.o - b.o || (a.d ? 0 : 1) - (b.d ? 0 : 1) || a.name.localeCompare(b.name, 'he', { numeric: true }));
       for (const it of items) {
-        if (it.f) { x += fileNode(it.f); continue; }
+        if (it.f) { x += fileNode(it.f, false, short.get(it.f)); continue; }
         const d = it.d, k = cnt(d); if (!k || (typeof libUserHidden === 'function' && libUserHidden(d.path))) continue;
         const o = openDirs.has(d.path);
         x += `<div class="tn dir ${top ? 'cat' : ''} ${o ? 'open' : ''} ${PACKS.bold && PACKS.bold.has(d.path) ? 'bold' : ''}" data-dir="${esc(d.path)}">${esc(d.name)} <span class="badge">${k}</span></div>`;

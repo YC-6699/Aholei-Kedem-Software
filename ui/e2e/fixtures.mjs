@@ -60,6 +60,9 @@ function makePacks(base) {
     'מוסר/כל בו.txt': '<h1>כל בו</h1>\n<h2>סימן א</h2>\nנוסח המהדורה הראשונה, ובו המילה אגסית\n',
     'מוסר/כלבו.txt': '<h1>כלבו</h1>\n<h2>סימן א</h2>\nנוסח המהדורה השנייה, ובו המילה שזיפית\n',
     'מוסר/ספר אחר.txt': '<h1>ספר אחר</h1>\nספר אחר\n',
+    'מוסר/תרגום/תרגום אונקלוס על בראשית.txt': '<h1>תרגום אונקלוס על בראשית</h1>\nבקדמין\n',
+    'מוסר/תרגום/תרגום אונקלוס על שמות.txt': '<h1>תרגום אונקלוס על שמות</h1>\nואלין\n',
+    'מוסר/תרגום/הקדמה.txt': '<h1>הקדמה</h1>\nהקדמה\n',
   }, []), editionsPack, ['--id', 'eds', '--name', 'חבילת מהדורות', '--priority', '10']);
   const edRules = join(base, 'order-editions.json');
   writeFileSync(edRules, JSON.stringify({ cats: [], books: [{ work: 'test:מוסר/כל בו', edition: 'דפוס ונציה', edition_default: true }, { work: 'test:מוסר/כלבו', title: 'כל בו', edition: 'כתב יד' }] }));

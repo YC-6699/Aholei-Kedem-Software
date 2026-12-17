@@ -778,9 +778,10 @@ function drawTree(){
 // the order of folders and books in the folder view (book packs give their own order)
 let treeDirCmp; // set in 41-packs.js
 let treeFileCmp; // set in 41-packs.js
-function fileNode(f, showPath){
+// label: a shorter name for the list (88-short-names.js); the full name is then in the row's tooltip
+function fileNode(f, showPath, label){
   const n = (f.children || []).length + (f.versions || []).length;
-  return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(f.path)}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : f.name)}${n ? `<span class="badge">(${n})</span>` : ''}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(f.dirs.slice(-2).join(' / '))}</div>` : ''}</div>`;
+  return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(label && !showPath ? f.name : f.path)}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : label || f.name)}${n ? `<span class="badge">(${n})</span>` : ''}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(f.dirs.slice(-2).join(' / '))}</div>` : ''}</div>`;
 }
 $('#tree').onclick = e => {
   const d = e.target.closest('[data-dir]');

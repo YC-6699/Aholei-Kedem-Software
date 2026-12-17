@@ -109,6 +109,33 @@ test('search in the library finds a word', async ({ page }) => {
   await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
 });
 
+test('the home page: one box for both searches — a book by its name, or the words inside the books —, and "דפדוף בספרייה" beside it', async ({ page }) => {
+  await openLibrary(page, [lib.lib, lib.second]);
+  await page.evaluate(() => { S.side = null; S.homeQ = 'b'; save(); frameApply(); go({}); });
+  await expect(page.locator('#hmQi')).toHaveAttribute('placeholder', 'חיפוש ספר לפי שם או מחבר');
+  await expect(page.locator('#hmCal')).toHaveCount(0);
+  const title = await page.evaluate(() => LIB.files.find(f => f.supported && f.title.length > 3).title);
+  // a book by its name: the engine's list under the box, Enter opens the first
+  await page.locator('#hmQi').fill(title.slice(0, 4));
+  await expect(page.locator('#hmQl li[data-i]').first()).toBeVisible();
+  await expect(page.locator('#hmQl')).toContainText(title);
+  await expect(page.locator('#hmQl li.all')).toContainText('בתוך הספרים');
+  await page.locator('#hmQi').fill(title);
+  await expect(page.locator('#hmQl li.on')).toContainText(title);
+  await page.locator('#hmQi').press('Enter');
+  await page.waitForFunction(() => !!parseHash().p);
+  // the words inside the books: the side panel's search
+  await page.evaluate(() => go({}));
+  await page.locator('.hm2kind [data-m="t"]').click();
+  await page.locator('#hmQi').fill('רימונית');
+  await expect(page.locator('#hmQl')).toBeHidden();
+  await page.locator('#hmQi').press('Enter');
+  await expect(page.locator('#srchPane')).toContainText('ספר נוסף', { timeout: 30_000 });
+  await page.evaluate(() => { S.side = null; save(); frameApply(); go({}); });
+  await page.locator('#hmBrowse').click();
+  await expect(page.locator('.lx3')).toBeVisible();
+});
+
 test('where to search: the library tree with checkboxes, a box for a book\'s name, and the search over the chosen books only', async ({ page }) => {
   await openLibrary(page, [lib.lib, lib.second]);
   await page.waitForFunction(() => FAST.st && FAST.st.ready, null, { timeout: 60_000 });

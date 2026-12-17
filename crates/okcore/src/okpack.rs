@@ -1332,9 +1332,45 @@ fn mix_by_name(
         // the folders of an era (ראשונים, אחרונים …) come after the others, in the order of the generations:
         // under תוספתא, "דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", then "אחרונים", "מחברי זמננו"
         free.sort_by(|a, b| era_rank(&a.1).cmp(&era_rank(&b.1)).then(by_name(&a.1, &b.1)));
-        for (k, _) in free {
-            cat_ord.insert(k, n);
-            n += 1;
+        // where an ordered pack puts the texts first and then the folders of the eras (משנה: the six
+        // orders, then ראשונים …), a free folder that is not an era's — another text, "משנה כתב יד
+        // קאופמן" of a private pool — comes right before the first of those era folders, not after them all
+        let is_free = |k: &Vec<String>, o: i64| free.iter().any(|f| &f.0 == k) || o >= BOOKS_FROM - 1;
+        let first_era = dirs
+            .get(parent)
+            .into_iter()
+            .flatten()
+            .filter(|(k, o)| !is_free(k, *o) && era_rank(k.last().map(String::as_str).unwrap_or("")) > 0)
+            .map(|(_, o)| *o)
+            .min();
+        // only where all the ordered folders after the first era are eras too (not under קבלה, whose
+        // folders of authors come after its eras: a free folder there is more likely an author's)
+        let first_era = first_era.filter(|&e| {
+            !dirs.get(parent).into_iter().flatten().any(|(k, o)| !is_free(k, *o) && *o > e && era_rank(k.last().map(String::as_str).unwrap_or("")) == 0)
+        });
+        let plain = free.iter().filter(|f| era_rank(&f.1) == 0).count() as i64;
+        if let (Some(e), true) = (first_era, plain > 0) {
+            for (k, o) in dirs.get(parent).into_iter().flatten() {
+                if !is_free(k, *o) && *o >= e {
+                    cat_ord.insert(k.clone(), *o + plain);
+                }
+            }
+            for &i in bks.get(parent).into_iter().flatten() {
+                let o = books[i]["ord"].as_i64().unwrap_or(0);
+                if o >= e && o < BOOKS_FROM && ordered.get(books[i]["pack"].as_u64().unwrap_or(0) as usize).copied().unwrap_or(false) {
+                    books[i]["ord"] = json!(o + plain);
+                }
+            }
+        }
+        let mut before = first_era.unwrap_or(0);
+        for (k, name) in free {
+            if first_era.is_some() && era_rank(&name) == 0 {
+                cat_ord.insert(k, before);
+                before += 1;
+            } else {
+                cat_ord.insert(k, n);
+                n += 1;
+            }
         }
         let mut free: Vec<(usize, String, Option<usize>)> = bks
             .get(parent)
@@ -3127,6 +3163,40 @@ mod tests {
         kids.sort();
         let names: Vec<&str> = kids.iter().map(|k| k.1.as_str()).collect();
         assert_eq!(names, ["דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", "אחרונים", "מחברי זמננו"]);
+    }
+
+    #[test]
+    fn another_text_of_a_free_pack_comes_before_the_ordered_packs_era_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |name: &str, folders: &[(&str, i64)], ordered: bool| {
+            let path = dir.path().join(format!("{name}.okpack"));
+            let mut w = Writer::create(&path, PackMeta { id: name.into(), name: name.into(), ..Default::default() }).unwrap();
+            for (f, o) in folders {
+                w.add(book(&format!("{name}/{f}"), "ספר", &["משנה", f], "טקסט")).unwrap();
+                if ordered {
+                    w.category_order(&["משנה".to_string(), f.to_string()], *o);
+                }
+            }
+            w.finish().unwrap();
+            if ordered {
+                let c = Connection::open(&path).unwrap();
+                c.execute("INSERT OR REPLACE INTO pack (key, value) VALUES ('cat_flags', '[]')", []).unwrap();
+            }
+            path.to_string_lossy().to_string()
+        };
+        let open_p = mk("open", &[("סדר זרעים", 127010), ("סדר טהרות", 127015), ("ראשונים", 127016), ("אחרונים", 127017), ("מחברי זמננו", 127018)], true);
+        let free_p = mk("free", &[("משנה נוסח הדפוסים", 0), ("משנה כתב יד קאופמן", 0), ("אחרונים", 0), ("תנאים", 0)], false);
+        let cat = catalog(&[open_p, free_p]).unwrap();
+        let mut kids: Vec<(i64, String)> = cat["cats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["path"].as_array().unwrap().len() == 2)
+            .map(|c| (c["ord"].as_i64().unwrap(), c["path"][1].as_str().unwrap().to_string()))
+            .collect();
+        kids.sort();
+        let names: Vec<&str> = kids.iter().map(|k| k.1.as_str()).collect();
+        assert_eq!(names, ["סדר זרעים", "סדר טהרות", "משנה כתב יד קאופמן", "משנה נוסח הדפוסים", "ראשונים", "אחרונים", "מחברי זמננו", "תנאים"]);
     }
 
     #[test]

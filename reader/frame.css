@@ -845,6 +845,12 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 .mg2.around.onT.nolow{grid-template-rows:0 0 minmax(0,1fr)}
 /* one commentary: its one window fills its part; or under every verse, in the same window */
 .mg2.single .mgcol>.mgc.tile:only-child{flex:1 1 auto}
+.mg2ch.one{color:var(--ink)}
+.mg2ch.one .mgct{opacity:1}
+.mg2ch.one .mgct button{padding:4px}
+.mg2ch.one .mgct svg{width:15px;height:15px}
+.mg2.single .mg2c .mgc.tile:not(.mgnotes){border:0;border-radius:0;background:none;min-height:0}
+.mg2.single .mg2c .mgc.tile:not(.mgnotes) .mgtb{padding-inline:0}
 .mg2.inline{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .mg2.inline>:not(.mg2t){display:none}
 .mg2.inline .mg2tb .mgin+.v{margin-top:6px}

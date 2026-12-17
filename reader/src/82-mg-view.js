@@ -170,7 +170,7 @@ async function mgRender(f, b, token){
   content.innerHTML = `<div class="mg2 ${L}${mgSideCls()}${single ? ' single' : ''}" id="mg2" style="--split:${mgClamp(S.mgSplit, 44)};--sidew:${mgClamp(S.mgSideW, 58)}">
     <section class="mg2t">${inline && pick ? `<div class="mg2ch"><span class="grow"></span>${pick}</div>` : ''}<div class="mg2tb base ${S.flow && !inline ? 'flow' : ''}" id="baseText"></div></section>
     <div class="mg2gut" id="mg2gut" title="גרירה משנה את הגודל"><i></i></div>
-    <section class="mg2c">${inline || !pick ? '' : `<div class="mg2ch"><span class="grow"></span>${pick}</div>`}
+    <section class="mg2c">${inline || !pick ? '' : single ? `<div class="mg2ch one">${pick}<span class="mgct" id="mg2chT"></span><span class="grow"></span></div>` : `<div class="mg2ch"><span class="grow"></span>${pick}</div>`}
       <div class="mg2cb" id="mg2cb"></div></section>
     <div class="mg2gut v" id="mg2vgut" title="גרירה משנה את הרוחב"><i></i></div>
     <section class="mg2low"><div class="mg2cb" id="mg2cb2"></div></section></div>`;
@@ -317,6 +317,7 @@ function mgCard(k, r, mine, o = {}){
   const glob = two ? `<button data-src="${k.id}" class="${src ? 'on' : ''}" title="${src ? 'הסתרת המקור' : 'הצגת המקור לצד התרגום'}">${ICON('globe')}</button>` : '';
   const tools = o.inline ? glob : `${glob}${o.around ? `<button data-where="${k.id}" class="${w ? 'on' : ''}" title="מקום הפירוש: ${w === 'side' ? 'לצד הטקסט' : w === 'below' ? 'מתחת לטקסט' : 'אוטומטי'}" data-popkeep>${ICON('move')}</button>` : ''}${MG.single ? '' : `<button data-rm="${k.id}" title="הסרת ${esc(mgLab(k))} מהמפרשים המוצגים">${ICON('close')}</button>`}`;
   const h4 = o.inline ? (two ? `<div class="mgint"><span class="mgct">${tools}</span></div>` : '')
+    : MG.single && $('#mg2chT') ? ''
     : `<h4 title="גרירה מזיזה את החלונית"><button class="mgcn" data-open="${k.id}" data-k="${esc(mine[0].key)}" title="פתיחת ${esc(k.title || mgLab(k))} במקום הזה">${esc(mgLab(k))}</button><span class="mgct">${tools}</span></h4>`;
   return `<article class="mgc tile${o.inline ? ' mgin' : ''}${src ? ' two' : ''}" data-cid="${k.id}" data-key="${esc(norm(mgLab(k)))}">${h4}<div class="mgtb"><div class="mgcb">${body}</div>${ns.length ? `<div class="mgcnotes">${mgNotesHtml(ns)}</div>` : ''}</div></article>`;
 }
@@ -451,9 +452,18 @@ function mgComms(){
     $$('[data-src]', el).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgComms(); });
     $$('[data-where]', el).forEach(x => x.onclick = ev => { ev.stopPropagation(); mgWherePick(x, LIB.files[+x.dataset.where]); });
   }
+  mgOneTools(kids[0]);
   mgDnD();
   if ($('#mg2src')) $('#mg2src').onclick = () => openSources(f, b, e);
   if ($('#mg2pick2')) $('#mg2pick2').onclick = ev => { ev.stopPropagation(); mgPicker($('#mg2pick') || ev.currentTarget); };
+}
+// one commentary: its tools stand in the row of its name (the picker), so its window needs no title row
+function mgOneTools(k){
+  const t = $('#mg2chT'); if (!t) return;
+  const r = k && MG.maps.get(k.id), two = r && mgIsTwo(r), src = two && mgSrcOn(k);
+  t.innerHTML = !k ? '' : `<button data-open="${k.id}" title="פתיחת ${esc(k.title || mgLab(k))} במקום הזה">${ICON('book')}</button>${two ? `<button data-src="${k.id}" class="${src ? 'on' : ''}" title="${src ? 'הסתרת המקור' : 'הצגת המקור לצד התרגום'}">${ICON('globe')}</button>` : ''}`;
+  $$('[data-open]', t).forEach(x => x.onclick = () => openChildAt(+x.dataset.open, MG.b));
+  $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgComms(); });
 }
 function mgWherePick(anchor, k){
   const w = mgWhere(k);

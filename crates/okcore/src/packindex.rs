@@ -10,7 +10,7 @@
 use crate::{corpus, okpack, platform};
 use anyhow::{anyhow, Result};
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -39,30 +39,35 @@ fn one_at_a_time() -> &'static Mutex<()> {
     L.get_or_init(|| Mutex::new(()))
 }
 
-fn path_arg(a: &Value) -> Result<String> {
-    a.get("path").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).ok_or_else(|| anyhow!("חסר המאגר"))
-}
-
 fn running(path: &str) -> bool {
     builds().lock().get(path).map(|b| matches!(b.state.lock().0.as_str(), "waiting" | "running")).unwrap_or(false)
 }
 
 /// Whether a pack gets its index by download with its updates (an open library: it has an `update_url`).
-fn from_manifest(info: &Value) -> bool {
-    info.get("update_url").and_then(|v| v.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false)
+fn from_manifest(info: &okpack::PackInfo) -> bool {
+    info.update_url.as_deref().is_some_and(|s| !s.trim().is_empty())
+}
+
+/// A build that was asked for: `waiting` for its turn, or `running` already.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PackIndexBuild"))]
+pub struct Started {
+    state: &'static str,
 }
 
 /// Builds the index of the pack `{path}` in the background (also when one is in use: then it is made anew).
-/// → `{state}`
-pub fn start(data_dir: &Path, a: &Value) -> Result<Value> {
-    let path = path_arg(a)?;
+pub fn start(data_dir: &Path, path: &str) -> Result<Started> {
+    if path.is_empty() {
+        return Err(anyhow!("חסר המאגר"));
+    }
+    let path = path.to_string();
     let info = okpack::version_info(Path::new(&path)).map_err(|_| anyhow!("המאגר פגום"))?;
-    let id = info.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let id = info.id().to_string();
     if id.is_empty() {
         return Err(anyhow!("למאגר אין מזהה"));
     }
     if running(&path) {
-        return Ok(json!({ "state": "running" }));
+        return Ok(Started { state: "running" });
     }
     let b = Arc::new(Build { id: id.clone(), done: 0.into(), total: 0.into(), stop: false.into(), state: Mutex::new(("waiting".into(), None)) });
     builds().lock().insert(path.clone(), b.clone());
@@ -92,15 +97,58 @@ pub fn start(data_dir: &Path, a: &Value) -> Result<Value> {
             Err(e) => ("error".into(), Some(format!("{e:#}"))),
         };
     })?;
-    Ok(json!({ "state": "waiting" }))
+    Ok(Started { state: "waiting" })
+}
+
+/// The pack files a command is about.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OfPacks {
+    pub packs: Vec<String>,
+}
+
+/// The packs whose index began to be built.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PackIndexEnsured"))]
+pub struct Ensured {
+    started: Vec<String>,
+}
+
+/// A pack and its ready search index.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PackIndexStatus"))]
+pub struct Status {
+    id: String,
+    /// the pack's books, and how many of them the index was made from (as they are now)
+    books: usize,
+    covered: usize,
+    /// a ready index of the pack is in use, and its version
+    index: bool,
+    version: Option<String>,
+    path: String,
+    /// the pack gets its index by download, with its updates: it is never built here
+    manifest: bool,
+    /// a build under way, or the last one that failed: `waiting`, `running`, `error`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    error: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    done: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    total: Option<u64>,
 }
 
 /// The packs `{packs: [paths]}` that came without a ready index and have none here (or one that holds less than
-/// most of their books) get one built, one after the other. → `{started: [paths]}`
-pub fn ensure(data_dir: &Path, a: &Value) -> Result<Value> {
+/// most of their books) get one built, one after the other.
+pub fn ensure(data_dir: &Path, a: &OfPacks) -> Result<Ensured> {
     let c = corpus::get(data_dir)?;
     let mut started = vec![];
-    for p in a.get("packs").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()) {
+    for p in a.packs.iter().map(String::as_str) {
         if running(p) || !crate::packget::is_ours(data_dir, Path::new(p)) {
             continue;
         }
@@ -113,37 +161,36 @@ pub fn ensure(data_dir: &Path, a: &Value) -> Result<Value> {
             continue;
         }
         let Some(cov) = c.pack_cover(p) else { continue };
-        let (books, covered) = (cov["books"].as_u64().unwrap_or(0), cov["covered"].as_u64().unwrap_or(0));
-        if books == 0 || covered as f64 >= REBUILD_BELOW * books as f64 {
+        if cov.books == 0 || cov.covered as f64 >= REBUILD_BELOW * cov.books as f64 {
             continue;
         }
-        start(data_dir, &json!({ "path": p }))?;
+        start(data_dir, p)?;
         started.push(p.to_string());
     }
-    Ok(json!({ "started": started }))
+    Ok(Ensured { started })
 }
 
-/// For each pack `{packs: [paths]}`: `{path, id, books, covered, index, version, manifest, state?, done?, total?, error?}`
-/// — how far its ready index covers it, and a build under way (or the last one that failed).
-pub fn status(data_dir: &Path, a: &Value) -> Result<Value> {
+/// For each pack `{packs: [paths]}`: how far its ready index covers it, and a build under way (or the last
+/// one that failed).
+pub fn status(data_dir: &Path, a: &OfPacks) -> Result<Vec<Status>> {
     let c = corpus::get(data_dir)?;
     let mut out = vec![];
-    for p in a.get("packs").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()) {
-        let Some(mut v) = c.pack_cover(p) else { continue };
-        v["path"] = json!(p);
-        v["manifest"] = json!(okpack::version_info(Path::new(p)).map(|i| from_manifest(&i)).unwrap_or(false));
+    for p in &a.packs {
+        let Some(cov) = c.pack_cover(p) else { continue };
+        let manifest = okpack::version_info(Path::new(p)).map(|i| from_manifest(&i)).unwrap_or(false);
+        let mut v = Status { id: cov.id, books: cov.books, covered: cov.covered, index: cov.index, version: cov.version, path: p.clone(), manifest, state: None, error: None, done: None, total: None };
         if let Some(b) = builds().lock().get(p) {
             let st = b.state.lock().clone();
             if st.0 != "ok" && st.0 != "stopped" {
-                v["state"] = json!(st.0);
-                v["error"] = json!(st.1);
-                v["done"] = json!(b.done.load(Ordering::Relaxed));
-                v["total"] = json!(b.total.load(Ordering::Relaxed));
+                v.state = Some(st.0);
+                v.error = Some(st.1);
+                v.done = Some(b.done.load(Ordering::Relaxed));
+                v.total = Some(b.total.load(Ordering::Relaxed));
             }
         }
         out.push(v);
     }
-    Ok(json!(out))
+    Ok(out)
 }
 
 /// Stops a build of the pack `path` (it is removed, or replaced by another file).
@@ -247,16 +294,17 @@ pub fn import_archive(data_dir: &Path, pack: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::time::{Duration, Instant};
 
-    fn wait_job(job: &Value) {
+    fn wait_job(job: u64) {
         let t0 = Instant::now();
         loop {
-            let s = crate::packget::status(&json!({ "job": job })).unwrap();
-            match s["state"].as_str().unwrap() {
+            let s = crate::packget::status(job).unwrap();
+            match s.state.as_str() {
                 "running" => {}
                 "ok" => return,
-                other => panic!("{other}: {s}"),
+                other => panic!("{other}: {:?}", s.error),
             }
             assert!(t0.elapsed() < Duration::from_secs(30), "job did not end");
             std::thread::sleep(Duration::from_millis(50));
@@ -290,20 +338,20 @@ mod tests {
         };
         let c = corpus::get(&data).unwrap();
         // no index yet: it is built, and meanwhile the pack's books wait for it (the reader reads them itself)
-        let st = status(&data, &json!({ "packs": [p] })).unwrap();
-        assert_eq!(st[0]["covered"], 0, "{st}");
-        assert_eq!(st[0]["books"], 2);
-        let r = ensure(&data, &json!({ "packs": [p] })).unwrap();
-        assert_eq!(r["started"], json!([p]));
+        let packs = OfPacks { packs: vec![p.clone()] };
+        let st = status(&data, &packs).unwrap();
+        assert_eq!((st[0].covered, st[0].books), (0, 2));
+        let r = ensure(&data, &packs).unwrap();
+        assert_eq!(r.started, std::slice::from_ref(&p));
         let s = c.sync(&list(&pack)).unwrap();
         assert_eq!(s["pending"], 0, "{s}");
         let t0 = Instant::now();
         loop {
-            let st = status(&data, &json!({ "packs": [p] })).unwrap();
-            if st[0]["covered"] == 2 && st[0].get("state").is_none() {
+            let st = status(&data, &packs).unwrap();
+            if st[0].covered == 2 && st[0].state.is_none() {
                 break;
             }
-            assert!(t0.elapsed() < Duration::from_secs(30), "not built: {st}");
+            assert!(t0.elapsed() < Duration::from_secs(30), "not built: {:?} {:?}", st[0].state, st[0].error);
             std::thread::sleep(Duration::from_millis(50));
         }
         // its books are taken from it, none indexed one by one; and it is not built again
@@ -311,30 +359,30 @@ mod tests {
         assert_eq!(s["ok"], 2, "{s}");
         assert_eq!(s["skip"], json!([]), "{s}");
         assert_eq!(s["packs"][0]["covered"], 2, "{s}");
-        assert_eq!(ensure(&data, &json!({ "packs": [p] })).unwrap()["started"], json!([]));
+        assert!(ensure(&data, &packs).unwrap().started.is_empty());
 
         // exported: the file carries the index; the program's copy stays as it was
         let dest = tmp.path().join("out").join("פרטי 1.okpack");
         std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
-        let r = crate::packget::export_start(&data, &json!({ "path": p, "dest": dest.to_string_lossy() })).unwrap();
-        assert_eq!(r["index"], true);
-        wait_job(&r["job"]);
+        let r = crate::packget::export_start(&data, &p, &dest.to_string_lossy()).unwrap();
+        assert!(r.index);
+        wait_job(r.job);
         assert!(has_table(&dest, T_DATA));
         assert!(!has_table(&pack, T_DATA));
-        assert_eq!(okpack::version_info(&dest).unwrap()["books_hash"], okpack::version_info(&pack).unwrap()["books_hash"]);
+        assert_eq!(okpack::version_info(&dest).unwrap().books_hash, okpack::version_info(&pack).unwrap().books_hash);
 
         // imported on another computer: ready to search at once, nothing to build or index there
         let data2 = tmp.path().join("data2");
         std::fs::create_dir_all(&data2).unwrap();
-        let r = crate::packget::import_start(&data2, &json!({ "src": dest.to_string_lossy() })).unwrap();
-        wait_job(&r["job"]);
-        let out = PathBuf::from(r["out"].as_str().unwrap());
+        let r = crate::packget::import_start(&data2, &dest.to_string_lossy(), None).unwrap();
+        wait_job(r.job.unwrap());
+        let out = PathBuf::from(&r.out);
         assert!(!has_table(&out, T_DATA), "the copy keeps no index inside");
         assert!(has_table(&dest, T_DATA), "the user's file is only read");
         let o = out.to_string_lossy().to_string();
-        let st = status(&data2, &json!({ "packs": [o] })).unwrap();
-        assert_eq!(st[0]["covered"], 2, "{st}");
-        assert_eq!(ensure(&data2, &json!({ "packs": [o] })).unwrap()["started"], json!([]));
+        let packs2 = OfPacks { packs: vec![o] };
+        assert_eq!(status(&data2, &packs2).unwrap()[0].covered, 2);
+        assert!(ensure(&data2, &packs2).unwrap().started.is_empty());
         let c2 = corpus::get(&data2).unwrap();
         let s = c2.sync(&list(&out)).unwrap();
         assert_eq!(s["pending"], 0, "{s}");
@@ -345,7 +393,7 @@ mod tests {
         // a library removed from the program takes its index with it
         let dirs = |d: &Path| std::fs::read_dir(d.join("corpus-packs")).unwrap().flatten().filter(|e| e.path().is_dir()).count();
         assert_eq!(dirs(&data), 1);
-        crate::packget::remove(&data, &json!({ "path": p })).unwrap();
+        crate::packget::remove(&data, &p).unwrap();
         assert_eq!(dirs(&data), 0);
         assert!(c.pack_index_dir("priv").is_none());
     }

@@ -1154,12 +1154,12 @@ fn status(data_dir: &Path) -> Result<Value> {
     let mut busy = Value::Null;
     let mut g = PENDING.lock();
     if let Some(p) = g.as_ref() {
-        let st = packget::status(&json!({ "job": p.job }))?;
-        match st["state"].as_str().unwrap_or("") {
+        let st = packget::status(p.job)?;
+        match st.state.as_str() {
             // the manifest gives the size when the server does not: the window always has a whole to fill
             "running" => {
-                let total = st["total"].as_u64().filter(|t| *t > 0).or_else(|| p.manifest["file"]["size"].as_u64()).unwrap_or(0);
-                busy = json!({ "done": st["done"], "total": total })
+                let total = Some(st.total).filter(|t| *t > 0).or_else(|| p.manifest["file"]["size"].as_u64()).unwrap_or(0);
+                busy = json!({ "done": st.done, "total": total })
             }
             "ok" => {
                 let p = g.take().unwrap();
@@ -1177,7 +1177,7 @@ fn status(data_dir: &Path) -> Result<Value> {
             }
             _ => {
                 let p = g.take().unwrap();
-                *LAST_ERROR.lock() = st["error"].as_str().map(str::to_string).or_else(|| Some("ההורדה נעצרה".into()));
+                *LAST_ERROR.lock() = st.error.or_else(|| Some("ההורדה נעצרה".into()));
                 let _ = std::fs::remove_file(root(data_dir).join(&p.name));
             }
         }
@@ -1194,7 +1194,7 @@ fn check(data_dir: &Path, a: &Value) -> Result<Value> {
     if url.is_empty() {
         return Err(anyhow!("נתוני הנוסחאות עוד לא פורסמו"));
     }
-    let m = match packget::get_json(&json!({ "url": url })) {
+    let m = match packget::get_json(url, None) {
         Ok(m) => m,
         Err(e) => {
             *LAST_ERROR.lock() = Some(format!("{e:#}"));
@@ -1215,13 +1215,14 @@ fn check(data_dir: &Path, a: &Value) -> Result<Value> {
     let out = root(data_dir).join(&name);
     std::fs::create_dir_all(root(data_dir))?;
     let _ = std::fs::remove_file(&out);
-    let mut req = json!({ "sha256": sha, "size": f["size"], "out": out.to_string_lossy() });
-    if let Some(parts) = f.get("parts").filter(|p| p.is_array()) {
-        req["parts"] = parts.clone();
-    } else {
-        req["url"] = f["url"].clone();
-    }
-    let job = packget::start(&req)?["job"].as_u64().unwrap_or(0);
+    // the file in parts when the manifest lists them, else its one address
+    let parts = match f.get("parts").filter(|p| p.is_array()) {
+        Some(ps) => Some(serde_json::from_value::<Vec<packget::Part>>(ps.clone()).map_err(|_| anyhow!("חסרה כתובת של חלק מהקובץ"))?),
+        None => None,
+    };
+    let url = if parts.is_none() { f["url"].as_str().map(str::to_string) } else { None };
+    let req = packget::Download { url, parts, sha256: sha.clone(), size: f["size"].as_u64().unwrap_or(0), out: Some(out.to_string_lossy().into_owned()), ..Default::default() };
+    let job = packget::start(req)?.job;
     *PENDING.lock() = Some(Pending { job, manifest: m.clone(), name });
     let mut st = status(data_dir)?;
     st["update"] = json!(true);
@@ -1720,7 +1721,7 @@ pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
         "garsinan_import" => import(data_dir, a)?,
         "garsinan_remove" => {
             if let Some(p) = PENDING.lock().take() {
-                let _ = packget::stop(&json!({ "job": p.job }));
+                packget::stop(p.job);
             }
             *DB.lock() = None;
             let _ = std::fs::remove_dir_all(root(data_dir));

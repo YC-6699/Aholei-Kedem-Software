@@ -13,6 +13,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -2320,19 +2321,65 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 }
 
 /// What is needed to decide on an update: the pack's id, version and catalog fingerprint.
-pub fn version_info(path: &Path) -> Result<Value> {
+#[derive(Serialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PackInfo {
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub kind: Option<String>,
+    pub version: Option<String>,
+    pub books_hash: Option<String>,
+    pub update_url: Option<String>,
+    pub update_token: Option<String>,
+    /// an update file only: the version it was made from, that version's `books_hash`, and the one it gives
+    pub delta_from: Option<String>,
+    pub delta_from_hash: Option<String>,
+    pub target_hash: Option<String>,
+    pub has_credits: bool,
+    /// "no" = the pack's books may not leave the program
+    pub export: Option<String>,
+}
+
+impl PackInfo {
+    /// The pack's id ("" when it has none).
+    pub fn id(&self) -> &str {
+        self.id.as_deref().unwrap_or("")
+    }
+}
+
+pub fn version_info(path: &Path) -> Result<PackInfo> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(
-        json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").is_some_and(|c| !c.trim().is_empty()), "export": m.get("export") }),
-    )
+    let g = |k: &str| m.get(k).cloned();
+    Ok(PackInfo {
+        id: g("id"),
+        name: g("name"),
+        kind: g("kind"),
+        version: g("version"),
+        books_hash: g("books_hash"),
+        update_url: g("update_url"),
+        update_token: g("update_token"),
+        delta_from: g("delta_from"),
+        delta_from_hash: g("delta_from_hash"),
+        target_hash: g("target_hash"),
+        has_credits: m.get("credits").is_some_and(|c| !c.trim().is_empty()),
+        export: g("export"),
+    })
 }
 
 /// The pack's credits (meta `credits`, Markdown), for the About page; empty when it has none.
-pub fn credits(path: &Path) -> Result<Value> {
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PackCredits {
+    id: Option<String>,
+    name: Option<String>,
+    credits: String,
+}
+
+pub fn credits(path: &Path) -> Result<PackCredits> {
     let conn = plain_conn(path)?;
-    let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "credits": m.get("credits").cloned().unwrap_or_default() }))
+    let mut m = meta_map(&conn, "main")?;
+    Ok(PackCredits { id: m.remove("id"), name: m.remove("name"), credits: m.remove("credits").unwrap_or_default() })
 }
 
 /// Closes the cached connection of a pack (before the program deletes its own copy of it).
@@ -3084,7 +3131,7 @@ mod tests {
         let id2 = w.book_id("a").unwrap();
         w.add_file(id2, "application/pdf", &src).unwrap();
         w.finish().unwrap();
-        assert_ne!(version_info(&path).unwrap()["books_hash"], version_info(&path2).unwrap()["books_hash"]);
+        assert_ne!(version_info(&path).unwrap().books_hash, version_info(&path2).unwrap().books_hash);
     }
 
     fn w_id_of(p: &str, work: &str) -> i64 {
@@ -3123,7 +3170,7 @@ mod tests {
         let out = dir.path().join("built.okpack");
         apply_delta(&v1, &delta, &out).unwrap();
         let o = out.to_string_lossy().to_string();
-        assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        assert_eq!(version_info(&out).unwrap().books_hash, version_info(&v2).unwrap().books_hash);
         assert_eq!(file_range(&o, w_id_of(&o, "big"), 0, None).unwrap(), big);
         assert_eq!(file_range(&o, w_id_of(&o, "small"), 0, None).unwrap(), small_v2);
         assert_eq!(verify(&o).unwrap(), (3, vec![]));
@@ -3141,7 +3188,7 @@ mod tests {
         diff(&v2, &plain, &d1).unwrap();
         let out1 = dir.path().join("built1.okpack");
         apply_delta(&v2, &d1, &out1).unwrap();
-        assert_eq!(version_info(&out1).unwrap()["books_hash"], version_info(&plain).unwrap()["books_hash"]);
+        assert_eq!(version_info(&out1).unwrap().books_hash, version_info(&plain).unwrap().books_hash);
     }
 
     #[test]
@@ -3248,7 +3295,7 @@ mod tests {
         let info = open(&o).unwrap();
         assert_eq!(info["meta"]["id"], "eshkolot");
         assert_eq!(info["meta"]["export"], "no");
-        assert_eq!(version_info(&out).unwrap()["export"], "no");
+        assert_eq!(version_info(&out).unwrap().export.as_deref(), Some("no"));
         // only the kept book, and only the folders that hold it
         let titles: Vec<&str> = info["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap()).collect();
         assert_eq!(titles, vec!["בראשית"]);
@@ -3296,7 +3343,7 @@ mod tests {
             };
             assert_eq!(book_text(&o, b["id"].as_i64().unwrap()).unwrap(), want);
         }
-        assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        assert_eq!(version_info(&out).unwrap().books_hash, version_info(&v2).unwrap().books_hash);
         // an update does not apply to a different version
         assert!(apply_delta(&v2, &delta, &dir.path().join("bad.okpack")).is_err());
     }
@@ -3408,7 +3455,7 @@ mod tests {
         let out = dir.path().join("v2b.okpack");
         apply_delta(&v1, &delta, &out).unwrap();
         let o = out.to_string_lossy().to_string();
-        assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        assert_eq!(version_info(&out).unwrap().books_hash, version_info(&v2).unwrap().books_hash);
         let a = open(&o).unwrap()["books"].as_array().unwrap().iter().find(|b| b["work"] == "a").unwrap()["id"].as_i64().unwrap();
         let l = book_links(&o, a).unwrap();
         assert_eq!(l["to"].as_array().unwrap().iter().find(|x| x["kind"] == "reference").unwrap()["rows"], json!([[1, null, 1, null, 0]]));
@@ -3416,7 +3463,7 @@ mod tests {
         assert_eq!(book_extra(&o, a, "notes").unwrap(), json!([[1, 1, 0, 1, "הערה מתוקנת"]]));
         assert_eq!(relations(&o).unwrap().as_array().unwrap().len(), 1);
         // a change in the links alone changes the fingerprint, so an update is offered
-        assert_ne!(version_info(&v1).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);
+        assert_ne!(version_info(&v1).unwrap().books_hash, version_info(&v2).unwrap().books_hash);
     }
 
     #[test]
@@ -3500,7 +3547,7 @@ mod tests {
         std::fs::write(f.join("פירוש על ספר_links.json"), r#"[{"line_index_1":2,"line_index_2":4,"path_2":"ספר.txt","Conection Type":"commentary"}]"#).unwrap();
         let out = dir.path().join("o.okpack");
         build_from_otzaria(&OtzariaSource { books, metadata: None, work_prefix: "x".into(), source: "t".into(), license: "t".into() }, &out, PackMeta { id: "o".into(), ..Default::default() }).unwrap();
-        let before = version_info(&out).unwrap()["books_hash"].clone();
+        let before = version_info(&out).unwrap().books_hash;
         let fixes = dir.path().join("fixes");
         std::fs::create_dir_all(&fixes).unwrap();
         std::fs::write(fixes.join("a.json"), r#"{"work":"x:הלכה/ספר","edits":[{"at":3,"old":["ג"],"new":["<h2>פרק ב</h2>","ג"]}]}"#).unwrap();
@@ -3515,7 +3562,7 @@ mod tests {
         assert_eq!(book_lines(&p, id("ספר")).unwrap()[3], "<h2>פרק ב</h2>");
         assert_eq!(book_links(&p, id("פירוש על ספר")).unwrap()["from"][0]["rows"][0][2], 4);
         assert_eq!(verify(&p).unwrap().1.len(), 0);
-        assert_ne!(version_info(&out).unwrap()["books_hash"], before);
+        assert_ne!(version_info(&out).unwrap().books_hash, before);
 
         // a book taken out, with the links that pointed at it; a removal whose book changed stays
         let (_, h) = book_by_work(&p, "x:הלכה/ספר").unwrap().unwrap();

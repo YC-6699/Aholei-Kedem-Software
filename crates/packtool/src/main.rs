@@ -242,7 +242,7 @@ fn main() -> Result<()> {
         Some("apply") => {
             let a = |i: usize| args.get(i).map(PathBuf::from).ok_or_else(|| anyhow!("usage: apply <old> <update> <out>"));
             okpack::apply_delta(&a(1)?, &a(2)?, &a(3)?)?;
-            println!("{}", okpack::version_info(&a(3)?)?);
+            println!("{}", serde_json::to_value(okpack::version_info(&a(3)?)?)?);
         }
         Some("manifest") => {
             let pack = PathBuf::from(args.get(1).ok_or_else(|| anyhow!("missing the pack"))?);
@@ -252,12 +252,12 @@ fn main() -> Result<()> {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 Ok(serde_json::json!({ "name": name, "url": format!("{base}/{name}"), "size": std::fs::metadata(p)?.len(), "sha256": okpack::sha256_file(p)? }))
             };
-            let v = okpack::version_info(&pack)?;
+            let v = serde_json::to_value(okpack::version_info(&pack)?)?;
             let mut deltas = vec![];
             for (i, a) in args.iter().enumerate() {
                 if a == "--delta" {
                     let d = PathBuf::from(args.get(i + 1).ok_or_else(|| anyhow!("--delta without a file"))?);
-                    let dv = okpack::version_info(&d)?;
+                    let dv = serde_json::to_value(okpack::version_info(&d)?)?;
                     if dv["version"] != v["version"] {
                         bail!("{} updates to version {}, not to {}", d.display(), dv["version"], v["version"]);
                     }

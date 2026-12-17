@@ -13,7 +13,8 @@
 use crate::{okpack, platform};
 use anyhow::{anyhow, bail, Result};
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -81,10 +82,8 @@ fn request1(url: &str, token: Option<&str>, accept: &str) -> Result<ureq::http::
     }
 }
 
-/// A manifest or any small JSON file. `{url, token?}`
-pub fn get_json(a: &Value) -> Result<Value> {
-    let url = a.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת"))?;
-    let token = a.get("token").and_then(|v| v.as_str());
+/// A manifest or any small JSON file.
+pub fn get_json(url: &str, token: Option<&str>) -> Result<Value> {
     // a file in a GitHub repository (…/contents/…): the API sends the file itself only when asked for "raw";
     // a release asset (…/releases/assets/…) comes as bytes
     let accept = if url.contains("api.github.com") && url.contains("/contents/") {
@@ -122,47 +121,96 @@ fn jobs() -> &'static Mutex<HashMap<u64, Arc<Job>>> {
 }
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Starts a download in the background. `{url | parts:[{url,size}], sha256, size?, out, token?, swap?}`:
-/// the file (the parts joined in their order) goes to `out` only when its sha256 is right; with
-/// `swap` it replaces the pack there (an update).
-pub fn start(a: &Value) -> Result<Value> {
-    let s = |k: &str| a.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    let parts: Vec<(String, u64)> = match a.get("parts").and_then(|v| v.as_array()).filter(|p| !p.is_empty()) {
-        Some(ps) => ps.iter().map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0)))).collect::<Result<_>>()?,
-        None => vec![(s("url").ok_or_else(|| anyhow!("חסרה כתובת"))?, a.get("size").and_then(|v| v.as_u64()).unwrap_or(0))],
-    };
-    let sha = s("sha256").ok_or_else(|| anyhow!("חסרה חתימת הקובץ (sha256)"))?.to_lowercase();
-    let out = PathBuf::from(s("out").ok_or_else(|| anyhow!("חסר מקום לשמירה"))?);
-    let token = s("token");
-    let swap = a.get("swap").and_then(|v| v.as_bool()).unwrap_or(false);
-    let total: u64 = if parts.len() > 1 { parts.iter().map(|p| p.1).sum() } else { a.get("size").and_then(|v| v.as_u64()).unwrap_or(0) };
-    let id = spawn(out.clone(), total, move |job| download(job, &parts, token.as_deref(), &sha, &out, swap))?;
-    Ok(json!({ "job": id }))
+/// A size as a manifest gives it: what is not a whole number counts as unknown (0), as it always did.
+fn size<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    Ok(Value::deserialize(d)?.as_u64().unwrap_or(0))
 }
 
-/// Downloads a pack's ready search index and puts it to use: `{url | parts, sha256, size?, token?, id}`
-/// (the manifest's `index`). The file is checked by its sha256, unpacked into the data folder and checked
-/// again (corpus::install_pack_index); the job's state says when it is in use.
-pub fn start_index(data_dir: &Path, a: &Value) -> Result<Value> {
-    let s = |k: &str| a.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    let parts: Vec<(String, u64)> = match a.get("parts").and_then(|v| v.as_array()).filter(|p| !p.is_empty()) {
-        Some(ps) => ps.iter().map(|p| Ok((p.get("url").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסרה כתובת של חלק מהקובץ"))?.to_string(), p.get("size").and_then(|v| v.as_u64()).unwrap_or(0)))).collect::<Result<_>>()?,
-        None => vec![(s("url").ok_or_else(|| anyhow!("חסרה כתובת"))?, a.get("size").and_then(|v| v.as_u64()).unwrap_or(0))],
-    };
-    let sha = s("sha256").ok_or_else(|| anyhow!("חסרה חתימת הקובץ (sha256)"))?.to_lowercase();
-    let id: String = s("id").unwrap_or_default().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+/// One part of a file that comes in parts.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "DownloadPart"))]
+pub struct Part {
+    pub url: String,
+    #[serde(default, deserialize_with = "size")]
+    #[cfg_attr(test, ts(optional = nullable, type = "number"))]
+    pub size: u64,
+}
+
+/// A file to download, as a manifest names it: one `url`, or `parts` joined in their order; its `sha256`
+/// (of the whole file) and its `size`.
+#[derive(Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Download {
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub url: Option<String>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub parts: Option<Vec<Part>>,
+    pub sha256: String,
+    #[serde(default, deserialize_with = "size")]
+    #[cfg_attr(test, ts(optional = nullable, type = "number"))]
+    pub size: u64,
+    /// where the file goes (`pack_download`)
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub out: Option<String>,
+    /// the key of a private library
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub token: Option<String>,
+    /// the file replaces the pack that is there (an update)
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub swap: Option<bool>,
+    /// the pack's id (`pack_index_download`)
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub id: Option<String>,
+}
+
+impl Download {
+    /// The file's parts with their sizes, and the size of the whole.
+    fn parts(&mut self) -> Result<(Vec<(String, u64)>, u64)> {
+        let parts: Vec<(String, u64)> = match self.parts.take().filter(|p| !p.is_empty()) {
+            Some(ps) => ps.into_iter().map(|p| (p.url, p.size)).collect(),
+            None => vec![(self.url.take().ok_or_else(|| anyhow!("חסרה כתובת"))?, self.size)],
+        };
+        let total = if parts.len() > 1 { parts.iter().map(|p| p.1).sum() } else { self.size };
+        Ok((parts, total))
+    }
+}
+
+/// A job that began in the background: its number, for `pack_download_status`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "JobStarted"))]
+pub struct Started {
+    pub job: u64,
+}
+
+/// Starts a download in the background: the file (the parts joined in their order) goes to `out` only when
+/// its sha256 is right; with `swap` it replaces the pack there (an update).
+pub fn start(mut d: Download) -> Result<Started> {
+    let (parts, total) = d.parts()?;
+    let sha = d.sha256.to_lowercase();
+    let out = PathBuf::from(d.out.ok_or_else(|| anyhow!("חסר מקום לשמירה"))?);
+    let (token, swap) = (d.token, d.swap.unwrap_or(false));
+    let job = spawn(out.clone(), total, move |job| download(job, &parts, token.as_deref(), &sha, &out, swap))?;
+    Ok(Started { job })
+}
+
+/// Downloads a pack's ready search index (the manifest's `index`, with the pack's `id`) and puts it to use.
+/// The file is checked by its sha256, unpacked into the data folder and checked again
+/// (corpus::install_pack_index); the job's state says when it is in use.
+pub fn start_index(data_dir: &Path, mut d: Download) -> Result<Started> {
+    let (parts, total) = d.parts()?;
+    let sha = d.sha256.to_lowercase();
+    let id: String = d.id.unwrap_or_default().chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     let dir = data_dir.join("corpus-packs");
     std::fs::create_dir_all(&dir)?;
     let out = dir.join(format!("{}.okindex", if id.is_empty() { "pack" } else { &id }));
-    let token = s("token");
-    let total: u64 = if parts.len() > 1 { parts.iter().map(|p| p.1).sum() } else { a.get("size").and_then(|v| v.as_u64()).unwrap_or(0) };
+    let token = d.token;
     let data = data_dir.to_path_buf();
-    let id = spawn(out.clone(), total, move |job| {
+    let job = spawn(out.clone(), total, move |job| {
         download(job, &parts, token.as_deref(), &sha, &out, true)?;
         crate::corpus::install_pack_index(&data, &out)?;
         Ok(())
     })?;
-    Ok(json!({ "job": id }))
+    Ok(Started { job })
 }
 
 /// Runs a job in a background thread below normal priority; its number is returned at once.
@@ -248,20 +296,31 @@ pub(crate) fn download(job: &Job, parts: &[(String, u64)], token: Option<&str>, 
     r
 }
 
-/// `{job}` → {state, done, total, out, error}
-pub fn status(a: &Value) -> Result<Value> {
-    let id = a.get("job").and_then(|v| v.as_u64()).unwrap_or(0);
-    let j = jobs().lock().get(&id).cloned().ok_or_else(|| anyhow!("אין הורדה כזו"))?;
-    let st = j.state.lock().clone();
-    Ok(json!({ "state": st.0, "error": st.1, "done": j.done.load(Ordering::Relaxed), "total": j.total.load(Ordering::Relaxed), "out": j.out.to_string_lossy(), "deferred": j.deferred.load(Ordering::Relaxed) }))
+/// How a background job stands (a download, an import, an export, an update from a file).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct JobStatus {
+    /// `running`, `ok`, `error`, `stopped`
+    pub state: String,
+    pub error: Option<String>,
+    /// bytes done, and of how many (0 = not known)
+    pub done: u64,
+    pub total: u64,
+    pub out: String,
+    /// the file is ready, but takes the old pack's place only at the next start
+    pub deferred: bool,
 }
 
-pub fn stop(a: &Value) -> Result<Value> {
-    let id = a.get("job").and_then(|v| v.as_u64()).unwrap_or(0);
-    if let Some(j) = jobs().lock().get(&id) {
+pub fn status(job: u64) -> Result<JobStatus> {
+    let j = jobs().lock().get(&job).cloned().ok_or_else(|| anyhow!("אין הורדה כזו"))?;
+    let st = j.state.lock().clone();
+    Ok(JobStatus { state: st.0, error: st.1, done: j.done.load(Ordering::Relaxed), total: j.total.load(Ordering::Relaxed), out: j.out.to_string_lossy().into_owned(), deferred: j.deferred.load(Ordering::Relaxed) })
+}
+
+pub fn stop(job: u64) {
+    if let Some(j) = jobs().lock().get(&job) {
         j.stop.store(true, Ordering::SeqCst);
     }
-    Ok(Value::Null)
 }
 
 /// Where downloaded packs are kept: `<data>/packs`.
@@ -292,15 +351,24 @@ fn file_name_for(id: &str) -> String {
     format!("{}.okpack", if n.is_empty() { "pack".into() } else { n })
 }
 
+/// A pack that is being imported: the job that copies it, where the copy goes, and the pack's id.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PackImported"))]
+pub struct Imported {
+    pub job: Option<u64>,
+    pub out: String,
+    pub id: String,
+}
+
 /// Imports a pack file the user received: `{src, out?}`. The file is checked to be a pack, then
 /// copied in the background into the program's packs folder (to `out`, which must be there: the
 /// copy of an installed pack with the same id is replaced; else `<id>.okpack`); the copy is checked
-/// again and only then put in place. → `{job, out, id}`; `job` is null when `src` already is the copy.
-pub fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
-    let src = PathBuf::from(a.get("src").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?);
+/// again and only then put in place; `job` is null when `src` already is the copy.
+pub fn import_start(data_dir: &Path, src: &str, out: Option<&str>) -> Result<Imported> {
+    let src = PathBuf::from(src);
     let info = okpack::version_info(&src).map_err(|_| anyhow!("הקובץ אינו חבילת ספרים"))?;
-    let id = info.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let out = match a.get("out").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+    let id = info.id().to_string();
+    let out = match out.filter(|s| !s.is_empty()) {
         Some(o) => {
             let o = PathBuf::from(o);
             if !is_ours(data_dir, &o) {
@@ -311,44 +379,57 @@ pub fn import_start(data_dir: &Path, a: &Value) -> Result<Value> {
         None => dir(data_dir).join(file_name_for(&id)),
     };
     if same_file(&src, &out) {
-        return Ok(json!({ "job": null, "out": out.to_string_lossy(), "id": id }));
+        return Ok(Imported { job: None, out: out.to_string_lossy().into_owned(), id });
     }
     let size = std::fs::metadata(&src)?.len();
     let o2 = out.clone();
     let data = data_dir.to_path_buf();
     let job = spawn(out.clone(), size, move |job| import(job, &data, &src, &o2))?;
-    Ok(json!({ "job": job, "out": out.to_string_lossy(), "id": id }))
+    Ok(Imported { job: Some(job), out: out.to_string_lossy().into_owned(), id })
+}
+
+/// A library that is being updated from a file: the job (null with `already`: the library already is that
+/// version), the pack it updates, the version it gives and the library's name.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PackUpdating"))]
+pub struct Updating {
+    pub job: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub already: Option<bool>,
+    pub out: String,
+    pub version: String,
+    pub name: String,
 }
 
 /// An update file (`.okdelta`) the user received, for a library installed here (a private library that is
 /// never online: its maker sends only what changed, not the whole pack again). `{src, packs: [paths]}`: the
 /// update is checked against the installed packs, and applied in the background to the one it was made from;
 /// the result takes its place (now, or at the next start when Windows holds it open). The user's file is only read.
-pub fn update_file_start(a: &Value) -> Result<Value> {
-    let src = PathBuf::from(a.get("src").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?);
+pub fn update_file_start(src: &str, packs: &[String]) -> Result<Updating> {
+    let src = PathBuf::from(src);
     let d = okpack::version_info(&src).map_err(|_| anyhow!("הקובץ אינו קובץ עדכון של ספרייה"))?;
-    let g = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-    if g(&d, "delta_from").is_empty() && g(&d, "delta_from_hash").is_empty() {
+    let g = |v: &Option<String>| v.clone().unwrap_or_default();
+    if g(&d.delta_from).is_empty() && g(&d.delta_from_hash).is_empty() {
         bail!("הקובץ אינו קובץ עדכון, אלא ספרייה שלמה. ייבאו אותו כקובץ ספרייה.");
     }
-    let (id, name) = (g(&d, "id"), g(&d, "name"));
-    let packs: Vec<PathBuf> = a.get("packs").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|p| p.as_str()).map(PathBuf::from).collect();
-    let mine: Vec<(PathBuf, Value)> = packs.into_iter().filter_map(|p| okpack::version_info(&p).ok().map(|v| (p, v))).filter(|(_, v)| g(v, "id") == id).collect();
+    let (id, name) = (g(&d.id), g(&d.name));
+    let mine: Vec<(PathBuf, okpack::PackInfo)> = packs.iter().map(PathBuf::from).filter_map(|p| okpack::version_info(&p).ok().map(|v| (p, v))).filter(|(_, v)| v.id() == id).collect();
     if mine.is_empty() {
         bail!("העדכון הזה שייך לספרייה \"{name}\", והיא אינה מותקנת בתוכנה. ייבאו קודם את הספרייה עצמה.");
     }
-    let to = g(&d, "target_hash");
-    if let Some((p, v)) = mine.iter().find(|(_, v)| !to.is_empty() && g(v, "books_hash") == to) {
-        return Ok(json!({ "job": null, "already": true, "out": p.to_string_lossy(), "version": g(v, "version"), "name": name }));
+    let to = g(&d.target_hash);
+    if let Some((p, v)) = mine.iter().find(|(_, v)| !to.is_empty() && g(&v.books_hash) == to) {
+        return Ok(Updating { job: None, already: Some(true), out: p.to_string_lossy().into_owned(), version: g(&v.version), name });
     }
-    let from = g(&d, "delta_from_hash");
-    let Some((target, _)) = mine.iter().find(|(_, v)| g(v, "books_hash") == from) else {
-        let have = mine.iter().map(|(_, v)| g(v, "version")).collect::<Vec<_>>().join(", ");
-        bail!("העדכון הזה מעדכן את \"{name}\" מגרסה {} לגרסה {}, ואצלכם מותקנת גרסה {have}. בקשו את קובץ העדכון שמתאים לגרסה שלכם, או את הספרייה השלמה.", g(&d, "delta_from"), g(&d, "version"));
+    let from = g(&d.delta_from_hash);
+    let Some((target, _)) = mine.iter().find(|(_, v)| g(&v.books_hash) == from) else {
+        let have = mine.iter().map(|(_, v)| g(&v.version)).collect::<Vec<_>>().join(", ");
+        bail!("העדכון הזה מעדכן את \"{name}\" מגרסה {} לגרסה {}, ואצלכם מותקנת גרסה {have}. בקשו את קובץ העדכון שמתאים לגרסה שלכם, או את הספרייה השלמה.", g(&d.delta_from), g(&d.version));
     };
     let target = target.clone();
     let shown = target.to_string_lossy().to_string();
-    let version = g(&d, "version");
+    let version = g(&d.version);
     let job = spawn(target.clone(), 0, move |job| {
         let out = target.with_extension("okpack.new");
         let r = okpack::apply_delta(&target, &src, &out).and_then(|_| {
@@ -362,7 +443,7 @@ pub fn update_file_start(a: &Value) -> Result<Value> {
         }
         r
     })?;
-    Ok(json!({ "job": job, "out": shown, "version": version, "name": name }))
+    Ok(Updating { job: Some(job), already: None, out: shown, version, name })
 }
 
 fn import(job: &Job, data_dir: &Path, src: &Path, out: &Path) -> Result<()> {
@@ -404,13 +485,22 @@ fn import(job: &Job, data_dir: &Path, src: &Path, out: &Path) -> Result<()> {
     r
 }
 
+/// A pack that is being exported: the job, the file it makes, and whether its search index goes with it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PackExporting"))]
+pub struct Exporting {
+    pub job: u64,
+    pub out: String,
+    pub index: bool,
+}
+
 /// Exports the program's own copy of a pack to a file the user chose (`{path, dest}`), to carry it to
 /// another computer without the internet; there it is imported as usual (`pack_import`). The copy is made
 /// in the background beside the destination (`<dest>.part`), checked, and only then given its name.
-/// Only a pack inside the program's packs folder is read. → `{job, out}`
-pub fn export_start(data_dir: &Path, a: &Value) -> Result<Value> {
-    let src = PathBuf::from(a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר המאגר"))?);
-    let dest = PathBuf::from(a.get("dest").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("לא נבחר מקום לשמירה"))?);
+/// Only a pack inside the program's packs folder is read.
+pub fn export_start(data_dir: &Path, path: &str, dest: &str) -> Result<Exporting> {
+    let src = PathBuf::from(path);
+    let dest = PathBuf::from(Some(dest).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("לא נבחר מקום לשמירה"))?);
     if !is_ours(data_dir, &src) {
         bail!("אפשר לייצא רק מאגר שמותקן בתוכנה");
     }
@@ -422,16 +512,16 @@ pub fn export_start(data_dir: &Path, a: &Value) -> Result<Value> {
     let src = if next.is_file() && okpack::version_info(&next).is_ok() { next } else { src };
     let info = okpack::version_info(&src).map_err(|_| anyhow!("המאגר פגום"))?;
     // a library whose books may not leave the program (meta `export` = "no": אשכולות, the owner's rule)
-    if info.get("export").and_then(|v| v.as_str()) == Some("no") {
+    if info.export.as_deref() == Some("no") {
         bail!("את המאגר הזה אי אפשר לייצא");
     }
     let size = std::fs::metadata(&src)?.len();
     // the pack's ready search index goes with it, so the other computer can search it at once
-    let ix = info.get("id").and_then(|v| v.as_str()).and_then(|id| crate::corpus::get(data_dir).ok()?.pack_index_dir(id));
+    let ix = info.id.as_deref().and_then(|id| crate::corpus::get(data_dir).ok()?.pack_index_dir(id));
     let ix_size: u64 = ix.as_ref().map(|d| dir_size(d)).unwrap_or(0);
     let d2 = dest.clone();
     let job = spawn(dest.clone(), size + ix_size / 2, move |job| export(job, &src, &d2, ix.as_deref()))?;
-    Ok(json!({ "job": job, "out": dest.to_string_lossy(), "index": ix_size > 0 }))
+    Ok(Exporting { job, out: dest.to_string_lossy().into_owned(), index: ix_size > 0 })
 }
 
 fn dir_size(d: &Path) -> u64 {
@@ -481,12 +571,12 @@ fn export(job: &Job, src: &Path, dest: &Path, ix: Option<&Path>) -> Result<()> {
 
 /// Deletes the program's own copy of a pack (`{path}`), with what an update may have left beside it.
 /// Only a file inside the program's packs folder: the user's own files are never deleted.
-pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
-    let p = PathBuf::from(a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?);
+pub fn remove(data_dir: &Path, path: &str) -> Result<bool> {
+    let p = PathBuf::from(path);
     if !is_ours(data_dir, &p) {
-        return Ok(json!(false));
+        return Ok(false);
     }
-    let id = okpack::version_info(&p).ok().and_then(|v| v.get("id").and_then(|x| x.as_str()).map(str::to_string));
+    let id = okpack::version_info(&p).ok().and_then(|v| v.id);
     okpack::forget(&p);
     crate::packindex::cancel(&p);
     // its ready search index goes with it (one of a library that is removed takes room for nothing)
@@ -497,8 +587,8 @@ pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
         let _ = std::fs::remove_file(x);
     }
     match std::fs::remove_file(&p) {
-        Ok(()) => Ok(json!(true)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!(true)),
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
         Err(e) => Err(e.into()),
     }
 }
@@ -506,6 +596,7 @@ pub fn remove(data_dir: &Path, a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn renamed_repositories() {
@@ -536,11 +627,16 @@ mod tests {
         format!("http://{addr}/f")
     }
 
-    fn wait(job: &Value) -> Value {
+    /// a download as the window asks for it
+    fn dl(v: Value) -> Download {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn wait(job: u64) -> JobStatus {
         let t0 = std::time::Instant::now();
         loop {
             let s = status(job).unwrap();
-            if s["state"] != "running" {
+            if s.state != "running" {
                 return s;
             }
             assert!(t0.elapsed() < Duration::from_secs(20));
@@ -557,15 +653,15 @@ mod tests {
         std::fs::write(&out, b"old").unwrap();
         // a wrong signature never touches the pack
         let url = serve(body.clone(), None);
-        let j = start(&json!({ "url": url, "sha256": "00", "out": out.to_string_lossy(), "swap": true })).unwrap();
-        assert_eq!(wait(&j)["state"], "error");
+        let j = start(dl(json!({ "url": url, "sha256": "00", "out": out.to_string_lossy(), "swap": true }))).unwrap();
+        assert_eq!(wait(j.job).state, "error");
         assert_eq!(std::fs::read(&out).unwrap(), b"old");
         // the right one replaces it
         let url = serve(body.clone(), None);
-        let j = start(&json!({ "url": url, "sha256": sha, "out": out.to_string_lossy(), "swap": true })).unwrap();
-        let s = wait(&j);
-        assert_eq!(s["state"], "ok", "{s}");
-        assert_eq!(s["done"], body.len());
+        let j = start(dl(json!({ "url": url, "sha256": sha, "out": out.to_string_lossy(), "swap": true }))).unwrap();
+        let s = wait(j.job);
+        assert_eq!(s.state, "ok", "{:?}", s.error);
+        assert_eq!(s.done, body.len() as u64);
         assert_eq!(std::fs::read(&out).unwrap(), body);
         assert!(!d.path().join("p.okpack.part").exists());
     }
@@ -601,9 +697,9 @@ mod tests {
         });
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("p.okpack");
-        let j = start(&json!({ "url": format!("{api}/asset"), "sha256": sha, "out": out.to_string_lossy(), "token": "secret" })).unwrap();
-        let s = wait(&j);
-        assert_eq!(s["state"], "ok", "{s}");
+        let j = start(dl(json!({ "url": format!("{api}/asset"), "sha256": sha, "out": out.to_string_lossy(), "token": "secret" }))).unwrap();
+        let s = wait(j.job);
+        assert_eq!(s.state, "ok", "{:?}", s.error);
         assert_eq!(std::fs::read(&out).unwrap(), body);
     }
 
@@ -621,9 +717,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let body = br#"{"version":"2"}"#.to_vec();
         let url = serve(body.clone(), Some("secret"));
-        assert!(get_json(&json!({ "url": url })).unwrap_err().to_string().contains("הרשאה"));
+        assert!(get_json(&url, None).unwrap_err().to_string().contains("הרשאה"));
         let url = serve(body, Some("secret"));
-        assert_eq!(get_json(&json!({ "url": url, "token": "secret" })).unwrap()["version"], "2");
+        assert_eq!(get_json(&url, Some("secret")).unwrap()["version"], "2");
         let _ = d;
     }
 
@@ -635,9 +731,9 @@ mod tests {
         let (a, b) = body.split_at(11);
         let parts = json!([{ "url": serve(a.to_vec(), None), "size": a.len() }, { "url": serve(b.to_vec(), None), "size": b.len() }]);
         let out = d.path().join("p.okpack");
-        let s = wait(&start(&json!({ "parts": parts, "sha256": sha, "out": out.to_string_lossy() })).unwrap());
-        assert_eq!(s["state"], "ok", "{s}");
-        assert_eq!(s["total"], body.len());
+        let s = wait(start(dl(json!({ "parts": parts, "sha256": sha, "out": out.to_string_lossy() }))).unwrap().job);
+        assert_eq!(s.state, "ok", "{:?}", s.error);
+        assert_eq!(s.total, body.len() as u64);
         assert_eq!(std::fs::read(&out).unwrap(), body);
     }
 
@@ -653,14 +749,14 @@ mod tests {
         // and a broken one of another pack, which is only removed
         std::fs::write(packs.join("q.okpack.next"), b"not a pack").unwrap();
         let _ = crate::engine::Engine::open(d.path()).unwrap();
-        assert_eq!(okpack::version_info(&target).unwrap()["version"], "2");
+        assert_eq!(okpack::version_info(&target).unwrap().version.as_deref(), Some("2"));
         assert!(!okpack::pending_of(&target).exists());
         assert!(!packs.join("q.okpack.next").exists() && !packs.join("q.okpack").exists());
         // when nothing holds the pack, an update takes its place at once
         let new = packs.join("p.okpack.part");
         make_pack(&new, "p", "3");
         assert!(okpack::swap_or_defer(&target, &new).unwrap());
-        assert_eq!(okpack::version_info(&target).unwrap()["version"], "3");
+        assert_eq!(okpack::version_info(&target).unwrap().version.as_deref(), Some("3"));
     }
 
     fn make_pack(p: &Path, id: &str, version: &str) {
@@ -676,41 +772,41 @@ mod tests {
         let src = user.path().join("ספרייה פרטית.okpack");
         make_pack(&src, "my lib", "1");
         let before = std::fs::read(&src).unwrap();
-        let r = import_start(data.path(), &json!({ "src": src.to_string_lossy() })).unwrap();
-        let out = PathBuf::from(r["out"].as_str().unwrap());
+        let r = import_start(data.path(), &src.to_string_lossy(), None).unwrap();
+        let out = PathBuf::from(&r.out);
         assert_eq!(out, dir(data.path()).join("my_lib.okpack"));
-        assert_eq!(r["id"], "my lib");
-        assert_eq!(wait(&r)["state"], "ok");
+        assert_eq!(r.id, "my lib");
+        assert_eq!(wait(r.job.unwrap()).state, "ok");
         assert_eq!(std::fs::read(&out).unwrap(), before);
         assert_eq!(std::fs::read(&src).unwrap(), before);
         assert!(is_ours(data.path(), &out) && !is_ours(data.path(), &src));
         // importing the copy itself does nothing
-        assert!(import_start(data.path(), &json!({ "src": out.to_string_lossy() })).unwrap()["job"].is_null());
+        assert!(import_start(data.path(), &out.to_string_lossy(), None).unwrap().job.is_none());
         // a newer file of the same pack replaces the copy
         let src2 = user.path().join("חדש.okpack");
         make_pack(&src2, "my lib", "2");
-        let r = import_start(data.path(), &json!({ "src": src2.to_string_lossy(), "out": out.to_string_lossy() })).unwrap();
-        assert_eq!(wait(&r)["state"], "ok");
-        assert_eq!(okpack::version_info(&out).unwrap()["version"], "2");
+        let r = import_start(data.path(), &src2.to_string_lossy(), Some(&out.to_string_lossy())).unwrap();
+        assert_eq!(wait(r.job.unwrap()).state, "ok");
+        assert_eq!(okpack::version_info(&out).unwrap().version.as_deref(), Some("2"));
         // a copy can only be put in the program's own folder
-        assert!(import_start(data.path(), &json!({ "src": src2.to_string_lossy(), "out": user.path().join("x.okpack").to_string_lossy() })).is_err());
+        assert!(import_start(data.path(), &src2.to_string_lossy(), Some(&user.path().join("x.okpack").to_string_lossy())).is_err());
         // a file that is not a pack is refused
         let bad = user.path().join("bad.okpack");
         std::fs::write(&bad, b"not a pack").unwrap();
-        assert!(import_start(data.path(), &json!({ "src": bad.to_string_lossy() })).is_err());
+        assert!(import_start(data.path(), &bad.to_string_lossy(), None).is_err());
         // exporting the program's copy to a place the user chose (to carry it without the internet)
         let dest = user.path().join("לדיסק און קי.okpack");
-        let r = export_start(data.path(), &json!({ "path": out.to_string_lossy(), "dest": dest.to_string_lossy() })).unwrap();
-        assert_eq!(wait(&r)["state"], "ok");
+        let r = export_start(data.path(), &out.to_string_lossy(), &dest.to_string_lossy()).unwrap();
+        assert_eq!(wait(r.job).state, "ok");
         assert_eq!(std::fs::read(&dest).unwrap(), std::fs::read(&out).unwrap());
         assert!(!PathBuf::from(format!("{}.part", dest.display())).exists());
         // only a pack of the program's own, and never into the program's own folder
-        assert!(export_start(data.path(), &json!({ "path": src2.to_string_lossy(), "dest": user.path().join("y.okpack").to_string_lossy() })).is_err());
-        assert!(export_start(data.path(), &json!({ "path": out.to_string_lossy(), "dest": dir(data.path()).join("z.okpack").to_string_lossy() })).is_err());
+        assert!(export_start(data.path(), &src2.to_string_lossy(), &user.path().join("y.okpack").to_string_lossy()).is_err());
+        assert!(export_start(data.path(), &out.to_string_lossy(), &dir(data.path()).join("z.okpack").to_string_lossy()).is_err());
         // removing: the program's copy is deleted, the user's file never
-        assert_eq!(remove(data.path(), &json!({ "path": src.to_string_lossy() })).unwrap(), json!(false));
+        assert!(!remove(data.path(), &src.to_string_lossy()).unwrap());
         assert!(src.exists());
-        assert_eq!(remove(data.path(), &json!({ "path": out.to_string_lossy() })).unwrap(), json!(true));
+        assert!(remove(data.path(), &out.to_string_lossy()).unwrap());
         assert!(!out.exists());
     }
 
@@ -718,7 +814,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_secure_site_is_trusted_by_the_system_certificates() {
-        let j = get_json(&json!({ "url": "https://api.github.com/repos/YC-6699/Aholei-Kedem-Software/contents/app.json" })).unwrap();
+        let j = get_json("https://api.github.com/repos/YC-6699/Aholei-Kedem-Software/contents/app.json", None).unwrap();
         assert!(j["name"].is_string(), "{j}");
     }
 }

@@ -680,7 +680,7 @@ pub fn build_pack_index_here(data_dir: &Path, pack: &Path, progress: &dyn Fn(u64
     let d = packs_dir(data_dir);
     std::fs::create_dir_all(&d)?;
     let n = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0);
-    let id = crate::okpack::version_info(pack)?["id"].as_str().unwrap_or("").to_string();
+    let id = crate::okpack::version_info(pack)?.id().to_string();
     let tmp = build_dir(data_dir, &id);
     // half the computer at most, and modest memory: the user goes on working meanwhile
     let threads = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(1).clamp(1, 4);
@@ -719,6 +719,17 @@ impl Books {
             }
         }
     }
+}
+
+/// How far a pack's ready index covers the pack (`Corpus::pack_cover`).
+pub struct PackCover {
+    pub id: String,
+    pub books: usize,
+    pub covered: usize,
+    /// a ready index of the pack is in use
+    pub index: bool,
+    /// that index's version
+    pub version: Option<String>,
 }
 
 /// A pack's books by id: its id (the pack's own), and each book's (work, hash)
@@ -1431,7 +1442,7 @@ impl Corpus {
     fn pack_cat(&self, pack: &str) -> Option<Arc<PackCat>> {
         // the pack's own version says when its books changed (a file's time can stay the same after a fast update)
         let v = crate::okpack::version_info(Path::new(pack)).ok()?;
-        let sig = format!("{}|{}|{}", v["id"].as_str().unwrap_or(""), v["version"].as_str().unwrap_or(""), v["books_hash"].as_str().unwrap_or(""));
+        let sig = format!("{}|{}|{}", v.id(), v.version.as_deref().unwrap_or(""), v.books_hash.as_deref().unwrap_or(""));
         if let Some((s0, c)) = self.cats.lock().get(pack) {
             if *s0 == sig {
                 return Some(c.clone());
@@ -1498,11 +1509,11 @@ impl Corpus {
 
     /// How far a pack's ready index covers the pack (`pack` = the pack file): `{id, books, covered, version}`;
     /// `covered` counts the pack's books whose very text the index was made from. Without an index, `covered` is 0.
-    pub fn pack_cover(&self, pack: &str) -> Option<Value> {
+    pub fn pack_cover(&self, pack: &str) -> Option<PackCover> {
         let cat = self.pack_cat(pack)?;
         let ix = self.packs.read().iter().find(|x| x.id == cat.id).cloned();
         let covered = ix.as_ref().map(|ix| cat.books.values().filter(|wh| ix.by_wh.contains_key(*wh)).count()).unwrap_or(0);
-        Some(json!({ "id": cat.id, "books": cat.books.len(), "covered": covered, "index": ix.is_some(), "version": ix.as_ref().map(|x| x.version.clone()) }))
+        Some(PackCover { id: cat.id.clone(), books: cat.books.len(), covered, index: ix.is_some(), version: ix.as_ref().map(|x| x.version.clone()) })
     }
 
     /// The pack was removed from the program: its ready index goes too (a big library's index takes much room).

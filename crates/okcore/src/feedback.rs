@@ -10,6 +10,7 @@
 //! (`screen_capture`, Windows only).
 
 use anyhow::{anyhow, bail, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -31,36 +32,84 @@ fn now_ms() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
 }
 
-/// `{kind, text, email?, version?, info?, images?: [base64 png]}`: sends it, or keeps it to send later.
-pub fn send(data: &Path, a: &Value) -> Result<Value> {
-    let text = a.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+/// A report of "כתבו לנו", as the window gives it (and as it waits in the outbox, with the time `at`).
+#[derive(Deserialize, Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FeedbackReport"))]
+pub struct Report {
+    /// what it is about (the window's choice)
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub kind: Option<String>,
+    pub text: String,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub email: Option<String>,
+    /// the program's version, and what the window knows of the computer
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub version: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub info: Option<String>,
+    /// up to 5 pictures, each a `data:` address or plain base64
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub images: Option<Vec<String>>,
+}
+
+/// What became of a report: sent (the number it got), or kept to be sent later (and why).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FeedbackSent"))]
+pub struct Sent {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub number: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub queued: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub error: Option<String>,
+}
+
+/// Sends the report, or keeps it to send later.
+pub fn send(data: &Path, a: &Report) -> Result<Sent> {
+    let text = a.text.trim();
     if text.is_empty() {
         bail!("לא נכתב דבר");
     }
     if text.len() > 60_000 {
         bail!("ההודעה ארוכה מדי");
     }
-    let imgs = a.get("images").and_then(|v| v.as_array()).map(|v| v.len()).unwrap_or(0);
-    if imgs > 5 {
+    if a.images.as_ref().map_or(0, |v| v.len()) > 5 {
         bail!("אפשר לצרף עד 5 תמונות");
     }
-    let mut rep = a.clone();
+    let mut rep = serde_json::to_value(a)?;
     rep["at"] = json!(now_ms() as u64);
     match post(&rep) {
-        Ok(n) => Ok(json!({ "ok": true, "number": n })),
+        Ok(n) => Ok(Sent { ok: true, number: Some(n), queued: None, error: None }),
         Err(e) => {
             // kept, and sent at the next start
             let dir = outbox(data);
             std::fs::create_dir_all(&dir)?;
             let f = dir.join(format!("{}.json", now_ms()));
             std::fs::write(&f, serde_json::to_vec(&rep)?)?;
-            Ok(json!({ "ok": false, "queued": true, "error": e.to_string() }))
+            Ok(Sent { ok: false, number: None, queued: Some(true), error: Some(e.to_string()) })
         }
     }
 }
 
+/// How many waiting reports were sent now, and how many still wait.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "FeedbackFlushed"))]
+pub struct Flushed {
+    pub sent: u32,
+    pub left: u32,
+}
+
 /// Sends the reports that waited (called once after the start, in the background).
-pub fn flush(data: &Path) -> Result<Value> {
+pub fn flush(data: &Path) -> Result<Flushed> {
     let dir = outbox(data);
     let mut sent = 0;
     let mut left = 0;
@@ -84,13 +133,12 @@ pub fn flush(data: &Path) -> Result<Value> {
             }
         }
     }
-    Ok(json!({ "sent": sent, "left": left }))
+    Ok(Flushed { sent, left })
 }
 
 /// How many reports wait to be sent.
-pub fn pending(data: &Path) -> Value {
-    let n = std::fs::read_dir(outbox(data)).map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()).unwrap_or(0);
-    json!({ "pending": n })
+pub fn pending(data: &Path) -> usize {
+    std::fs::read_dir(outbox(data)).map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()).unwrap_or(0)
 }
 
 fn api(body: &Value) -> Result<Value> {
@@ -163,9 +211,8 @@ fn png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>> {
 
 /// Windows' own dictation (Win+H) into the box that has the focus: the button beside the text of
 /// "כתבו לנו". Windows types the words itself, so nothing is recorded or sent by the program.
-pub fn dictate() -> Result<Value> {
-    keys_win_h()?;
-    Ok(json!({ "ok": true }))
+pub fn dictate() -> Result<()> {
+    keys_win_h()
 }
 
 #[cfg(windows)]
@@ -185,12 +232,21 @@ fn keys_win_h() -> Result<()> {
     bail!("הכתבה קולית זמינה רק ב־Windows")
 }
 
+/// A picture of the window: a PNG as a `data:` address, and its size in pixels.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "ScreenShot"))]
+pub struct Shot {
+    pub png: String,
+    pub w: u32,
+    pub h: u32,
+}
+
 /// A picture of the program's window (the window in front, which is the program's own when the
-/// user presses the button): `{png: "data:image/png;base64,…", w, h}`.
-pub fn capture() -> Result<Value> {
+/// user presses the button).
+pub fn capture() -> Result<Shot> {
     let (w, h, rgba) = grab()?;
     let p = png(w, h, &rgba)?;
-    Ok(json!({ "png": format!("data:image/png;base64,{}", b64(&p)), "w": w, "h": h }))
+    Ok(Shot { png: format!("data:image/png;base64,{}", b64(&p)), w, h })
 }
 
 #[cfg(windows)]
@@ -262,9 +318,14 @@ mod tests {
     #[test]
     fn unsent_waits() {
         let d = tempfile::tempdir().unwrap();
-        let r = send(d.path(), &json!({ "kind": "bug", "text": "בדיקה" })).unwrap();
-        assert_eq!(r["queued"], true);
-        assert_eq!(pending(d.path())["pending"], 1);
-        assert!(send(d.path(), &json!({ "text": "  " })).is_err());
+        let r = send(d.path(), &Report { kind: Some("bug".into()), text: "בדיקה".into(), ..Default::default() }).unwrap();
+        assert_eq!((r.ok, r.queued), (false, Some(true)));
+        assert_eq!(pending(d.path()), 1);
+        // the report waits as it was given, with its time
+        let kept = std::fs::read_dir(outbox(d.path())).unwrap().flatten().next().unwrap().path();
+        let kept: Value = serde_json::from_slice(&std::fs::read(kept).unwrap()).unwrap();
+        assert_eq!((kept["kind"].as_str(), kept["text"].as_str()), (Some("bug"), Some("בדיקה")));
+        assert!(kept["at"].as_u64().unwrap() > 0);
+        assert!(send(d.path(), &Report { text: "  ".into(), ..Default::default() }).is_err());
     }
 }

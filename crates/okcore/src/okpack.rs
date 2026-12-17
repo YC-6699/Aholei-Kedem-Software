@@ -344,10 +344,7 @@ impl Writer {
         let text = rows.to_string();
         let data = zstd::bulk::compress(text.as_bytes(), LINK_LEVEL)?;
         let n = rows.as_array().map(|a| a.len()).unwrap_or(0) as i64;
-        self.conn.execute(
-            "INSERT OR REPLACE INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![from, to, k, n, fingerprint(&[text]), data],
-        )?;
+        self.conn.execute("INSERT OR REPLACE INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![from, to, k, n, fingerprint(&[text]), data])?;
         Ok(())
     }
 
@@ -465,9 +462,7 @@ fn packs() -> &'static Mutex<HashMap<String, std::sync::Arc<Pack>>> {
 }
 
 fn sig_of(path: &str) -> (u64, i64) {
-    std::fs::metadata(path)
-        .map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)))
-        .unwrap_or((0, 0))
+    std::fs::metadata(path).map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0))).unwrap_or((0, 0))
 }
 
 fn connect(path: &str) -> Result<(Pack, Connection)> {
@@ -667,7 +662,10 @@ pub fn open(path: &str) -> Result<Value> {
 /// The lines of one book, as they were written (headings as `<hN>` lines).
 pub fn book_lines(path: &str, id: i64) -> Result<Vec<String>> {
     with_pack(path, |p| {
-        let mut d = match p.dict { Some(dd) => zstd::bulk::Decompressor::with_prepared_dictionary(dd)?, None => zstd::bulk::Decompressor::new()? };
+        let mut d = match p.dict {
+            Some(dd) => zstd::bulk::Decompressor::with_prepared_dictionary(dd)?,
+            None => zstd::bulk::Decompressor::new()?,
+        };
         let mut st = p.conn.prepare_cached("SELECT data FROM chunk WHERE book = ?1 ORDER BY n")?;
         let mut out = vec![];
         for blob in st.query_map(params![id], |r| r.get::<_, Vec<u8>>(0))? {
@@ -1051,12 +1049,8 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             _ => vec![],
         };
         let p = &ps[pi];
-        let cats: HashMap<i64, (Option<i64>, String, i64)> = p.info["cats"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|c| Some((c["id"].as_i64()?, (c["parent"].as_i64(), c["title"].as_str()?.to_string(), c["ord"].as_i64().unwrap_or(0)))))
-            .collect();
+        let cats: HashMap<i64, (Option<i64>, String, i64)> =
+            p.info["cats"].as_array().into_iter().flatten().filter_map(|c| Some((c["id"].as_i64()?, (c["parent"].as_i64(), c["title"].as_str()?.to_string(), c["ord"].as_i64().unwrap_or(0))))).collect();
         let path_of = |mut id: Option<i64>| {
             let mut out = vec![];
             let mut n = 0;
@@ -1160,8 +1154,7 @@ pub fn catalog(paths: &[String]) -> Result<Value> {
             continue;
         }
         // (ord, is a book, name, a folder's path | a book's index)
-        let mut items: Vec<(i64, bool, String, Result<Vec<String>, usize>)> =
-            all.dirs(path).iter().map(|k| (cat_ord.get(k).copied().unwrap_or(0), false, k.last().cloned().unwrap_or_default(), Ok(k.clone()))).collect();
+        let mut items: Vec<(i64, bool, String, Result<Vec<String>, usize>)> = all.dirs(path).iter().map(|k| (cat_ord.get(k).copied().unwrap_or(0), false, k.last().cloned().unwrap_or_default(), Ok(k.clone()))).collect();
         for &i in all.books(path) {
             let b = &books[i];
             items.push((b["ord"].as_i64().unwrap_or(0), true, b["title"].as_str().unwrap_or("").to_string(), Err(i)));
@@ -1334,7 +1327,9 @@ fn mix_by_name(
     cat_packs: &HashMap<Vec<String>, HashSet<usize>>,
     cat_src: &HashMap<Vec<String>, usize>,
     all: &Kids,
-    cat_ord: &mut BTreeMap<Vec<String>, i64>, books: &mut [Value]) {
+    cat_ord: &mut BTreeMap<Vec<String>, i64>,
+    books: &mut [Value],
+) {
     use crate::okorder::{alpha_key, ALPHA_MID};
     const BOOKS_FROM: i64 = 1_000_000;
     const OTZ_DEFAULT: i64 = 999;
@@ -1454,7 +1449,9 @@ pub(crate) fn books_hash_of(conn: &Connection, db: &str) -> Result<String> {
         Ok(())
     };
     if has_table(conn, db, "link_pair")? {
-        more(format!("SELECT 'l' || a.work || char(9) || b.work || char(9) || k.name || char(9) || p.hash FROM {db}.link_pair p JOIN {db}.book a ON a.id = p.from_book JOIN {db}.book b ON b.id = p.to_book JOIN {db}.link_kind k ON k.id = p.kind"))?;
+        more(format!(
+            "SELECT 'l' || a.work || char(9) || b.work || char(9) || k.name || char(9) || p.hash FROM {db}.link_pair p JOIN {db}.book a ON a.id = p.from_book JOIN {db}.book b ON b.id = p.to_book JOIN {db}.link_kind k ON k.id = p.kind"
+        ))?;
     }
     if has_table(conn, db, "relation")? {
         more(format!("SELECT 'r' || a.work || char(9) || r.kind || char(9) || b.work || char(9) || r.ord FROM {db}.relation r JOIN {db}.book a ON a.id = r.book JOIN {db}.book b ON b.id = r.other"))?;
@@ -1670,7 +1667,16 @@ pub fn remove_book(path: &Path, work: &str) -> Result<bool> {
     };
     let has = |t: &str| -> Result<bool> { Ok(conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", params![t], |r| r.get::<_, i64>(0))? > 0) };
     let tx = conn.unchecked_transaction()?;
-    for (t, w) in [("placement", "book = ?1"), ("section", "book = ?1"), ("chunk", "book = ?1"), ("link_pair", "from_book = ?1 OR to_book = ?1"), ("relation", "book = ?1 OR other = ?1"), ("book_extra", "book = ?1"), ("book_file", "book = ?1"), ("book_file_part", "book = ?1")] {
+    for (t, w) in [
+        ("placement", "book = ?1"),
+        ("section", "book = ?1"),
+        ("chunk", "book = ?1"),
+        ("link_pair", "from_book = ?1 OR to_book = ?1"),
+        ("relation", "book = ?1 OR other = ?1"),
+        ("book_extra", "book = ?1"),
+        ("book_file", "book = ?1"),
+        ("book_file_part", "book = ?1"),
+    ] {
         if has(t)? {
             tx.execute(&format!("DELETE FROM {t} WHERE {w}"), params![id])?;
         }
@@ -2101,10 +2107,8 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     for b in books {
         // the text is the same; the catalog row (title, place, order) still comes from the update
         let same_text = old_hash.get(&b.1) == Some(&b.9);
-        w.conn.execute(
-            "INSERT INTO book (id, work, title, authors, category, ord, lines, source, license, hash, meta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![b.0, b.1, b.2, b.3, b.4, b.5, b.6, b.7, b.8, b.9, b.10],
-        )?;
+        w.conn
+            .execute("INSERT INTO book (id, work, title, authors, category, ord, lines, source, license, hash, meta) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)", params![b.0, b.1, b.2, b.3, b.4, b.5, b.6, b.7, b.8, b.9, b.10])?;
         if same_text {
             w.conn.execute("INSERT INTO keep (work, id) VALUES (?1, ?2)", params![b.1, b.0])?;
             kept += 1;
@@ -2123,7 +2127,7 @@ pub fn diff(old: &Path, new: &Path, out: &Path) -> Result<(usize, usize)> {
     diff_links(&conn, &w.conn)?;
     let target = books_hash_of(&conn, "main")?;
     w.next_book = i64::MAX; // nothing more is added
-    // the new version's own keys beyond the standard ones (e.g. a private pack's update_token) go with the update
+                            // the new version's own keys beyond the standard ones (e.g. a private pack's update_token) go with the update
     const OWN: [&str; 9] = ["format", "id", "name", "priority", "kind", "version", "update_url", "created", "books_hash"];
     let mut extra: Vec<(&str, String)> = nm.iter().filter(|(k, _)| !OWN.contains(&k.as_str())).map(|(k, v)| (k.as_str(), v.clone())).collect();
     extra.sort();
@@ -2153,7 +2157,9 @@ fn diff_links(conn: &Connection, w: &Connection) -> Result<()> {
     } else {
         HashMap::new()
     };
-    let mut st = conn.prepare("SELECT p.from_book, p.to_book, p.kind, p.n, p.hash, p.data, a.work, b.work, k.name FROM main.link_pair p JOIN main.book a ON a.id = p.from_book JOIN main.book b ON b.id = p.to_book JOIN main.link_kind k ON k.id = p.kind")?;
+    let mut st = conn.prepare(
+        "SELECT p.from_book, p.to_book, p.kind, p.n, p.hash, p.data, a.work, b.work, k.name FROM main.link_pair p JOIN main.book a ON a.id = p.from_book JOIN main.book b ON b.id = p.to_book JOIN main.link_kind k ON k.id = p.kind",
+    )?;
     let mut ins = w.prepare("INSERT INTO link_pair (from_book, to_book, kind, n, hash, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
@@ -2273,11 +2279,7 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
             "INSERT INTO link_pair SELECT p.from_book, p.to_book, p.kind, p.n, p.hash, COALESCE(p.data, {old_data})
              FROM d.link_pair p JOIN d.book a ON a.id = p.from_book JOIN d.book b ON b.id = p.to_book JOIN d.link_kind k ON k.id = p.kind;"
         ))?;
-        let old_x = if has_table(&conn, "o", "book_extra")? {
-            "(SELECT oe.data FROM o.book_extra oe JOIN o.book oa ON oa.id = oe.book WHERE oa.work = a.work AND oe.key = e.key AND oe.hash = e.hash)"
-        } else {
-            "NULL"
-        };
+        let old_x = if has_table(&conn, "o", "book_extra")? { "(SELECT oe.data FROM o.book_extra oe JOIN o.book oa ON oa.id = oe.book WHERE oa.work = a.work AND oe.key = e.key AND oe.hash = e.hash)" } else { "NULL" };
         conn.execute_batch(&format!("INSERT INTO book_extra SELECT e.book, e.key, e.hash, COALESCE(e.data, {old_x}) FROM d.book_extra e JOIN d.book a ON a.id = e.book;"))?;
     }
     // the books' own files: parts in the update, or the installed pack's parts of the same file
@@ -2310,7 +2312,9 @@ pub fn apply_delta(old: &Path, delta: &Path, out: &Path) -> Result<()> {
 pub fn version_info(path: &Path) -> Result<Value> {
     let conn = plain_conn(path)?;
     let m = meta_map(&conn, "main")?;
-    Ok(json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").is_some_and(|c| !c.trim().is_empty()), "export": m.get("export") }))
+    Ok(
+        json!({ "id": m.get("id"), "name": m.get("name"), "kind": m.get("kind"), "version": m.get("version"), "books_hash": m.get("books_hash"), "update_url": m.get("update_url"), "update_token": m.get("update_token"), "delta_from": m.get("delta_from"), "delta_from_hash": m.get("delta_from_hash"), "target_hash": m.get("target_hash"), "has_credits": m.get("credits").is_some_and(|c| !c.trim().is_empty()), "export": m.get("export") }),
+    )
 }
 
 /// The pack's credits (meta `credits`, Markdown), for the About page; empty when it has none.
@@ -2370,12 +2374,8 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
     }
     let ord_of = |t: &str| md.get(t).and_then(|e| e["order"].as_f64()).map(|o| o.round() as i64);
     let mut w = Writer::create(out, meta)?;
-    let mut files: Vec<std::path::PathBuf> = walkdir::WalkDir::new(&src.books)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file() && e.path().extension().map(|x| x.eq_ignore_ascii_case("txt")).unwrap_or(false))
-        .map(|e| e.into_path())
-        .collect();
+    let mut files: Vec<std::path::PathBuf> =
+        walkdir::WalkDir::new(&src.books).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_type().is_file() && e.path().extension().map(|x| x.eq_ignore_ascii_case("txt")).unwrap_or(false)).map(|e| e.into_path()).collect();
     files.sort();
     let cat_of = |f: &Path| -> Vec<String> {
         let rel = f.strip_prefix(&src.books).unwrap_or(f);
@@ -2444,10 +2444,7 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
             None => read_text(&f)?.lines().map(|l| l.trim_end().to_string()).collect(),
         };
         let e = md.get(&title);
-        let authors: Vec<String> = e
-            .and_then(|e| e["author"].as_str())
-            .map(|a| a.split(&[',', ';'][..]).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
-            .unwrap_or_default();
+        let authors: Vec<String> = e.and_then(|e| e["author"].as_str()).map(|a| a.split(&[',', ';'][..]).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
         let mut extra = serde_json::Map::new();
         if let Some(e) = e {
             for k in ["heShortDesc", "pubDate", "pubPlace", "compDate", "compPlace", "extraTitles"] {
@@ -2461,17 +2458,7 @@ pub fn build_from_otzaria(src: &OtzariaSource, out: &Path, meta: PackMeta) -> Re
         let work = if src.work_prefix.is_empty() { wp.join("/") } else { format!("{}:{}", src.work_prefix, wp.join("/")) };
         let ord = place(&cat, &title).unwrap_or(i64::from(i32::MAX));
         placed.push((cat.clone(), title.clone(), work.clone()));
-        w.add(BookIn {
-            work,
-            title,
-            authors,
-            category: cat,
-            ord,
-            source: src.source.clone(),
-            license: src.license.clone(),
-            lines,
-            meta: Value::Object(extra),
-        })?;
+        w.add(BookIn { work, title, authors, category: cat, ord, source: src.source.clone(), license: src.license.clone(), lines, meta: Value::Object(extra) })?;
         n += 1;
     }
     w.flush()?;
@@ -2491,9 +2478,7 @@ fn folder_links(root: &Path, placed: &[(Vec<String>, String, String)], w: &mut W
         by_place.insert((c.as_slice(), t.as_str()), wk.as_str());
         by_title.entry(t.as_str()).or_default().push(wk.as_str());
     }
-    let find = |folder: &[String], t: &str| -> Option<&str> {
-        by_place.get(&(folder, t)).copied().or_else(|| by_title.get(t).filter(|v| v.len() == 1).map(|v| v[0]))
-    };
+    let find = |folder: &[String], t: &str| -> Option<&str> { by_place.get(&(folder, t)).copied().or_else(|| by_title.get(t).filter(|v| v.len() == 1).map(|v| v[0])) };
     #[derive(serde::Deserialize)]
     struct L {
         line_index_1: Option<f64>,
@@ -2655,17 +2640,7 @@ pub fn build_from_otzaria_db(db: &Path, out: &Path, meta: PackMeta, work_prefix:
         work_of.insert(id, work.clone());
         let mut bm = book_meta.get(&id).cloned().unwrap_or_else(|| json!({}));
         bm["otzariaId"] = json!(id);
-        w.add(BookIn {
-            work,
-            title,
-            authors,
-            category,
-            ord: i as i64,
-            source: sources.get(&id).cloned().unwrap_or_else(|| source.to_string()),
-            license: license.to_string(),
-            lines,
-            meta: bm,
-        })?;
+        w.add(BookIn { work, title, authors, category, ord: i as i64, source: sources.get(&id).cloned().unwrap_or_else(|| source.to_string()), license: license.to_string(), lines, meta: bm })?;
         n += 1;
     }
     w.flush()?;
@@ -2692,16 +2667,12 @@ fn otz_credits(conn: &Connection) -> String {
          העיבוד, הסידור, הקישורים והנתונים של הספרייה הם עבודתו של פרויקט אוצריא.\n\
          הטקסטים עצמם נשמרים ברישיונות של מקורותיהם, המפורטים כאן.\n\n## המקורות\n\n",
     );
-    for (name, n) in otz_rows(conn, "SELECT s.name, count(b.id) FROM source s JOIN book b ON b.sourceId = s.id GROUP BY s.id ORDER BY count(b.id) DESC, s.name", |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-    }) {
+    for (name, n) in otz_rows(conn, "SELECT s.name, count(b.id) FROM source s JOIN book b ON b.sourceId = s.id GROUP BY s.id ORDER BY count(b.id) DESC, s.name", |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
         s.push_str(&format!("- {name} – {n} ספרים\n"));
     }
-    let lic = otz_rows(
-        conn,
-        "SELECT v.versionSource, v.license, count(*) FROM book_version v WHERE coalesce(v.license, '') <> '' GROUP BY v.versionSource, v.license ORDER BY count(*) DESC",
-        |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
-    );
+    let lic = otz_rows(conn, "SELECT v.versionSource, v.license, count(*) FROM book_version v WHERE coalesce(v.license, '') <> '' GROUP BY v.versionSource, v.license ORDER BY count(*) DESC", |r| {
+        Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
+    });
     if !lic.is_empty() {
         s.push_str("\n## רישיונות של מהדורות\n\n");
         for (src, l, n) in lic {
@@ -2727,11 +2698,19 @@ fn otz_rows<T>(conn: &Connection, sql: &str, f: impl FnMut(&rusqlite::Row) -> ru
 /// topics, places and dates of print, and whether it is a base text.
 fn otz_book_meta(conn: &Connection) -> HashMap<i64, Value> {
     let mut m: HashMap<i64, Value> = HashMap::new();
-    for (id, he_ref, short, long, base, dep, coll, teamim, nekudot) in otz_rows(
-        conn,
-        "SELECT id, heRef, heShortDesc, heDesc, isBaseBook, dependenceType, collectiveTitleHe, hasTeamim, hasNekudot FROM book",
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<i64>>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?, r.get::<_, Option<i64>>(7)?, r.get::<_, Option<i64>>(8)?)),
-    ) {
+    for (id, he_ref, short, long, base, dep, coll, teamim, nekudot) in otz_rows(conn, "SELECT id, heRef, heShortDesc, heDesc, isBaseBook, dependenceType, collectiveTitleHe, hasTeamim, hasNekudot FROM book", |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, Option<String>>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<i64>>(4)?,
+            r.get::<_, Option<String>>(5)?,
+            r.get::<_, Option<String>>(6)?,
+            r.get::<_, Option<i64>>(7)?,
+            r.get::<_, Option<i64>>(8)?,
+        ))
+    }) {
         let e = m.entry(id).or_insert_with(|| json!({}));
         let mut put = |k: &str, v: Option<String>| {
             if let Some(v) = v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
@@ -2844,11 +2823,9 @@ fn otz_links(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Resu
 
 /// Base texts, and the commentaries and translations Otzaria shows with a book by default.
 fn otz_relations(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Result<()> {
-    for (kind, sql) in [
-        ("base", "SELECT bookId, baseBookId, 0 FROM book_base_text"),
-        ("commentator", "SELECT bookId, commentatorBookId, position FROM default_commentator"),
-        ("targum", "SELECT bookId, targumBookId, position FROM default_targum"),
-    ] {
+    for (kind, sql) in
+        [("base", "SELECT bookId, baseBookId, 0 FROM book_base_text"), ("commentator", "SELECT bookId, commentatorBookId, position FROM default_commentator"), ("targum", "SELECT bookId, targumBookId, position FROM default_targum")]
+    {
         for (a, b, ord) in otz_rows(conn, sql, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))) {
             if let (Some(pa), Some(pb)) = (ids.get(&a), ids.get(&b)) {
                 w.add_relation(*pa, kind, *pb, ord)?;
@@ -2894,11 +2871,9 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
         Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
     });
     let mut entries: HashMap<i64, Vec<Value>> = HashMap::new();
-    for (sid, lv, t, li) in otz_rows(
-        conn,
-        "SELECT e.structureId, e.level, x.text, l.lineIndex FROM alt_toc_entry e JOIN tocText x ON x.id = e.textId LEFT JOIN line l ON l.id = e.lineId ORDER BY e.structureId, e.id",
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?)),
-    ) {
+    for (sid, lv, t, li) in otz_rows(conn, "SELECT e.structureId, e.level, x.text, l.lineIndex FROM alt_toc_entry e JOIN tocText x ON x.id = e.textId LEFT JOIN line l ON l.id = e.lineId ORDER BY e.structureId, e.id", |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<i64>>(3)?))
+    }) {
         entries.entry(sid).or_default().push(json!([lv, t, li]));
     }
     for (sid, b, key, he, en) in structs {
@@ -2911,11 +2886,9 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
     }
     // footnotes: [line, number, character, has a mark in the text, text]
     let mut notes: HashMap<i64, Vec<Value>> = HashMap::new();
-    for (b, li, n, pos, mark, body) in otz_rows(
-        conn,
-        "SELECT l.bookId, l.lineIndex, n.noteIndex, n.charPos, n.hasMarker, n.body FROM line_note n JOIN line l ON l.id = n.lineId ORDER BY l.bookId, l.lineIndex, n.noteIndex",
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, String>(5)?)),
-    ) {
+    for (b, li, n, pos, mark, body) in otz_rows(conn, "SELECT l.bookId, l.lineIndex, n.noteIndex, n.charPos, n.hasMarker, n.body FROM line_note n JOIN line l ON l.id = n.lineId ORDER BY l.bookId, l.lineIndex, n.noteIndex", |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?, r.get::<_, String>(5)?))
+    }) {
         notes.entry(b).or_default().push(json!([li, n, pos, mark, body]));
     }
     for (b, v) in notes {
@@ -2925,9 +2898,7 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
     }
     // the opening words (ד"ה) of a commentary's comments: [line, words as searched, words as shown]
     let mut dh: HashMap<i64, Vec<Value>> = HashMap::new();
-    for (b, t, li, shown) in otz_rows(conn, "SELECT bookId, dhText, lineIndex, dhDisplay FROM line_dh ORDER BY bookId, lineIndex", |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))
-    }) {
+    for (b, t, li, shown) in otz_rows(conn, "SELECT bookId, dhText, lineIndex, dhDisplay FROM line_dh ORDER BY bookId, lineIndex", |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))) {
         dh.entry(b).or_default().push(json!([li, t, shown]));
     }
     for (b, v) in dh {
@@ -2938,16 +2909,19 @@ fn otz_extras(conn: &Connection, w: &mut Writer, ids: &HashMap<i64, i64>) -> Res
     // other editions of a book, line by line with the book (with or without niqqud and teamim, other
     // sources, translations): "versions" lists them, "version:N" holds the text of edition N
     let dict: Option<Vec<u8>> = conn.query_row("SELECT dict FROM zstd_dict LIMIT 1", [], |r| r.get::<_, Vec<u8>>(0)).ok().filter(|d| !d.is_empty());
-    let versions = otz_rows(
-        conn,
-        "SELECT id, bookId, versionTitle, heVersionTitle, versionSource, license, priority, versionNotes, heVersionNotes FROM book_version WHERE hasContent = 1 ORDER BY bookId, priority DESC, id",
-        |r| {
-            Ok((
-                r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?,
-                r.get::<_, Option<String>>(5)?, r.get::<_, Option<f64>>(6)?, r.get::<_, Option<String>>(7)?, r.get::<_, Option<String>>(8)?,
-            ))
-        },
-    );
+    let versions = otz_rows(conn, "SELECT id, bookId, versionTitle, heVersionTitle, versionSource, license, priority, versionNotes, heVersionNotes FROM book_version WHERE hasContent = 1 ORDER BY bookId, priority DESC, id", |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, Option<String>>(5)?,
+            r.get::<_, Option<f64>>(6)?,
+            r.get::<_, Option<String>>(7)?,
+            r.get::<_, Option<String>>(8)?,
+        ))
+    });
     let mut list: HashMap<i64, Vec<Value>> = HashMap::new();
     for (vid, b, title, he, src, lic, prio, notes, he_notes) in versions {
         let Some(pb) = ids.get(&b) else { continue };
@@ -3039,7 +3013,14 @@ mod tests {
     /// bytes that look random (no two parts alike), `n` of them
     fn noise(n: usize, seed: u64) -> Vec<u8> {
         let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        (0..n).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 24) as u8 }).collect()
+        (0..n)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 24) as u8
+            })
+            .collect()
     }
 
     #[test]
@@ -3181,13 +3162,7 @@ mod tests {
         let a = mk("a", &["דפוס וילנא", "מהדורת ליברמן"]);
         let b = mk("b", &["מחברי זמננו", "אחרונים", "נוסח על התורה"]);
         let cat = catalog(&[a, b]).unwrap();
-        let mut kids: Vec<(i64, String)> = cat["cats"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["path"].as_array().unwrap().len() == 2)
-            .map(|c| (c["ord"].as_i64().unwrap(), c["path"][1].as_str().unwrap().to_string()))
-            .collect();
+        let mut kids: Vec<(i64, String)> = cat["cats"].as_array().unwrap().iter().filter(|c| c["path"].as_array().unwrap().len() == 2).map(|c| (c["ord"].as_i64().unwrap(), c["path"][1].as_str().unwrap().to_string())).collect();
         kids.sort();
         let names: Vec<&str> = kids.iter().map(|k| k.1.as_str()).collect();
         assert_eq!(names, ["דפוס וילנא", "מהדורת ליברמן", "נוסח על התורה", "אחרונים", "מחברי זמננו"]);
@@ -3215,13 +3190,7 @@ mod tests {
         let open_p = mk("open", &[("סדר זרעים", 127010), ("סדר טהרות", 127015), ("ראשונים", 127016), ("אחרונים", 127017), ("מחברי זמננו", 127018)], true);
         let free_p = mk("free", &[("משנה נוסח הדפוסים", 0), ("משנה כתב יד קאופמן", 0), ("אחרונים", 0), ("תנאים", 0)], false);
         let cat = catalog(&[open_p, free_p]).unwrap();
-        let mut kids: Vec<(i64, String)> = cat["cats"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["path"].as_array().unwrap().len() == 2)
-            .map(|c| (c["ord"].as_i64().unwrap(), c["path"][1].as_str().unwrap().to_string()))
-            .collect();
+        let mut kids: Vec<(i64, String)> = cat["cats"].as_array().unwrap().iter().filter(|c| c["path"].as_array().unwrap().len() == 2).map(|c| (c["ord"].as_i64().unwrap(), c["path"][1].as_str().unwrap().to_string())).collect();
         kids.sort();
         let names: Vec<&str> = kids.iter().map(|k| k.1.as_str()).collect();
         assert_eq!(names, ["סדר זרעים", "סדר טהרות", "משנה כתב יד קאופמן", "משנה נוסח הדפוסים", "ראשונים", "אחרונים", "מחברי זמננו", "תנאים"]);
@@ -3309,7 +3278,11 @@ mod tests {
         let titles: Vec<&str> = info["books"].as_array().unwrap().iter().map(|b| b["title"].as_str().unwrap()).collect();
         assert_eq!(titles, vec!["א", "ב", "ד"]);
         for b in info["books"].as_array().unwrap() {
-            let want = match b["work"].as_str().unwrap() { "a" => "<h1>א</h1>\nחדש".to_string(), "b" => long.clone(), _ => "נוסף".to_string() };
+            let want = match b["work"].as_str().unwrap() {
+                "a" => "<h1>א</h1>\nחדש".to_string(),
+                "b" => long.clone(),
+                _ => "נוסף".to_string(),
+            };
             assert_eq!(book_text(&o, b["id"].as_i64().unwrap()).unwrap(), want);
         }
         assert_eq!(version_info(&out).unwrap()["books_hash"], version_info(&v2).unwrap()["books_hash"]);

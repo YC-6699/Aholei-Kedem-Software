@@ -21,10 +21,7 @@ fn now_ms() -> u128 {
 
 /// A backup's file name, checked: only names this module made (no folders, no other files).
 fn checked(name: &str) -> Result<&str> {
-    let ok = (name.starts_with("auto-") || name.starts_with("hand-"))
-        && name.ends_with(".json")
-        && name.len() < 80
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+    let ok = (name.starts_with("auto-") || name.starts_with("hand-")) && name.ends_with(".json") && name.len() < 80 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
     if !ok {
         bail!("שם גיבוי לא תקין");
     }
@@ -57,11 +54,7 @@ pub fn save(data: &Path, text: &str, auto: bool, note: &str) -> Result<Value> {
 }
 
 fn prune(d: &Path) -> Result<()> {
-    let mut autos: Vec<String> = std::fs::read_dir(d)?
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with("auto-") && n.ends_with(".json"))
-        .collect();
+    let mut autos: Vec<String> = std::fs::read_dir(d)?.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.starts_with("auto-") && n.ends_with(".json")).collect();
     autos.sort_by_key(|n| stamp(n));
     while autos.len() > KEEP_AUTO {
         let n = autos.remove(0);

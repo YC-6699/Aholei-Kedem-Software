@@ -353,10 +353,13 @@ pub fn parse_heading(text: &str) -> Ph {
     if let Some(m) = digits_re().captures(t2) {
         let a: i64 = m[1].parse().unwrap_or(0);
         let b: Option<i64> = m.get(2).and_then(|x| x.as_str().parse().ok());
-        return Ph::num(a, match b {
-            Some(b) if b > a => b,
-            _ => a,
-        });
+        return Ph::num(
+            a,
+            match b {
+                Some(b) if b > a => b,
+                _ => a,
+            },
+        );
     }
     Ph::other()
 }

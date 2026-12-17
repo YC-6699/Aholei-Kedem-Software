@@ -441,7 +441,12 @@ pub fn pair_for(dir: &str, cache: &Path, src_names: &[&str], tgt_names: &[&str])
     let c = ready(dir, cache)?;
     let m = names(&c, dir)?;
     let Some(by_tgt) = src_names.iter().find_map(|n| m.by_src.get(&crate::hebnum::norm(n))) else { return Ok(None) };
-    let Some((src, tgt)) = tgt_names.iter().find_map(|n| { let k = crate::hebnum::norm(n); by_tgt.iter().find(|(x, _)| *x == k).map(|(_, p)| p) }) else { return Ok(None) };
+    let Some((src, tgt)) = tgt_names.iter().find_map(|n| {
+        let k = crate::hebnum::norm(n);
+        by_tgt.iter().find(|(x, _)| *x == k).map(|(_, p)| p)
+    }) else {
+        return Ok(None);
+    };
     Ok(Some(lists(&c, src, tgt)?))
 }
 

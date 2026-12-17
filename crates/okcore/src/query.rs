@@ -351,11 +351,7 @@ pub fn raw_terms(q: &str) -> Vec<String> {
     let s = r[2].replace_all(&s, " ");
     let s = r[3].replace_all(&s, " ");
     let s = r[4].replace_all(&s, " ");
-    s.split(|c: char| crate::hebnum::js_space(c))
-        .map(|w| w.trim_end_matches(|c: char| c.is_ascii_digit()).trim_matches(|c: char| crate::hebnum::js_space(c)))
-        .filter(|w| w.chars().count() > 1)
-        .map(String::from)
-        .collect()
+    s.split(|c: char| crate::hebnum::js_space(c)).map(|w| w.trim_end_matches(|c: char| c.is_ascii_digit()).trim_matches(|c: char| crate::hebnum::js_space(c))).filter(|w| w.chars().count() > 1).map(String::from).collect()
 }
 
 pub fn highlight_terms(n: &Node) -> Highlight {

@@ -11,7 +11,13 @@ fn main() {
     println!("cargo:rerun-if-changed=pdfium");
     println!("cargo:rerun-if-env-changed=OK_PDFIUM_REQUIRED");
     std::fs::create_dir_all("pdfium").expect("src-tauri/pdfium");
-    let lib = if cfg!(windows) { "pdfium.dll" } else if cfg!(target_os = "macos") { "libpdfium.dylib" } else { "libpdfium.so" };
+    let lib = if cfg!(windows) {
+        "pdfium.dll"
+    } else if cfg!(target_os = "macos") {
+        "libpdfium.dylib"
+    } else {
+        "libpdfium.so"
+    };
     if std::env::var_os("OK_PDFIUM_REQUIRED").is_some() && !std::path::Path::new("pdfium").join(lib).is_file() {
         panic!("src-tauri/pdfium/{lib} is missing: run node scripts/get-pdfium.mjs");
     }

@@ -28,9 +28,7 @@ fn has(conn: &Connection, table: &str, col: &str) -> bool {
 }
 
 fn sig_of(path: &str) -> (u64, i64) {
-    std::fs::metadata(path)
-        .map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)))
-        .unwrap_or((0, 0))
+    std::fs::metadata(path).map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0))).unwrap_or((0, 0))
 }
 
 fn open_conn(path: &str) -> Result<Connection> {
@@ -91,11 +89,14 @@ pub fn open(path: &str) -> Result<Value> {
             books.push(json!({ "id": id, "title": title, "cats": path_of(cat), "lines": lines, "type": ft.unwrap_or_else(|| "txt".into()), "authors": authors.get(&id).cloned().unwrap_or_default() }));
         }
     }
-    let content: &'static str = if has(&conn, "line_content", "content") { "line_content" } else if has(&conn, "line", "content") { "line" } else { bail!("לא נמצאה עמודת טקסט במאגר") };
-    let id_range = conn
-        .query_row("SELECT id, bookId, lineIndex FROM line ORDER BY id LIMIT 1", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
-        .map(|(id, b, i)| id == b * 1_048_576 + i + 1)
-        .unwrap_or(false);
+    let content: &'static str = if has(&conn, "line_content", "content") {
+        "line_content"
+    } else if has(&conn, "line", "content") {
+        "line"
+    } else {
+        bail!("לא נמצאה עמודת טקסט במאגר")
+    };
+    let id_range = conn.query_row("SELECT id, bookId, lineIndex FROM line ORDER BY id LIMIT 1", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))).map(|(id, b, i)| id == b * 1_048_576 + i + 1).unwrap_or(false);
     let (size, mtime) = sig_of(path);
     dbs().lock().insert(path.to_string(), Db { conn, dict, content, id_range, sig: (size, mtime) });
     Ok(json!({ "meta": meta, "books": books, "size": size, "lastModified": mtime * 1000 }))

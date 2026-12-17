@@ -15,7 +15,11 @@ const PDF_TIME_BUDGET: Duration = Duration::from_secs(90);
 pub const PDF_VER: u32 = 2;
 /// The mark a PDF's conversions carry (empty for other files, whose conversions stay as they are).
 pub fn pdf_mark(path: &Path) -> String {
-    if ext_of(path) == "pdf" { format!("|pdf{PDF_VER}") } else { String::new() }
+    if ext_of(path) == "pdf" {
+        format!("|pdf{PDF_VER}")
+    } else {
+        String::new()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -506,7 +510,8 @@ pub fn rtf_text(b: &[u8]) -> String {
                             *slot = fonts.get(&p).copied();
                         }
                     }
-                    "fonttbl" | "colortbl" | "stylesheet" | "info" | "pict" | "object" | "header" | "footer" | "headerl" | "headerr" | "footerl" | "footerr" | "themedata" | "colorschememapping" | "latentstyles" | "datastore" | "xmlnstbl" | "listtable" | "listoverridetable" | "rsidtbl" | "generator" => {
+                    "fonttbl" | "colortbl" | "stylesheet" | "info" | "pict" | "object" | "header" | "footer" | "headerl" | "headerr" | "footerl" | "footerr" | "themedata" | "colorschememapping" | "latentstyles" | "datastore"
+                    | "xmlnstbl" | "listtable" | "listoverridetable" | "rsidtbl" | "generator" => {
                         if let Some(t) = stack.last_mut() {
                             t.0 = true;
                         }
@@ -937,7 +942,10 @@ mod tests {
             format!("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding {font_extra} >>"),
         ];
         for (i, t) in pages.iter().enumerate() {
-            let c = match t { Some(t) => format!("BT /F1 20 Tf 40 300 Td ({t}) Tj ET"), None => "0 0 1 rg 20 20 50 50 re f".into() };
+            let c = match t {
+                Some(t) => format!("BT /F1 20 Tf 40 300 Td ({t}) Tj ET"),
+                None => "0 0 1 rg 20 20 50 50 re f".into(),
+            };
             objs.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>", 5 + i * 2));
             objs.push(format!("<< /Length {} >>\nstream\n{c}\nendstream", c.len()));
         }
@@ -979,10 +987,14 @@ mod tests {
         // every offset in the table points 7 bytes too far (as in a file edited by a program that did not fix it)
         let x = s.find("xref\n").unwrap();
         let (head, table) = s.split_at(x);
-        let table: String = table.lines().map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
-            [o, g, "n"] if o.len() == 10 => format!("{:010} {g} n ", o.parse::<usize>().unwrap() + 7),
-            _ => l.to_string(),
-        }).collect::<Vec<_>>().join("\n");
+        let table: String = table
+            .lines()
+            .map(|l| match l.split(' ').collect::<Vec<_>>()[..] {
+                [o, g, "n"] if o.len() == 10 => format!("{:010} {g} n ", o.parse::<usize>().unwrap() + 7),
+                _ => l.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         let p = dir.path().join("x.pdf");
         std::fs::write(&p, format!("{head}{table}\n")).unwrap();
         let (t, n) = pdf_text_full(&p).unwrap();

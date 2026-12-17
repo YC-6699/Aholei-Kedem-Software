@@ -259,7 +259,18 @@ pub fn align_pars(a: &[Par], b: &[Par]) -> Vec<[[usize; 2]; 2]> {
                 }
                 let s = dp[i][j]
                     + if x == 0 || y == 0 {
-                        GAP * (x + y) as f64 + if x > 0 { if a[i].mtext { 0.6 } else { 0.0 } } else if b[j].mtext { 0.6 } else { 0.0 }
+                        GAP * (x + y) as f64
+                            + if x > 0 {
+                                if a[i].mtext {
+                                    0.6
+                                } else {
+                                    0.0
+                                }
+                            } else if b[j].mtext {
+                                0.6
+                            } else {
+                                0.0
+                            }
                     } else {
                         score(i, x, j, y)
                     };
@@ -314,17 +325,42 @@ pub fn text_compare(pa: &[String], pb: &[String], ignore: bool, plene: bool) -> 
     use similar::{capture_diff_deadline, Algorithm, DiffOp};
     let words = |ps: &[String]| -> Vec<(usize, String)> { ps.iter().enumerate().flat_map(|(i, p)| ws_words(p).into_iter().map(move |w| (i, w.to_string()))).collect() };
     let (wa, wb) = (words(pa), words(pb));
-    let norm = |w: &String| if ignore { let n = cmp_norm(w, plene); if n.is_empty() { w.clone() } else { n } } else { w.clone() };
+    let norm = |w: &String| {
+        if ignore {
+            let n = cmp_norm(w, plene);
+            if n.is_empty() {
+                w.clone()
+            } else {
+                n
+            }
+        } else {
+            w.clone()
+        }
+    };
     let na: Vec<String> = wa.iter().map(|x| norm(&x.1)).collect();
     let nb: Vec<String> = wb.iter().map(|x| norm(&x.1)).collect();
     let rows_n = pa.len().max(1);
     #[derive(Default, Clone)]
-    struct Row { a: Vec<String>, b: Vec<String>, u: Vec<String>, bp: Option<usize>, diff: usize }
+    struct Row {
+        a: Vec<String>,
+        b: Vec<String>,
+        u: Vec<String>,
+        bp: Option<usize>,
+        diff: usize,
+    }
     let mut rows = vec![Row::default(); rows_n];
-    let row_at = |i: usize| -> usize { if wa.is_empty() { 0 } else { wa[i.min(wa.len() - 1)].0 } };
+    let row_at = |i: usize| -> usize {
+        if wa.is_empty() {
+            0
+        } else {
+            wa[i.min(wa.len() - 1)].0
+        }
+    };
     let put_b = |rows: &mut Vec<Row>, r: usize, j: usize, html: String| {
         let row = &mut rows[r];
-        if row.bp.is_some_and(|p| p != wb[j].0) { row.b.push("<br>".into()); }
+        if row.bp.is_some_and(|p| p != wb[j].0) {
+            row.b.push("<br>".into());
+        }
         row.bp = Some(wb[j].0);
         row.b.push(html);
     };
@@ -349,7 +385,13 @@ pub fn text_compare(pa: &[String], pb: &[String], ignore: bool, plene: bool) -> 
         };
         changes += 1;
         // the words only in b: in the row of a's word before them (or of the first of a's words replaced)
-        let r = if ol > 0 { row_at(oi) } else if oi > 0 { row_at(oi - 1) } else { 0 };
+        let r = if ol > 0 {
+            row_at(oi)
+        } else if oi > 0 {
+            row_at(oi - 1)
+        } else {
+            0
+        };
         for i in oi..oi + ol {
             let w = format!("<del>{}</del>", esc(&wa[i].1));
             let ri = wa[i].0;
@@ -395,7 +437,9 @@ pub fn text_compare_cmd(a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod compare_tests {
     use super::text_compare;
-    fn v(x: &[&str]) -> Vec<String> { x.iter().map(|s| s.to_string()).collect() }
+    fn v(x: &[&str]) -> Vec<String> {
+        x.iter().map(|s| s.to_string()).collect()
+    }
     #[test]
     fn rows_follow_the_first_text() {
         let r = text_compare(&v(&["בראשית ברא אלהים", "והארץ היתה תהו"]), &v(&["בראשית ברא אלקים והארץ", "היתה בהו"]), false, false);

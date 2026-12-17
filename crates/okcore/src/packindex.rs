@@ -276,7 +276,10 @@ mod tests {
         std::fs::create_dir_all(&packs).unwrap();
         let pack = packs.join("priv.okpack");
         let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "priv".into(), name: "פרטי".into(), version: "1".into(), ..Default::default() }).unwrap();
-        w.add(okpack::BookIn { work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default() }).unwrap();
+        w.add(okpack::BookIn {
+            work: "w1".into(), title: "ספר".into(), category: vec!["ק".into()], lines: vec!["<h1>ספר</h1>".into(), "<h2>פרק א</h2>".into(), "וְהָאָרֶץ הָיְתָה תֹהוּ".into()], ..Default::default()
+        })
+        .unwrap();
         w.add(okpack::BookIn { work: "w2".into(), title: "שני".into(), category: vec!["ק".into()], lines: vec!["<h1>שני</h1>".into(), "<h2>פרק ב</h2>".into(), "והארץ נתנה".into()], ..Default::default() }).unwrap();
         w.finish().unwrap();
         okpack::forget(&pack);

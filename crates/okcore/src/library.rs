@@ -19,7 +19,10 @@ macro_rules! re {
     };
 }
 
-pub const TANAKH: &[&str] = &["בראשית", "שמות", "ויקרא", "במדבר", "דברים", "יהושע", "שופטים", "שמואל א", "שמואל ב", "מלכים א", "מלכים ב", "ישעיהו", "ירמיהו", "יחזקאל", "הושע", "יואל", "עמוס", "עבדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי", "תהלים", "משלי", "איוב", "שיר השירים", "רות", "איכה", "קהלת", "אסתר", "דניאל", "עזרא", "נחמיה", "דברי הימים א", "דברי הימים ב"];
+pub const TANAKH: &[&str] = &[
+    "בראשית", "שמות", "ויקרא", "במדבר", "דברים", "יהושע", "שופטים", "שמואל א", "שמואל ב", "מלכים א", "מלכים ב", "ישעיהו", "ירמיהו", "יחזקאל", "הושע", "יואל", "עמוס", "עבדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה",
+    "מלאכי", "תהלים", "משלי", "איוב", "שיר השירים", "רות", "איכה", "קהלת", "אסתר", "דניאל", "עזרא", "נחמיה", "דברי הימים א", "דברי הימים ב",
+];
 
 pub fn tanakh_n() -> &'static HashSet<String> {
     static S: OnceLock<HashSet<String>> = OnceLock::new();
@@ -302,7 +305,19 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
                     tries.push(norm(on_t[on_t.len() - 1]));
                 }
                 // and the plural spelled ־ין / ־ים the other way ("הלכות ערכין וחרמין" = "הלכות ערכים וחרמין")
-                let swap = |t: &String| t.split(' ').map(|w| if let Some(b) = w.strip_suffix("ינ") { format!("{b}ימ") } else if let Some(b) = w.strip_suffix("ימ") { format!("{b}ינ") } else { w.to_string() }).collect::<Vec<_>>();
+                let swap = |t: &String| {
+                    t.split(' ')
+                        .map(|w| {
+                            if let Some(b) = w.strip_suffix("ינ") {
+                                format!("{b}ימ")
+                            } else if let Some(b) = w.strip_suffix("ימ") {
+                                format!("{b}ינ")
+                            } else {
+                                w.to_string()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                };
                 for t in tries.clone() {
                     let w: Vec<&str> = t.split(' ').collect();
                     let sw = swap(&t);
@@ -325,7 +340,8 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
                         // or the one book there whose name begins so ("… על הלכות מגילה" → "משנה תורה, הלכות מגילה וחנוכה")
                         let pre = format!("{k} ");
                         let from = sorted_titles.partition_point(|(t, _)| *t < pre.as_str());
-                        let m: HashSet<usize> = sorted_titles[from..].iter().take_while(|(t, _)| t.starts_with(&pre)).map(|&(_, id)| id).filter(|&id| id != i && !fs[id].commish && fs[id].dirs.starts_with(&fs[i].dirs[..cr as usize])).collect();
+                        let m: HashSet<usize> =
+                            sorted_titles[from..].iter().take_while(|(t, _)| t.starts_with(&pre)).map(|&(_, id)| id).filter(|&id| id != i && !fs[id].commish && fs[id].dirs.starts_with(&fs[i].dirs[..cr as usize])).collect();
                         if m.len() == 1 {
                             hit = Some(Hit { id: *m.iter().next().unwrap(), len: rest_len });
                         }
@@ -336,15 +352,20 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
                 if hit.is_none() {
                     let ctx_w: HashSet<&str> = ctx.split(' ').collect();
                     let skel = |t: &str| -> Vec<String> {
-                        t.split(' ').filter(|w| !ctx_w.contains(w) && *w != "הלכות" && *w != "הלכת").map(|w| {
-                            let w = w.strip_prefix('ו').filter(|r| r.chars().count() > 1).unwrap_or(w);
-                            let w = w.strip_prefix('ה').filter(|r| r.chars().count() > 2).unwrap_or(w);
-                            w.chars().filter(|&c| c != 'ו' && c != 'י').collect::<String>()
-                        }).filter(|w| !w.is_empty()).collect()
+                        t.split(' ')
+                            .filter(|w| !ctx_w.contains(w) && *w != "הלכות" && *w != "הלכת")
+                            .map(|w| {
+                                let w = w.strip_prefix('ו').filter(|r| r.chars().count() > 1).unwrap_or(w);
+                                let w = w.strip_prefix('ה').filter(|r| r.chars().count() > 2).unwrap_or(w);
+                                w.chars().filter(|&c| c != 'ו' && c != 'י').collect::<String>()
+                            })
+                            .filter(|w| !w.is_empty())
+                            .collect()
                     };
                     let pre = format!("{ctx} ");
                     let from = sorted_titles.partition_point(|(t, _)| *t < pre.as_str());
-                    let books: Vec<(Vec<String>, usize)> = sorted_titles[from..].iter().take_while(|(t, _)| t.starts_with(&pre)).filter(|&&(_, id)| id != i && !fs[id].commish && fs[id].dirs.starts_with(&fs[i].dirs[..cr as usize])).map(|&(t, id)| (skel(t), id)).collect();
+                    let books: Vec<(Vec<String>, usize)> =
+                        sorted_titles[from..].iter().take_while(|(t, _)| t.starts_with(&pre)).filter(|&&(_, id)| id != i && !fs[id].commish && fs[id].dirs.starts_with(&fs[i].dirs[..cr as usize])).map(|&(t, id)| (skel(t), id)).collect();
                     for t in tries.iter().take(if on_t.len() > 2 { 2 } else { 1 }) {
                         let want = skel(t);
                         if want.is_empty() {
@@ -471,10 +492,7 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
         None => vec![],
     };
     let id_of = |i: usize| fs[i].id;
-    let rows: Vec<Value> = fs
-        .iter()
-        .map(|f| json!([f.title, f.coll, f.comm_root, f.commish, f.k2, f.target.map(id_of), f.role, f.label, f.group]))
-        .collect();
+    let rows: Vec<Value> = fs.iter().map(|f| json!([f.title, f.coll, f.comm_root, f.commish, f.k2, f.target.map(id_of), f.role, f.label, f.group])).collect();
     Ok(json!({
         "n": fs.len(),
         "files": rows,
@@ -500,11 +518,7 @@ fn known() -> &'static parking_lot::RwLock<Option<std::sync::Arc<Known>>> {
 static KNOWN_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn remember(fs: &[F], key_map: &HashMap<String, usize>, short_map: &HashMap<String, Vec<Short>>) {
-    let k = Known {
-        key_map: key_map.clone(),
-        short_map: short_map.iter().map(|(k, v)| (k.clone(), v.iter().map(|s| (s.id, s.coll.is_empty())).collect())).collect(),
-        paths: fs.iter().map(|f| f.path.clone()).collect(),
-    };
+    let k = Known { key_map: key_map.clone(), short_map: short_map.iter().map(|(k, v)| (k.clone(), v.iter().map(|s| (s.id, s.coll.is_empty())).collect())).collect(), paths: fs.iter().map(|f| f.path.clone()).collect() };
     *known().write() = Some(std::sync::Arc::new(k));
     KNOWN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }

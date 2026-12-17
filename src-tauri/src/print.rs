@@ -28,9 +28,7 @@ unsafe fn from_wide(p: *const u16) -> String {
 /// `{printers: [name, …], default: name | null}`
 #[cfg(windows)]
 pub fn printers() -> Value {
-    use windows_sys::Win32::Graphics::Printing::{
-        EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_4W,
-    };
+    use windows_sys::Win32::Graphics::Printing::{EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_4W};
     let mut list = Vec::new();
     unsafe {
         let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;

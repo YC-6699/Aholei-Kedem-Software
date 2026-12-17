@@ -327,7 +327,16 @@ pub fn personal(rd: i64, events: &[Value]) -> Vec<Value> {
         let kind = e.get("kind").and_then(|v| v.as_str()).unwrap_or("other");
         let name = e.get("name").and_then(|v| v.as_str()).unwrap_or("");
         let label = match kind {
-            "yahrzeit" => format!("יום פטירת {}{}", name, match years { _ if ey == 0 || once => String::new(), 1 => " (שנה אחת)".into(), n if n > 1 => format!(" ({n} שנים)"), _ => String::new() }),
+            "yahrzeit" => format!(
+                "יום פטירת {}{}",
+                name,
+                match years {
+                    _ if ey == 0 || once => String::new(),
+                    1 => " (שנה אחת)".into(),
+                    n if n > 1 => format!(" ({n} שנים)"),
+                    _ => String::new(),
+                }
+            ),
             "birthday" => format!("יום הולדת {}{}", name, if ey != 0 && years > 0 { format!(" ({})", years) } else { String::new() }),
             _ => name.to_string(),
         };

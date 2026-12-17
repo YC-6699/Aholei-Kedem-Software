@@ -23,9 +23,7 @@ fn mark_re() -> &'static Regex {
 
 fn start_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"^((?:<[^>]+>)*)\s*(?:<sup>([^<]{1,8})</sup>|\(([א-ת]{1,3}|\d{1,4}[א-ת]?)\)|\[([א-ת]{1,3}|\d{1,4}[א-ת]?)\]|(\d{1,4}[א-ת]?)[ .)]|([א-ת]{1,3})[.)] )\s*").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"^((?:<[^>]+>)*)\s*(?:<sup>([^<]{1,8})</sup>|\(([א-ת]{1,3}|\d{1,4}[א-ת]?)\)|\[([א-ת]{1,3}|\d{1,4}[א-ת]?)\]|(\d{1,4}[א-ת]?)[ .)]|([א-ת]{1,3})[.)] )\s*").unwrap())
 }
 
 /// The notes of a notes book, in their order: (mark, text). A line that does not begin with a mark continues

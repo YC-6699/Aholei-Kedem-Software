@@ -20,8 +20,8 @@ pub struct Tok {
 pub fn is_mark(c: char) -> bool {
     // U+0591..U+05C7 except the punctuation in that block (maqaf, paseq, sof pasuq, nun hafukha)
     let u = c as u32;
-    (0x0591..=0x05C7).contains(&u) && !matches!(u, 0x05BE | 0x05C0 | 0x05C3 | 0x05C6)
-        || (0x0300..=0x036F).contains(&u) // combining marks from NFD of Latin text
+    (0x0591..=0x05C7).contains(&u) && !matches!(u, 0x05BE | 0x05C0 | 0x05C3 | 0x05C6) || (0x0300..=0x036F).contains(&u)
+    // combining marks from NFD of Latin text
 }
 
 #[inline]
@@ -118,10 +118,7 @@ fn push_norm(out: &mut String, c: char) {
 }
 
 /// Prefix combinations that really occur in Hebrew writing.
-pub const PREFIXES: &[&str] = &[
-    "ו", "ה", "ב", "כ", "ל", "מ", "ש", "וה", "וב", "וכ", "ול", "ומ", "וש", "שה", "שב", "שכ", "של", "שמ", "מה", "כש", "לכש",
-    "וכש", "ושה", "ושב", "ושכ", "ושל", "ושמ", "ומה", "ולכש", "בה", "כה", "לה",
-];
+pub const PREFIXES: &[&str] = &["ו", "ה", "ב", "כ", "ל", "מ", "ש", "וה", "וב", "וכ", "ול", "ומ", "וש", "שה", "שב", "שכ", "של", "שמ", "מה", "כש", "לכש", "וכש", "ושה", "ושב", "ושכ", "ושל", "ושמ", "ומה", "ולכש", "בה", "כה", "לה"];
 
 /// The word itself plus every form left after removing a known prefix (at least two letters must remain).
 pub fn prefix_variants(w: &str) -> Vec<String> {

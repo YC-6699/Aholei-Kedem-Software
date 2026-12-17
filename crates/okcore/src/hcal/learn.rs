@@ -17,17 +17,10 @@ fn data() -> &'static Data {
     static D: OnceLock<Data> = OnceLock::new();
     D.get_or_init(|| {
         let v: Value = serde_json::from_str(include_str!("learn.json")).expect("learn.json");
-        let pairs = |k: &str| -> Vec<(String, i64)> {
-            v[k].as_array().unwrap().iter().map(|x| (x[0].as_str().unwrap().to_string(), x[1].as_i64().unwrap())).collect()
-        };
+        let pairs = |k: &str| -> Vec<(String, i64)> { v[k].as_array().unwrap().iter().map(|x| (x[0].as_str().unwrap().to_string(), x[1].as_i64().unwrap())).collect() };
         Data {
             bavli: pairs("bavli"),
-            mishna: v["mishna"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|x| (x[0].as_str().unwrap().to_string(), x[1].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect()))
-                .collect(),
+            mishna: v["mishna"].as_array().unwrap().iter().map(|x| (x[0].as_str().unwrap().to_string(), x[1].as_array().unwrap().iter().map(|n| n.as_i64().unwrap()).collect())).collect(),
             rambam: pairs("rambam"),
             nach: pairs("nach"),
             yerushalmi: pairs("yerushalmi"),
@@ -142,11 +135,7 @@ pub fn daf_yomi(rd: i64) -> Option<(String, i64)> {
     if rd < old_start {
         return None;
     }
-    let (cycle, day) = if rd >= new_start {
-        (8 + (rd - new_start) / 2711, (rd - new_start) % 2711)
-    } else {
-        (1 + (rd - old_start) / 2702, (rd - old_start) % 2702)
-    };
+    let (cycle, day) = if rd >= new_start { (8 + (rd - new_start) / 2711, (rd - new_start) % 2711) } else { (1 + (rd - old_start) / 2702, (rd - old_start) % 2702) };
     let mut so_far = 0;
     for (i, (name, last)) in d.bavli.iter().enumerate() {
         let last = if i == 4 && cycle < 8 { 13 } else { *last };
@@ -253,9 +242,7 @@ pub fn tehillim_month(rd: i64) -> (String, String) {
         ("104", "105"), ("106", "107"), ("108", "112"), ("113", "118"), ("119:1", "119:96"), ("119:97", "119:176"), ("120", "134"), ("135", "139"), ("140", "144"), ("145", "150"),
     ];
     let (y, m, d) = hebrew_from_fixed(rd);
-    let f = |s: &str| -> String {
-        s.split(':').map(|n| h(n.parse().unwrap_or(0))).collect::<Vec<_>>().join(", ")
-    };
+    let f = |s: &str| -> String { s.split(':').map(|n| h(n.parse().unwrap_or(0))).collect::<Vec<_>>().join(", ") };
     if d == 29 && month_len(y, m) == 29 {
         return (f("140"), f("150"));
     }

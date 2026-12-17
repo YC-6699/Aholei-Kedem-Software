@@ -218,20 +218,7 @@ fn create() -> Option<HWND> {
         };
         RegisterClassW(&wc); // a second registration fails harmlessly
         let title = w("התאריך העברי");
-        let h = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            class.as_ptr(),
-            title.as_ptr(),
-            WS_POPUP,
-            0,
-            0,
-            1,
-            1,
-            null_mut(),
-            null_mut(),
-            inst,
-            null_mut(),
-        );
+        let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), inst, null_mut());
         if h.is_null() {
             None
         } else {
@@ -252,11 +239,7 @@ fn rect(h: HWND) -> Option<RECT> {
 /// The taskbar's theme: true = dark (white letters)
 fn dark_taskbar() -> bool {
     use winreg::enums::HKEY_CURRENT_USER;
-    winreg::RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
-        .and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme"))
-        .map(|v| v == 0)
-        .unwrap_or(true)
+    winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize").and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme")).map(|v| v == 0).unwrap_or(true)
 }
 
 /// A program fills the whole screen of the taskbar (a video, a presentation): the text steps aside, as the taskbar does

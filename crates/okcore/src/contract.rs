@@ -112,10 +112,14 @@ pub static TABLE: &[Cmd] = &[
     cmd!("history_add", crate::api::history_add),
     cmd!("info", crate::api::info),
     cmd!("last_crash", crate::api::last_crash),
+    cmd!("lib_dates", crate::libscan::lib_dates),
+    cmd!("lib_links", crate::libscan::lib_links),
+    cmd!("lib_scan", crate::libscan::lib_scan),
     cmd!("list", crate::api::list),
     cmd!("mark_ranges", crate::api::mark_ranges),
     cmd!("measure", crate::api::measure),
     cmd!("measures", crate::api::measures),
+    cmd!("meta_find", crate::bookmeta::find),
     cmd!("mikdash_check", crate::mikdash::mikdash_check),
     cmd!("mikdash_remove", crate::mikdash::mikdash_remove),
     cmd!("mikdash_status", crate::mikdash::mikdash_status),
@@ -149,6 +153,8 @@ pub static TABLE: &[Cmd] = &[
     cmd!("pack_swap", crate::api::pack_swap),
     cmd!("pack_update_file", crate::api::pack_update_file),
     cmd!("pack_version", crate::api::pack_version),
+    cmd!("qk_find", crate::library::qk_find),
+    cmd!("qk_index", crate::library::qk_index),
     cmd!("read_text_file", crate::api::read_text_file),
     cmd!("rebuild", crate::api::rebuild),
     cmd!("refs_to", crate::api::refs_to),
@@ -335,6 +341,10 @@ pub mod lenient {
     /// The whole numbers of a list (what is none is left out).
     pub fn uints<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u64>>, D::Error> {
         Ok(list(d)?.map(|l| l.iter().filter_map(|x| x.0.as_u64()).collect()))
+    }
+    /// A value that is a `T` as a whole, when it is one.
+    pub fn whole<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Option<T>, D::Error> {
+        Ok(T::deserialize(Value::deserialize(d)?).ok())
     }
     /// A list of `T`, an item that is no `T` being `None` in its place (none of them when it is no list): one
     /// bad item never spoils the others.

@@ -36,6 +36,7 @@ function homeSearch(text){
 const HMQ = { scan: null, list: [], at: 0, n: 0, seq: 0 };
 async function hmqIndex(){
   if (HMQ.scan === LIB.files) return;
+  /** @type {Engine.QkIndexArgs['books']} */
   const rows = [];
   LIB.files.forEach((f, i) => { if (f.supported) rows.push([i, f.title || '', f.name || '', (f.dirs || []).join(' '), authorOf(f) || '', !f.pack]); });
   await DESK.call('qk_index', { books: rows });

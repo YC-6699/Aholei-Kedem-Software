@@ -77,6 +77,27 @@ declare namespace Engine {
    */
   n?: Loose, };
   type CalYear = { cal?: string | null, y?: Loose, };
+  type DateFile = {
+  /**
+   * The commentary's label (the commentator's name), or empty.
+   */
+  label: string,
+  /**
+   * The file's name without its extension.
+   */
+  name: string, title: string,
+  /**
+   * The folders of its path, from the library's place down.
+   */
+  dirs: string[],
+  /**
+   * The place in `dirs` of the commentaries' folder it is in, or -1.
+   */
+  commRoot: number,
+  /**
+   * The title of the book it comments on.
+   */
+  target: string | null, };
   type Done = { ok: boolean, };
   type Download = { url?: string | null, parts?: Array<DownloadPart> | null, sha256: string, size?: number,
   /**
@@ -319,6 +340,66 @@ declare namespace Engine {
    * the file is ready, but takes the old pack's place only at the next start
    */
   deferred: boolean, };
+  type LibDatesArgs = {
+  /**
+   * The scan whose books `rows` names by number (`lib_scan`'s answer).
+   */
+  scan?: number | null,
+  /**
+   * A row a book: [its number, its label, its title, the place of its commentaries' folder or -1, the title
+   * of the book it comments on]. Read where they are in the request.
+   */
+  rows?: Array<[number, string, string, number, string | null]>,
+  /**
+   * The books in full, when they are not all of one scan.
+   */
+  files?: Array<DateFile>, };
+  type LibLinksArgs = {
+  /**
+   * The scan whose books `gs` names by number (`lib_scan`'s answer), with the window's id of each in `ids`.
+   */
+  scan?: number | null, gs?: Array<number>, ids?: Array<number>,
+  /**
+   * The books in full, when they are not all of one scan.
+   */
+  files?: Array<LinkFile>,
+  /**
+   * The Otzaria links folder, or the installed packs as their source (`@packs` …), when the library has links.
+   */
+  otz?: string | null, };
+  type LibRoot = { "kind": "dir", name: string, path: string, } | { "kind": "packs", name: string, packs: Array<PackAt | null>, };
+  type LibScanArgs = {
+  /**
+   * The library's places, in the reader's order (one of a kind the engine does not know has no books).
+   */
+  roots: Array<LibRoot | null>,
+  /**
+   * The setting "more exact texts where there are" ([`EXACT`]; on when not sent).
+   */
+  exact?: boolean | null, };
+  type LinkFile = {
+  /**
+   * the window's number of the book: the answer names books by it
+   */
+  id: number,
+  /**
+   * the place in the library: "root/folder/name.ext"
+   */
+  path: string,
+  /**
+   * the name without the extension (else taken from the path)
+   */
+  name?: string | null, title: string,
+  /**
+   * other names of the book (a pack book that the library's order renamed keeps its source title here), so
+   * that commentaries named after the old title ("… על טור") still find it
+   */
+  aliases?: Array<string>,
+  /**
+   * the id of the book it comments on, when the library's order names it by work id (okorder's `base`,
+   * through `libscan::links_files`): stronger than every guess by names
+   */
+  base?: number | null, };
   type Loose = number | string | null;
   type MarkRangesArgs = {
   /**
@@ -353,6 +434,36 @@ declare namespace Engine {
    */
   modern: Array<string>, opinions: Array<string>, };
   type Measured = { same?: number, rows?: Array<[string, number]>, };
+  type MetaFindArgs = {
+  /**
+   * Words of the title, in their normal form: all of them are in the book's title.
+   */
+  tt?: Array<string> | null,
+  /**
+   * Words of the author's name, the same way.
+   */
+  at?: Array<string> | null,
+  /**
+   * The first and the last year.
+   */
+  y1?: number | null, y2?: number | null,
+  /**
+   * Normal titles to leave out (the books the library has).
+   */
+  have?: Array<string> | null,
+  /**
+   * How many books at most (100).
+   */
+  limit?: number | null, };
+  type MetaFound = {
+  /**
+   * The size of Otzaria's list.
+   */
+  count: number,
+  /**
+   * The books found (none without a word of a title or of an author), each Otzaria's record of it.
+   */
+  list: Array<Untyped>, };
   type MikdashCheckArgs = { id: string,
   /**
    * another place where the model's newest version is announced, in the form of `app.json`'s (for testing)
@@ -401,6 +512,7 @@ declare namespace Engine {
    * the pack in use, the update's file, and where the updated pack is written
    */
   old: string, delta: string, out: string, };
+  type PackAt = { path: string, };
   type PackBookArgs = { path: string, id?: number | null, };
   type PackCredits = { id: string | null, name: string | null, credits: string, };
   type PackExportArgs = { path: string,
@@ -468,6 +580,25 @@ declare namespace Engine {
   src: string, packs?: Array<string> | null, };
   type PackUpdating = { job: number | null, already?: boolean, out: string, version: string, name: string, };
   type Progress = { running: boolean, phase: string, total: number, done: number, current: string, errors: number, indexed_files: number, last_finished: number | null, };
+  type QkFindArgs = {
+  /**
+   * What was typed.
+   */
+  q?: string | null,
+  /**
+   * How many books at most (40).
+   */
+  max?: number | null,
+  /**
+   * The books read last: { id: its place in the history, 0 the newest }.
+   */
+  recent?: { [key in string]: number } | null, };
+  type QkIndexArgs = {
+  /**
+   * The library's books, a row each: [id, title, name, folders, author, a book of the user's own]. Read where
+   * they are in the request: a library is tens of thousands of rows.
+   */
+  books: Array<[number, string, string, string, string, boolean]>, };
   type Root = { path: string, name: string, };
   type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
@@ -648,14 +779,14 @@ declare namespace Engine {
     history_add: { args: HistoryAddArgs; answer: boolean };
     info: { args: OfPath; answer: Untyped };
     last_crash: { args: Nothing; answer: Untyped };
-    lib_dates: { args: any; answer: any };
-    lib_links: { args: any; answer: any };
-    lib_scan: { args: any; answer: any };
+    lib_dates: { args: LibDatesArgs; answer: Untyped };
+    lib_links: { args: LibLinksArgs; answer: Untyped };
+    lib_scan: { args: LibScanArgs; answer: Untyped };
     list: { args: Which; answer: Untyped };
     mark_ranges: { args: MarkRangesArgs; answer: Array<Array<number>> };
     measure: { args: MeasureArgs; answer: Measured };
     measures: { args: Nothing; answer: Array<MeasureKind> };
-    meta_find: { args: any; answer: any };
+    meta_find: { args: MetaFindArgs; answer: MetaFound };
     mikdash_check: { args: MikdashCheckArgs; answer: Untyped };
     mikdash_remove: { args: MikdashModel; answer: null };
     mikdash_status: { args: Nothing; answer: Untyped };
@@ -698,8 +829,8 @@ declare namespace Engine {
     pdf_open: { args: any; answer: any };
     pdf_outline: { args: any; answer: any };
     pdf_text: { args: any; answer: any };
-    qk_find: { args: any; answer: any };
-    qk_index: { args: any; answer: any };
+    qk_find: { args: QkFindArgs; answer: Array<number> };
+    qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };
     rebuild: { args: Nothing; answer: boolean };
     refs_to: { args: OfPath; answer: Untyped };

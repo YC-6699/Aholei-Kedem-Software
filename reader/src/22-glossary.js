@@ -13,7 +13,7 @@ function openGlossary(){
   const body = openPanel('המילון האישי', `<div class="notice">מילים שתרגמתם נשמרות כאן. בטקסט ערבי, מעבר עכבר על מילה שבמילון מציג את תרגומה. הוספה: סימון מילה ← לחיצה ימנית ← "הוספה למילון האישי".</div><div class="row"><input id="glq" placeholder="חיפוש…" style="flex:1"></div><table class="links" id="glT">${arr.map(([k, v]) => `<tr data-s="${esc(norm(v.w + ' ' + v.he))}"><td><b>${esc(v.w)}</b></td><td>${esc(v.he)}</td><td><a data-x="${esc(k)}">✕</a></td></tr>`).join('') || '<tr><td class="empty">ריק</td></tr>'}</table><div class="row"><button class="pbtn" id="glExp">ייצוא (CSV)</button></div>`);
   $('#glq').oninput = e => { const q = norm(e.target.value); $$('#glT tr').forEach(r => r.style.display = !q || (r.dataset.s || '').includes(q) ? '' : 'none'); };
   $$('[data-x]', body).forEach(a => a.onclick = () => { delete g[a.dataset.x]; save(); openGlossary(); });
-  $('#glExp').onclick = () => downloadBlob('﻿' + 'מילה,תרגום\n' + arr.map(([k, v]) => `"${v.w}","${(v.he || '').replace(/"/g, '""')}"`).join('\n'), 'מילון אישי.csv', 'text/csv');
+  $('#glExp').onclick = () => downloadBlob('﻿' + 'מילה,תרגום\n' + arr.map(([k, v]) => `"${v.w}","${(v.he || '').replace(/"/g, '""')}"`).join('\n'), 'מילון אישי.csv');
 }
 document.addEventListener('mouseover', ev => {
   const el = ev.target; if (!el || !el.closest || !el.closest('.ja,.plain,.mg2tb,.mgcb')) return;

@@ -106,24 +106,23 @@ function tabRestore(v){
   };
   requestAnimationFrame(step);
 }
-{
-  const go1 = go;
-  go = function(params, push){
-    const t = S.tabs && S.tabs[S.tabIdx];
-    const was = TABV.t;
-    if (was && t !== was) {
-      // leaving a tab: its spot goes with it (and the hash of now, if it is still that tab's place)
-      try {
-        const v = tabSnap();
-        if (was.params && v.key === tabPlaceKey(was.params)) was.params = parseHash();
-        was.view = v;
-      } catch(e) { console.warn('tab place', e); }
-    }
-    TABV.t = t || null; TABV.moved.clear();
-    const r = go1.apply(this, arguments);
-    // coming back to a tab: its spot, once the view is drawn
-    if (t && t !== was && was && t.view && tabPlaceKey(params || {}) === t.view.key) tabRestore(t.view);
-    else if (t && was === t) TABV.seq++;
-    return r;
-  };
+// the two halves of a move to a place (go, 01-core.js): before the place changes, and after
+function tabGoFrom(){
+  const t = S.tabs && S.tabs[S.tabIdx];
+  const was = TABV.t;
+  if (was && t !== was) {
+    // leaving a tab: its spot goes with it (and the hash of now, if it is still that tab's place)
+    try {
+      const v = tabSnap();
+      if (was.params && v.key === tabPlaceKey(was.params)) was.params = parseHash();
+      was.view = v;
+    } catch(e) { console.warn('tab place', e); }
+  }
+  TABV.t = t || null; TABV.moved.clear();
+  return { t, was };
+}
+function tabGoTo({ t, was }, params){
+  // coming back to a tab: its spot, once the view is drawn
+  if (t && t !== was && was && t.view && tabPlaceKey(params || {}) === t.view.key) tabRestore(t.view);
+  else if (t && was === t) TABV.seq++;
 }

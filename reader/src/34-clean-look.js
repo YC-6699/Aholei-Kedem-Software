@@ -282,7 +282,6 @@ function openChooser(corp){
   };
   draw();
 }
-function openNavigator(){ openChooser(corpOfFile(ST.bookId != null ? LIB.files[ST.bookId] : null)); }
 
 /* ---------- the book bar: few buttons, the rest under "⋯" ---------- */
 const MODE_NAME = { cmp: 'השוואת נוסחים', par: 'מקור ותרגום', syn: 'כתבי יד ודפוסים' };
@@ -412,6 +411,6 @@ async function wipeLibrary(){
 }
 $('#bSearch').textContent = 'חיפוש';
 $('#bNavTop').textContent = 'בחירת טקסט';
-$('#bNavTop').onclick = () => openNavigator();
+$('#bNavTop').onclick = () => basePanel();
 window.addEventListener('hashchange', closePops);
 

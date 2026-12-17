@@ -522,7 +522,7 @@ $('addImgBtn').onclick = async () => {
   if (Host.inApp) {
     $('progress').textContent = 'מעתיק…';
     try {
-      const got = await Host.pickMedia('');
+      const got = await Host.pickMedia();
       if (got && got.length) {
         const n = cur.notes[curId]; n.images = n.images || [];
         for (const g of got) n.images.push({ type: g.kind, path: g.path, name: g.name });

@@ -50,7 +50,7 @@ function openNotebook(){
   $('#nbWord').onclick = () => {
     const fns = []; const paras = clips.map((c, i) => { fns.push(c.src.cite); return `<p style="text-align:justify">${esc(c.text)}<a style="mso-footnote-id:ftn${i + 1}" href="#_ftn${i + 1}" name="_ftnref${i + 1}"><span class="MsoFootnoteReference"><span style="mso-special-character:footnote">[${i + 1}]</span></span></a></p>${c.note ? `<p style="text-align:justify;color:#444">${esc(c.note)}</p>` : ''}`; });
     const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>body{font-family:David;font-size:13pt;direction:rtl}p{direction:rtl}</style></head><body dir="rtl"><h2>${esc(nb.cur)}</h2>${paras.join('')}<div style="mso-element:footnote-list"><hr align="right" width="33%">${fns.map((s, i) => `<div style="mso-element:footnote" id="ftn${i + 1}"><p class="MsoFootnoteText"><a style="mso-footnote-id:ftn${i + 1}" href="#_ftnref${i + 1}" name="_ftn${i + 1}"><span class="MsoFootnoteReference"><span style="mso-special-character:footnote">[${i + 1}]</span></span></a> ${esc(s)}.</p></div>`).join('')}</div></body></html>`;
-    downloadBlob(html, nb.cur + '.doc', 'application/msword');
+    downloadBlob(html, nb.cur + '.doc');
   };
 }
 /* the dates and gematria (once a window here) are the tool חישובים, a tab of its own */

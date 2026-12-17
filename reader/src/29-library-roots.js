@@ -88,7 +88,7 @@ async function fxInboxTick(force){
       CACHE.clear(); await scanLibrary({ keepRaw: true }); afterScanQuiet();
       const added = LIB.files.filter(f => f.supported && !before.has(f.path));
       toast(added.length ? `נקלטו ${added.length} קבצים חדשים: ${added.slice(0, 3).map(f => f.title).join(', ')}${added.length > 3 ? '…' : ''}` : 'תיקיית הקליטה עודכנה', 6000);
-      if (!INDEX.building) buildIndex(true);
+      if (!INDEX.building) buildIndex();
       if (ST.bookId == null && location.hash.length < 2) renderHome();
     }
     FX.inboxSig = sig;

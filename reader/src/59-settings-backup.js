@@ -95,7 +95,7 @@ async function bkApply(o, parts){
   bkReload(st, 'ההגדרות נטענו');
 }
 function bkReload(st, msg){
-  save = () => {};   // nothing may write the old settings back before the page is loaded again
+  SAVE.off = true;   // nothing may write the old settings back before the page is loaded again
   localStorage.setItem('ohalei-kedem', JSON.stringify(st));
   localStorage.setItem('ohalei-kedem-t', String(Date.now()));
   sessionStorage.setItem('ok-bkMsg', msg);
@@ -133,7 +133,7 @@ function bkExport(){
       const o = await bkMakeAll(sel, false);
       const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       closePanel();
-      await downloadBlob(JSON.stringify(o, null, 1), `הגדרות @@APP_NAME@@ ${ymd}.json`, 'application/json');
+      await downloadBlob(JSON.stringify(o, null, 1), `הגדרות @@APP_NAME@@ ${ymd}.json`);
     });
 }
 function bkOffer(o, from){

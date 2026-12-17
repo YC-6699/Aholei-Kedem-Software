@@ -158,7 +158,7 @@ function sideToggle(which){
   $('#tbLib').ondblclick = () => { S.side = before; save(); frameApply(); openInNewTab({ libx: 1 }); };
 }
 $('#tbSearch').onclick = () => sideToggle('search');
-$('#tbBase').onclick = () => LIB.ready ? openNavigator() : toast('יש לפתוח ספרייה קודם');
+$('#tbBase').onclick = () => LIB.ready ? basePanel() : toast('יש לפתוח ספרייה קודם');
 $('#tbTools').onclick = () => calcOpen();
 $('#tbSet').onclick = () => document.body.classList.contains('set-open') ? setClose() : openSettings();
 // S.libOpen (the old list switch) follows the panel
@@ -233,8 +233,8 @@ function sideDraw(){
 }
 
 /* ---------- the library's tree, as a path (for the navigation row) ---------- */
-// the steps of a book's place in the list: [{label, key}] (the keys of openDirs: 'cat:…' or a folder path)
-function libTrail(f){
+// the steps of a book's place in the library's own list (libTrail, 61-own-sections.js, puts the user's books in their section)
+function libTrailRaw(f){
   if (!f) return [];
   const packRoot = typeof PACKS !== 'undefined' ? PACKS.root : null;
   if (f.pack || (S.treeMode || 'cat') !== 'cat') {
@@ -248,8 +248,17 @@ function libTrail(f){
   if (kids.dirs.some(d => d.key === 'cat:' + c + '/' + sb)) out.push({ label: sb || 'שונות', key: 'cat:' + c + '/' + sb });
   return out;
 }
-// what lies under a step of the list: {dirs:[{label,key}], files:[f]}; '' = the top of the list
+/* What lies under a step of the list, as the user sees it: {dirs: [{label, key}], files: [f]}; '' = the top of the list.
+   Its layers, each in its own file: libKidsRaw (below: the packs' tree and the fixed sections of the user's folders),
+   libKidsOwn (61-own-sections.js: the user's books inside the library's sections), libKidsU (61-settings-moved.js: the
+   user's own order and מאגרים); here what the user hid is left out, and the top sections stand in his order. */
 function libKids(key){
+  const r = libKidsU(key);
+  if (!key) return topSecOn() && (S.treeMode || 'cat') === 'cat' ? { dirs: topSecSort(r.dirs), files: r.files } : r;
+  if (!(S.libUser.hide || []).length) return r;
+  return { dirs: r.dirs.filter(d => !libUserHidden(d.key)), files: r.files };
+}
+function libKidsRaw(key){
   // libShown: the pools the user chose to show (הגדרות ← ספרייה ← מאגרים, 61-settings-moved.js)
   // edHidden: one row for the editions of a book (84-editions.js)
   const sup = f => f.supported && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f));

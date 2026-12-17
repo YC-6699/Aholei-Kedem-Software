@@ -34,11 +34,9 @@ const CONTRACT = new RegExp(`\\b(${contractNames.join('|') || '-'})\\b`);
 // one fixed name given where another is expected (a command's name among the commands)
 const NAME = /^TS2345: Argument of type '"[^"]*"' is not assignable to parameter of type '("[^"]*"( \| )?)+'/;
 const quiet = key => !CONTRACT.test(key.replace(/^TS\d+: /, '')) && !NAME.test(key) && quiet0(key);
+// (Held since the plan's stage 2, when every function got one body: a function assigned by another file, TS2630, and a
+// call with arguments the function does not take, or whose answer it does not give, TS2554 / TS2555 / TS2339 on void.)
 const quiet0 = key =>
-  // a function replaced by a later file (`name = function…`, the old one kept as `name0`), and calls of a name
-  // whose first body is an empty placeholder (its arguments, what it gives back): until stage 2 (no more replacing)
-  /^TS(2630|2554|2555):/.test(key) ||
-  (/^TS2339:/.test(key) && /on type '(void|never)'/.test(key)) ||
   // a property of a page element known only as its general kind (`ev.target.closest`, `$(…).value`), of the
   // window, or of a function (`toast._t`): until the file is TypeScript (stage 3)
   (/^TS(2339|2551):/.test(key) && DOM.test(key)) ||

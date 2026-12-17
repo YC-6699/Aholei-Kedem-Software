@@ -10,7 +10,16 @@ function catSubOf(f, c){
   return f.dirs[f.dirs.length - 1] || '';
 }
 const SUB_ORDER = ['תורה', 'נביאים', 'כתובים', 'גאונים', 'ראשונים', 'אחרונים', 'מחברי זמננו'];
+/* The library's list as a tree of sections (the side panel in the mode S.treeMode 'cat'), part by part, each in its own file:
+   the packs' own tree, and after it the user's folders by the fixed sections (catTreePacks, 41-packs.js → catTreeFolders, below);
+   the user's books of a section the library has, inside that section (catTreeOwn, 61-own-sections.js, which draws the two above);
+   the user's own מאגרים as sections, and the top sections in the user's order (catTreeSets, catTreeTopOrder: 61-settings-moved.js). */
 function drawCatTree(){
+  catTreeOwn();
+  catTreeSets();
+  catTreeTopOrder();
+}
+function catTreeFolders(){
   const tree = $('#tree'); const cats = catOrder().filter(c => !c.hidden);
   const by = new Map();
   for (const f of LIB.files) { if (!f.supported) continue; const c = categoryOf(f); if (c === MACHON) continue; if (!by.has(c)) by.set(c, new Map()); const sub = catSubOf(f, c); const m = by.get(c); if (!m.has(sub)) m.set(sub, []); m.get(sub).push(f); }

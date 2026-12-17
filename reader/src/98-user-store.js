@@ -74,9 +74,5 @@ const USTORE = (() => {
   return { sync, flush, touch, local, get ready(){ return ready; } };
 })();
 
-// every save is noted for the engine too
-{
-  const save1 = save;
-  save = function(){ save1(); if (USTORE) USTORE.touch(); };
-  if (USTORE && DESK.store) { const set0 = DESK.store.set; DESK.store.set = (k, v) => { set0(k, v); USTORE.touch(); }; }
-}
+// every save (save, 01-core.js) and every desktop key written (DESK.store.set, 33-desktop.js) is noted for the engine too
+if (USTORE) SAVE.after.push(() => USTORE.touch());

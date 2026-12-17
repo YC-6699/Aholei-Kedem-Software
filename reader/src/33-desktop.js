@@ -63,7 +63,7 @@ const DESK = (() => {
     return prompt(title + ' – נתיב מלא:');
   };
   const saveAs = async (name) => T ? T.invoke('plugin:dialog|save', { options: { defaultPath: name } }) : prompt('שמירה בשם:', '/tmp/' + name);
-  const store = { get: k => { try { return JSON.parse(localStorage.getItem('ok-desk-' + k)); } catch(e) { return null; } }, set: (k, v) => localStorage.setItem('ok-desk-' + k, JSON.stringify(v)) };
+  const store = { get: k => { try { return JSON.parse(localStorage.getItem('ok-desk-' + k)); } catch(e) { return null; } }, set: (k, v) => { localStorage.setItem('ok-desk-' + k, JSON.stringify(v)); for (const a of SAVE.after) a(); } };
   return { T, dev, call, callBin, readRange, BAD, badErr, DDirHandle, DFileHandle, pick, saveAs, store, join, baseName };
 })();
 

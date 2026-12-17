@@ -21,7 +21,17 @@ const DEF = {
 };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('ohalei-kedem') || '{}')); } catch(e){}
-function save(){ try { localStorage.setItem('ohalei-kedem', JSON.stringify(S)); } catch(e){} }
+/* Saving the settings (S) into the window's own storage. Two parts of the program take part, each adding itself from its
+   own file once it is ready (a save made while the page still loads goes without them, as it always did):
+   SAVE.write – may write in its own way, and says so (true): a desk's window writes only its own desk (55-desks.js)
+   SAVE.after – what follows every writing of the user's data: the engine's copy hears of it (98-user-store.js)
+   SAVE.off   – nothing is written any more: other settings were loaded, and the page is about to load again (59-settings-backup.js) */
+const SAVE = { /** @type {(() => boolean)[]} */ write: [], /** @type {(() => void)[]} */ after: [], off: false };
+function save(){
+  if (SAVE.off) return;
+  if (!SAVE.write.some(w => w())) { try { localStorage.setItem('ohalei-kedem', JSON.stringify(S)); } catch(e){} }
+  for (const a of SAVE.after) a();
+}
 // how the divine name is shown (הגדרות ← טקסט ← שמות ה׳): '' as written, 'h' ה׳, 'ykvk' יקוק, 'ydvd' ידוד, 'yy' יי;
 // S.elokim: אלקים for אלהים. (S.hashem, of older versions, meant ה׳ and אלקים together.)
 if (S.hashem === true && S.hashemV == null) { S.hashemV = 'h'; S.elokim = true; }
@@ -376,7 +386,8 @@ function render(html, opt = {}){
   };
   walk(tpl.content);
   if (opt.hl) highlightIn(tpl.content, opt.hl);
-  return tpl.innerHTML;
+  // the punctuation marks hidden (the setting): out of the text shown, never out of the book (81-book-view.js)
+  return S.punct === false ? punctStrip(tpl.innerHTML) : tpl.innerHTML;
 }
 function highlightIn(root, q){
   const re = makeSearchRe(q.text, q.opts); if (!re) return;
@@ -395,9 +406,14 @@ function stripAllMarksKeepLen(s){ return s.replace(/[֑-ׇ]/g, m => m === '־' ?
 /* ---------------- state / routing ---------------- */
 const ST = { bookId: null, unit: 0, sel: null, mode: 'mg', hl: null, line: null, loadingToken: 0, lastBook: null };
 function corpusOf(f){ if (TANAKH_N.has(norm(f.name)) || TANAKH_N.has(norm(f.title))) return 'תנך'; return f.coll || (f.dirs[1] || f.dirs[0] || 'כללי'); }
+/* To a place: its parameters become the address (#p=…&u=…), and route shows it. */
 function go(params, push = true){
-  const h = '#' + Object.entries(params).filter(([k, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
-  if (push) { if ((location.hash || '#') === h) route(); else location.hash = h; } else { history.replaceState(null, '', h); route(); }
+  const tab = tabGoFrom();          // the tab that is left keeps its spot (86-tab-place.js)
+  if (!srchGo(params)) {            // every way that opened the search page opens the search panel (57-search-pane.js)
+    const h = '#' + Object.entries(params).filter(([k, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+    if (push) { if ((location.hash || '#') === h) route(); else location.hash = h; } else { history.replaceState(null, '', h); route(); }
+  }
+  tabGoTo(tab, params);             // a tab come back to is put at its spot, once the view is drawn
 }
 function parseHash(){ const o = {}; location.hash.slice(1).split('&').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
 async function route(){
@@ -519,7 +535,7 @@ function barBuild(f, b){
   if ($('#bParent')) $('#bParent').onclick = () => openParentAt(f, b);
   $('#bToc').onclick = () => openToc(f, b);
   $('#bPrevBook').onclick = () => stepBook(-1); $('#bNextBook').onclick = () => stepBook(1);
-  $('#bNav').onclick = openNavigator; $('#bNewWin').onclick = () => openInNewTab(place());
+  $('#bNav').onclick = () => basePanel(); $('#bNewWin').onclick = () => openInNewTab(place());
   bar.insertAdjacentHTML('beforeend', breadcrumbsHtml(f, b)); wireCrumbs(f);
   $('#bFind').onclick = () => openSearch('book');
   $('#bMark').onclick = () => addBookmark();
@@ -908,7 +924,7 @@ $('#bNb').onclick = openNotebook;
 $('#bTools').onclick = () => calcOpen();
 $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ספרייה קודם');
 $('#bAdd').onclick = () => openAddBooks();
-$('#bNavTop').onclick = () => LIB.ready ? openNavigator() : toast('יש לפתוח ספרייה קודם');
+$('#bNavTop').onclick = () => LIB.ready ? basePanel() : toast('יש לפתוח ספרייה קודם');
 $('#bHelp').onclick = () => openHelp();
 const zoom = d => { if (ST.mode === 'pdf' && $('.pdfv')) { pdfZoomStep(d > 0 ? 1 : -1); return; } S.fs = Math.max(12, Math.min(44, S.fs + d)); S.cfs = Math.max(11, Math.min(34, S.cfs + d * 0.75)); applySettings(); save(); };
 $('#bZoomIn').onclick = () => zoom(2); $('#bZoomOut').onclick = () => zoom(-2);

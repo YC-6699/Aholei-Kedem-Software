@@ -14,6 +14,15 @@ const parts = readdirSync(join(here, 'src')).filter(f => f.endsWith('.js')).sort
 const app = parts.map(f => read(join('src', f))).join('');
 try { new vm.Script(app, { filename: 'reader/src (joined)' }); }
 catch (e) { console.error('The reader does not compile:\n' + (e.stack || e)); process.exit(1); }
+// The parts are one script, so a function written twice under one name is legal and the later one silently wins,
+// everywhere: a function has one body, in one file (a top-level function begins its line).
+{
+  const at = new Map(), twice = [];
+  for (const f of parts) for (const m of read(join('src', f)).matchAll(/^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/gm)) {
+    if (at.has(m[1])) twice.push(`  ${m[1]}: ${at.get(m[1])} and ${f}`); else at.set(m[1], f);
+  }
+  if (twice.length) { console.error('The reader has a function written twice (the later one would replace the first everywhere):\n' + twice.join('\n')); process.exit(1); }
+}
 
 const fill = {
   APP: app,

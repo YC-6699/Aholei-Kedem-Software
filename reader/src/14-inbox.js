@@ -20,7 +20,7 @@ async function watchTick(){
       CACHE.clear(); await scanLibrary(); afterScanQuiet();
       const added = LIB.files.filter(f => f.supported && !before.has(f.path));
       toast(added.length ? `נקלטו ${added.length} ספרים חדשים: ${added.slice(0, 3).map(f => f.title).join(', ')}${added.length > 3 ? '…' : ''}` : 'הספרייה עודכנה', 5000);
-      if (INDEX.ready || S.autoIndex) buildIndex(true);
+      if (INDEX.ready || S.autoIndex) buildIndex();
       if (ST.bookId == null && location.hash.length < 2) renderHome();
     }
   } catch(e) { console.warn('watch', e); }

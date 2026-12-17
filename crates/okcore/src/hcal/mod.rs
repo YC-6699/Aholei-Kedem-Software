@@ -17,7 +17,7 @@ pub mod parasha;
 mod partable;
 pub mod zmanim;
 
-use crate::contract::{Loose, Nothing, Untyped};
+use crate::contract::{lenient, Loose, Nothing, Untyped};
 use crate::engine::Engine;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -432,34 +432,26 @@ pub struct Opts {
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "HcalOpts"))]
 pub struct OptsIn {
     /// in the land of Israel (so when none is said)
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "boolean | null"))]
-    israel: Loose,
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    israel: Option<bool>,
     /// `sef` (when none is said) or `ash`: only the selichot and the Omer's words differ
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "string | null"))]
-    minhag: Loose,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    minhag: Option<String>,
     /// the cycles of daily learning shown, by their ids (the daf when none is said)
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
-    learn: Loose,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    learn: Option<Vec<String>>,
     /// the user's own days, as the settings keep them
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "any[] | null"))]
-    events: Loose,
+    #[serde(default, deserialize_with = "lenient::list")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    events: Option<Vec<Untyped>>,
 }
 
 impl From<OptsIn> for Opts {
     fn from(a: OptsIn) -> Opts {
-        Opts {
-            israel: a.israel.0.as_bool().unwrap_or(true),
-            ashkenaz: a.minhag.0.as_str().unwrap_or("sef") != "sef",
-            learn: a.learn.strs().unwrap_or_else(|| vec!["daf".into()]),
-            events: match a.events.0 {
-                Value::Array(l) => l,
-                _ => Vec::new(),
-            },
-        }
+        Opts { israel: a.israel.unwrap_or(true), ashkenaz: a.minhag.as_deref().unwrap_or("sef") != "sef", learn: a.learn.unwrap_or_else(|| vec!["daf".into()]), events: a.events.unwrap_or_default().into_iter().map(|x| x.0).collect() }
     }
 }
 

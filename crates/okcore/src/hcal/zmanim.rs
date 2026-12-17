@@ -216,21 +216,21 @@ pub fn times(rd: i64, p: &Place) -> Vec<Zman> {
 pub struct DayArgs {
     #[cfg_attr(test, ts(optional = nullable))]
     date: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
-    lat: Loose,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
-    lon: Loose,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
-    elev: Loose,
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    lat: Option<f64>,
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    lon: Option<f64>,
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    elev: Option<f64>,
 }
 
 /// → {times: [{id, name, t}], hour: the length of an hour zmanit (GRA) in minutes}
 pub fn day(a: &DayArgs) -> Result<Value> {
     let rd = a.date.as_deref().and_then(parse_iso).ok_or_else(|| anyhow!("תאריך לא תקין"))?;
-    let p = Place { lat: a.lat.float().ok_or_else(|| anyhow!("חסר מיקום"))?, lon: a.lon.float().ok_or_else(|| anyhow!("חסר מיקום"))?, elev: a.elev.float().unwrap_or(0.0) };
+    let p = Place { lat: a.lat.ok_or_else(|| anyhow!("חסר מיקום"))?, lon: a.lon.ok_or_else(|| anyhow!("חסר מיקום"))?, elev: a.elev.unwrap_or(0.0) };
     let base = (rd - RD_1970) as f64 * 86400000.0;
     let list = times(rd, &p);
     let get = |id: &str| list.iter().find(|x| x.0 == id).and_then(|x| x.3);

@@ -26,7 +26,7 @@
 //! into `<data>/garsinan` (`data-<sha256 head>.sqlite`, `installed.json`), checked by its sha256 before it is
 //! used, like the Temple model (`mikdash.rs`); `garsinan_import {path}` takes a copy of such a file the user has.
 
-use crate::contract::{Loose, Nothing, OfPath, Untyped};
+use crate::contract::{lenient, Nothing, OfPath, Untyped};
 use crate::hebnum::{gem, ordinal_words, strip_all_marks};
 use crate::packget;
 use anyhow::{anyhow, bail, Context, Result};
@@ -1314,7 +1314,7 @@ fn neighbour(c: &Connection, corpus: &str, key: (i64, String, i64, String, i64, 
 /// wits: [{n, s (siglum), info}], base, segs: [{p, r: [[word | null, …]], c: [[class, …]]}]}`. `base` = a witness's
 /// name (the first of `bases` the unit has, else the first witness).
 fn unit(data_dir: &Path, a: &UnitArgs) -> Result<Value> {
-    let id = a.id.int().ok_or_else(|| anyhow!("חסר מספר"))?;
+    let id = a.id.ok_or_else(|| anyhow!("חסר מספר"))?;
     with_db(data_dir, |c| {
         let (corpus, book, book_ord, sub, sub_ord, label, ord, form, data): (String, String, i64, String, i64, String, i64, String, Vec<u8>) = c
             .query_row("SELECT corpus, book, book_ord, sub, sub_ord, label, ord, form, data FROM unit WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)))
@@ -1331,7 +1331,7 @@ fn unit(data_dir: &Path, a: &UnitArgs) -> Result<Value> {
         let names: Vec<&str> = wits.iter().map(|w| w["n"].as_str().unwrap_or("")).collect();
         let mut bases: Vec<String> = vec![];
         bases.extend(a.base.clone());
-        bases.extend(a.bases.strs().unwrap_or_default());
+        bases.extend(a.bases.iter().flatten().cloned());
         let base = pick_base(&names, &bases);
         let mut segs = vec![];
         for s in d["s"].as_array().cloned().unwrap_or_default() {
@@ -1479,7 +1479,7 @@ fn search(data_dir: &Path, a: &SearchArgs) -> Result<Value> {
     if q.is_empty() {
         bail!("אין מה לחפש");
     }
-    let bases = a.bases.strs().unwrap_or_default();
+    let bases = a.bases.clone().unwrap_or_default();
     with_db(data_dir, |c| {
         let names_of = |ids: &[i64]| -> Result<Vec<String>> { ids.iter().map(|wid| Ok(c.query_row("SELECT name FROM wit WHERE id=?1", [wid], |r| r.get::<_, String>(0))?)).collect() };
         let load = |data: Vec<u8>| -> Result<(Vec<i64>, Vec<Vec<Vec<Option<String>>>>)> {
@@ -1571,8 +1571,8 @@ fn export(data_dir: &Path, a: &ExportArgs) -> Result<Value> {
     use rust_xlsxwriter::{Color, Format, FormatBorder, Workbook};
     let path = Some(a.path.as_str()).filter(|p| !p.is_empty()).ok_or_else(|| anyhow!("חסר שם קובץ"))?;
     let u = unit(data_dir, &a.unit)?;
-    let (hidden, order) = (a.hidden.strs().unwrap_or_default(), a.order.strs().unwrap_or_default());
-    let hide_minor = a.minor.0.as_bool().unwrap_or(true);
+    let (hidden, order) = (a.hidden.clone().unwrap_or_default(), a.order.clone().unwrap_or_default());
+    let hide_minor = a.minor.unwrap_or(true);
     let wits = u["wits"].as_array().cloned().unwrap_or_default();
     let names: Vec<String> = wits.iter().map(|w| w["n"].as_str().unwrap_or("").to_string()).collect();
     let base = u["base"].as_u64().unwrap_or(0) as usize;
@@ -1688,7 +1688,7 @@ fn find(data_dir: &Path, a: &FindArgs) -> Result<Value> {
     let key = |x: &str| letters(x.strip_prefix("מסכת ").unwrap_or(x));
     let (book, sub) = (key(&s(&a.book)), key(&s(&a.sub)));
     let label = s(&a.label);
-    let want_daf = a.daf.int().or_else(|| gem(&label).map(|v| v as i64));
+    let want_daf = a.daf.or_else(|| gem(&label).map(|v| v as i64));
     with_db(data_dir, |c| {
         let mut st = c.prepare("SELECT id, book, sub, label, ord FROM unit WHERE corpus=?1 ORDER BY book_ord, sub_ord, ord")?;
         let rows = st.query_map([&corpus], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i64>(4)?)))?;
@@ -1727,16 +1727,16 @@ fn find(data_dir: &Path, a: &FindArgs) -> Result<Value> {
 #[cfg_attr(test, derive(ts_rs::TS), ts(rename = "GarsinanUnitArgs"))]
 pub(crate) struct UnitArgs {
     /// the unit's number (it may come from a tab's address: what is no number is "none")
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient::int")]
     #[cfg_attr(test, ts(type = "number"))]
-    id: Loose,
+    id: Option<i64>,
     /// witnesses' names: the first of them the unit has is its base (`base` before `bases`)
     #[cfg_attr(test, ts(optional = nullable))]
     base: Option<String>,
     /// (the user's choices, as the settings keep them)
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
-    bases: Loose,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    bases: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -1754,9 +1754,9 @@ pub(crate) struct SearchArgs {
     book: Option<String>,
     #[cfg_attr(test, ts(optional = nullable))]
     from: Option<u64>,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
-    bases: Loose,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    bases: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -1768,15 +1768,15 @@ pub(crate) struct ExportArgs {
     path: String,
     /// the witnesses hidden, the witnesses' order, spelling differences left out (so when none is said):
     /// the user's choices, as the settings keep them
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
-    hidden: Loose,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "string[] | null"))]
-    order: Loose,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "boolean | null"))]
-    minor: Loose,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    hidden: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    order: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    minor: Option<bool>,
 }
 
 /// A unit by its place.
@@ -1792,9 +1792,9 @@ pub(crate) struct FindArgs {
     /// the daf or the chapter in letters or words, or `daf`, its number (read from the book's own heading)
     #[cfg_attr(test, ts(optional = nullable))]
     label: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(test, ts(optional = nullable, type = "number | null"))]
-    daf: Loose,
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    daf: Option<i64>,
     /// when the place is not there, the first unit of its book
     #[cfg_attr(test, ts(optional = nullable))]
     near: Option<bool>,

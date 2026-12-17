@@ -1,7 +1,8 @@
 //! One entry point for the user interface: `call(command, args) -> JSON`.
 //! The Tauri app and the development server both use it, so they behave identically.
 
-use crate::contract::{Nothing, OfPath, Untyped};
+use crate::booktext::{BookIn, SrcIn};
+use crate::contract::{lenient, Nothing, OfPath, Untyped};
 use crate::engine::{Engine, Progress, SearchOpts, SearchResult, Settings};
 use crate::{fsx, ocr, okpack, otzdb, platform};
 use anyhow::{anyhow, Result};
@@ -9,10 +10,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::Arc;
-
-fn s<'a>(a: &'a Value, k: &str) -> Result<&'a str> {
-    a.get(k).and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הפרמטר {k}"))
-}
 
 pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
@@ -56,39 +53,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pdf_available" => crate::pdfview::available(&e.data_dir),
         "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
         "pdf_export" => crate::pdfview::export(&e.data_dir, a)?,
-        // a book in the reader's format, from any kind of file (converted once, then kept on the disk)
-        "book_text" => {
-            let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
-            json!({ "text": bt.text, "bib": bt.bib })
-        }
-        // a book ready to show: its lines, headings, addresses and units
-        "book_open" => {
-            let src = crate::booktext::Src::from_args(a)?;
-            let bt = crate::booktext::get(&e.data_dir, &src)?;
-            let title = a.get("title").and_then(|v| v.as_str()).unwrap_or("");
-            let p = std::sync::Arc::new(crate::bookparse::parse_book(&bt.text, title));
-            let mut b = p.to_json();
-            crate::bookmap::remember(&src, title, p);
-            b["bib"] = bt.bib.unwrap_or(Value::Null);
-            // the references written in it, resolved to the library's books (the window links only these)
-            b["refs"] = Value::Array(crate::refs::of_book(&bt.text));
-            b
-        }
-        // the same references alone (after the library's names changed)
-        "book_refs" => {
-            let bt = crate::booktext::get(&e.data_dir, &crate::booktext::Src::from_args(a)?)?;
-            json!({ "refs": crate::refs::of_book(&bt.text) })
-        }
-        // the reader's "חיפוש בטקסט": the lines of the given books that match, a slice at a time
-        "text_grep" => crate::grep::grep(&e.data_dir, a)?,
-        // which lines of a commentary go with which place of its base text (the reader's mapOnto)
-        "book_map" => crate::bookmap::map(&e.data_dir, a)?,
-        // only some lines of a book (a commentary's words on the chapter shown beside its base text)
-        "book_lines" => crate::bookmap::lines(&e.data_dir, a)?,
-        // the same for many books at once, side by side, below normal priority (the next chapter, made ready ahead)
-        "book_lines_many" => crate::bookmap::lines_many(&e.data_dir, a)?,
-        // the Otzaria links of every line of a book (the reader's otzLinksFor)
-        "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
         // quick open's index of the library's names, and its ranked answers
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
@@ -135,14 +99,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "align_rows" => crate::synopsis::align_rows_many(a)?,
         "align_pars" => crate::synopsis::align_pars_many(a)?,
         "text_compare" => crate::synopsis::text_compare_cmd(a)?,
-        "book_parse" => {
-            let text = s(a, "text")?;
-            let mut b = crate::bookparse::parse(text, a.get("title").and_then(|v| v.as_str()).unwrap_or(""));
-            if b.is_object() {
-                b["refs"] = Value::Array(crate::refs::of_book(text));
-            }
-            b
-        }
         "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
         "corpus_find" => crate::corpus::get(&e.data_dir)?.find(a)?,
@@ -152,6 +108,53 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
 }
 
 // ---- the typed commands: `contract::TABLE` names each with its function here (or in its own module)
+
+// the books (crate::booktext, crate::bookparse; a commentary's lines and the text search are in crate::bookmap
+// and crate::grep). Their answers are built as trees of values and go out as they are.
+
+/// A book in the reader's format, from any kind of file (converted once, then kept on the disk): `{text, bib}`.
+pub(crate) fn book_text(e: &Arc<Engine>, a: SrcIn) -> Result<Untyped> {
+    let bt = crate::booktext::get(&e.data_dir, &a.src()?)?;
+    Ok(Untyped(json!({ "text": bt.text, "bib": bt.bib })))
+}
+
+/// A book ready to show: its lines, headings, addresses and units.
+pub(crate) fn book_open(e: &Arc<Engine>, a: BookIn) -> Result<Untyped> {
+    let src = a.src.src()?;
+    let bt = crate::booktext::get(&e.data_dir, &src)?;
+    let p = std::sync::Arc::new(crate::bookparse::parse_book(&bt.text, a.title()));
+    let mut b = p.to_json();
+    crate::bookmap::remember(&src, a.title(), p);
+    b["bib"] = bt.bib.unwrap_or(Value::Null);
+    // the references written in it, resolved to the library's books (the window links only these)
+    b["refs"] = Value::Array(crate::refs::of_book(&bt.text));
+    Ok(Untyped(b))
+}
+
+/// The same references alone (after the library's names changed).
+pub(crate) fn book_refs(e: &Arc<Engine>, a: SrcIn) -> Result<Untyped> {
+    let bt = crate::booktext::get(&e.data_dir, &a.src()?)?;
+    Ok(Untyped(json!({ "refs": crate::refs::of_book(&bt.text) })))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "BookParseArgs"))]
+pub(crate) struct BookParseArgs<'a> {
+    /// the book's text, in the reader's format (it stays in the request)
+    text: &'a str,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    title: Option<String>,
+}
+
+/// A text the window read itself (a PDF the engine cannot read), parsed as `book_open` parses a book.
+pub(crate) fn book_parse(_: &Arc<Engine>, a: BookParseArgs) -> Result<Untyped> {
+    let mut b = crate::bookparse::parse(a.text, a.title.as_deref().unwrap_or(""));
+    if b.is_object() {
+        b["refs"] = Value::Array(crate::refs::of_book(a.text));
+    }
+    Ok(Untyped(b))
+}
 
 // the search in files (crate::engine)
 

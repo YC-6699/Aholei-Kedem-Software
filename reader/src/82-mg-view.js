@@ -679,16 +679,14 @@ function mgPicker(anchor){
 }
 
 /* ---------- into the program ---------- */
-{
-  renderMG = async function(f, b, token){ if (!['one', 'dbl'].includes(ST.mode)) ST.mode = 'mg'; mgNotesOnly(f, b); return mgRender(f, b, token); };
-  // ↑ ↓: the next / previous verse or passage, here and not by opening the place again
-  const sv = stepVerse;
-  stepVerse = function(d){
-    if (!$('#mg2') || !MG.b) return sv(d);
-    const vs = $$('#baseText .v[data-i]'); const i = vs.findIndex(v => +v.dataset.i === MG.cur);
-    const n = vs[i < 0 ? 0 : i + d];
-    if (n) mgSelect(+n.dataset.i, { user: true, scroll: true }); else sv(d);
-  };
+async function renderMG(f, b, token){ if (!['one', 'dbl'].includes(ST.mode)) ST.mode = 'mg'; mgNotesOnly(f, b); return mgRender(f, b, token); }
+// ↑ ↓: the next / previous verse or passage of the chapter shown, here and not by opening the place again
+// (stepVerse, 02-mikraot-view.js, asks first; false = there is none in this chapter)
+function mgStep(d){
+  const vs = $$('#baseText .v[data-i]'); const i = vs.findIndex(v => +v.dataset.i === MG.cur);
+  const n = vs[i < 0 ? 0 : i + d];
+  if (n) mgSelect(+n.dataset.i, { user: true, scroll: true });
+  return !!n;
 }
 
 /* ---------- the book's buttons: the views, one menu of how the text looks, and ⋯ ---------- */
@@ -702,57 +700,53 @@ const MG_ONE = verses => ({
 const mgOneHow = () => ST.mode === 'one' ? 'one' : S.oneHow === 'low' ? 'low' : 'side';
 // a book with notes and no commentaries: its notes are its "one commentary" (the same three places)
 function mgNotesOnly(f, b){ if (ST.mode === 'mg' && b && bookHasNotes(b) && !mgAll(f, b).length) ST.mode = (S.oneHow || 'side') === 'one' ? 'one' : 'dbl'; }
-{
-  const rb = renderBar;
-  renderBar = function(f, b, hasMG){
-    rb(f, b, hasMG);
-    const tools = $('#nvTools'); if (!tools) return;
-    const kids = childMetas(f).length || (b && mgLinked(f, b).length);
-    if (hasMG && !kids) mgNotesOnly(f, b);
-    // three views: the text alone, with one commentary, with many; inside one commentary: where it is
-    const m5 = $('.modes5', tools);
-    if (m5) {
-      const views = hasMG ? (kids ? ['plain', 'one', 'mg'] : ['plain', 'one']) : [];
-      if (views.length < 2) m5.remove();
-      else {
-        const cur = ST.mode === 'dbl' ? 'one' : ST.mode;
-        const nm = m => m === 'one' && !kids ? ['vDbl', 'הערות', 'הטקסט עם ההערות שלו'] : MG_VIEWS[m];
-        m5.classList.add('lab');
-        m5.innerHTML = views.map(m => `<button data-m5="${m}" class="${cur === m ? 'on' : ''}" title="${nm(m)[2]}">${ICON(nm(m)[0])}<span>${nm(m)[1]}</span></button>`).join('');
-        const goMode = (m, how) => {
-          if (how) S.oneHow = how;
-          const same = ST.mode === m; ST.mode = m; S.mode[corpusOf(f)] = m; save();
-          if (same) rerender(); else go(place({ m }));
-        };
-        const viaHow = h => goMode(h === 'one' ? 'one' : 'dbl', h);
-        $$('[data-m5]', m5).forEach(x => x.onclick = () => x.dataset.m5 === 'one' ? viaHow(S.oneHow || 'side') : goMode(x.dataset.m5));
-        if (cur === 'one') {
-          const sub = document.createElement('span'); sub.className = 'modes5 lab sub';
-          const O = MG_ONE(corpOfFile(f) === 'tanakh'); const h = mgOneHow();
-          sub.innerHTML = Object.keys(O).map(k => `<button data-one="${k}" class="${h === k ? 'on' : ''}" title="${O[k][2]}">${ICON(O[k][0])}<span>${O[k][1]}</span></button>`).join('');
-          m5.after(sub);
-          $$('[data-one]', sub).forEach(x => x.onclick = () => viaHow(x.dataset.one));
-        }
+function mgBarViews(f, b, hasMG){
+  const tools = $('#nvTools'); if (!tools) return;
+  const kids = childMetas(f).length || (b && mgLinked(f, b).length);
+  if (hasMG && !kids) mgNotesOnly(f, b);
+  // three views: the text alone, with one commentary, with many; inside one commentary: where it is
+  const m5 = $('.modes5', tools);
+  if (m5) {
+    const views = hasMG ? (kids ? ['plain', 'one', 'mg'] : ['plain', 'one']) : [];
+    if (views.length < 2) m5.remove();
+    else {
+      const cur = ST.mode === 'dbl' ? 'one' : ST.mode;
+      const nm = m => m === 'one' && !kids ? ['vDbl', 'הערות', 'הטקסט עם ההערות שלו'] : MG_VIEWS[m];
+      m5.classList.add('lab');
+      m5.innerHTML = views.map(m => `<button data-m5="${m}" class="${cur === m ? 'on' : ''}" title="${nm(m)[2]}">${ICON(nm(m)[0])}<span>${nm(m)[1]}</span></button>`).join('');
+      const goMode = (m, how) => {
+        if (how) S.oneHow = how;
+        const same = ST.mode === m; ST.mode = m; S.mode[corpusOf(f)] = m; save();
+        if (same) rerender(); else go(place({ m }));
+      };
+      const viaHow = h => goMode(h === 'one' ? 'one' : 'dbl', h);
+      $$('[data-m5]', m5).forEach(x => x.onclick = () => x.dataset.m5 === 'one' ? viaHow(S.oneHow || 'side') : goMode(x.dataset.m5));
+      if (cur === 'one') {
+        const sub = document.createElement('span'); sub.className = 'modes5 lab sub';
+        const O = MG_ONE(corpOfFile(f) === 'tanakh'); const h = mgOneHow();
+        sub.innerHTML = Object.keys(O).map(k => `<button data-one="${k}" class="${h === k ? 'on' : ''}" title="${O[k][2]}">${ICON(O[k][0])}<span>${O[k][1]}</span></button>`).join('');
+        m5.after(sub);
+        $$('[data-one]', sub).forEach(x => x.onclick = () => viaHow(x.dataset.one));
       }
     }
-    // niqqud, cantillation and notes: one small menu instead of three buttons
-    const tg = ['bNik5', 'bTea5', 'bFn5'].map(id => $('#' + id, tools)).filter(Boolean);
-    if (tg.length) {
-      const bt = document.createElement('button'); bt.className = 'bt'; bt.id = 'bLook5'; bt.dataset.popkeep = ''; bt.title = 'ניקוד, טעמים והערות';
-      bt.innerHTML = 'נִקּוּד <span class="car">▾</span>';
-      tg[0].before(bt); tg.forEach(x => x.remove());
-      const have = { nik: tg.some(x => x.id === 'bNik5'), tea: tg.some(x => x.id === 'bTea5'), fn: tg.some(x => x.id === 'bFn5') };
-      bt.onclick = e => {
-        e.stopPropagation();
-        const row = (k, on, t) => `<label class="mglk"><input type="checkbox" data-lk="${k}" ${on ? 'checked' : ''}> ${t}</label>`;
-        const p = popAt(bt, `<div class="mglook">${have.nik ? row('nikud', S.nikud, 'ניקוד') : ''}${have.tea ? row('teamim', S.teamim, 'טעמי המקרא') : ''}${have.fn ? row('fn', !S.fnHide, 'הערות') : ''}</div>`, 'mglookpop');
-        $$('[data-lk]', p).forEach(c => c.onchange = () => {
-          const k = c.dataset.lk;
-          if (k === 'fn') { S.fnHide = !c.checked; save(); applySettings(); return; }
-          S[k] = c.checked; save(); rerender();
-        });
-      };
-    }
+  }
+  // niqqud, cantillation and notes: one small menu instead of three buttons
+  const tg = ['bNik5', 'bTea5', 'bFn5'].map(id => $('#' + id, tools)).filter(Boolean);
+  if (tg.length) {
+    const bt = document.createElement('button'); bt.className = 'bt'; bt.id = 'bLook5'; bt.dataset.popkeep = ''; bt.title = 'ניקוד, טעמים והערות';
+    bt.innerHTML = 'נִקּוּד <span class="car">▾</span>';
+    tg[0].before(bt); tg.forEach(x => x.remove());
+    const have = { nik: tg.some(x => x.id === 'bNik5'), tea: tg.some(x => x.id === 'bTea5'), fn: tg.some(x => x.id === 'bFn5') };
+    bt.onclick = e => {
+      e.stopPropagation();
+      const row = (k, on, t) => `<label class="mglk"><input type="checkbox" data-lk="${k}" ${on ? 'checked' : ''}> ${t}</label>`;
+      const p = popAt(bt, `<div class="mglook">${have.nik ? row('nikud', S.nikud, 'ניקוד') : ''}${have.tea ? row('teamim', S.teamim, 'טעמי המקרא') : ''}${have.fn ? row('fn', !S.fnHide, 'הערות') : ''}</div>`, 'mglookpop');
+      $$('[data-lk]', p).forEach(c => c.onchange = () => {
+        const k = c.dataset.lk;
+        if (k === 'fn') { S.fnHide = !c.checked; save(); applySettings(); return; }
+        S[k] = c.checked; save(); rerender();
+      });
+    };
+  }
 
-  };
 }

@@ -32,6 +32,12 @@ function decorateUser(f){
     const n = list.find(m => m.note);
     if (n) { const ic = document.createElement('span'); ic.className = 'noteic'; ic.innerHTML = ICON('note'); ic.title = n.note; ic.onclick = ev => { ev.stopPropagation(); editNote(f.path, v.dataset.k, n.quote); }; v.appendChild(ic); }
   });
+  // highlights of lines that have no verse key (plain books) are kept by the line's number (56-context.js)
+  $$('#content [data-i]').forEach(v => {
+    if (v.dataset.k) return;
+    const list = marks['i' + v.dataset.i]; if (!list || !list.length || v.dataset.dec) return; v.dataset.dec = 1;
+    for (const m of list) if (m.text) { const before = $$('mark', v).length; highlightIn(v, { text: m.text, opts: { ignoreMarks: true } }); $$('mark', v).slice(before).forEach(x => { x.className = 'uhl'; x.style.background = m.color; }); }
+  });
 }
 /* dictionary: entries of the dictionary books in the library (bold head-words) */
 const DICT = { ready: false, map: new Map(), books: [] };
@@ -78,6 +84,7 @@ async function openDict(word){
 document.addEventListener('dblclick', ev => { if (!S.dictClick || !ev.target.closest('#content')) return; const s = window.getSelection().toString().trim(); if (s && s.length < 30) openDict(s); });
 /* footnotes collected at the bottom of each box / verse */
 function footnotesToBottom(root){
+  if (S.fnMode === 'pane') { fnPanes(root); return; }   // in a pane of their own beside the text (34-clean-look.js)
   if (S.fnMode !== 'bottom') return;
   $$('.plain', root).forEach(c => {
     const fns = $$('i.footnote', c); if (!fns.length) return;

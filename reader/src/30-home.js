@@ -37,6 +37,8 @@ function homeSectionOf(f){
   return (f._sec = CAT2TOPIC[c] || 'klali');
 }
 function renderSection(id){
+  // a section that has a chooser of its own (34-clean-look.js) opens it over the home page
+  if (CHZ_SEC[id]) { history.replaceState(null, '', '#'); renderHome(); openChooser(CHZ_SEC[id]); return; }
   const s = HOME_SECTIONS.find(x => x.id === id); if (!s) { renderHome(); return; }
   const list = LIB.files.filter(f => f.supported && homeSectionOf(f) === id);
   const groupOf = id === 'machon' ? (f => f.dirs.slice(1).join(' › ') || 'מכון תורת הגאונים') : categoryOf;

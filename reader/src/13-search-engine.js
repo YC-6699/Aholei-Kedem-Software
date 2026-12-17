@@ -31,9 +31,9 @@ function searchCats(){
   return { cats: out, counts };
 }
 async function runCorpusSearch(){
-  const q = SRCH.q; if (!q) return;
-  if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; return; } }
-  else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; return; }
+  const q = SRCH.q; if (!q) { srchGoIcon(); return; }   // (srchGoIcon, 57-search-pane.js: the run's button of the narrow form is an icon)
+  if (q.mode === 'par') { if ((q.par || '').split(/[^֐-׿a-zA-Z0-9"'׳״]+/).filter(Boolean).length < 4) { $('#sStat').textContent = 'יש להדביק לפחות 4 מילים'; srchGoIcon(); return; } }
+  else if (!(q.terms || []).some(t => t.text.trim())) { $('#sStat').textContent = 'לא הוקלדו מילים'; srchGoIcon(); return; }
   // the chosen books (67-search-pick.js; an older choice of sections, q.cats, is read as the books of those sections)
   const pick = searchPickSet(q);
   const list = LIB.files.filter(f => f.supported && (!pick || pick.has(f.path)));
@@ -43,12 +43,13 @@ async function runCorpusSearch(){
   // the engine searches its index, and reads by itself the books the index does not hold yet
   const fast = await fastSearch(q, list, pick, MAX, n => { if ($('#sStat')) $('#sStat').textContent = `נמצאו ${n.toLocaleString()} תוצאות…`; drawSearchResults(true); });
   SRCH.running = false; if ($('#sGo')) $('#sGo').textContent = 'חפש!';
-  if (fast && fast.error) return;
+  if (fast && fast.error) { srchGoIcon(); return; }
   const total = fast ? fast.total : 0;
   const missed = fast ? fast.rest.length : list.length;
   SRCH.stat = `${total.toLocaleString()}${total >= MAX ? '+' : ''} תוצאות ב־${[...SRCH.groups.values()].reduce((a, g) => a + g.size, 0).toLocaleString()} חיבורים ב־${SRCH.groups.size} מאגרים · ${((performance.now() - t0) / 1000).toFixed(1)} שנ׳${fast ? ' · אינדקס מהיר' : ''}${fastNote() ? ' · ' + fastNote() : ''}${missed && !SRCH.stop && total < MAX ? ` · ${missed.toLocaleString()} ספרים לא נקראו` : ''}${SRCH.stop ? ' · נעצר' : ''}`;
   if ($('#sStat')) { $('#sStat').innerHTML = SRCH.stat + ` <button class="pbtn" id="sExpW">ייצוא לוורד</button> <button class="pbtn" id="sExpC">ייצוא לאקסל (CSV)</button>`; $('#sExpW').onclick = () => exportResults('doc'); $('#sExpC').onclick = () => exportResults('csv'); }
   drawSearchResults();
+  srchGoIcon();
 }
 function drawSearchResults(partial){
   const side = $('#sSide'), main = $('#sMain'); if (!side || !main) return;

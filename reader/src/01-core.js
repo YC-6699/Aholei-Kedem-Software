@@ -438,7 +438,7 @@ async function showBook(){
   const token = ++ST.loadingToken;
   const f = LIB.files[ST.bookId];
   markTree(f);
-  if (ST.mode === 'pdf' && f.ext === 'pdf') { await renderPdfView(f, token); return; } // the original document, page by page
+  if (ST.mode === 'pdf' && f.ext === 'pdf') { await renderPdfView(f, token); if (ST.mode === 'pdf') tourOffer('pdf', 1200); return; } // the original document, page by page
   // a book already in memory (the next chapter) is drawn at once, without a "loading" flash
   if (!CACHE.has(f.id)) $('#view').innerHTML = `<div id="content"><div class="loading">טוען את ${esc(f.title)}…</div></div>`;
   let b;
@@ -471,7 +471,21 @@ function pushHistory(f, b){
 /** how many places the history keeps: the user's choice in the settings (`S.histMax`), 60 by default, at most 200 */
 function histMax(){ const n = +S.histMax; return n >= 10 ? Math.min(200, n) : 60; }
 function unitOptions(b){ return b.units.map((u, i) => `<option value="${i}" ${i === ST.unit ? 'selected' : ''}>${esc(u.title || ('חלק ' + heb(i + 1)))}</option>`).join(''); }
+/* The buttons of the book shown. They are made as one bar (barBuild) and then put where they are seen; each part is
+   written in its own file, and runs in this order. */
 function renderBar(f, b, hasMG){
+  const t0 = $('#nvTools'); if (t0) t0.innerHTML = '';   // the row's old buttons go first: the parts find their buttons by id (#bMore5 …)
+  barBuild(f, b);                 // every button, in the bar #bar
+  barShort(f, b, hasMG);          // few of them stay, the rest go under ⋯ (34-clean-look.js)
+  barNotes(f, b);                 // notes shown or hidden (34-clean-look.js)
+  barPdfBack(f, b);               // the OCR text of a PDF book: the way back to its pages (35-pdf-priority.js)
+  barToRow(f, b);                 // all of it into the row under the tabs, beside the breadcrumb (51-navrow.js)
+  grBarButton(f, b);              // נוסחאות (76-garsinan.js)
+  mgBarViews(f, b, hasMG);        // the views טקסט / מפרש אחד / מפרשים, and the menu of niqqud and notes (82-mg-view.js)
+  bmBarMenu(f);                   // the menu ⋯ as the owner designed it (83-book-menu.js)
+  if (ST.mode !== 'pdf') tourOffer('book', 1200);   // the first book opened: the short tour (87-tour.js)
+}
+function barBuild(f, b){
   const parent = f.target != null ? LIB.files[f.target] : null;
   let parsha = '';
   if (TORAH_N.has(norm(f.name)) || TORAH_N.has(norm(f.title))) {
@@ -536,7 +550,6 @@ function selectedKids(f){
   return out;
 }
 
-let renderMG; // set in 82-mg-view.js: the text with one commentary or many
 async function pool(items, n, fn){ let i = 0; const run = async () => { while (i < items.length) { const it = items[i++]; await fn(it); } }; await Promise.all(Array.from({ length: Math.min(n, items.length) }, run)); }
 
 // a line that begins with its own number, "(א)", needs no second one
@@ -648,6 +661,7 @@ function addBookmark(){
   const u = b.units[ST.unit]; let label = u ? u.title : '';
   if (ST.sel) { const e = b.E.find(x => !x.h && lineKey(b, x) === ST.sel); if (e) label += ':' + heb(e.ord); }
   S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: f.title, label, params: place(), t: Date.now() }); save(); toast('נוספה סימניה');
+  if (S.side === 'lib' && S.sideView === 'fav') sideDraw();   // the library panel's favourites show it (50-frame.js)
 }
 
 
@@ -726,6 +740,7 @@ function openSearch(scope){
   $('#sq').focus();
   $('#sq').onkeydown = e => { if (e.key === 'Enter') runSearch(); };
   $('#sgo').onclick = () => { if (SEARCH.running) { SEARCH.stop = true; } else runSearch(); };
+  searchNoTextNote(scope);   // a scanned PDF has no text to search (69-pdf-notext.js)
 }
 async function runSearch(){
   const q = $('#sq').value.trim(); if (!q) return;

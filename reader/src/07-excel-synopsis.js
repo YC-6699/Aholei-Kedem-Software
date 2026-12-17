@@ -104,7 +104,8 @@ async function synopsisHtmlFor(info, b, e){
   }
   return out.join('') || '<div class="empty">לא נמצא קטע תואם בסינופסיס</div>';
 }
-async function renderSyn(f, b, token){
+// the mode כ״י from the user's own synopsis files (renderSyn, 76-garsinan.js, comes here when the tool has no data for the place)
+async function renderSynFiles(f, b, token){
   const u = b.units[ST.unit]; const info = synInfoFor(f, b, u);
   const c = $('#content');
   if (!info) { c.innerHTML = '<div class="notice">לא נמצא סינופסיס לפרק/לדף זה. הוסיפו את תיקיית הסינופסיס (פרויקט פרידברג) לספרייה דרך ספרייה.</div>'; return; }

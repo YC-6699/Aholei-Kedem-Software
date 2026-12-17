@@ -42,19 +42,6 @@ function ctxErase(si){
   if (keep.length === list.length) { toast('אין כאן הזרחה'); return; }
   S.notes[f.path][k] = keep; save(); window.getSelection().removeAllRanges(); rerender();
 }
-// highlights of lines that have no verse key (plain books) are kept by the line's number
-{
-  const du0 = decorateUser;
-  decorateUser = function(f){
-    du0(f);
-    const marks = (S.notes || {})[f.path]; if (!marks) return;
-    $$('#content [data-i]').forEach(v => {
-      if (v.dataset.k) return;
-      const list = marks['i' + v.dataset.i]; if (!list || !list.length || v.dataset.dec) return; v.dataset.dec = 1;
-      for (const m of list) if (m.text) { const before = $$('mark', v).length; highlightIn(v, { text: m.text, opts: { ignoreMarks: true } }); $$('mark', v).slice(before).forEach(x => { x.className = 'uhl'; x.style.background = m.color; }); }
-    });
-  };
-}
 
 /* ---------- bookmarks of a place ---------- */
 function ctxBookmark(si){

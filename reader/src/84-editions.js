@@ -46,15 +46,11 @@ function edHidden(f){
 function edName(f){ return (f.pack && f.pack.edition && f.pack.edition.name) || (f.pack && f.pack.name) || ''; }
 
 // the book's step of the path: after its name, the edition shown, which opens the list of its editions
-{
-  const nc = navCrumbs;
-  navCrumbs = function(f, b){
-    nc(f, b);
-    const g = edsOf(f); if (g.length < 2) return;
-    const bk = $('#crumbs2 [data-cb]'); if (!bk) return;
-    bk.insertAdjacentHTML('afterend', `<span class="crstep cred"><button class="cr" id="crEd" title="מהדורות של הספר (${g.length})">${esc(edName(f))}</button></span>`);
-    $('#crEd').onclick = e => edPop(e.currentTarget, f);
-  };
+function edCrumb(f){
+  const g = edsOf(f); if (g.length < 2) return;
+  const bk = $('#crumbs2 [data-cb]'); if (!bk) return;
+  bk.insertAdjacentHTML('afterend', `<span class="crstep cred"><button class="cr" id="crEd" title="מהדורות של הספר (${g.length})">${esc(edName(f))}</button></span>`);
+  $('#crEd').onclick = e => edPop(e.currentTarget, f);
 }
 function edPop(anchor, f){
   const g = edsOf(f);

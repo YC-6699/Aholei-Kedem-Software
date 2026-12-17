@@ -231,11 +231,6 @@ function sideDraw(){
   $$('[data-df]', box).forEach(x => x.onclick = () => favToggle(favs[+x.dataset.df]));
   $$('[data-db]', box).forEach(x => x.onclick = () => { S.bookmarks.splice(+x.dataset.db, 1); save(); sideDraw(); });
 }
-// the old "bookmarks and history" panel is now the favourites view
-{
-  const ab0 = addBookmark;
-  addBookmark = function(){ ab0(); if (S.side === 'lib' && S.sideView === 'fav') sideDraw(); };
-}
 
 /* ---------- the library's tree, as a path (for the navigation row) ---------- */
 // the steps of a book's place in the list: [{label, key}] (the keys of openDirs: 'cat:…' or a folder path)

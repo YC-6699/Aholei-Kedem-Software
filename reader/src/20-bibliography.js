@@ -82,6 +82,7 @@ function bibString(f, locus){
   return s;
 }
 function locusOf(f, b, idx){
+  const tl = torahLoc(f, b, idx); if (tl) return (tl.label && f.title.includes(tl.name) ? '' : tl.name + ' ') + tl.loc;   // (34-clean-look.js)
   const e = b.E[idx]; const ui = unitIndexOfEntry(b, idx); const u = b.units[ui]; const pg = pageOf(b, idx);
   let loc = '';
   if (f.target != null) { const t = LIB.files[f.target]; loc = (t ? t.title + ' ' : '') + (u && u.title ? u.title : ''); }

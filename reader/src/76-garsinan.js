@@ -798,33 +798,26 @@ TABVIEWS.push({ key: 'gars', show: grShow, leave: grSync,
 window.addEventListener('hashchange', grSync);
 
 /* ---------- inside the reader: the book's mode "כ״י" ---------- */
-{
-  const rs = renderSyn;
-  renderSyn = async function(f, b, token){
-    const pl = grReady() ? grPlaceOfBook(f, b) : null;
-    if (!pl) return rs(f, b, token);
-    const c = $('#content');
-    c.innerHTML = '<div class="loading">טוען…</div>';
-    let r = null;
-    try { r = await grCall('garsinan_find', pl); } catch(e) {}
-    if (token !== ST.loadingToken) return;
-    if (!r || !r.id) { if (SYN.size) return rs(f, b, token); c.innerHTML = '<div class="notice">לא נמצאו נוסחאות לדף או לפרק זה.</div>'; return; }
-    await grDraw(c, r.id, { amud: pl.amud });
-  };
+async function renderSyn(f, b, token){
+  const pl = grReady() ? grPlaceOfBook(f, b) : null;
+  if (!pl) return renderSynFiles(f, b, token);
+  const c = $('#content');
+  c.innerHTML = '<div class="loading">טוען…</div>';
+  let r = null;
+  try { r = await grCall('garsinan_find', pl); } catch(e) {}
+  if (token !== ST.loadingToken) return;
+  if (!r || !r.id) { if (SYN.size) return renderSynFiles(f, b, token); c.innerHTML = '<div class="notice">לא נמצאו נוסחאות לדף או לפרק זה.</div>'; return; }
+  await grDraw(c, r.id, { amud: pl.amud });
 }
 // a button beside the book's ⋯ (the mode "כ״י" is otherwise only inside that menu)
-{
-  const rb = renderBar;
-  renderBar = function(f, b, hasMG){
-    rb(f, b, hasMG);
-    const grp = $('#bMore5') && $('#bMore5').parentNode;
-    if (!grp || !grBookOk(f, b)) return;
-    const on = ST.mode === 'syn';
-    const bt = document.createElement('button'); bt.className = 'bt tg' + (on ? '' : ' off'); bt.id = 'bGr5';
-    bt.textContent = on ? 'חזרה לספר' : 'נוסחאות'; bt.title = on ? 'חזרה לטקסט הספר' : 'נוסחאות הדף בכתבי היד ובדפוסים (הכי גרסינן)';
-    bt.onclick = () => { ST.mode = on ? ((S.mode && S.mode[corpusOf(f)]) || 'mg') : 'syn'; go(place({ m: ST.mode })); };
-    grp.insertBefore(bt, grp.querySelector('.modes5') || $('#bMore5'));
-  };
+function grBarButton(f, b){
+  const grp = $('#bMore5') && $('#bMore5').parentNode;
+  if (!grp || !grBookOk(f, b)) return;
+  const on = ST.mode === 'syn';
+  const bt = document.createElement('button'); bt.className = 'bt tg' + (on ? '' : ' off'); bt.id = 'bGr5';
+  bt.textContent = on ? 'חזרה לספר' : 'נוסחאות'; bt.title = on ? 'חזרה לטקסט הספר' : 'נוסחאות הדף בכתבי היד ובדפוסים (הכי גרסינן)';
+  bt.onclick = () => { ST.mode = on ? ((S.mode && S.mode[corpusOf(f)]) || 'mg') : 'syn'; go(place({ m: ST.mode })); };
+  grp.insertBefore(bt, grp.querySelector('.modes5') || $('#bMore5'));
 }
 grStatus();
 

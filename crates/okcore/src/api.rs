@@ -52,23 +52,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         return (c.run)(e, a);
     }
     Ok(match cmd {
-        // Otzaria links: a short summary for the whole library, full links only per book
-        // (the packs' links: only the pairs of a commentary or translation and its book — the window needs no more,
-        // the line links of a book come with otz_lines and the library's matching (lib_links) reads them all here)
-        "otz_summary" if crate::packlinks::is_packs(s(a, "path")?) => crate::packlinks::summary_for_window(s(a, "path")?)?,
-        "otz_summary" => crate::otzlinks::summary(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"))?,
-        "otz_pairs" => {
-            let keys: Vec<(String, String)> = serde_json::from_value(a.get("keys").cloned().unwrap_or_default())?;
-            crate::otzlinks::pairs(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"), &keys)?
-        }
-        "otzdb_open" => otzdb::open(s(a, "path")?)?,
-        "otzdb_book" => json!(otzdb::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), a.get("lines").and_then(|v| v.as_i64()))?),
-        "pack_open" => okpack::open(s(a, "path")?)?,
-        "pack_catalog" => {
-            let paths: Vec<String> = serde_json::from_value(a.get("paths").cloned().unwrap_or_default())?;
-            okpack::catalog(&paths)?
-        }
-        "pack_book" => json!(okpack::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?),
         // the PDF viewer's engine (PDFium, crate::pdfview); a page's picture comes through `call_bin`
         "pdf_available" => crate::pdfview::available(&e.data_dir),
         "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
@@ -158,7 +141,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             v
         }
         // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
-        "xlsx_read" => crate::synopsis::read_xlsx(s(a, "path")?)?,
         "align_rows" => crate::synopsis::align_rows_many(a)?,
         "align_pars" => crate::synopsis::align_pars_many(a)?,
         "text_compare" => crate::synopsis::text_compare_cmd(a)?,
@@ -174,7 +156,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
         "corpus_find" => crate::corpus::get(&e.data_dir)?.find(a)?,
         "corpus_scan" => crate::corpus::get(&e.data_dir)?.scan(a)?,
-        "refs_to" => crate::corpus::get(&e.data_dir)?.refs_to(s(a, "path")?)?,
         _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     })
 }
@@ -538,6 +519,88 @@ pub(crate) struct OpenUrlArgs {
 pub(crate) fn open_url(_: &Arc<Engine>, a: OpenUrlArgs) -> Result<bool> {
     platform::open_url(&a.url)?;
     Ok(true)
+}
+
+// Otzaria's own library: its links folder (or the installed packs' links in its form), and its database
+
+/// The links' short summary for the whole library; the full links come per book. Of the packs' links, only
+/// the pairs of a commentary or translation and its book: the window needs no more (the line links of a book
+/// come with `otz_lines`, and the library's matching, `lib_links`, reads them all here).
+pub(crate) fn otz_summary(e: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
+    Ok(Untyped(if crate::packlinks::is_packs(&a.path) { crate::packlinks::summary_for_window(&a.path)? } else { crate::otzlinks::summary(&a.path, &e.data_dir.join("otzlinks.sqlite"))? }))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OtzPairsArgs {
+    path: String,
+    /// the pairs asked for: (the commentary, its book), by their titles
+    keys: Vec<(String, String)>,
+}
+
+pub(crate) fn otz_pairs(e: &Arc<Engine>, a: OtzPairsArgs) -> Result<Untyped> {
+    Ok(Untyped(crate::otzlinks::pairs(&a.path, &e.data_dir.join("otzlinks.sqlite"), &a.keys)?))
+}
+
+pub(crate) fn otzdb_open(_: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
+    Ok(Untyped(otzdb::open(&a.path)?))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OtzdbBookArgs {
+    path: String,
+    #[cfg_attr(test, ts(optional = nullable))]
+    id: Option<i64>,
+    /// only so many lines from the book's start
+    #[cfg_attr(test, ts(optional = nullable))]
+    lines: Option<i64>,
+}
+
+/// The text of a book of an Otzaria database.
+pub(crate) fn otzdb_book(_: &Arc<Engine>, a: OtzdbBookArgs) -> Result<String> {
+    otzdb::book_text(&a.path, a.id.unwrap_or(0), a.lines)
+}
+
+// the book packs: reading them
+
+/// A pack's meta, categories and books.
+pub(crate) fn pack_open(_: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
+    Ok(Untyped(okpack::open(&a.path)?))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfPaths {
+    paths: Vec<String>,
+}
+
+/// The installed packs joined into one library tree.
+pub(crate) fn pack_catalog(_: &Arc<Engine>, a: OfPaths) -> Result<Untyped> {
+    Ok(Untyped(okpack::catalog(&a.paths)?))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct PackBookArgs {
+    path: String,
+    #[cfg_attr(test, ts(optional = nullable))]
+    id: Option<i64>,
+}
+
+/// The text of a book of a pack.
+pub(crate) fn pack_book(_: &Arc<Engine>, a: PackBookArgs) -> Result<String> {
+    okpack::book_text(&a.path, a.id.unwrap_or(0))
+}
+
+/// The sheets of an Excel file (a synopsis the user has).
+pub(crate) fn xlsx_read(_: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
+    Ok(Untyped(crate::synopsis::read_xlsx(&a.path)?))
+}
+
+/// The places that cite a book ("מצוטט ב…"), by the place cited.
+pub(crate) fn refs_to(e: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
+    Ok(Untyped(crate::corpus::get(&e.data_dir)?.refs_to(&a.path)?))
 }
 
 // the book packs: what a pack file says of itself, downloads and updates (crate::packget), the ready search

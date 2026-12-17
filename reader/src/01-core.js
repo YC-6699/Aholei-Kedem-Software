@@ -779,9 +779,14 @@ function drawTree(){
 let treeDirCmp; // set in 41-packs.js
 let treeFileCmp; // set in 41-packs.js
 // label: a shorter name for the list (88-short-names.js); the full name is then in the row's tooltip
+// a book's row has no number beside it (the owner's choice, Dec 2026: only a folder shows one, the count of its books)
+// its tooltip is its place in the library, with small arrows, ending in its full name: "תלמוד בבלי ‹ סדר קדשים ‹ תמיד"
+// (a pack book: never the program's inner path, its root "חבילות הספרים" or ".txt"; a file of the user's own keeps its file name)
+const PLACE_SEP = ' ‹ ';
+function placeDirs(f){ return (f.pack ? f.dirs.slice(1) : f.dirs); }
+function placeTip(f){ return placeDirs(f).concat(f.pack ? f.title || f.name : f.path.split('/').pop()).join(PLACE_SEP); }
 function fileNode(f, showPath, label){
-  const n = (f.children || []).length + (f.versions || []).length;
-  return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(label && !showPath ? f.name : f.path)}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : label || f.name)}${n ? `<span class="badge">(${n})</span>` : ''}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(f.dirs.slice(-2).join(' / '))}</div>` : ''}</div>`;
+  return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(placeTip(f))}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : label || f.name)}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(placeDirs(f).slice(-2).join(PLACE_SEP))}</div>` : ''}</div>`;
 }
 $('#tree').onclick = e => {
   const d = e.target.closest('[data-dir]');

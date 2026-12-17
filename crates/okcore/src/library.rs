@@ -91,6 +91,10 @@ pub struct FileIn {
     /// that commentaries named after the old title ("… על טור") still find it
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// the id of the book it comments on, when the library's order names it by work id (okorder's `base`,
+    /// through `libscan::links_files`): stronger than every guess by names
+    #[serde(default)]
+    pub base: Option<i64>,
 }
 
 struct F {
@@ -127,6 +131,7 @@ struct Hit {
 pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
     let list: Vec<FileIn> = serde_json::from_value(a.get("files").cloned().unwrap_or_default())?;
     let alias_of: Vec<Vec<String>> = list.iter().map(|x| x.aliases.clone()).collect();
+    let base_of: Vec<Option<i64>> = list.iter().map(|x| x.base).collect();
     let mut fs: Vec<F> = list
         .into_iter()
         .map(|x| {
@@ -484,6 +489,29 @@ pub fn links(a: &Value, otz: Option<&Value>) -> anyhow::Result<Value> {
             if !f.label.contains(d.as_str()) {
                 f.label = format!("{} ({d})", f.label);
             }
+        }
+    }
+    // a commentary whose base the library's order names by work id (two books of one title in two packs:
+    // the private pool's Tosefta and Otzaria's): that very book, whatever the names would say
+    if base_of.iter().any(Option::is_some) {
+        let at: HashMap<i64, usize> = fs.iter().enumerate().map(|(i, f)| (f.id, i)).collect();
+        for (i, b) in base_of.iter().enumerate() {
+            let Some(&t) = b.and_then(|b| at.get(&b)) else {
+                continue;
+            };
+            if t == i {
+                continue;
+            }
+            let (bt, bn) = (fs[t].title.clone(), fs[t].name.clone());
+            let f = &mut fs[i];
+            f.target = Some(t);
+            f.role = Some("comm");
+            f.commish = true;
+            // its label: its title without the base's name ("מסורת התוספתא תוספתא שבת" → "מסורת התוספתא")
+            let lab = strip_al(&strip_al(&f.title, &bt), &bn);
+            let lab = [bt.as_str(), bn.as_str()].iter().find_map(|n| lab.strip_suffix(n)).map(|s| s.trim_end_matches([' ', '-', '–', ',']).to_string()).unwrap_or(lab);
+            f.label = if lab.trim().is_empty() { f.title.clone() } else { lab.trim().to_string() };
+            f.group = if f.comm_root >= 0 { f.dirs[f.comm_root as usize].clone() } else { f.dirs.iter().find(|d| group_dirs().is_match(d)).cloned().unwrap_or_else(|| "פירושים".into()) };
         }
     }
     remember(&fs, &key_map, &short_map);

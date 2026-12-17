@@ -1,0 +1,99 @@
+// The type check of the program's JavaScript, as it is written today (the languages plan, stage 0):
+// TypeScript reads every source as plain JS (`checkJs`, lenient settings) and this script holds the result
+// to a list of the errors that were there when the check was added, scripts/types-baseline.json.
+// The rule is "no new error": an error that is not in the list fails the build.
+//
+//   cd ui && npm run types            check
+//   cd ui && npm run types -- --update   write the list anew (after errors were fixed; not to let a new one in)
+//
+// The projects (ui/types/*.json): `reader` (reader/src, joined into one script: its files share one scope, and
+// TypeScript reads them so), `yk` (the lesson tool's page), `app` (the files search, modules), `node` (the
+// build scripts), `tests` (the browser tests and the guide's scripts, which run code inside the page: read
+// together with the reader's sources so that the names used there are known; only their own errors count).
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ui = join(root, 'ui');
+const listFile = join(root, 'scripts', 'types-baseline.json');
+// project → the files whose errors count (a path from the repository's root must begin so)
+const projects = { reader: ['reader/src/'], yk: ['ui/public/yk/'], app: ['ui/src/'], node: ['scripts/', 'reader/build.mjs', 'ui/playwright.config.mjs', 'ui/vite.config.js'], tests: ['ui/e2e/', 'scripts/guide-'] };
+
+// Not held yet: what TypeScript says about plain JS that is right as JS. Each group comes into the check when its
+// cause is gone (the plan's stage that removes it is named), so nobody is stopped today by a rule the code
+// cannot follow yet.
+const DOM = /on type '(EventTarget|Element|Node|ChildNode|ParentNode|Document|DocumentFragment|Event|Window|Window & typeof globalThis|typeof globalThis|(HTML|SVG)\w*Element( \| (HTML|SVG)\w*Element)*|\(.*)'/;
+const quiet = key =>
+  // a function replaced by a later file (`name = function…`, the old one kept as `name0`), and calls of a name
+  // whose first body is an empty placeholder (its arguments, what it gives back): until stage 2 (no more replacing)
+  /^TS(2630|2554|2555):/.test(key) ||
+  (/^TS2339:/.test(key) && /on type '(void|never)'/.test(key)) ||
+  // a property of a page element known only as its general kind (`ev.target.closest`, `$(…).value`), of the
+  // window, or of a function (`toast._t`): until the file is TypeScript (stage 3)
+  (/^TS(2339|2551):/.test(key) && DOM.test(key)) ||
+  // a value of one type where another was first seen (a number as an attribute's text, another kind of
+  // element in the same variable, an object with more fields): until the file is TypeScript (stage 3)
+  /^TS(2322|2345|2353|2488|2739|2740|2741|2769):/.test(key);
+
+/** the errors of one project: [{file, line, col, key}] — key = "TS1234: the message's first line" */
+function run(name) {
+  let out = '';
+  try {
+    out = execFileSync(process.execPath, [join(ui, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(ui, 'types', name + '.json'), '--pretty', 'false'], { cwd: ui, encoding: 'utf8', maxBuffer: 1 << 28 });
+  } catch (e) {
+    // tsc ends with 1 or 2 when it found errors; anything else it wrote is not a list of errors
+    out = String(e.stdout || '');
+    if (!out.trim()) throw new Error(`tsc did not run for "${name}": ${e.stderr || e.message}`);
+  }
+  const errs = [];
+  for (const l of out.split(/\r?\n/)) {
+    const m = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/.exec(l);
+    if (!m) continue;
+    const file = relative(root, resolve(ui, m[1])).split('\\').join('/');
+    if (!projects[name].some(p => file.startsWith(p))) continue;
+    const key = `${m[4]}: ${m[5].slice(0, 200)}`;
+    if (quiet(key)) { quieted++; continue; }
+    errs.push({ file, line: +m[2], col: +m[3], key });
+  }
+  return errs;
+}
+
+const found = {}; // file → key → [places]
+let total = 0, quieted = 0;
+for (const name of Object.keys(projects)) {
+  for (const e of run(name)) {
+    ((found[e.file] ??= {})[e.key] ??= []).push(`${e.line}:${e.col}`);
+    total++;
+  }
+}
+
+if (process.argv.includes('--update')) {
+  const list = {};
+  for (const f of Object.keys(found).sort()) {
+    list[f] = {};
+    for (const k of Object.keys(found[f]).sort()) list[f][k] = found[f][k].length;
+  }
+  writeFileSync(listFile, JSON.stringify(list, null, 1) + '\n');
+  console.log(`types: the list now holds ${total} errors in ${Object.keys(list).length} files`);
+  process.exit(0);
+}
+
+const list = existsSync(listFile) ? JSON.parse(readFileSync(listFile, 'utf8')) : {};
+let listed = 0;
+for (const f in list) for (const k in list[f]) listed += list[f][k];
+const fresh = [];
+for (const f of Object.keys(found).sort()) {
+  for (const k of Object.keys(found[f]).sort()) {
+    const was = list[f]?.[k] || 0;
+    if (found[f][k].length > was) fresh.push({ f, k, places: found[f][k], more: found[f][k].length - was, was });
+  }
+}
+if (fresh.length) {
+  console.error(`types: ${fresh.reduce((n, x) => n + x.more, 0)} new error(s). Each is listed with every place it is found at now` + ' (those that were there before too, as the list keeps only how many):\n');
+  for (const x of fresh) console.error(`  ${x.f}  (${x.was} before, ${x.places.length} now)  at ${x.places.join(', ')}\n    ${x.k}\n`);
+  console.error('Fix the code. Where TypeScript cannot know a type, say it in a JSDoc comment (/** @type {…} */).');
+  process.exit(1);
+}
+console.log(`types: no new error (${total} now, ${listed} in the list${total < listed ? `; ${listed - total} were fixed: "npm run types -- --update" shortens the list` : ''}; ${quieted} of kinds not held yet)`);

@@ -31,7 +31,9 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      # the compiler named in rust-toolchain.toml (with rustfmt and clippy): one version for every build
+      - name: Install the pinned Rust
+        run: rustup toolchain install --no-self-update
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -51,8 +53,19 @@ jobs:
           npm ci
           npm run build
 
+      # no new type error in the program's JavaScript: TypeScript reads it as it is, and scripts/types-check.mjs
+      # holds what it says to the list scripts/types-baseline.json
+      - name: Check the types of the JavaScript
+        working-directory: ui
+        run: npm run types
+
       - name: Test the engine
         run: cargo test -p okcore --release
+
+      # clippy over the whole workspace, a warning fails the build; here it also reads the code that exists
+      # only on Windows (after the interface is built: the program's crate needs ui/dist)
+      - name: Lint the Rust code
+        run: cargo clippy --workspace --all-targets --release -- -D warnings
 
       - name: Check the feedback address (כתבו לנו)
         shell: pwsh

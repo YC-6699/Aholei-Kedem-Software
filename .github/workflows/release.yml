@@ -37,7 +37,9 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
-      - uses: dtolnay/rust-toolchain@stable
+      # the compiler named in rust-toolchain.toml (with rustfmt and clippy): one version for every build
+      - name: Install the pinned Rust
+        run: rustup toolchain install --no-self-update
 
       - uses: Swatinem/rust-cache@v2
         with:

@@ -5,6 +5,7 @@
 //! into a small SQLite cache in the program's data folder, and the window asks for:
 //!   * `summary`  – one short row per pair of books (who links to whom, how many, of what kind);
 //!   * `pairs`    – the full line links of the few pairs that the open book needs.
+//!
 //! The cache is rebuilt by itself when the links folder changes (count, size or dates).
 
 use anyhow::{anyhow, Result};
@@ -161,6 +162,8 @@ impl Acc {
     fn add(&mut self, l: L) {
         let tgt = base(l.path_2.as_deref().unwrap_or(""));
         let (a, b) = (l.line_index_1.unwrap_or(0.0), l.line_index_2.unwrap_or(0.0));
+        // written so that a line number that is no number at all (NaN) is refused too
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
         if tgt.is_empty() || !(a > 0.0) || !(b > 0.0) {
             return;
         }

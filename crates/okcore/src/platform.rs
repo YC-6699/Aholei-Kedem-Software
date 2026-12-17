@@ -15,7 +15,7 @@ pub fn open_default(path: &str) -> Result<()> {
     {
         // explorer hands the file to its default application, with no console window
         Command::new("explorer.exe").arg(path).spawn()?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -42,7 +42,7 @@ pub fn open_url(url: &str) -> Result<()> {
     {
         const NO_WINDOW: u32 = 0x0800_0000;
         Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).creation_flags(NO_WINDOW).spawn()?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -56,7 +56,7 @@ pub fn reveal(path: &str) -> Result<()> {
     {
         // /select needs the path in its own quotes, so the argument is passed exactly as written
         Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path)).spawn()?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(windows))]
     {
@@ -91,7 +91,7 @@ pub fn open_in_word(path: &str) -> Result<()> {
             Command::new(w).arg(path).spawn()?;
             return Ok(());
         }
-        return Err(anyhow!("Word לא נמצא במחשב – אפשר לפתוח בתוכנת ברירת המחדל"));
+        Err(anyhow!("Word לא נמצא במחשב – אפשר לפתוח בתוכנת ברירת המחדל"))
     }
     #[cfg(not(windows))]
     {
@@ -102,7 +102,7 @@ pub fn open_in_word(path: &str) -> Result<()> {
 pub fn has_word() -> bool {
     #[cfg(windows)]
     {
-        return word_exe().is_some();
+        word_exe().is_some()
     }
     #[cfg(not(windows))]
     {

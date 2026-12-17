@@ -1,0 +1,92 @@
+{
+ "reader/src/01-core.js": {
+  "TS2362: The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1,
+  "TS2363: The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 2
+ },
+ "reader/src/03-compare.js": {
+  "TS2339: Property 'sure' does not exist on type 'any[]'.": 2
+ },
+ "reader/src/12-categories.js": {
+  "TS2339: Property 'test' does not exist on type 'string | RegExp'.": 1
+ },
+ "reader/src/20-bibliography.js": {
+  "TS2339: Property 'test' does not exist on type 'string | RegExp'.": 2
+ },
+ "reader/src/33-desktop.js": {
+  "TS2339: Property 'cloud' does not exist on type 'DBlob'.": 1,
+  "TS2339: Property 'head' does not exist on type 'DBlob'.": 1
+ },
+ "reader/src/34-clean-look.js": {
+  "TS2365: Operator '<' cannot be applied to types 'number' and 'string | number'.": 1,
+  "TS2365: Operator '>=' cannot be applied to types 'number' and 'string | number'.": 1
+ },
+ "reader/src/36-pdf-viewer.js": {
+  "TS2349: This expression is not callable.": 4
+ },
+ "reader/src/41-packs.js": {
+  "TS2339: Property 'f' does not exist on type '{ d: any; o: any; name: any; }'.": 3
+ },
+ "reader/src/45-library-engine.js": {
+  "TS2362: The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1,
+  "TS2363: The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1
+ },
+ "reader/src/49-library-scan.js": {
+  "TS2339: Property 'cloud' does not exist on type 'DBlob'.": 1
+ },
+ "reader/src/52-frame-settings.js": {
+  "TS2339: Property 'find' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 1,
+  "TS2339: Property 'push' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 2
+ },
+ "reader/src/60-ctx-settings.js": {
+  "TS2339: Property 'unshift' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: {": 1
+ },
+ "reader/src/61-settings-moved.js": {
+  "TS2339: Property 'filter' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ": 3,
+  "TS2339: Property 'find' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 1,
+  "TS2339: Property 'push' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 1,
+  "TS2339: Property 'splice' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ": 1
+ },
+ "reader/src/76-garsinan.js": {
+  "TS2339: Property 'err' does not exist on type '{ q: string; corpus: any; hits: any[]; next: number; total: number; run: boolean; only: boolean; }'.": 1
+ },
+ "reader/src/80-shortcuts.js": {
+  "TS2339: Property 'sig' does not exist on type 'Map<any, any>'.": 1
+ },
+ "scripts/guide-shots.mjs": {
+  "TS2339: Property 'clip' does not exist on type '{ wait?: number; }'.": 1,
+  "TS2339: Property 'marks' does not exist on type '{ wait?: number; }'.": 1
+ },
+ "ui/e2e/book-engine.spec.mjs": {
+  "TS2339: Property 'label' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 1,
+  "TS2339: Property 'map' does not exist on type '{ out: any[]; lines: any[]; }'.": 1,
+  "TS2339: Property 'otz' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 1,
+  "TS2339: Property 'role' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 1,
+  "TS2339: Property 'target' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 2
+ },
+ "ui/e2e/calc.spec.mjs": {
+  "TS2339: Property 'locator' does not exist on type 'string | Locator'.": 3
+ },
+ "ui/e2e/pack-setup.spec.mjs": {
+  "TS2304: Cannot find name '__ixCalls'.": 2
+ },
+ "ui/e2e/packs.spec.mjs": {
+  "TS2304: Cannot find name 'pksAddFile'.": 1
+ },
+ "ui/e2e/reader.spec.mjs": {
+  "TS2304: Cannot find name 'REF_RE'.": 1,
+  "TS2304: Cannot find name 'okFileTab'.": 1
+ },
+ "ui/e2e/settings.spec.mjs": {
+  "TS2304: Cannot find name '__calls'.": 5
+ },
+ "ui/e2e/yk.spec.mjs": {
+  "TS2304: Cannot find name 'Host'.": 1,
+  "TS2304: Cannot find name 'YKHOST'.": 2,
+  "TS2304: Cannot find name 'applyLook'.": 1,
+  "TS2304: Cannot find name 'widthMax'.": 1,
+  "TS2552: Cannot find name 'settings'. Did you mean 'grSettings'?": 2
+ },
+ "ui/public/yk/app.js": {
+  "TS2339: Property 'markerHint' does not exist on type '{ openMode: string; awakeOnFull: boolean; niqqud: boolean; punct: boolean; paras: boolean; size: number; width: number; dark: boolean; nav: boolean; notew": 2
+ }
+}

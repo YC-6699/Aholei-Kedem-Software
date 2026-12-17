@@ -3,6 +3,14 @@ resolver = "2"
 members = ["crates/okcore", "crates/devserver", "crates/packtool", "src-tauri"]
 default-members = ["crates/okcore", "crates/devserver", "crates/packtool"]
 
+# `cargo clippy` must be clean (the build fails on a warning, see build.yml). Two of its style rules do not fit
+# this code and are off for all of it; any other is fixed where it is found, or allowed there with its reason.
+[workspace.lints.clippy]
+# a type is written where it is used (a tuple of a few fields): a name for each would add names, not clarity
+type_complexity = "allow"
+# the diffs and alignments here walk several arrays by one number: a loop over that number says so
+needless_range_loop = "allow"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

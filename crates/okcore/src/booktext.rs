@@ -70,15 +70,8 @@ pub struct BookText {
 
 /// Has the text its own headings near the beginning (shown line by line as it is)?
 pub fn is_structured(text: &str) -> bool {
-    let mut n = 0usize;
-    let mut cut = text.len();
-    for (i, _) in text.char_indices() {
-        if n == 20000 {
-            cut = i;
-            break;
-        }
-        n += 1;
-    }
+    // the first 20,000 letters
+    let cut = text.char_indices().nth(20000).map(|(i, _)| i).unwrap_or(text.len());
     let b = &text.as_bytes()[..cut];
     (0..b.len().saturating_sub(3)).any(|i| b[i] == b'<' && (b[i + 1] == b'h' || b[i + 1] == b'H') && (b'1'..=b'6').contains(&b[i + 2]) && (b[i + 3] == b'>' || b[i + 3].is_ascii_whitespace() || b[i + 3] == 0x0B))
 }

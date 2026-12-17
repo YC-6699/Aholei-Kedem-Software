@@ -1,0 +1,5 @@
+# Commits that only changed the form of the code: "git blame" (and GitHub's) passes over them.
+# Here: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# cargo fmt --all over the whole Rust code (Dec 2026, the languages plan, stage 0)
+72274172377d56f77bd44c89682996626a406551

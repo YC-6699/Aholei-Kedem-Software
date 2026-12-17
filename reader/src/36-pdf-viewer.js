@@ -894,13 +894,18 @@ function pdfGoPage(n){
 function pdfSetZoom(z, at){
   const main = $('#main'); const keep = PDFV.cur; const el = PDFV.pages[keep - 1];
   // the point that stays in place: the mouse (zoom with the wheel), or the top of the current page
+  // (sideways: a right-to-left window counts scrollLeft from its right edge, 0 down to minus the overflow)
+  const rtl = getComputedStyle(main).direction === 'rtl', x0 = () => main.scrollLeft + (rtl ? main.scrollWidth - main.clientWidth : 0);
   let ax, ay, fx, fy;
-  if (at && el) { const r = main.getBoundingClientRect(); ax = at.x - r.left; ay = at.y - r.top; fx = (main.scrollLeft + ax) / Math.max(1, main.scrollWidth); fy = (main.scrollTop + ay) / Math.max(1, main.scrollHeight); }
+  if (at && el) { const r = main.getBoundingClientRect(); ax = at.x - r.left; ay = at.y - r.top; fx = (x0() + ax) / Math.max(1, main.scrollWidth); fy = (main.scrollTop + ay) / Math.max(1, main.scrollHeight); }
   const rel = el ? (main.scrollTop + pdfBarH() - pdfTop(el)) / Math.max(1, el.offsetHeight) : 0;
   S.pdfZoom = z; save();
   PDFV.scale = pdfScaleOf(z); pdfLayout(); pdfDrawZoom();
-  if (at) { main.scrollTop = fy * main.scrollHeight - ay; main.scrollLeft = fx * main.scrollWidth - ax; }
+  if (at) { main.scrollTop = fy * main.scrollHeight - ay; main.scrollLeft = fx * main.scrollWidth - ax - (x0() - main.scrollLeft); }
   else { const el2 = PDFV.pages[keep - 1]; if (el2) main.scrollTop = Math.max(0, pdfTop(el2) + rel * el2.offsetHeight - pdfBarH()); }
+  // the bar and our scroll bar keep their place in this very frame (the scroll event comes only in the next one,
+  // and a frame with the bar shifted is seen: the owner's report, Dec 2026)
+  pdfHsSync();
   clearTimeout(pdfSetZoom._t);
   pdfSetZoom._t = setTimeout(() => { if (PDFV.nat) pdfPump(); else for (const n of PDFV.vis) pdfRenderPage(n); }, PDFV.nat ? 40 : 90);
 }

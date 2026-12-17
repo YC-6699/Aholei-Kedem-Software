@@ -25,7 +25,9 @@
 //! A document that closed the program while PDFium worked on it is not given to PDFium again (`guard`:
 //! each thread notes the document it works on, as `pdfview`, `pdfview1`, …; the note is cleared when it rests).
 
+use crate::contract::{lenient, Nothing, OfPath, Untyped};
 use anyhow::{anyhow, bail, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{c_char, c_double, c_float, c_int, c_uint, c_ulong, c_void};
@@ -478,36 +480,103 @@ fn ask(data_dir: &Path, cmd: &str, a: &Value) -> Result<Out> {
     rx.recv().map_err(|_| stopped())?
 }
 
-/// Whether PDFium is here: `{ok, why?}` (the window draws PDFs with pdf.js when it is not).
-pub fn available(data_dir: &Path) -> Value {
-    match handle(data_dir) {
-        Ok(h) => json!({ "ok": true, "workers": h.ctl.len() }),
-        Err(e) => json!({ "ok": false, "why": format!("{e:#}") }),
-    }
+/// Whether PDFium is here (the window draws PDFs with pdf.js when it is not).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PdfAvailable"))]
+pub struct Available {
+    pub ok: bool,
+    /// How many threads draw pages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub workers: Option<usize>,
+    /// Why it is not here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub why: Option<String>,
 }
 
-/// `pdf_open` / `pdf_text` / `pdf_links` / `pdf_layer` (both) / `pdf_outline` / `pdf_meta` / `pdf_close`, all with `{path, …}`.
-pub fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
+/// `pdf_available`
+pub(crate) fn pdf_available(data_dir: &Path, _: Nothing) -> Result<Available> {
+    Ok(match handle(data_dir) {
+        Ok(h) => Available { ok: true, workers: Some(h.ctl.len()), why: None },
+        Err(e) => Available { ok: false, workers: None, why: Some(format!("{e:#}")) },
+    })
+}
+
+/// A page of a document (pages from 0).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PdfPageOf"))]
+pub struct OfPage {
+    path: String,
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(type = "number"))]
+    page: Option<i64>,
+}
+
+// the commands about an open document: each is a request to the thread that owns the library (`call`)
+
+/// `pdf_open` → `{pages, sizes: [w, h, w, h, …]}`, the sizes of all the pages in points.
+pub(crate) fn pdf_open(data_dir: &Path, a: OfPath) -> Result<Untyped> {
+    call(data_dir, "pdf_open", &json!({ "path": a.path })).map(Untyped)
+}
+/// `pdf_layer` → `{w, h, runs: [[x, y, w, h, text]], links: [[x, y, w, h, page | null, url | null]]}`: the
+/// page's text and its links, where they are shown.
+pub(crate) fn pdf_layer(data_dir: &Path, a: OfPage) -> Result<Untyped> {
+    call(data_dir, "pdf_layer", &json!({ "path": a.path, "page": a.page })).map(Untyped)
+}
+/// `pdf_outline`: the document's own table of contents.
+pub(crate) fn pdf_outline(data_dir: &Path, a: OfPath) -> Result<Untyped> {
+    call(data_dir, "pdf_outline", &json!({ "path": a.path })).map(Untyped)
+}
+/// `pdf_meta`: the document's details (title, author …).
+pub(crate) fn pdf_meta(data_dir: &Path, a: OfPath) -> Result<Untyped> {
+    call(data_dir, "pdf_meta", &json!({ "path": a.path })).map(Untyped)
+}
+/// `pdf_close`: the document is closed in every thread that has it open.
+pub(crate) fn pdf_close(data_dir: &Path, a: OfPath) -> Result<()> {
+    call(data_dir, "pdf_close", &json!({ "path": a.path })).map(|_| ())
+}
+
+/// A request about a document to the thread that owns the library: `pdf_open` / `pdf_layer` / `pdf_outline` /
+/// `pdf_meta` / `pdf_close`, all with `{path, …}`.
+fn call(data_dir: &Path, cmd: &str, a: &Value) -> Result<Value> {
     match ask(data_dir, cmd, a)? {
         Out::Json(v) => Ok(v),
         Out::Bytes(_) => Err(anyhow!("not a JSON command")),
     }
 }
 
-/// `pdf_export {path, out, from?, to?}` (pages from 1, both included): the document, or some of its pages, as a
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PdfExportArgs"))]
+pub struct ExportArgs {
+    path: String,
+    /// The file to write.
+    out: String,
+    /// The first and the last page (from 1, both included); without them, the whole document.
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    from: Option<u64>,
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    to: Option<u64>,
+}
+
+/// `pdf_export`: the document, or some of its pages, as a
 /// PDF of its own at `out` — a copy, not a print: the pages as they are, with the document's details and, for the
 /// pages kept, its table of contents (an entry whose page is left out is left out, its entries inside it stay).
 /// The whole document is copied byte for byte (also from inside a pack). Written through `<out>.part`.
 /// → `{pages, outline: entries kept}`
-pub fn export(data_dir: &Path, a: &Value) -> Result<Value> {
-    let path = a.get("path").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר הקובץ"))?;
-    let out = PathBuf::from(a.get("out").and_then(|v| v.as_str()).ok_or_else(|| anyhow!("חסר המקום לשמירה"))?);
+pub(crate) fn pdf_export(data_dir: &Path, a: ExportArgs) -> Result<Untyped> {
+    export(data_dir, &a.path, PathBuf::from(a.out), a.from, a.to).map(Untyped)
+}
+
+fn export(data_dir: &Path, path: &str, out: PathBuf, from: Option<u64>, to: Option<u64>) -> Result<Value> {
     let n = call(data_dir, "pdf_open", &json!({ "path": path }))?["pages"].as_u64().unwrap_or(0);
     if n == 0 {
         bail!("אין במסמך עמודים");
     }
-    let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(1).clamp(1, n);
-    let to = a.get("to").and_then(|v| v.as_u64()).unwrap_or(n).clamp(from, n);
+    let from = from.unwrap_or(1).clamp(1, n);
+    let to = to.unwrap_or(n).clamp(from, n);
     let mut part = out.clone().into_os_string();
     part.push(".part");
     let part = PathBuf::from(part);
@@ -607,11 +676,50 @@ pub fn export(data_dir: &Path, a: &Value) -> Result<Value> {
     })())
 }
 
-/// `pdf_page {path, page, w, h, rot?, x?, y?, cw?, ch?}`: the page (from 0) drawn `w`×`h` pixels (turned `rot`
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "PdfPageArgs"))]
+pub struct PageArgs {
+    path: String,
+    /// The page, from 0.
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(type = "number"))]
+    page: Option<i64>,
+    /// The size of the whole page's picture, in pixels.
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(type = "number"))]
+    w: Option<f64>,
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(type = "number"))]
+    h: Option<f64>,
+    /// Quarter turns.
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    rot: Option<f64>,
+    /// Only the part `cw`×`ch` at (`x`, `y`) of that picture.
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    x: Option<f64>,
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    y: Option<f64>,
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    cw: Option<f64>,
+    #[serde(default, deserialize_with = "lenient::float")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    ch: Option<f64>,
+}
+
+/// `pdf_page` (a command that answers bytes): see [`page`].
+pub(crate) fn pdf_page(data_dir: &Path, a: PageArgs) -> Result<Vec<u8>> {
+    page(data_dir, &json!({ "path": a.path, "page": a.page, "w": a.w, "h": a.h, "rot": a.rot, "x": a.x, "y": a.y, "cw": a.cw, "ch": a.ch }))
+}
+
+/// `{path, page, w, h, rot?, x?, y?, cw?, ch?}`: the page (from 0) drawn `w`×`h` pixels (turned `rot`
 /// quarter turns), or only the part `cw`×`ch` at (`x`, `y`) of that picture. The answer: 16 bytes (`"OKPG"`, the
 /// kind, 3 zero bytes, width, height: u32 little endian), then the pixels, by the kind: 4 = red, green, blue, 255;
 /// 1 = grey, a byte a pixel; 2 = grey in runs (see `pix`).
-pub fn page(data_dir: &Path, a: &Value) -> Result<Vec<u8>> {
+fn page(data_dir: &Path, a: &Value) -> Result<Vec<u8>> {
     match ask(data_dir, "pdf_page", a)? {
         Out::Bytes(b) => Ok(b),
         Out::Json(_) => Err(anyhow!("not a picture")),
@@ -744,9 +852,7 @@ impl Worker {
         match cmd {
             "pdf_open" => self.open_info().map(Out::Json),
             "pdf_page" => self.render(n, a).map(Out::Bytes),
-            "pdf_text" => self.text(n).map(Out::Json),
-            "pdf_links" => self.links(n).map(Out::Json),
-            // both at once, as the window asks for them: {w, h, runs, links}
+            // the text and the links at once, as the window asks for them: {w, h, runs, links}
             "pdf_layer" => {
                 let mut t = self.text(n)?;
                 t["links"] = self.links(n)?["links"].take();
@@ -1241,6 +1347,11 @@ mod pix {
 mod tests {
     use super::*;
 
+    /// `pdf_available` as the window gets it.
+    fn available(dir: &Path) -> Value {
+        crate::contract::run(pdf_available, dir, &json!({})).unwrap()
+    }
+
     /// A small PDF: a line of text on each page (Helvetica; with `hebrew`, its letters a–d stand for ד ג ב א through
     /// the font's ToUnicode table, drawn left to right as a Hebrew line is), a table of contents entry for every
     /// page, a link on page 1 to the last page and one to a web address, and page 2 turned a quarter (`/Rotate 90`).
@@ -1460,7 +1571,7 @@ mod tests {
         let (kc, w, _, pc) = pix::read(&big);
         assert_eq!((kc, pc[60 * w + 60], pc[60 * w + 360]), (2, [30; 3], [220; 3]));
         // the letters that are not drawn are still the page's text
-        assert_eq!(call(dir.path(), "pdf_text", &json!({ "path": path, "page": 0 })).unwrap()["runs"][0][4], "Hidden");
+        assert_eq!(call(dir.path(), "pdf_layer", &json!({ "path": path, "page": 0 })).unwrap()["runs"][0][4], "Hidden");
     }
 
     #[test]
@@ -1500,7 +1611,7 @@ mod tests {
         let p = dir.path().join("t.pdf");
         std::fs::write(&p, test_pdf(&["Alpha Bravo", "Charlie", "Delta"], false)).unwrap();
         let path = p.to_str().unwrap();
-        let t = call(dir.path(), "pdf_text", &json!({ "path": path, "page": 0 })).unwrap();
+        let t = call(dir.path(), "pdf_layer", &json!({ "path": path, "page": 0 })).unwrap();
         assert_eq!((t["w"].as_f64(), t["h"].as_f64()), (Some(400.0), Some(600.0)));
         let runs = t["runs"].as_array().unwrap();
         assert_eq!(runs.len(), 1, "{runs:?}");
@@ -1509,7 +1620,7 @@ mod tests {
         let (x, y, w, h) = (runs[0][0].as_f64().unwrap(), runs[0][1].as_f64().unwrap(), runs[0][2].as_f64().unwrap(), runs[0][3].as_f64().unwrap());
         assert!((38.0..44.0).contains(&x) && (275.0..290.0).contains(&y) && (95.0..125.0).contains(&w) && (15.0..30.0).contains(&h), "{runs:?}");
         // the turned page: its text is where it is seen (the line runs down the page there)
-        let t2 = call(dir.path(), "pdf_text", &json!({ "path": path, "page": 1 })).unwrap();
+        let t2 = call(dir.path(), "pdf_layer", &json!({ "path": path, "page": 1 })).unwrap();
         assert_eq!((t2["w"].as_f64(), t2["h"].as_f64()), (Some(600.0), Some(400.0)));
         let all: String = t2["runs"].as_array().unwrap().iter().map(|r| r[4].as_str().unwrap().to_string()).collect();
         assert!(all.contains('C'), "{t2}");
@@ -1517,15 +1628,13 @@ mod tests {
             assert!(r[0].as_f64().unwrap() >= 0.0 && r[0].as_f64().unwrap() + r[2].as_f64().unwrap() <= 600.5 && r[1].as_f64().unwrap() + r[3].as_f64().unwrap() <= 400.5, "{r}");
         }
         // the links of page 1: to the last page, and to an address
-        let l = call(dir.path(), "pdf_links", &json!({ "path": path, "page": 0 })).unwrap();
+        let l = call(dir.path(), "pdf_layer", &json!({ "path": path, "page": 0 })).unwrap();
         let links = l["links"].as_array().unwrap();
         assert_eq!(links.len(), 2, "{l}");
         let inner = links.iter().find(|x| x[4] == 2).expect("the link to page 3");
         assert_eq!((inner[0].as_f64(), inner[1].as_f64(), inner[2].as_f64(), inner[3].as_f64()), (Some(30.0), Some(270.0), Some(350.0), Some(50.0)));
         assert!(links.iter().any(|x| x[5] == "https://example.org/a"));
-        assert_eq!(call(dir.path(), "pdf_links", &json!({ "path": path, "page": 2 })).unwrap()["links"], json!([]));
-        let both = call(dir.path(), "pdf_layer", &json!({ "path": path, "page": 0 })).unwrap();
-        assert_eq!((&both["runs"], &both["links"]), (&t["runs"], &l["links"]));
+        assert_eq!(call(dir.path(), "pdf_layer", &json!({ "path": path, "page": 2 })).unwrap()["links"], json!([]));
         // the table of contents and the details
         let o = call(dir.path(), "pdf_outline", &json!({ "path": path })).unwrap();
         assert_eq!(o.as_array().unwrap().iter().map(|x| (x["t"].as_str().unwrap().to_string(), x["p"].as_i64().unwrap())).collect::<Vec<_>>(), vec![("Part 1".to_string(), 0), ("Part 2".to_string(), 1), ("Part 3".to_string(), 2)]);
@@ -1543,13 +1652,13 @@ mod tests {
         std::fs::write(&p, test_pdf(&["Alpha", "Bravo", "Charlie", "Delta"], false)).unwrap();
         let path = p.to_str().unwrap();
         let out = dir.path().join("out.pdf");
-        let r = export(dir.path(), &json!({ "path": path, "out": out.to_str().unwrap(), "from": 2, "to": 3 })).unwrap();
+        let r = crate::contract::run(pdf_export, dir.path(), &json!({ "path": path, "out": out.to_str().unwrap(), "from": 2, "to": 3 })).unwrap();
         assert_eq!((r["pages"].as_u64(), r["outline"].as_u64()), (Some(2), Some(2)));
         assert!(!dir.path().join("out.pdf.part").exists());
         let o = out.to_str().unwrap();
         assert_eq!(call(dir.path(), "pdf_open", &json!({ "path": o })).unwrap()["pages"], 2);
         // the pages themselves (their text), not pictures of them
-        let t = call(dir.path(), "pdf_text", &json!({ "path": o, "page": 1 })).unwrap();
+        let t = call(dir.path(), "pdf_layer", &json!({ "path": o, "page": 1 })).unwrap();
         assert_eq!(t["runs"][0][4], "Charlie", "{t}");
         // the table of contents of the pages kept, pointing at them in the new document; the details as they were
         let ol = call(dir.path(), "pdf_outline", &json!({ "path": o })).unwrap();
@@ -1557,7 +1666,7 @@ mod tests {
         assert_eq!(call(dir.path(), "pdf_meta", &json!({ "path": o })).unwrap()["Title"], "A test");
         // the whole document: the very file
         let all = dir.path().join("all.pdf");
-        let r = export(dir.path(), &json!({ "path": path, "out": all.to_str().unwrap() })).unwrap();
+        let r = crate::contract::run(pdf_export, dir.path(), &json!({ "path": path, "out": all.to_str().unwrap() })).unwrap();
         assert_eq!(r["whole"], true);
         assert_eq!(std::fs::read(&all).unwrap(), std::fs::read(&p).unwrap());
     }
@@ -1571,7 +1680,7 @@ mod tests {
         // "abcd" stands for the letters ד ג ב א drawn from the left: the line that is seen is אבגד
         let p = dir.path().join("h.pdf");
         std::fs::write(&p, test_pdf(&["abcd"], true)).unwrap();
-        let t = call(dir.path(), "pdf_text", &json!({ "path": p.to_str().unwrap(), "page": 0 })).unwrap();
+        let t = call(dir.path(), "pdf_layer", &json!({ "path": p.to_str().unwrap(), "page": 0 })).unwrap();
         assert_eq!(t["runs"][0][4], "אבגד", "{t}");
     }
 

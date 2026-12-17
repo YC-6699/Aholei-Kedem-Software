@@ -6,10 +6,9 @@
 //! written by hand, and the window's code is checked against it (`npm run types`): a command that does not
 //! exist, an argument left out or misspelt, a field of the answer that is not there — each fails the build.
 //!
-//! The commands still served by the `match` in `api.rs` are in the contract by their names alone, with
-//! arguments and an answer of any type; the test reads their names from the source. A command moves here by
-//! getting a function of its own with typed arguments, and its arm there is deleted. New commands are written
-//! here only.
+//! Every command of the engine is here (`api.rs` only looks it up): a new one is a line of the table and a
+//! function. An answer still built as a tree of values is [`Untyped`] (`any` in the window) until it gets a
+//! type of its own. The few commands that answer bytes are in [`BIN`].
 //!
 //! A hot path that builds compact rows by hand (the library's list, the line links, a PDF page) keeps its
 //! form and gets a type that describes it: nothing is made slower for the sake of a type.
@@ -159,6 +158,13 @@ pub static TABLE: &[Cmd] = &[
     cmd!("pack_swap", crate::api::pack_swap),
     cmd!("pack_update_file", crate::api::pack_update_file),
     cmd!("pack_version", crate::api::pack_version),
+    cmd!("pdf_available", crate::pdfview::pdf_available),
+    cmd!("pdf_close", crate::pdfview::pdf_close),
+    cmd!("pdf_export", crate::pdfview::pdf_export),
+    cmd!("pdf_layer", crate::pdfview::pdf_layer),
+    cmd!("pdf_meta", crate::pdfview::pdf_meta),
+    cmd!("pdf_open", crate::pdfview::pdf_open),
+    cmd!("pdf_outline", crate::pdfview::pdf_outline),
     cmd!("qk_find", crate::library::qk_find),
     cmd!("qk_index", crate::library::qk_index),
     cmd!("read_text_file", crate::api::read_text_file),
@@ -209,6 +215,33 @@ pub static TABLE: &[Cmd] = &[
 
 pub fn find(name: &str) -> Option<&'static Cmd> {
     TABLE.binary_search_by(|c| c.name.cmp(name)).ok().map(|i| &TABLE[i])
+}
+
+/// A command that answers bytes, as they are (a page of a PDF as a picture): never through JSON.
+pub struct Bin {
+    pub name: &'static str,
+    pub run: fn(&Arc<Engine>, &Value) -> Result<Vec<u8>>,
+    /// the TypeScript of the arguments
+    #[cfg(test)]
+    ts: fn(&mut ts::Types) -> String,
+}
+
+macro_rules! bin {
+    ($name:literal, $f:path) => {
+        Bin {
+            name: $name,
+            run: |e, a| $f(On::of(e), arguments(a)?),
+            #[cfg(test)]
+            ts: |t| ts::of_bin($f, t),
+        }
+    };
+}
+
+/// The commands that answer bytes, by name.
+pub static BIN: &[Bin] = &[bin!("pdf_page", crate::pdfview::pdf_page)];
+
+pub fn find_bin(name: &str) -> Option<&'static Bin> {
+    BIN.iter().find(|c| c.name == name)
 }
 
 /// The arguments are read from the request where it is: nothing of it is copied but what the arguments' type
@@ -410,6 +443,9 @@ mod ts {
     pub fn of<C, A: TS + 'static, R: TS + 'static>(_: fn(C, A) -> Result<R>, t: &mut Types) -> (String, String) {
         (t.name::<A>(), t.name::<R>())
     }
+    pub fn of_bin<C, A: TS + 'static>(_: fn(C, A) -> Result<Vec<u8>>, t: &mut Types) -> String {
+        t.name::<A>()
+    }
 }
 
 #[cfg(test)]
@@ -439,61 +475,17 @@ mod tests {
         assert_eq!(a.text.as_ptr(), req["text"].as_str().unwrap().as_ptr());
     }
 
-    /// The names of the commands a `match cmd` serves in `fn <func>` of this source: the string patterns of its
-    /// arms. The source is in rustfmt's form (the build checks that), so an arm begins at the indentation of
-    /// the first one, and a pattern too long for one line goes on with `| "name"` one step deeper.
-    fn arms(src: &str, func: &str) -> Vec<String> {
-        let src = src.replace("\r\n", "\n");
-        let at = src.find(&format!("fn {func}(")).unwrap_or_else(|| panic!("no fn {func}"));
-        let body = &src[at..];
-        let m = body.find("match cmd {\n").unwrap_or_else(|| panic!("fn {func} has no `match cmd`"));
-        let mut lines = body[m..].lines().skip(1).peekable();
-        let indent = lines.peek().map(|l| l.len() - l.trim_start().len()).unwrap();
-        let (arm, more) = (" ".repeat(indent), " ".repeat(indent + 4));
-        let mut out = vec![];
-        for l in lines {
-            let pat = match (l.strip_prefix(&more).and_then(|r| r.strip_prefix("| ")), l.strip_prefix(&arm)) {
-                (Some(r), _) => r,
-                (None, Some(r)) if r.starts_with('"') => r,
-                // the end of the match: the brace one step out
-                (None, None) if l.trim_start().starts_with('}') && l.len() - l.trim_start().len() < indent => break,
-                _ => continue,
-            };
-            // "a" | "b" … up to the arm's `=>` or its `if`
-            let mut rest = pat;
-            while let Some(r) = rest.strip_prefix('"') {
-                let end = r.find('"').unwrap();
-                out.push(r[..end].to_string());
-                rest = r[end + 1..].trim_start().strip_prefix("| ").unwrap_or("");
-            }
-        }
-        assert!(!out.is_empty(), "no command found in fn {func}");
-        out
-    }
-
-    /// Every command served outside the table, by its name.
-    fn untyped() -> Vec<String> {
-        let mut all = arms(include_str!("api.rs"), "call0");
-        all.sort();
-        all.dedup();
-        all
-    }
-
     /// The window's types, as the file must hold them.
     fn typescript() -> String {
         let mut t = ts::Types::new();
         // name → (arguments, answer)
-        let mut cmds: BTreeMap<String, (String, String)> = untyped().into_iter().map(|n| (n, ("any".to_string(), "any".to_string()))).collect();
-        for c in TABLE {
-            let was = cmds.insert(c.name.to_string(), (c.ts)(&mut t));
-            assert!(was.is_none(), "the command {} is in the table and also in a `match cmd`", c.name);
-        }
-        let bin = arms(include_str!("api.rs"), "call_bin");
+        let cmds: BTreeMap<&str, (String, String)> = TABLE.iter().map(|c| (c.name, (c.ts)(&mut t))).collect();
+        let bin: BTreeMap<&str, String> = BIN.iter().map(|c| (c.name, (c.ts)(&mut t))).collect();
         let mut s = String::from(
             "// The contract between the window and the engine: every command, what it takes and what it answers.\n\
              // MADE from the Rust types (crates/okcore/src/contract.rs), never edited by hand:\n\
              //   OK_CONTRACT_WRITE=1 cargo test -p okcore the_windows_types\n\
-             // A command with `any` is not typed yet (the languages plan, stage 1).\n\n\
+             // An answer that is `Untyped` (any) is still built as a tree of values, and is to get its type.\n\n\
              declare namespace Engine {\n",
         );
         for d in t.decls.values() {
@@ -507,8 +499,8 @@ mod tests {
             s += &format!("    {name}: {{ args: {a}; answer: {r} }};\n");
         }
         s += "  }\n\n  /** The commands that answer bytes (`DESK.callBin`). */\n  interface BinCommands {\n";
-        for name in &bin {
-            s += &format!("    {name}: {{ args: any }};\n");
+        for (name, a) in &bin {
+            s += &format!("    {name}: {{ args: {a} }};\n");
         }
         s += "  }\n\n";
         s += "  /** A call of the engine: the command's name decides the arguments it takes and the answer it gives. */\n";

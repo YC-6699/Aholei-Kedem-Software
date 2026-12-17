@@ -1,7 +1,7 @@
 // The contract between the window and the engine: every command, what it takes and what it answers.
 // MADE from the Rust types (crates/okcore/src/contract.rs), never edited by hand:
 //   OK_CONTRACT_WRITE=1 cargo test -p okcore the_windows_types
-// A command with `any` is not typed yet (the languages plan, stage 1).
+// An answer that is `Untyped` (any) is still built as a tree of values, and is to get its type.
 
 declare namespace Engine {
   type AlignPar = { text: string, mtext?: boolean, };
@@ -626,6 +626,42 @@ declare namespace Engine {
    */
   src: string, packs?: Array<string> | null, };
   type PackUpdating = { job: number | null, already?: boolean, out: string, version: string, name: string, };
+  type PdfAvailable = { ok: boolean,
+  /**
+   * How many threads draw pages.
+   */
+  workers?: number,
+  /**
+   * Why it is not here.
+   */
+  why?: string, };
+  type PdfExportArgs = { path: string,
+  /**
+   * The file to write.
+   */
+  out: string,
+  /**
+   * The first and the last page (from 1, both included); without them, the whole document.
+   */
+  from?: number | null, to?: number | null, };
+  type PdfPageArgs = { path: string,
+  /**
+   * The page, from 0.
+   */
+  page: number,
+  /**
+   * The size of the whole page's picture, in pixels.
+   */
+  w: number, h: number,
+  /**
+   * Quarter turns.
+   */
+  rot?: number | null,
+  /**
+   * Only the part `cw`×`ch` at (`x`, `y`) of that picture.
+   */
+  x?: number | null, y?: number | null, cw?: number | null, ch?: number | null, };
+  type PdfPageOf = { path: string, page: number, };
   type Progress = { running: boolean, phase: string, total: number, done: number, current: string, errors: number, indexed_files: number, last_finished: number | null, };
   type QkFindArgs = {
   /**
@@ -906,15 +942,13 @@ declare namespace Engine {
     pack_swap: { args: PackSwapArgs; answer: PackSwapped };
     pack_update_file: { args: PackUpdateFileArgs; answer: PackUpdating };
     pack_version: { args: OfPath; answer: PackInfo };
-    pdf_available: { args: any; answer: any };
-    pdf_close: { args: any; answer: any };
-    pdf_export: { args: any; answer: any };
-    pdf_layer: { args: any; answer: any };
-    pdf_links: { args: any; answer: any };
-    pdf_meta: { args: any; answer: any };
-    pdf_open: { args: any; answer: any };
-    pdf_outline: { args: any; answer: any };
-    pdf_text: { args: any; answer: any };
+    pdf_available: { args: Nothing; answer: PdfAvailable };
+    pdf_close: { args: OfPath; answer: null };
+    pdf_export: { args: PdfExportArgs; answer: Untyped };
+    pdf_layer: { args: PdfPageOf; answer: Untyped };
+    pdf_meta: { args: OfPath; answer: Untyped };
+    pdf_open: { args: OfPath; answer: Untyped };
+    pdf_outline: { args: OfPath; answer: Untyped };
     qk_find: { args: QkFindArgs; answer: Array<number> };
     qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };
@@ -965,7 +999,7 @@ declare namespace Engine {
 
   /** The commands that answer bytes (`DESK.callBin`). */
   interface BinCommands {
-    pdf_page: { args: any };
+    pdf_page: { args: PdfPageArgs };
   }
 
   /** A call of the engine: the command's name decides the arguments it takes and the answer it gives. */

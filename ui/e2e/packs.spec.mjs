@@ -338,6 +338,8 @@ test('a private pool that marks its copy of an open book as an edition joins tha
   await page.locator('#crPop [data-e]', { hasText: 'נוסח פרטי' }).click();
   await expect(page.locator('#view')).toContainText('תאנית');
   expect(await shown()).toEqual(['מאגר פרטי']);
+  // every edition is named by its title alone: the number that tells their paths apart is never shown
+  expect(await page.evaluate(() => LIB.files.filter(f => f.title === 'ספר אחר').map(f => f.name))).toEqual(['ספר אחר', 'ספר אחר']);
 });
 
 test('two editions of a book are one row in the list; its path chooses the edition, and the choice is kept', async ({ page }) => {

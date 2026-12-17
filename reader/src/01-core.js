@@ -199,7 +199,7 @@ async function scanLibrary(opts = {}){
     const parts = f.path.split('/');
     const rec = { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), ext, dirs: parts.slice(0, -1), getFile: f.getFile, supported: SUPPORTED.test(f.name), title: '', mine: f.mine !== false, cloud: !!f.cloud };
     if (f.g != null) rec.g = f.g;
-    if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; rec.dbPath = f.dbPath; rec.dbId = f.dbId; rec.dbLines = f.dbLines; if (f.author) rec._author = f.author; if (f.pack) { rec.pack = f.pack; rec.packCat = f.packCat; rec.ord = f.ord; } }
+    if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; rec.dbPath = f.dbPath; rec.dbId = f.dbId; rec.dbLines = f.dbLines; if (f.author) rec._author = f.author; if (f.pack) { rec.pack = f.pack; rec.packCat = f.packCat; rec.ord = f.ord; const dup = ' (' + f.pack.id + ')'; if (rec.name.endsWith(dup)) rec.name = rec.name.slice(0, -dup.length); } } // a pack book of the same name as another in its folder (another edition) has its id in its path, never in its name
     else if (rec.supported && f.g != null) { rec.size = f.size; rec.mtime = f.mtime; rec.title = ext === 'txt' ? f.title || '' : rec.name; } // read by the engine (lib_scan)
     else if (rec.supported) {
       try {

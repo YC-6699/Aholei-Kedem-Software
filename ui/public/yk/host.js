@@ -4,6 +4,7 @@
    Paths are as in the original tool: "app/data/masechtot/36.html", "user/notes/36.json". */
 const Host = (() => {
   const P = (() => { try { return window.parent !== window && window.parent.YKHOST || null; } catch (e) { return null; } })();
+  /** @type {Engine.Call} */
   const call = (cmd, args) => P ? P.call(cmd, args || {}) : Promise.reject(new Error('הכלי פועל רק בתוך התוכנה'));
   let rootDir = '', lock = null;
   return {

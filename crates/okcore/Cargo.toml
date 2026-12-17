@@ -44,6 +44,8 @@ serde_json = "1"
 
 [dev-dependencies]
 tempfile = "3"
+# the TypeScript of the contract with the window (crates/okcore/src/contract.rs) is made in the tests only: the program carries none of it
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 
 [lints]
 workspace = true

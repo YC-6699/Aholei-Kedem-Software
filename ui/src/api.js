@@ -7,6 +7,13 @@ async function tauriCore() {
   return core;
 }
 
+/**
+ * A call of the engine, held to the contract made from the engine's own types (ui/types/engine.d.ts).
+ * @template {keyof Engine.Commands} K
+ * @param {K} cmd
+ * @param {Engine.Commands[K]['args']} [args]
+ * @returns {Promise<Engine.Commands[K]['answer']>}
+ */
 export async function call(cmd, args = {}) {
   if (isApp) {
     const { invoke } = await tauriCore();

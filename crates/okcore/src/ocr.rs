@@ -3,18 +3,27 @@
 
 use anyhow::Result;
 
+/// Whether this Windows has an OCR engine, and whether it reads Hebrew.
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "OcrAvailable"))]
+pub struct Available {
+    pub engine: bool,
+    pub hebrew: bool,
+}
+
 #[cfg(windows)]
-pub fn available() -> serde_json::Value {
+pub fn available() -> Available {
     use windows::core::HSTRING;
     use windows::Globalization::Language;
     use windows::Media::Ocr::OcrEngine;
     let he = Language::CreateLanguage(&HSTRING::from("he")).ok().and_then(|l| OcrEngine::IsLanguageSupported(&l).ok()).unwrap_or(false);
-    serde_json::json!({ "engine": true, "hebrew": he })
+    Available { engine: true, hebrew: he }
 }
 
 #[cfg(not(windows))]
-pub fn available() -> serde_json::Value {
-    serde_json::json!({ "engine": false, "hebrew": false })
+pub fn available() -> Available {
+    Available { engine: false, hebrew: false }
 }
 
 #[cfg(windows)]

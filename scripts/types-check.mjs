@@ -25,7 +25,15 @@ const projects = { reader: ['reader/src/'], yk: ['ui/public/yk/'], app: ['ui/src
 // cause is gone (the plan's stage that removes it is named), so nobody is stopped today by a rule the code
 // cannot follow yet.
 const DOM = /on type '(EventTarget|Element|Node|ChildNode|ParentNode|Document|DocumentFragment|Event|Window|Window & typeof globalThis|typeof globalThis|(HTML|SVG)\w*Element( \| (HTML|SVG)\w*Element)*|\(.*)'/;
-const quiet = key =>
+// …except where the engine's contract is the type at hand (ui/types/engine.d.ts, made from the Rust types): a
+// command that does not exist, an argument left out, a field the answer does not have are always errors.
+const contractFile = join(ui, 'types', 'engine.d.ts');
+const contractNames = existsSync(contractFile) ? [...readFileSync(contractFile, 'utf8').matchAll(/^\s*(?:type|interface) (\w+)/gm)].map(m => m[1]) : [];
+const CONTRACT = new RegExp(`\\b(${contractNames.join('|') || '-'})\\b`);
+// one fixed name given where another is expected (a command's name among the commands)
+const NAME = /^TS2345: Argument of type '"[^"]*"' is not assignable to parameter of type '("[^"]*"( \| )?)+'/;
+const quiet = key => !CONTRACT.test(key.replace(/^TS\d+: /, '')) && !NAME.test(key) && quiet0(key);
+const quiet0 = key =>
   // a function replaced by a later file (`name = function…`, the old one kept as `name0`), and calls of a name
   // whose first body is an empty placeholder (its arguments, what it gives back): until stage 2 (no more replacing)
   /^TS(2630|2554|2555):/.test(key) ||

@@ -16,7 +16,7 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // so that a request that closes the program is known (and refused) after the restart
     const LIGHT: &[&str] = &[
         "fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_find", "qk_find",
-        "dup_status", "dup_stop", "pack_download_status", "pack_dir", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_text", "pdf_links", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close",
+        "dup_status", "dup_stop", "pack_download_status", "pack_dir", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close",
     ];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
@@ -34,35 +34,20 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     r
 }
 
-/// Commands whose answer is bytes, not JSON (the window gets them as they are): `pdf_page`, a page of a PDF
-/// as a picture (crate::pdfview::page).
+/// Commands whose answer is bytes, not JSON (the window gets them as they are): `contract::BIN`.
 pub fn call_bin(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Vec<u8>> {
-    match cmd {
-        "pdf_page" => crate::pdfview::page(&e.data_dir, a),
-        _ => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
+    match crate::contract::find_bin(cmd) {
+        Some(c) => (c.run)(e, a),
+        None => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     }
 }
 
+/// Every command is a line of `contract::TABLE`, with a function of its own types.
 fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
-    // a typed command (crate::contract); the ones below are not typed yet, and a new command is never added there
-    if let Some(c) = crate::contract::find(cmd) {
-        return (c.run)(e, a);
+    match crate::contract::find(cmd) {
+        Some(c) => (c.run)(e, a),
+        None => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
     }
-    Ok(match cmd {
-        // the PDF viewer's engine (PDFium, crate::pdfview); a page's picture comes through `call_bin`
-        "pdf_available" => crate::pdfview::available(&e.data_dir),
-        "pdf_open" | "pdf_text" | "pdf_links" | "pdf_layer" | "pdf_outline" | "pdf_meta" | "pdf_close" => crate::pdfview::call(&e.data_dir, cmd, a)?,
-        "pdf_export" => crate::pdfview::export(&e.data_dir, a)?,
-        // the synopsis: Excel files, words of witnesses, paragraphs of a source and its translation
-        "align_rows" => crate::synopsis::align_rows_many(a)?,
-        "align_pars" => crate::synopsis::align_pars_many(a)?,
-        "text_compare" => crate::synopsis::text_compare_cmd(a)?,
-        "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
-        "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
-        "corpus_find" => crate::corpus::get(&e.data_dir)?.find(a)?,
-        "corpus_scan" => crate::corpus::get(&e.data_dir)?.scan(a)?,
-        _ => return Err(anyhow!("פקודה לא מוכרת: {cmd}")),
-    })
 }
 
 // ---- the typed commands: `contract::TABLE` names each with its function here (or in its own module)

@@ -14,13 +14,14 @@
 //! file), and anything else (Word, PDF, ODT, RTF, JSON, a text without headings) as the engine converts it
 //! for the reader (booktext.rs; lines are read from the converted text kept on the disk).
 
+use crate::contract::{lenient, Nothing, Untyped};
 #[cfg(test)]
 use crate::okpack;
 use crate::{booktext, platform, rsearch};
 use anyhow::{anyhow, bail, Result};
 use parking_lot::{Condvar, Mutex, RwLock};
 use rusqlite::{params, Connection};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -365,14 +366,16 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
 
 // ---------------------------------------------------------------- books
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(untagged)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusSource"))]
 pub enum Source {
     /// a book in an Otzaria .db
     Db {
         db: String,
         id: i64,
         #[serde(default)]
+        #[cfg_attr(test, ts(optional = nullable))]
         n: Option<i64>,
     },
     /// a book in a book pack (.okpack)
@@ -381,6 +384,7 @@ pub enum Source {
         pack: String,
         id: i64,
         #[serde(default)]
+        #[cfg_attr(test, ts(optional = nullable))]
         h: Option<String>,
     },
     /// a text file on the disk
@@ -459,11 +463,83 @@ impl Source {
     }
 }
 
-#[derive(Debug, Deserialize)]
-struct BookIn {
+/// A book of the library as the search knows it: its key (its place in the library) and where its text is.
+#[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusBook"))]
+pub struct BookIn {
     k: String,
     #[serde(flatten)]
     src: Source,
+}
+
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusSyncArgs"))]
+pub struct SyncArgs {
+    /// Every book of the library the search should hold.
+    books: Vec<BookIn>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusFindArgs"))]
+pub struct FindArgs {
+    q: rsearch::QueryIn,
+    /// The candidate to go on from (the last answer's `next`).
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    from: Option<u64>,
+    /// How many lines at most (500).
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    limit: Option<u64>,
+    /// For about how long (250 ms).
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    ms: Option<u64>,
+    /// Books (their keys) to leave out.
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    skip: Option<Vec<String>>,
+    /// When given, only these books are searched: the window sends whichever of the two lists is shorter.
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    only: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "CorpusScanArgs"))]
+pub struct ScanArgs {
+    q: rsearch::QueryIn,
+    /// The books to read.
+    books: Vec<BookIn>,
+    /// The book to start at (the last answer's `next`).
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    from: Option<u64>,
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    limit: Option<u64>,
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    ms: Option<u64>,
+}
+
+// the commands (crate::contract): the library's search is one for the whole engine
+
+/// `corpus_sync`: the reader's list of books → the search's state (as `corpus_status`).
+pub(crate) fn corpus_sync(data_dir: &Path, a: SyncArgs) -> Result<Untyped> {
+    Ok(Untyped(get(data_dir)?.sync(a)?))
+}
+/// `corpus_status`: how far the index is, and the books it will not hold.
+pub(crate) fn corpus_status(data_dir: &Path, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(get(data_dir)?.status()))
+}
+/// `corpus_find`: the search in the index.
+pub(crate) fn corpus_find(data_dir: &Path, a: FindArgs) -> Result<Untyped> {
+    Ok(Untyped(get(data_dir)?.find(a)?))
+}
+/// `corpus_scan`: the search in books the index does not hold.
+pub(crate) fn corpus_scan(data_dir: &Path, a: ScanArgs) -> Result<Untyped> {
+    Ok(Untyped(get(data_dir)?.scan(a)?))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -918,9 +994,9 @@ impl Corpus {
     }
 
     /// The reader's list of books: new and changed ones are indexed in the background, removed ones are dropped.
-    pub fn sync(&self, a: &Value) -> Result<Value> {
-        let list: Vec<BookIn> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
-        *self.last_sync.lock() = Some(Arc::new(crate::libscan::Packed::of(a)));
+    pub fn sync(&self, a: SyncArgs) -> Result<Value> {
+        *self.last_sync.lock() = Some(Arc::new(crate::libscan::Packed::of(&a)));
+        let list = a.books;
         let mut want: HashMap<String, (Source, Option<String>)> = HashMap::with_capacity(list.len());
         let mut seen = HashMap::new();
         for b in list {
@@ -1287,18 +1363,17 @@ impl Corpus {
     }
 
     /// The search in books the index does not hold (yet): they are read and every line is checked, as the reader
-    /// did. `{ q, books: [{k, …source}], from: the book to start at, limit, ms }` → { results, next, done, ms }.
-    pub fn scan(&self, a: &Value) -> Result<Value> {
+    /// did. Answers { results, next, done, ms }.
+    pub fn scan(&self, a: ScanArgs) -> Result<Value> {
         let t0 = Instant::now();
-        let qin: rsearch::QueryIn = serde_json::from_value(a.get("q").cloned().unwrap_or_default())?;
-        let s = match rsearch::Search::new(qin) {
+        let s = match rsearch::Search::new(a.q) {
             Ok(s) => s,
             Err(e) => return Ok(json!({ "error": e })),
         };
-        let books: Vec<BookIn> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
-        let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        let limit = a.get("limit").and_then(|v| v.as_u64()).unwrap_or(500).clamp(1, 20000) as usize;
-        let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
+        let books = a.books;
+        let from = a.from.unwrap_or(0) as usize;
+        let limit = a.limit.unwrap_or(500).clamp(1, 20000) as usize;
+        let budget = Duration::from_millis(a.ms.unwrap_or(250));
         let mut results = vec![];
         let mut i = from;
         while i < books.len() && results.len() < limit && t0.elapsed() < budget {
@@ -1502,8 +1577,8 @@ impl Corpus {
     /// Syncs the reader's last list of books again (after a pack index came in or was given up).
     pub fn resync(&self) {
         let last = self.last_sync.lock().clone();
-        if let Some(a) = last {
-            let _ = self.sync(&a.get());
+        if let Some(a) = last.and_then(|a| SyncArgs::deserialize(a.get()).ok()) {
+            let _ = self.sync(a);
         }
     }
 
@@ -1562,23 +1637,22 @@ impl Corpus {
         Ok(if shoulds.is_empty() { None } else { Some(Box::new(BooleanQuery::new(shoulds))) })
     }
 
-    /// The whole library search (rsearch.rs): `{ q: {mode, terms, not, dist, order, notes, par}, from, limit, skip: [keys], only: [keys] }`
-    /// (`only`, when given, searches just those books: the window sends whichever of the two lists is shorter).
-    /// Answers the matching lines found from candidate `from` on, at most `limit` of them and for about a
-    /// quarter of a second: { results: [{k, l, r, snip, score, words}], next, done, candidates, stale, ms }.
-    pub fn find(&self, a: &Value) -> Result<Value> {
+    /// The whole library search (rsearch.rs). Answers the matching lines found from candidate `from` on, at most
+    /// `limit` of them and for about a quarter of a second:
+    /// { results: [{k, l, r, snip, score, words}], next, done, candidates, stale, ms }.
+    pub fn find(&self, a: FindArgs) -> Result<Value> {
         let t0 = Instant::now();
-        let qin: rsearch::QueryIn = serde_json::from_value(a.get("q").cloned().unwrap_or_default())?;
-        let s = match rsearch::Search::new(qin) {
+        // the candidates of a search are kept for its next pages: known by the search itself
+        let key = format!("find|{}", serde_json::to_string(&a.q).unwrap_or_default());
+        let s = match rsearch::Search::new(a.q) {
             Ok(s) => s,
             Err(e) => return Ok(json!({ "error": e })),
         };
-        let from = a.get("from").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        let limit = a.get("limit").and_then(|v| v.as_u64()).unwrap_or(500).clamp(1, 20000) as usize;
-        let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
-        let skip: HashSet<String> = a.get("skip").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
-        let only: Option<HashSet<String>> = a.get("only").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
-        let key = format!("find|{}", a.get("q").map(|v| v.to_string()).unwrap_or_default());
+        let from = a.from.unwrap_or(0) as usize;
+        let limit = a.limit.unwrap_or(500).clamp(1, 20000) as usize;
+        let budget = Duration::from_millis(a.ms.unwrap_or(250));
+        let skip: HashSet<String> = a.skip.unwrap_or_default().into_iter().collect();
+        let only: Option<HashSet<String>> = a.only.map(|v| v.into_iter().collect());
         {
             let mut last = self.last.lock();
             if last.as_ref().map(|c| c.key != key).unwrap_or(true) {
@@ -1774,7 +1848,7 @@ mod tests {
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
         let c = Corpus::open(&data).unwrap();
-        c.sync(&json!({ "books": [{ "k": "pack/ספר.txt", "pack": pack.to_string_lossy(), "id": 1, "h": "abc" }] })).unwrap();
+        c.sync(crate::contract::args(json!({ "books": [{ "k": "pack/ספר.txt", "pack": pack.to_string_lossy(), "id": 1, "h": "abc" }] }))).unwrap();
         let t0 = Instant::now();
         while !c.status()["ready"].as_bool().unwrap() {
             assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
@@ -1810,7 +1884,7 @@ mod tests {
             { "k": "p/free0.txt", "pack": free, "id": 1 },
         ] });
         for _ in 0..2 {
-            c.sync(&list).unwrap();
+            c.sync(crate::contract::args(list.clone())).unwrap();
             let t0 = Instant::now();
             while c.status()["ok"] != 1 || !c.status()["ready"].as_bool().unwrap() {
                 assert!(t0.elapsed() < Duration::from_secs(20), "the other pack's book was not indexed: {}", c.status());
@@ -1856,7 +1930,7 @@ mod tests {
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
         let c = Corpus::open(&data).unwrap();
-        c.sync(&json!({ "books": [{ "k": "a", "pack": pack.to_string_lossy(), "id": 1, "h": "1" }, { "k": "b", "pack": pack.to_string_lossy(), "id": 2, "h": "2" }] })).unwrap();
+        c.sync(crate::contract::args(json!({ "books": [{ "k": "a", "pack": pack.to_string_lossy(), "id": 1, "h": "1" }, { "k": "b", "pack": pack.to_string_lossy(), "id": 2, "h": "2" }] }))).unwrap();
         let t0 = Instant::now();
         while !c.status()["ready"].as_bool().unwrap() {
             assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
@@ -1976,7 +2050,7 @@ mod tests {
         let books = |c: &Corpus| {
             let cat = crate::okpack::open(&pack.to_string_lossy()).unwrap();
             let list: Vec<Value> = cat["books"].as_array().unwrap().iter().map(|b| json!({ "k": format!("pack/{}", b["title"].as_str().unwrap()), "pack": pack.to_string_lossy(), "id": b["id"], "h": b["hash"] })).collect();
-            c.sync(&json!({ "books": list })).unwrap();
+            c.sync(crate::contract::args(json!({ "books": list }))).unwrap();
             let t0 = Instant::now();
             while !c.status()["ready"].as_bool().unwrap() {
                 assert!(t0.elapsed() < Duration::from_secs(20), "not indexed");
@@ -2038,7 +2112,7 @@ mod tests {
         let data = tmp.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
         let c = Corpus::open(&data).unwrap();
-        let st = c.sync(&json!({ "books": [{ "k": "lib/b.txt", "p": book.to_string_lossy() }, { "k": "lib/plain.txt", "p": plain.to_string_lossy() }] })).unwrap();
+        let st = c.sync(crate::contract::args(json!({ "books": [{ "k": "lib/b.txt", "p": book.to_string_lossy() }, { "k": "lib/plain.txt", "p": plain.to_string_lossy() }] }))).unwrap();
         assert_eq!(st["books"], 2);
         let t0 = Instant::now();
         while !c.status()["ready"].as_bool().unwrap() {
@@ -2070,7 +2144,7 @@ mod tests {
             for (k, v) in extra.as_object().unwrap() {
                 a[k] = v.clone();
             }
-            let r = c.find(&a).unwrap();
+            let r = c.find(crate::contract::args(a.clone())).unwrap();
             let mut ks: Vec<String> = r["results"].as_array().unwrap().iter().map(|x| x["k"].as_str().unwrap().to_string()).collect();
             ks.sort();
             ks.dedup();
@@ -2091,7 +2165,7 @@ mod tests {
         assert_eq!(r["stale"], json!(["lib/b.txt"]));
         assert_eq!(r["items"].as_array().unwrap().iter().map(|i| i["k"].clone()).collect::<Vec<_>>(), vec![json!("lib/plain.txt")]);
         // the book is removed from the library
-        c.sync(&json!({ "books": [] })).unwrap();
+        c.sync(crate::contract::args(json!({ "books": [] }))).unwrap();
         c.writer.lock().commit().unwrap();
         c.reader.reload().unwrap();
         *c.last.lock() = None;

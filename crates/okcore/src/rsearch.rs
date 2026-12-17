@@ -4,7 +4,7 @@
 //! parallels (a pasted passage). The index (corpus.rs) finds the lines that can match; this decides.
 
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -83,15 +83,21 @@ pub fn esc(s: &str) -> String {
     o
 }
 
-#[derive(Deserialize, Clone, Debug, Default)]
+/// A word of a search: its text (alternatives apart by | or או; * = any letters, ? = one letter), and what is
+/// allowed on it: prefixes, full or defective spelling, endings.
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "SearchTerm"))]
 pub struct TermIn {
     #[serde(default)]
     pub text: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub pre: bool,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub plene: bool,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub suf: bool,
 }
 
@@ -244,21 +250,33 @@ pub fn proximity(pos: &[Vec<usize>], dist: usize, order: bool) -> Option<Vec<usi
     best.pick
 }
 
-#[derive(Deserialize, Clone, Debug, Default)]
+/// A search in the books, as the search form makes it.
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "SearchQuery"))]
 pub struct QueryIn {
+    /// 'par' = lines like the passage `par` (parallels); any other = the words of `terms`.
     #[serde(default)]
     pub mode: String,
     #[serde(default)]
     pub terms: Vec<TermIn>,
+    /// Words that must not be in the line.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub not: String,
+    /// All the words within so many words of each other ([`proximity`]).
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<usize>"))]
     pub dist: usize,
+    /// The words in the order they were typed.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub order: bool,
+    /// The lines' notes are searched too.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub notes: bool,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub par: String,
 }
 

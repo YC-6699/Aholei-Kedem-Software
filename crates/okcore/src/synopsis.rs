@@ -3,11 +3,13 @@
 //! the first one, and aligning the paragraphs of a source and its translation.
 
 use crate::booktext::{zip_entry, Tree};
+use crate::contract::{lenient, Untyped};
 use crate::hebnum::{js_space, strip_all_marks};
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 fn ulen(s: &str) -> usize {
     s.encode_utf16().count()
@@ -193,10 +195,13 @@ pub fn align_rows(texts: &[String]) -> Value {
 
 // ---------------------------------------------------------------- paragraphs
 
+/// A paragraph of a text to align.
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "AlignPar"))]
 pub struct Par {
     pub text: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
     pub mtext: bool,
 }
 
@@ -293,14 +298,30 @@ pub fn align_pars(a: &[Par], b: &[Par]) -> Vec<[[usize; 2]; 2]> {
     rows
 }
 
-pub fn align_rows_many(a: &Value) -> Result<Value> {
-    let sets: Vec<Vec<String>> = serde_json::from_value(a.get("sets").cloned().unwrap_or_default())?;
-    Ok(json!(sets.iter().map(|t| align_rows(t)).collect::<Vec<_>>()))
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AlignRowsArgs {
+    /// Sets of witnesses: in each, the text of every witness of one passage.
+    sets: Vec<Vec<String>>,
 }
 
-pub fn align_pars_many(a: &Value) -> Result<Value> {
-    let pairs: Vec<(Vec<Par>, Vec<Par>)> = serde_json::from_value(a.get("pairs").cloned().unwrap_or_default())?;
-    Ok(json!(pairs.iter().map(|(x, y)| align_pars(x, y)).collect::<Vec<_>>()))
+/// `align_rows`: the words of each set's witnesses, a row a word of the first witness that has text (null for
+/// a set with none).
+pub(crate) fn align_rows_many(_: &Path, a: AlignRowsArgs) -> Result<Untyped> {
+    Ok(Untyped(Value::Array(a.sets.iter().map(|t| align_rows(t)).collect())))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AlignParsArgs {
+    /// Pairs of texts, each [the paragraphs of a source, the paragraphs of its translation].
+    pairs: Vec<(Vec<Par>, Vec<Par>)>,
+}
+
+/// `align_pars`: for each pair, the groups of paragraphs that stand against one another, each
+/// [[first, count] in the source, [first, count] in the translation].
+pub(crate) fn align_pars_many(_: &Path, a: AlignParsArgs) -> Result<Vec<Vec<[[usize; 2]; 2]>>> {
+    Ok(a.pairs.iter().map(|(x, y)| align_pars(x, y)).collect())
 }
 
 // ---------------------------------------------------------------- comparing two texts word by word
@@ -413,25 +434,45 @@ pub fn text_compare(pa: &[String], pb: &[String], ignore: bool, plene: bool) -> 
     })
 }
 
-/// `text_compare`: { a: [paragraph, …], b: [paragraph, …], ignore, plene, aligned } → { changes, rows: [{a, b, u, same}] }.
-/// `aligned`: `b` is already row against row with `a` (a book whose lines are linked to these): each row alone.
-pub fn text_compare_cmd(a: &Value) -> Result<Value> {
-    let get = |k: &str| -> Result<Vec<String>> { Ok(serde_json::from_value(a.get(k).cloned().unwrap_or_else(|| json!([])))?) };
-    let flag = |k: &str| a.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
-    let (pa, pb) = (get("a")?, get("b")?);
-    if !flag("aligned") {
-        return Ok(text_compare(&pa, &pb, flag("ignore"), flag("plene")));
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "TextCompareArgs"))]
+pub struct CompareArgs {
+    /// The paragraphs of the two texts.
+    #[serde(default)]
+    a: Vec<String>,
+    #[serde(default)]
+    b: Vec<String>,
+    /// Niqqud, cantillation and punctuation are no difference.
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    ignore: Option<bool>,
+    /// Full and defective spelling are no difference.
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    plene: Option<bool>,
+    /// `b` is already row against row with `a` (a book whose lines are linked to these): each row alone.
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    aligned: Option<bool>,
+}
+
+/// `text_compare`: two texts word by word → { changes, rows: [{a, b, u, same}] } (see [`text_compare`]).
+pub(crate) fn text_compare_cmd(_: &Path, a: CompareArgs) -> Result<Untyped> {
+    let (ignore, plene) = (a.ignore.unwrap_or(false), a.plene.unwrap_or(false));
+    let (pa, pb) = (a.a, a.b);
+    if !a.aligned.unwrap_or(false) {
+        return Ok(Untyped(text_compare(&pa, &pb, ignore, plene)));
     }
     let mut changes = 0;
     let mut rows = Vec::with_capacity(pa.len().max(pb.len()));
     for i in 0..pa.len().max(pb.len()) {
         let x = pa.get(i).cloned().unwrap_or_default();
         let y = pb.get(i).cloned().unwrap_or_default();
-        let r = text_compare(&[x], &[y], flag("ignore"), flag("plene"));
+        let mut r = text_compare(&[x], &[y], ignore, plene);
         changes += r["changes"].as_u64().unwrap_or(0);
-        rows.push(r["rows"][0].clone());
+        rows.push(r["rows"][0].take());
     }
-    Ok(json!({ "changes": changes, "rows": rows }))
+    Ok(Untyped(json!({ "changes": changes, "rows": rows })))
 }
 
 #[cfg(test)]
@@ -462,7 +503,7 @@ mod compare_tests {
     }
     #[test]
     fn aligned_rows_stay_in_place() {
-        let r = super::text_compare_cmd(&serde_json::json!({ "a": ["א ב", "ג ד"], "b": ["א ב ג"], "aligned": true })).unwrap();
+        let r = crate::contract::run(super::text_compare_cmd, std::path::Path::new(""), &serde_json::json!({ "a": ["א ב", "ג ד"], "b": ["א ב ג"], "aligned": true })).unwrap();
         assert_eq!(r["rows"][0]["b"], "א ב <ins>ג</ins>");
         assert_eq!(r["rows"][1]["a"], "<del>ג</del> <del>ד</del>");
         assert_eq!(r["rows"][1]["b"], "");

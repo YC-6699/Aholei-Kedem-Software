@@ -1,9 +1,20 @@
 // The contract between the window and the engine: every command, what it takes and what it answers.
 // MADE from the Rust types (crates/okcore/src/contract.rs), never edited by hand:
 //   OK_CONTRACT_WRITE=1 cargo test -p okcore the_windows_types
-// A command with `any` is not typed yet (the languages plan, stage 1).
+// An answer that is `Untyped` (any) is still built as a tree of values, and is to get its type.
 
 declare namespace Engine {
+  type AlignPar = { text: string, mtext?: boolean, };
+  type AlignParsArgs = {
+  /**
+   * Pairs of texts, each [the paragraphs of a source, the paragraphs of its translation].
+   */
+  pairs: Array<[Array<AlignPar>, Array<AlignPar>]>, };
+  type AlignRowsArgs = {
+  /**
+   * Sets of witnesses: in each, the text of every witness of one passage.
+   */
+  sets: Array<Array<string>>, };
   type Backup = { name: string,
   /**
    * when it was made (ms)
@@ -77,6 +88,42 @@ declare namespace Engine {
    */
   n?: Loose, };
   type CalYear = { cal?: string | null, y?: Loose, };
+  type CorpusBook = { k: string, } & ({ db: string, id: number, n?: number | null, } | { pack: string, id: number, h?: string | null, } | { p: string, });
+  type CorpusFindArgs = { q: SearchQuery,
+  /**
+   * The candidate to go on from (the last answer's `next`).
+   */
+  from?: number | null,
+  /**
+   * How many lines at most (500).
+   */
+  limit?: number | null,
+  /**
+   * For about how long (250 ms).
+   */
+  ms?: number | null,
+  /**
+   * Books (their keys) to leave out.
+   */
+  skip?: Array<string> | null,
+  /**
+   * When given, only these books are searched: the window sends whichever of the two lists is shorter.
+   */
+  only?: Array<string> | null, };
+  type CorpusScanArgs = { q: SearchQuery,
+  /**
+   * The books to read.
+   */
+  books: Array<CorpusBook>,
+  /**
+   * The book to start at (the last answer's `next`).
+   */
+  from?: number | null, limit?: number | null, ms?: number | null, };
+  type CorpusSyncArgs = {
+  /**
+   * Every book of the library the search should hold.
+   */
+  books: Array<CorpusBook>, };
   type DateFile = {
   /**
    * The commentary's label (the commentator's name), or empty.
@@ -579,6 +626,42 @@ declare namespace Engine {
    */
   src: string, packs?: Array<string> | null, };
   type PackUpdating = { job: number | null, already?: boolean, out: string, version: string, name: string, };
+  type PdfAvailable = { ok: boolean,
+  /**
+   * How many threads draw pages.
+   */
+  workers?: number,
+  /**
+   * Why it is not here.
+   */
+  why?: string, };
+  type PdfExportArgs = { path: string,
+  /**
+   * The file to write.
+   */
+  out: string,
+  /**
+   * The first and the last page (from 1, both included); without them, the whole document.
+   */
+  from?: number | null, to?: number | null, };
+  type PdfPageArgs = { path: string,
+  /**
+   * The page, from 0.
+   */
+  page: number,
+  /**
+   * The size of the whole page's picture, in pixels.
+   */
+  w: number, h: number,
+  /**
+   * Quarter turns.
+   */
+  rot?: number | null,
+  /**
+   * Only the part `cw`×`ch` at (`x`, `y`) of that picture.
+   */
+  x?: number | null, y?: number | null, cw?: number | null, ch?: number | null, };
+  type PdfPageOf = { path: string, page: number, };
   type Progress = { running: boolean, phase: string, total: number, done: number, current: string, errors: number, indexed_files: number, last_finished: number | null, };
   type QkFindArgs = {
   /**
@@ -612,7 +695,29 @@ declare namespace Engine {
    * "rel" | "name" | "date" | "date_asc"
    */
   sort?: string, offset?: number, limit?: number, names_only?: boolean, };
+  type SearchQuery = {
+  /**
+   * 'par' = lines like the passage `par` (parallels); any other = the words of `terms`.
+   */
+  mode: string, terms: Array<SearchTerm>,
+  /**
+   * Words that must not be in the line.
+   */
+  not?: string,
+  /**
+   * All the words within so many words of each other ([`proximity`]).
+   */
+  dist?: number,
+  /**
+   * The words in the order they were typed.
+   */
+  order?: boolean,
+  /**
+   * The lines' notes are searched too.
+   */
+  notes?: boolean, par?: string, };
   type SearchResult = { total: number, hits: Array<Hit>, took_ms: number, highlight: Highlight, prefixes: boolean, error: string | null, };
+  type SearchTerm = { text: string, pre?: boolean, plene?: boolean, suf?: boolean, };
   type SetTextArgs = { path: string, text: string,
   /**
    * how the text was made (`ocr` when not said)
@@ -633,6 +738,23 @@ declare namespace Engine {
    */
   auto?: boolean | null, note?: string | null, };
   type SettingsText = { text: string, };
+  type TextCompareArgs = {
+  /**
+   * The paragraphs of the two texts.
+   */
+  a: Array<string>, b: Array<string>,
+  /**
+   * Niqqud, cantillation and punctuation are no difference.
+   */
+  ignore?: boolean | null,
+  /**
+   * Full and defective spelling are no difference.
+   */
+  plene?: boolean | null,
+  /**
+   * `b` is already row against row with `a` (a book whose lines are linked to these): each row alone.
+   */
+  aligned?: boolean | null, };
   type TextGrepArgs = {
   /**
    * the books to search, in order (one that is no book is passed over, and counted)
@@ -722,8 +844,8 @@ declare namespace Engine {
   b64: string, };
 
   interface Commands {
-    align_pars: { args: any; answer: any };
-    align_rows: { args: any; answer: any };
+    align_pars: { args: AlignParsArgs; answer: Array<Array<[[number, number], [number, number]]>> };
+    align_rows: { args: AlignRowsArgs; answer: Untyped };
     bad_files: { args: Nothing; answer: Array<string> };
     book_lines: { args: BookLinesArgs; answer: Untyped };
     book_lines_many: { args: BookLinesManyArgs; answer: Untyped };
@@ -738,10 +860,10 @@ declare namespace Engine {
     cal_months: { args: CalYear; answer: Untyped };
     cal_year: { args: CalEraYear; answer: Untyped };
     clear: { args: Which; answer: boolean };
-    corpus_find: { args: any; answer: any };
-    corpus_scan: { args: any; answer: any };
-    corpus_status: { args: any; answer: any };
-    corpus_sync: { args: any; answer: any };
+    corpus_find: { args: CorpusFindArgs; answer: Untyped };
+    corpus_scan: { args: CorpusScanArgs; answer: Untyped };
+    corpus_status: { args: Nothing; answer: Untyped };
+    corpus_sync: { args: CorpusSyncArgs; answer: Untyped };
     dictate: { args: Nothing; answer: Done };
     dup_start: { args: DupStartArgs; answer: boolean };
     dup_status: { args: Nothing; answer: DupStatus };
@@ -820,15 +942,13 @@ declare namespace Engine {
     pack_swap: { args: PackSwapArgs; answer: PackSwapped };
     pack_update_file: { args: PackUpdateFileArgs; answer: PackUpdating };
     pack_version: { args: OfPath; answer: PackInfo };
-    pdf_available: { args: any; answer: any };
-    pdf_close: { args: any; answer: any };
-    pdf_export: { args: any; answer: any };
-    pdf_layer: { args: any; answer: any };
-    pdf_links: { args: any; answer: any };
-    pdf_meta: { args: any; answer: any };
-    pdf_open: { args: any; answer: any };
-    pdf_outline: { args: any; answer: any };
-    pdf_text: { args: any; answer: any };
+    pdf_available: { args: Nothing; answer: PdfAvailable };
+    pdf_close: { args: OfPath; answer: null };
+    pdf_export: { args: PdfExportArgs; answer: Untyped };
+    pdf_layer: { args: PdfPageOf; answer: Untyped };
+    pdf_meta: { args: OfPath; answer: Untyped };
+    pdf_open: { args: OfPath; answer: Untyped };
+    pdf_outline: { args: OfPath; answer: Untyped };
     qk_find: { args: QkFindArgs; answer: Array<number> };
     qk_index: { args: QkIndexArgs; answer: number };
     read_text_file: { args: OfPath; answer: SettingsText };
@@ -851,7 +971,7 @@ declare namespace Engine {
     status: { args: Nothing; answer: Progress };
     stop: { args: Nothing; answer: boolean };
     text: { args: OfPath; answer: string };
-    text_compare: { args: any; answer: any };
+    text_compare: { args: TextCompareArgs; answer: Untyped };
     text_grep: { args: TextGrepArgs; answer: Untyped };
     touch: { args: TouchArgs; answer: boolean };
     user_all: { args: Nothing; answer: UserAll };
@@ -879,7 +999,7 @@ declare namespace Engine {
 
   /** The commands that answer bytes (`DESK.callBin`). */
   interface BinCommands {
-    pdf_page: { args: any };
+    pdf_page: { args: PdfPageArgs };
   }
 
   /** A call of the engine: the command's name decides the arguments it takes and the answer it gives. */

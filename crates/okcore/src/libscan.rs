@@ -35,7 +35,7 @@ pub fn exact() -> bool {
 pub struct Packed(Vec<u8>);
 
 impl Packed {
-    pub fn of(v: &Value) -> Packed {
+    pub fn of<T: serde::Serialize>(v: &T) -> Packed {
         // written out whole and compressed at once: a word at a time into the compressor took several times longer
         let text = serde_json::to_vec(v).unwrap_or_default();
         Packed(zstd::bulk::compress(&text, 1).unwrap_or_default())

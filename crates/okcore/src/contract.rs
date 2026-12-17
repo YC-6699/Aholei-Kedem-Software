@@ -1,0 +1,246 @@
+//! The contract between the window and the engine (the languages plan, stage 1).
+//!
+//! A command in [`TABLE`] takes its arguments and gives its answer as Rust types: one line names the command
+//! and the function that serves it, and the function's own signature is the contract. The window's side of it,
+//! `ui/types/engine.d.ts`, is made from these very types (the test `the_windows_types_are_up_to_date`), never
+//! written by hand, and the window's code is checked against it (`npm run types`): a command that does not
+//! exist, an argument left out or misspelt, a field of the answer that is not there — each fails the build.
+//!
+//! The commands still served by the `match` in `api.rs` (and by the tools' own `call` functions) are in the
+//! contract by their names alone, with arguments and an answer of any type; the test reads their names from
+//! the source. A command moves here by getting a function of its own with typed arguments, and its arm there
+//! is deleted. New commands are written here only.
+//!
+//! A hot path that builds compact rows by hand (the library's list, the line links, a PDF page) keeps its
+//! form and gets a type that describes it: nothing is made slower for the sake of a type.
+
+use crate::engine::Engine;
+use anyhow::Result;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::Arc;
+
+pub struct Cmd {
+    pub name: &'static str,
+    pub run: fn(&Arc<Engine>, &Value) -> Result<Value>,
+    /// (the TypeScript of the arguments, of the answer), noting the named types they are made of
+    #[cfg(test)]
+    ts: fn(&mut ts::Types) -> (String, String),
+}
+
+/// One line of the table: the command's name and the function that serves it,
+/// `fn(&Arc<Engine>, Arguments) -> Result<Answer>`.
+macro_rules! cmd {
+    ($name:literal, $f:path) => {
+        Cmd {
+            name: $name,
+            run: |e, a| answer($f(e, arguments(a)?)?),
+            #[cfg(test)]
+            ts: |t| ts::of($f, t),
+        }
+    };
+}
+
+/// The typed commands, by name (kept in the order of the alphabet: `find` looks one up by halving).
+pub static TABLE: &[Cmd] = &[
+    cmd!("has_word", crate::api::has_word),
+    cmd!("ocr_available", crate::api::ocr_available),
+    cmd!("open_url", crate::api::open_url),
+    cmd!("pack_dir", crate::api::pack_dir),
+    cmd!("pack_is_ours", crate::api::pack_is_ours),
+    cmd!("pack_swap", crate::api::pack_swap),
+    cmd!("save_text", crate::api::save_text),
+];
+
+pub fn find(name: &str) -> Option<&'static Cmd> {
+    TABLE.binary_search_by(|c| c.name.cmp(name)).ok().map(|i| &TABLE[i])
+}
+
+fn arguments<A: DeserializeOwned>(a: &Value) -> Result<A> {
+    // the arguments are read from the value where it is (no copy of it is made)
+    A::deserialize(a).map_err(|e| anyhow::anyhow!("הפרמטרים של הפקודה אינם תקינים: {e}"))
+}
+
+fn answer<R: Serialize>(r: R) -> Result<Value> {
+    Ok(serde_json::to_value(r)?)
+}
+
+/// A command that takes nothing (the window sends `{}`, or nothing).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Nothing {}
+
+/// The file or folder a command is about.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OfPath {
+    pub path: String,
+}
+
+#[cfg(test)]
+mod ts {
+    //! The TypeScript side, made in the tests only: the program itself carries none of this.
+    use super::*;
+    use std::any::TypeId;
+    use std::collections::BTreeMap;
+    use ts_rs::{Config, TypeVisitor, TS};
+
+    /// The named types met so far, by name → declaration.
+    pub struct Types {
+        cfg: Config,
+        seen: Vec<TypeId>,
+        pub decls: BTreeMap<String, String>,
+    }
+
+    impl Types {
+        pub fn new() -> Self {
+            // the window's numbers are JavaScript's: an i64 crosses as a plain number
+            Types { cfg: Config::new().with_large_int("number"), seen: vec![], decls: BTreeMap::new() }
+        }
+        /// How `T` is written where it is used, its named parts declared on the way.
+        fn name<T: TS + 'static + ?Sized>(&mut self) -> String {
+            self.visit::<T>();
+            T::name(&self.cfg)
+        }
+    }
+
+    impl TypeVisitor for Types {
+        fn visit<T: TS + 'static + ?Sized>(&mut self) {
+            let id = TypeId::of::<T>();
+            if self.seen.contains(&id) {
+                return;
+            }
+            self.seen.push(id);
+            // a type with a file of its own in ts-rs's eyes is a named one (a struct, an enum): it is declared
+            // once; a number, a string, a list … are written where they are used
+            if T::output_path().is_some() {
+                let decl = T::decl(&self.cfg);
+                if let Some(was) = self.decls.insert(T::ident(&self.cfg), decl.clone()) {
+                    assert_eq!(was, decl, "two different types of the contract have one name");
+                }
+            }
+            T::visit_dependencies(self);
+            T::visit_generics(self);
+        }
+    }
+
+    pub fn of<A: TS + 'static, R: TS + 'static>(_: fn(&Arc<Engine>, A) -> Result<R>, t: &mut Types) -> (String, String) {
+        (t.name::<A>(), t.name::<R>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// The names of the commands a `match cmd` serves in `fn <func>` of this source: the string patterns of its
+    /// arms. The source is in rustfmt's form (the build checks that), so an arm begins at the indentation of
+    /// the first one, and a pattern too long for one line goes on with `| "name"` one step deeper.
+    fn arms(src: &str, func: &str) -> Vec<String> {
+        let src = src.replace("\r\n", "\n");
+        let at = src.find(&format!("fn {func}(")).unwrap_or_else(|| panic!("no fn {func}"));
+        let body = &src[at..];
+        let m = body.find("match cmd {\n").unwrap_or_else(|| panic!("fn {func} has no `match cmd`"));
+        let mut lines = body[m..].lines().skip(1).peekable();
+        let indent = lines.peek().map(|l| l.len() - l.trim_start().len()).unwrap();
+        let (arm, more) = (" ".repeat(indent), " ".repeat(indent + 4));
+        let mut out = vec![];
+        for l in lines {
+            let pat = match (l.strip_prefix(&more).and_then(|r| r.strip_prefix("| ")), l.strip_prefix(&arm)) {
+                (Some(r), _) => r,
+                (None, Some(r)) if r.starts_with('"') => r,
+                // the end of the match: the brace one step out
+                (None, None) if l.trim_start().starts_with('}') && l.len() - l.trim_start().len() < indent => break,
+                _ => continue,
+            };
+            // "a" | "b" … up to the arm's `=>` or its `if`
+            let mut rest = pat;
+            while let Some(r) = rest.strip_prefix('"') {
+                let end = r.find('"').unwrap();
+                out.push(r[..end].to_string());
+                rest = r[end + 1..].trim_start().strip_prefix("| ").unwrap_or("");
+            }
+        }
+        assert!(!out.is_empty(), "no command found in fn {func}");
+        out
+    }
+
+    /// Every command served outside the table, by its name.
+    fn untyped() -> Vec<String> {
+        let mut all = arms(include_str!("api.rs"), "call0");
+        for (src, func) in [(include_str!("calc.rs"), "call"), (include_str!("garsinan.rs"), "call"), (include_str!("hcal/mod.rs"), "call"), (include_str!("mikdash.rs"), "call"), (include_str!("yk.rs"), "call")] {
+            all.extend(arms(src, func));
+        }
+        all.sort();
+        all.dedup();
+        all
+    }
+
+    /// The window's types, as the file must hold them.
+    fn typescript() -> String {
+        let mut t = ts::Types::new();
+        // name → (arguments, answer)
+        let mut cmds: BTreeMap<String, (String, String)> = untyped().into_iter().map(|n| (n, ("any".to_string(), "any".to_string()))).collect();
+        for c in TABLE {
+            let was = cmds.insert(c.name.to_string(), (c.ts)(&mut t));
+            assert!(was.is_none(), "the command {} is in the table and also in a `match cmd`", c.name);
+        }
+        let bin = arms(include_str!("api.rs"), "call_bin");
+        let mut s = String::from(
+            "// The contract between the window and the engine: every command, what it takes and what it answers.\n\
+             // MADE from the Rust types (crates/okcore/src/contract.rs), never edited by hand:\n\
+             //   OK_CONTRACT_WRITE=1 cargo test -p okcore the_windows_types\n\
+             // A command with `any` is not typed yet (the languages plan, stage 1).\n\n\
+             declare namespace Engine {\n",
+        );
+        for d in t.decls.values() {
+            // (a field's own words come on lines of their own: each line is set in)
+            for l in d.trim().lines() {
+                s += &format!("  {}\n", l.trim_end());
+            }
+        }
+        s += "\n  interface Commands {\n";
+        for (name, (a, r)) in &cmds {
+            s += &format!("    {name}: {{ args: {a}; answer: {r} }};\n");
+        }
+        s += "  }\n\n  /** The commands that answer bytes (`DESK.callBin`). */\n  interface BinCommands {\n";
+        for name in &bin {
+            s += &format!("    {name}: {{ args: any }};\n");
+        }
+        s += "  }\n\n";
+        s += "  /** A call of the engine: the command's name decides the arguments it takes and the answer it gives. */\n";
+        s += "  type Call = <K extends keyof Commands>(cmd: K, args?: Commands[K]['args']) => Promise<Commands[K]['answer']>;\n";
+        s += "  type CallBin = <K extends keyof BinCommands>(cmd: K, args?: BinCommands[K]['args']) => Promise<ArrayBuffer>;\n}\n";
+        s
+    }
+
+    #[test]
+    fn the_table_is_in_order_and_names_each_command_once() {
+        for w in TABLE.windows(2) {
+            assert!(w[0].name < w[1].name, "{} must come before {}", w[0].name, w[1].name);
+        }
+        assert!(find("pack_dir").is_some() && find("no_such_command").is_none());
+    }
+
+    #[test]
+    fn the_windows_types_are_up_to_date() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/types/engine.d.ts");
+        let now = typescript();
+        if std::env::var_os("OK_CONTRACT_WRITE").is_some() {
+            std::fs::write(&file, &now).unwrap();
+            return;
+        }
+        let was = std::fs::read_to_string(&file).unwrap_or_default().replace("\r\n", "\n");
+        assert!(was == now, "ui/types/engine.d.ts is not what the Rust types say now. Make it again:\n  OK_CONTRACT_WRITE=1 cargo test -p okcore the_windows_types");
+    }
+
+    #[test]
+    fn a_command_reads_its_arguments_and_refuses_wrong_ones() {
+        let a: OfPath = arguments(&serde_json::json!({ "path": "x", "more": 1 })).unwrap();
+        assert_eq!(a.path, "x");
+        assert!(arguments::<OfPath>(&serde_json::json!({})).is_err());
+        assert!(arguments::<Nothing>(&serde_json::json!({})).is_ok());
+    }
+}

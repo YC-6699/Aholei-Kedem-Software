@@ -23,11 +23,6 @@ fn url() -> String {
     std::env::var("OK_FEEDBACK_TO").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| env!("OK_FEEDBACK_URL").to_string())
 }
 
-/// Whether this copy of the program can send.
-pub fn ready() -> Value {
-    json!({ "ready": !url().is_empty() })
-}
-
 fn outbox(data: &Path) -> PathBuf {
     data.join("feedback-outbox")
 }

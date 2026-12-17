@@ -25,6 +25,7 @@
   "include": [
     "../e2e/*.mjs",
     "../../scripts/guide-*.mjs",
-    "../../reader/src/*.js"
+    "../../reader/src/*.js",
+    "engine.d.ts"
   ]
 }

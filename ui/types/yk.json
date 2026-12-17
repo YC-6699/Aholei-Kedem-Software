@@ -19,6 +19,7 @@
     "types": []
   },
   "include": [
-    "../public/yk/*.js"
+    "../public/yk/*.js",
+    "engine.d.ts"
   ]
 }

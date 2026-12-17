@@ -19,6 +19,7 @@
     "types": []
   },
   "include": [
-    "../../reader/src/*.js"
+    "../../reader/src/*.js",
+    "engine.d.ts"
   ]
 }

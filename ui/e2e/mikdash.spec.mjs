@@ -68,6 +68,8 @@ test('off at first; turned on it is downloaded, opens in its own tab, and a new 
   await page.locator('#mkBar [data-m="yoni"]').click();
   await expect(fr.locator('#v')).toHaveText('המודל של יוני');
   await expect(page.locator('#mkBar small')).toContainText('יוני מאיר');
+  // the row is in the row under the tabs, not a row of its own
+  await expect(page.locator('#navrow #mkBar')).toHaveCount(1);
   await page.locator('#mkBar [data-m="eshkolot"]').click();
   await expect(fr.locator('#v')).toHaveText('מודל גרסה 1');
 

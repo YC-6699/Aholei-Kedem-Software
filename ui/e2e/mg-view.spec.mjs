@@ -205,6 +205,10 @@ test('one commentary: under every verse, or in its window beside the text or bel
   await page.locator('#baseText .v', { hasText: 'והארץ היתה' }).click();
   await expect(page.locator('#mg2cb .mgc.tile')).toHaveCount(1);
   await expect(page.locator('#mg2cb .mgc.tile [data-rm]')).toHaveCount(0);
+  // one row names it: the list's button is its name, its tools beside it, and its window has no title of its own
+  await expect(page.locator('#mg2 .mg2c .mg2ch')).toHaveCount(1);
+  await expect(page.locator('#mg2cb .mgc.tile > h4')).toHaveCount(0);
+  await expect(page.locator('#mg2chT [data-open]')).toHaveCount(1);
   let [t, c] = [await page.locator('#mg2 .mg2t').boundingBox(), await page.locator('#mg2 .mg2c').boundingBox()];
   expect(t.x).toBeGreaterThan(c.x);
   await page.evaluate(() => { S.mgSideAt = 'right'; save(); rerender(); });

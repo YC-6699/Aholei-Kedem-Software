@@ -154,7 +154,7 @@ async function pdfExport(f){
 }
 
 /* ---------- ייצוא לטקסט: the export window (the converters are in 42-export-book.js) ---------- */
-openExportBook = function(f){
+function openExportBook(f){
   if (!f) return;
   if (bookNoExport(f)) { toast('את ספרי המאגר הזה אי אפשר לייצא, רק להדפיס', 4000); return; }
   const src = f.pack ? `מתוך ${esc(f.pack.name)}` : f.db ? 'מתוך מאגר אוצריא' : f.ext === 'pdf' ? 'הטקסט שבשכבת החיפוש של המסמך (OCR)' : '';
@@ -182,4 +182,4 @@ openExportBook = function(f){
   $('#exTxt', body).onclick = () => run('txt');
   $('#exRaw', body).onclick = () => run('raw');
   $('#exWord', body).focus();
-};
+}

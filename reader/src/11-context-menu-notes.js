@@ -14,7 +14,6 @@ document.addEventListener('contextmenu', ev => {
   const si = selInfo(); if (!si || !ev.target.closest('#view')) return;
   ev.preventDefault(); showCtx(ev.clientX, ev.clientY, si);
 });
-let showCtx; // set in 56-context.js
 document.addEventListener('mousedown', ev => { if (!ev.target.closest('#ctx')) $('#ctx').style.display = 'none'; });
 function userMarks(path, k){ return ((S.notes || {})[path] || {})[k] || []; }
 function addUserMark(path, k, m){ S.notes = S.notes || {}; S.notes[path] = S.notes[path] || {}; (S.notes[path][k] = S.notes[path][k] || []).push(Object.assign({ t: Date.now() }, m)); save(); }

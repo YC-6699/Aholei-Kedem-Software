@@ -7,17 +7,6 @@ const DARK_THEMES = new Set(['dark', 'brown', 'navy']);
 if (!S.v6) { S.v6 = 1; if (!S.theme || S.theme === 'light') S.theme = 'clear'; save(); }
 ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><path d="M3 6v12a2 2 0 0 0 2 2h6"/><circle cx="17" cy="16" r="3"/><path d="m21 20-1.8-1.8"/>';
 
-{
-  const as0 = applySettings;
-  applySettings = function(){
-    as0();
-    const b = document.body.classList;
-    [...b].filter(c => c.startsWith('theme-')).forEach(c => b.remove(c));
-    if (S.theme !== 'light') b.add('theme-' + S.theme);
-    if (DARK_THEMES.has(S.theme) && S.theme !== 'dark') b.add('theme-dark'); // the shared dark rules
-  };
-}
-
 // one row at the top
 (function(){
   const top = $('#top'), tabs = $('#tabs');

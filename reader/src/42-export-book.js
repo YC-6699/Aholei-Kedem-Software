@@ -16,4 +16,3 @@ function bookToPlain(text){
   return text.split(/\r?\n/).map(L => stripTags(L).replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ').trim()).join('\r\n').replace(/(\r\n){3,}/g, '\r\n\r\n');
 }
 const exportName = f => String(f.title || f.name || 'ספר').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'ספר';
-let openExportBook; // set in 83-book-menu.js (the book's menu ⋯ → ייצוא → ייצוא לטקסט)

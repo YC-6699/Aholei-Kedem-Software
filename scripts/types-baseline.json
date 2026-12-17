@@ -33,19 +33,6 @@
  "reader/src/49-library-scan.js": {
   "TS2339: Property 'cloud' does not exist on type 'DBlob'.": 1
  },
- "reader/src/52-frame-settings.js": {
-  "TS2339: Property 'find' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 1,
-  "TS2339: Property 'push' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 2
- },
- "reader/src/60-ctx-settings.js": {
-  "TS2339: Property 'unshift' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: {": 1
- },
- "reader/src/61-settings-moved.js": {
-  "TS2339: Property 'filter' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ": 3,
-  "TS2339: Property 'find' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 1,
-  "TS2339: Property 'push' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ki": 1,
-  "TS2339: Property 'splice' does not exist on type '{ name: string; rows: ({ kind: string; k: any; t: any; d: any; } | { kind: string; id: any; t: any; d: any; groups: any; })[]; }[] | ({ name: string; rows: { ": 1
- },
  "reader/src/76-garsinan.js": {
   "TS2339: Property 'err' does not exist on type '{ q: string; corpus: any; hits: any[]; next: number; total: number; run: boolean; only: boolean; }'.": 1
  },

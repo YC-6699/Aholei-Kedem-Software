@@ -389,8 +389,6 @@ window.addEventListener('click', e => {
 {
   const ftb0 = footnotesToBottom;
   footnotesToBottom = function(root){ if (S.fnMode === 'pane') { fnPanes(root); return; } ftb0(root); };
-  const as0 = applySettings;
-  applySettings = function(){ as0(); document.body.classList.toggle('fnhide', !!S.fnHide); };
 }
 // the footnotes toggle in the book bar
 {

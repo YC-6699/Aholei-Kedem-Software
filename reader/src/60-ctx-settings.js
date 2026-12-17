@@ -78,21 +78,16 @@ function ctxEditorWire(box){
     done();
   };
 }
-{
-  const ss3 = setSections;
-  setSections = function(){
-    const secs = ss3();
-    const ctx = secs.find(s => s.id === 'ctx');
-    if (ctx && typeof CTX_ITEMS !== 'undefined') ctx.groups.unshift({ name: 'התפריט', rows: [
-      page('layout', 'סידור התפריט', 'מה בתפריט הראשי ובאיזה סדר, מה בתוך תפריט משנה, מה מוסתר, וקבוצות חדשות', () => [
-        { name: '', note: 'כל שורה: מתג להצגה או הסתרה, ובחירה אם הפריט בתפריט הראשי או בתוך קבוצה (תפריט משנה עם חץ). החצים משנים את הסדר. שם של קבוצה אפשר לשנות במקום.', rows: [
-          { kind: 'html', t: '', d: '', wideRow: true, html: ctxEditorHtml, wire: ctxEditorWire },
-        ] },
-      ], { val: () => { const n = Object.keys(CTX_ITEMS).length - ctxHid().size; return n + ' פריטים מוצגים'; }, kw: 'תפריט משנה קבוצה סדר הסתרה', reset: () => { S.ctxLayout = null; S.ctxHidden = []; } }),
-    ] });
-    return secs;
-  };
-}
+SET_MORE.push(secs => {
+  const ctx = secs.find(s => s.id === 'ctx');
+  if (ctx && typeof CTX_ITEMS !== 'undefined') ctx.groups.unshift({ name: 'התפריט', rows: [
+    page('layout', 'סידור התפריט', 'מה בתפריט הראשי ובאיזה סדר, מה בתוך תפריט משנה, מה מוסתר, וקבוצות חדשות', () => [
+      { name: '', note: 'כל שורה: מתג להצגה או הסתרה, ובחירה אם הפריט בתפריט הראשי או בתוך קבוצה (תפריט משנה עם חץ). החצים משנים את הסדר. שם של קבוצה אפשר לשנות במקום.', rows: [
+        { kind: 'html', t: '', d: '', wideRow: true, html: ctxEditorHtml, wire: ctxEditorWire },
+      ] },
+    ], { val: () => { const n = Object.keys(CTX_ITEMS).length - ctxHid().size; return n + ' פריטים מוצגים'; }, kw: 'תפריט משנה קבוצה סדר הסתרה', reset: () => { S.ctxLayout = null; S.ctxHidden = []; } }),
+  ] });
+});
 {
   const st = document.createElement('style');
   st.textContent = `.ctxed{display:flex;flex-direction:column;width:100%}

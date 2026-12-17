@@ -3,7 +3,7 @@
    user's own folders, and his personal מאגרים — each with a tick: an unticked one's books are not shown
    in the library. The choice itself is kept by the settings (LIBPOOLS, 61-settings-moved.js), and the
    same switches are in the settings too (the owner's rule); here is only the quick way to it. */
-updateLibStat = function(){
+function updateLibStat(){
   if (INDEX.building) return;
   // the books shown now: a מאגר turned off takes its books out of the count too (the owner's request)
   const shown = typeof libShown === 'function' ? libShown : () => true;
@@ -12,7 +12,7 @@ updateLibStat = function(){
   if (INDEX.ready) s += ` · אינדקס ✓${INDEX.stale ? ` (${INDEX.stale} לא מעודכנים)` : ''}`;
   $('#libstat').innerHTML = s;
   poolBtn();
-};
+}
 function poolsList(){
   if (typeof LIBPOOLS === 'undefined' || !LIBPOOLS || typeof LIBPOOLS.list !== 'function') return null;
   try { return LIBPOOLS.list() || []; } catch(e) { return []; }

@@ -41,7 +41,8 @@ function updWindow(){
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && UPDW.el && !UPD.busy) { e.stopPropagation(); updClose(); } }, true);
 
-updBanner = function(u){
+/** The notice of a new version: a small card at the bottom corner. */
+function updNotice(u){
   if ($('#updBar') || S.updSkip === u.version) return;
   const d = document.createElement('div'); d.id = 'updBar'; d.className = 'updcard'; d.setAttribute('role', 'status');
   d.innerHTML = `<div class="updcard-ic">${ICON('download')}</div>
@@ -53,9 +54,9 @@ updBanner = function(u){
   $('#updNow').onclick = () => { d.remove(); openUpdatePanel(true); };
   $('#updWhat').onclick = () => { d.remove(); openUpdatePanel(); };
   $('#updLater').onclick = gone;
-};
+}
 
-openUpdatePanel = async function(startNow){
+async function openUpdatePanel(startNow){
   closePanel();
   const box = $('#updBody', updWindow());
   box.className = 'upd-check';
@@ -95,7 +96,7 @@ openUpdatePanel = async function(startNow){
     if (startNow) updInstall();
   }
   const sl = $('#updSet'); if (sl) sl.onclick = () => { updClose(); openSettings('about'); };
-};
+}
 
 window.__okUpdateProgress = function(done, total){
   const f = $('#updFill'), t = $('#updTxt'); if (!f) return;
@@ -107,7 +108,7 @@ window.__okUpdateProgress = function(done, total){
   } else t.textContent = `מוריד ${mb(done)} מ״ב`;
 };
 
-updInstall = async function(){
+async function updInstall(){
   if (UPD.busy) return; UPD.busy = true;
   const go = $('#updGo'); if (!go) { UPD.busy = false; return; }
   go.classList.add('busy'); go.disabled = true;
@@ -125,4 +126,4 @@ updInstall = async function(){
     if (!m) { m = document.createElement('p'); m.className = 'upderrline'; $('.updacts', box).before(m); }
     m.textContent = 'העדכון נכשל: ' + String(e.message || e).slice(0, 200) + '. התוכנה נשארה כמו שהייתה.';
   }
-};
+}

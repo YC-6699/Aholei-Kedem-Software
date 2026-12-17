@@ -62,4 +62,3 @@ function assignCategory(path){
   $('#catOk').onclick = () => { const nw = $('#catNew').value.trim(); const c = nw || $('#catSel').value; S.catMap = S.catMap || {}; S.catMap[path] = c; if (nw) { S.cats = catOrder(); if (!S.cats.some(x => x.name === nw)) S.cats.push({ name: nw }); } save(); resetCats(); drawTree(); closePanel(); toast('שויך ל"' + c + '"'); };
   if ($('#catAuto')) $('#catAuto').onclick = () => { delete S.catMap[path]; save(); resetCats(); drawTree(); closePanel(); };
 }
-let openCatManager; // set in 61-settings-moved.js

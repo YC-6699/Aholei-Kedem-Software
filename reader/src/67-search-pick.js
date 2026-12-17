@@ -79,7 +79,7 @@ function searchPickLabel(q){
   return s.size === 1 ? 'איפה לחפש: ספר אחד' : `איפה לחפש: ${s.size.toLocaleString()} ספרים`;
 }
 
-openCatPicker = function(){
+function openCatPicker(){
   if (!LIB.ready) { toast('הספרייה עוד נטענת'); return; }
   pickReset();
   readSearchFormSafe();
@@ -169,4 +169,4 @@ openCatPicker = function(){
   body.addEventListener('mousedown', e => { if (!drop.hidden && !e.target.closest('.pkfind')) drop.hidden = true; });
   draw();
   setTimeout(() => inp.focus(), 50);
-};
+}

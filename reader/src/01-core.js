@@ -48,11 +48,20 @@ function applySettings(){
   // text with teamim: its own font (Keter YG unless another was chosen), unless turned off (S.tfontOn === false)
   r.setProperty('--tfont', `${fam(S.tfont || 'Keter YG')},var(--font)`); b.toggle('tmfont', S.tfontOn !== false);
   b.toggle('fbold', !!S.fbold); b.toggle('cbold', !!S.cbold);
-  b.remove('theme-sepia','theme-dark'); if (S.theme !== 'light') b.add('theme-' + S.theme);
+  // the theme: its own class, and the shared dark rules for the dark themes (38-design.js)
+  [...b].filter(c => c.startsWith('theme-')).forEach(c => b.remove(c));
+  if (S.theme !== 'light') b.add('theme-' + S.theme);
+  if (DARK_THEMES.has(S.theme) && S.theme !== 'dark') b.add('theme-dark');
   b.toggle('novn', !S.vn); b.toggle('nofn', !S.fn); b.toggle('fninline', S.fninline); b.toggle('expandabb', S.abb);
   b.toggle('noemnm', !S.emnm); b.toggle('noaliyah', !S.aliyah); b.toggle('nopar', !S.par);
   b.toggle('markshva', S.shva); b.toggle('justify', S.justify !== false); b.toggle('rashifont', S.rashi); b.toggle('nopg', !S.pg); b.toggle('markdagesh', S.dagesh); b.toggle('censor', S.censor);
   $('#lib').classList.toggle('hidden', !S.libOpen); $('#bLib').classList.toggle('on', S.libOpen);
+  b.toggle('fnhide', !!S.fnHide);
+  // the frame: the side panel, and the width of the book's page (50-frame.js, 52-frame-settings.js)
+  frameApply();
+  r.setProperty('--pageW', S.pageW === 'a4' ? '21cm' : S.pageW === 'cm' ? Math.max(8, Math.min(80, +S.pageCm || 21)) + 'cm' : 'none');
+  if (YK.frame) ykLookSoon();        // the open lesson tool takes the new theme and fonts (71-yk.js)
+  if (S.bookZoom) bookFsApply();     // a book with a size of letters of its own keeps it (81-book-view.js)
 }
 
 /* ---------------- Hebrew helpers ---------------- */
@@ -398,14 +407,13 @@ async function route(){
   if (!LIB.ready) return;
   pdfTeardown();
   if (ST.hl && ST.hl.path !== p.p) ST.hl = null;
-  if (p.search) { ST.bookId = null; markTree(); setTimeout(markRail, 0); const run = SRCH.pendingRun; SRCH.pendingRun = false; renderSearchPage(run); syncTab(); return; }
-  if (p.guide) { ST.bookId = null; markTree(); renderGuide(); syncTab(); markRail(); return; }
-  if (p.libpage) { ST.bookId = null; markTree(); renderLibPage(); syncTab(); markRail(); return; }
-  if (p.find) { ST.bookId = null; markTree(); renderFind(); syncTab(); markRail(); return; }
-  if (p.sec) { ST.bookId = null; markTree(); renderSection(p.sec); syncTab(); markRail(); return; }
-  if (p.dups) { ST.bookId = null; markTree(); renderDups(); syncTab(); markRail(); return; }
+  if (p.search) { ST.bookId = null; markTree(); const run = SRCH.pendingRun; SRCH.pendingRun = false; renderSearchPage(run); syncTab(); return; }
+  if (p.guide) { ST.bookId = null; markTree(); renderGuide(); syncTab(); return; }
+  if (p.libpage) { ST.bookId = null; markTree(); renderLibPage(); syncTab(); return; }
+  if (p.find) { ST.bookId = null; markTree(); renderFind(); syncTab(); return; }
+  if (p.sec) { ST.bookId = null; markTree(); renderSection(p.sec); syncTab(); return; }
+  if (p.dups) { ST.bookId = null; markTree(); renderDups(); syncTab(); return; }
   if (p.editor) { go({}, false); return; } // (the edition editor was removed: an old tab of it shows the home page)
-  markRail();
   if (!p.p) { ST.bookId = null; renderHome(); return; }
   const f = LIB.byPath.get(p.p);
   if (!f) { renderHome('הספר לא נמצא בספרייה: ' + p.p); return; }
@@ -653,15 +661,15 @@ $('#dirpick').onchange = async e => {
   await scanLibrary(); afterScan();
 };
 
-/* link manager */
-function openLinks(){
+/* the list of the user's own links between books, drawn into `body` (the settings' page קישורים ידניים, 61-settings-moved.js) */
+function linksManager(body){
   const F = LIB.files.filter(f => f.supported);
   const bases = F.filter(f => f.children.length || f.versions.length).sort((a, b) => b.children.length - a.children.length);
-  const body = openPanel('ניהול קישורים', `
+  body.innerHTML = `
     <div class="notice">הקישורים נוצרים אוטומטית לפי שמות הקבצים והתיקיות. כאן אפשר לבדוק ולתקן: לקשר ספר לספר אחר, לבטל קישור, או לשנות את השם שמופיע בכותרת הטור.</div>
     <div class="row"><input id="lkq" placeholder="חפש ספר…" style="flex:1;padding:5px"><select id="lkf"><option value="all">הכל</option><option value="linked">מקושרים</option><option value="unlinked">לא מקושרים</option><option value="bases">ספרי בסיס</option></select></div>
     <div id="lkl"></div>
-    <datalist id="lkdl">${[...new Set(F.filter(f => f.role !== 'version').map(f => f.path))].slice(0, 6000).map(p => `<option value="${esc(p)}">`).join('')}</datalist>`);
+    <datalist id="lkdl">${[...new Set(F.filter(f => f.role !== 'version').map(f => f.path))].slice(0, 6000).map(p => `<option value="${esc(p)}">`).join('')}</datalist>`;
   const draw = () => {
     const q = norm($('#lkq').value), mode = $('#lkf').value;
     let list = mode === 'bases' ? bases : F.filter(f => mode === 'all' || (mode === 'linked' ? f.target != null : f.target == null));

@@ -119,15 +119,6 @@ function frameApply(){
   pin.title = S.sidePin ? 'החלונית נעוצה: היא נשארת פתוחה כשבוחרים ספר. לחיצה משחררת' : 'החלונית לא נעוצה: היא נסגרת כשבוחרים ספר. לחיצה נועצת';
   const k5 = $('#navrow'); if (k5) document.documentElement.style.setProperty('--k5off', Math.round(k5.getBoundingClientRect().bottom + 6) + 'px');
 }
-// the old ways of showing the list now open the library panel
-{
-  const as1 = applySettings;
-  applySettings = function(){
-    as1(); frameApply();
-    const r = document.documentElement.style;
-    r.setProperty('--pageW', S.pageW === 'a4' ? '21cm' : S.pageW === 'cm' ? Math.max(8, Math.min(80, +S.pageCm || 21)) + 'cm' : 'none');
-  };
-}
 /** The cover animation of a panel switch: the old contents stay under, the new ones slide in over them from the outer edge. */
 /* While the pinned panel slides, the page keeps its width and only moves with the panel: a view whose layout is
    heavy (the view of many texts with dozens of commentaries: some 250 ms to lay out at a new width) is laid out once
@@ -297,9 +288,6 @@ function libKids(key){
 /* the keys (L = the library with its filter, and the rest) are in 80-shortcuts.js; there is no quick-open box and no go-to box any more */
 // the settings button shows whether the settings are open
 new MutationObserver(() => $('#tbSet').classList.toggle('on', document.body.classList.contains('set-open'))).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-// the side rail is gone: its buttons are in the top row (and עיון, מהדורה, לימוד, סימניות, בית were removed)
-drawRail = function(){ const r = $('#rail'); if (r) r.innerHTML = ''; };
-drawRail();
 
 /* כלים: a short menu under the button (the notebook is here now) */
 Object.assign(ICONS, {
@@ -307,7 +295,6 @@ Object.assign(ICONS, {
   calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M8 15h2M12 15h2M16 11v4"/>',
   abc: '<path d="M4 19 8 5l4 14M5.5 14h5M14 12h3.5a2.5 2.5 0 0 1 0 5H14V7h3a2.5 2.5 0 0 1 0 5"/>',
 });
-let toolsMenu; // set in 70-tools.js (one list of the tools, TOOLS, for this menu and the settings section כלים)
 document.addEventListener('mousedown', e => { const p = $('#toolsPop'); if (p && !e.target.closest('#toolsPop,#tbTools')) p.remove(); });
 document.addEventListener('keydown', e => { const p = $('#toolsPop'); if (e.key === 'Escape' && p) p.remove(); }, true);
 

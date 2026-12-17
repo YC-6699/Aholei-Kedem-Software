@@ -8,7 +8,7 @@ async function loadIndex(){
   CITED.clear(); // what was asked of the engine for each book (47-cited-engine.js)
   INDEX.blooms = new Map(); INDEX.have = new Set(); INDEX.refs = new Map(); INDEX.stale = 0; INDEX.bloomsP = Promise.resolve();
   INDEX.ready = true; INDEX.engine = true;
-  if (typeof updateLibStat === 'function') updateLibStat();
+  updateLibStat();
 }
 async function buildIndex(){ if (typeof fastSync === 'function') fastSync(); }
 /** the places that cite a line: the references written in the library's books (the engine's index, INDEX.refs), and Otzaria's links of the line */
@@ -43,5 +43,4 @@ async function openSources(f, b, e){
   $$('#srcl .res').forEach(d => d.onclick = () => go({ p: d.dataset.p, l: d.dataset.l }));
   $('#srcf').oninput = ev => { const q = norm(ev.target.value); $$('#srcl .res').forEach(d => d.style.display = !q || d.dataset.n.includes(q) ? '' : 'none'); };
 }
-let updateLibStat; // set in 68-pool-filter.js
 

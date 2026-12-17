@@ -35,6 +35,10 @@ jobs:
       - name: Install the pinned Rust
         run: rustup toolchain install --no-self-update
 
+      # the Rust code is in its one form (rustfmt.toml): where it is not, `cargo fmt --all` puts it there
+      - name: Check the form of the Rust code
+        run: cargo fmt --all -- --check
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"

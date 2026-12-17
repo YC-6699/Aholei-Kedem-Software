@@ -1,0 +1,6 @@
+# The one form of the Rust code (`cargo fmt --all`; the build fails where a file is not in it).
+# Long lines, as the code was written from the start: a call or a chain stays on one line while it fits.
+max_width = 240
+use_small_heuristics = "Max"
+# a list of short names or numbers fills its lines instead of standing one item a line
+short_array_element_width_threshold = 60

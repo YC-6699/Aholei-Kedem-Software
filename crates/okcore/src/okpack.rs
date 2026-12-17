@@ -1224,6 +1224,7 @@ impl Kids {
 
 /// The books of the Bible, the tractates of the Mishna and the Talmud, and the four parts of the
 /// Shulchan Aruch, in their order: books named for them keep this order when packs are joined.
+#[rustfmt::skip] // a table laid out by hand
 const CANON: &[&str] = &[
     "בראשית", "שמות", "ויקרא", "במדבר", "דברים", "יהושע", "שופטים", "שמואל", "מלכים", "ישעיה", "ישעיהו", "ירמיה", "ירמיהו", "יחזקאל",
     "הושע", "יואל", "עמוס", "עובדיה", "יונה", "מיכה", "נחום", "חבקוק", "צפניה", "חגי", "זכריה", "מלאכי", "תהלים", "תהילים", "משלי", "איוב",
@@ -1268,11 +1269,13 @@ pub(crate) fn canon_rank(title: &str) -> Option<usize> {
 
 /// The tractates in the order of the Babylonian / the Jerusalem Talmud's own books (the order of their
 /// folders in the library, which differs here and there from the Mishna's): their commentaries follow it.
+#[rustfmt::skip] // a table laid out by hand
 const BAVLI: &[&str] = &[
     "ברכות", "שבת", "עירובין", "ערובין", "פסחים", "ראש השנה", "יומא", "סוכה", "ביצה", "תענית", "מגילה", "מועד קטן", "חגיגה",
     "יבמות", "כתובות", "נדרים", "נזיר", "סוטה", "גיטין", "קידושין", "קדושין", "בבא קמא", "בבא מציעא", "בבא בתרא", "סנהדרין", "מכות",
     "שבועות", "עבודה זרה", "הוריות", "זבחים", "מנחות", "חולין", "בכורות", "ערכין", "תמורה", "כריתות", "מעילה", "תמיד", "נדה",
 ];
+#[rustfmt::skip] // a table laid out by hand
 const YERUSHALMI: &[&str] = &[
     "ברכות", "פאה", "דמאי", "כלאים", "שביעית", "תרומות", "מעשרות", "מעשר שני", "חלה", "ערלה", "ביכורים", "בכורים", "שבת", "עירובין",
     "ערובין", "פסחים", "יומא", "שקלים", "סוכה", "ראש השנה", "ביצה", "תענית", "מגילה", "חגיגה", "מועד קטן", "יבמות", "סוטה", "כתובות",

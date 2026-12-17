@@ -1015,6 +1015,7 @@ fn with_db<T>(data_dir: &Path, f: impl FnOnce(&Connection) -> Result<T>) -> Resu
 /// The short sign (siglum) of every witness, the same in every unit of the data: the printings and the
 /// editions by a fixed table, a whole manuscript by its city's letters and its number (מ95 = מינכן 95),
 /// and the fragments numbered in the data's order: ג12 a Geniza fragment, כ3 one from a binding, ק7 another.
+#[rustfmt::skip] // a table laid out by hand
 const SIG_FIXED: &[(&str, &str)] = &[
     ("וילנא", "וי"), ("שונצינו (רמ\"ד - רמ”ט)", "דש"), ("ונציה (ר\"פ - רפ”ג)", "דו"), ("פארה (רנ\"ז בערך)", "דפא"),
     ("פארה? (לפני רנ\"ח)", "דפא2"), ("ואד אלחגארה (ר\"מ בערך)", "דוא"), ("איטליה (רמ\"ט - רנ\"ח)", "דאי"),
@@ -1027,6 +1028,7 @@ const SIG_FIXED: &[(&str, &str)] = &[
     ("קרמונה", "קרמ"), ("פרידברג", "פרד"), ("קרלסרוהה רוכלין 2", "קר2"),
 ];
 /// A whole manuscript: its city (as the data name it) → letters, before its number.
+#[rustfmt::skip] // a table laid out by hand
 const SIG_CITY: &[(&str, &str)] = &[
     ("פירנצה", "פ"), ("מינכן", "מ"), ("אוקספורד", "א"), ("פריס", "פר"), ("וטיקן", "ות"), ("אנלאו", "אנ"),
     ("קולומביה", "קו"), ("ביהמ\"ל", "בה"), ("הספריה הבריטית", "ל"), ("גטינגן", "גט"), ("המבורג", "ה"),

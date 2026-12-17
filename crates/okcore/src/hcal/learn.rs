@@ -246,6 +246,7 @@ pub fn nach(rd: i64) -> Option<(String, i64)> {
 
 /// Tehillim by the days of the month (a month of 29 days reads the 30th day's on the 29th)
 pub fn tehillim_month(rd: i64) -> (String, String) {
+    #[rustfmt::skip] // a table laid out by hand
     const S: [(&str, &str); 30] = [
         ("1", "9"), ("10", "17"), ("18", "22"), ("23", "28"), ("29", "34"), ("35", "38"), ("39", "43"), ("44", "48"), ("49", "54"), ("55", "59"),
         ("60", "65"), ("66", "68"), ("69", "71"), ("72", "76"), ("77", "78"), ("79", "82"), ("83", "87"), ("88", "89"), ("90", "96"), ("97", "103"),

@@ -453,14 +453,6 @@ function fxHostEl(){
   if (h && document.body.classList.contains('set-open')) return h;
   return (typeof LIB !== 'undefined' && LIB.ready) ? null : $('#view');
 }
-{
-  const fx0 = fxSetup;
-  fxSetup = function(){
-    if (typeof LIB !== 'undefined' && LIB.ready && !(document.getElementById('fxHost') && document.body.classList.contains('set-open'))) { setOpenAt(['lib', 'places']); return Promise.resolve(); }
-    const r = fx0.apply(this, arguments);
-    return r;
-  };
-}
 /** Draws the places again after something changed there, only where they are shown (never opens the settings by itself). */
 function fxRedraw(){ if (fxHostEl() && (document.getElementById('fxHost') || $('#welcome'))) return fxSetup(); }
 

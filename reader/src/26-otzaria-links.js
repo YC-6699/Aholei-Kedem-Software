@@ -13,58 +13,53 @@ function otzIndexPairs(){
   }
   OTZ.ready = OTZ.pairs.length > 0; OTZ.valid.clear();
 }
-let otzLoadSaved; // set in 33-desktop.js
-let otzBuildFromFiles; // set in 33-desktop.js
-async function otzFilesFromHandle(dir){
-  // accept the links folder itself, or the Otzaria folder above it
-  for (const name of ['links', 'otzaria_latest']) { try { const sub = await dir.getDirectoryHandle(name); if (name === 'links') return otzFilesFromHandle0(sub); dir = sub; const l = await dir.getDirectoryHandle('links'); return otzFilesFromHandle0(l); } catch(e) {} }
-  return otzFilesFromHandle0(dir);
-}
-let otzFilesFromHandle0; // set in 33-desktop.js
-let otzPick; // set in 33-desktop.js
-let otzRefresh; // set in 33-desktop.js
+/* the links are the engine's (otzlinks.rs, packlinks.rs): it reads them and gives the window a short summary — which book
+   links to which (otzLoadSaved, otzBuildFromFiles, otzPick, otzRefresh: 33-desktop.js) */
 
 /* --- matching Otzaria book names to library files --- */
+// by an index made once per pass over the library (not 51,000 files for every pair)
+const OTZNAMED = { idx: null, n: -1 };
 function otzFilesNamed(nm){
-  const out = []; for (const f of LIB.files) if (f.supported && (norm(f.name) === nm || norm(f.title) === nm)) out.push(f);
+  if (!OTZNAMED.idx || OTZNAMED.n !== LIB.files.length) {
+    OTZNAMED.idx = new Map(); OTZNAMED.n = LIB.files.length;
+    for (const f of LIB.files) if (f.supported) for (const k of new Set([norm(f.name), norm(f.title)])) { if (!OTZNAMED.idx.has(k)) OTZNAMED.idx.set(k, []); OTZNAMED.idx.get(k).push(f); }
+  }
+  const out = (OTZNAMED.idx.get(nm) || []).slice();
   // books that came from Otzaria itself first
   return out.sort((a, b) => (/אוצריא|otzaria/i.test(b.path) ? 1 : 0) - (/אוצריא|otzaria/i.test(a.path) ? 1 : 0) || (a.name.length - b.name.length));
 }
 function otzPickTarget(p){
   const c = otzFilesNamed(p.nt); if (c.length <= 1) return c[0] || null;
-  const daf = p.he.slice(0, 20).some(h => /\s[א-ת]{1,3}[.:](\s|,|$)/.test(h));
+  // a pair of the engine's summary (`part`: its lines are not in the window) says itself whether it goes by daf
+  const daf = p.part ? p.daf : p.he.slice(0, 20).some(h => /\s[א-ת]{1,3}[.:](\s|,|$)/.test(h));
   if (daf) { const t = c.find(f => /בבלי|תלמוד/.test(f.path)); if (t) return t; }
   return c[0];
 }
 /* --- 1. link Otzaria commentaries to their base books --- */
-function otzApply(){
+/** Otzaria's links came (or changed): the engine matches them to the books again (lib_links), and the library is linked anew */
+async function otzApply(){
+  if (!OTZ.ready || !LIB.ready) return;
+  await prepareLinks();
   if (!OTZ.ready || !LIB.ready) return;
   for (const b of CACHE.values()) b.mapCache.clear();
   buildLinks(); buildTree(); if (typeof updateLibStat === 'function') updateLibStat(); if (ST.bookId != null && typeof rerender === 'function') rerender();
 }
-/** Otzaria's commentaries on their books: the engine matched them (lib_links; 45-library-engine.js) */
-function otzAugment(){}
-const _buildLinks0 = buildLinks;
-buildLinks = function(){ _buildLinks0(); try { otzAugment(); } catch(e) { console.warn('otzAugment', e); } };
+/* Otzaria's commentaries on their books: the engine matched them (otzAugment, 45-library-engine.js; applied by buildLinks) */
 
 /* --- 2. a commentary on its base text by the Otzaria line links: in the engine (bookmap.rs; 48-map-engine.js) --- */
 
 /* --- 3. "cited in" / related links of one line --- */
-/** Otzaria's links of one line: the engine gives them for the whole book (otz_lines; 48-map-engine.js) */
-function otzLinksFor(f, b, e){ return []; }
-const _refsFor0 = refsFor;
-refsFor = function(f, b, e){
-  const base = _refsFor0(f, b, e); if (!OTZ.ready || S.otzOff) return base;
-  const seen = new Set(base.map(([id, raw]) => id + ':' + raw)); const add = [];
-  for (const x of otzLinksFor(f, b, e)) { const k = x.id + ':' + x.raw; if (!seen.has(k)) { seen.add(k); add.push([x.id, x.raw]); } }
-  return add.length ? base.concat(add) : base;
-};
+/* Otzaria's links of one line: the engine gives them for the whole book (otzLinksFor, 48-map-engine.js; joined to "מצוטט ב…" by refsFor, 04-index.js) */
 
 /* --- panel --- */
 let openOtzPanel; // set in 61-settings-moved.js
 
 /* ---------------- start ---------------- */
-function afterScan(){ otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else startPlace(); }
+function afterScan(){
+  otzLoadSaved().then(() => { if (OTZ.ready) otzApply(); }); refsRefresh(); buildSynIndex(); loadIndex().then(() => { if ((INDEX.ready || S.autoIndex) && INDEX.stale) buildIndex(true); }); startWatch(); if (location.hash.length > 1) route(); else startPlace();
+  setTimeout(corpBooksPrep, 2500); // the lists of the "choose a text" window (34-clean-look.js)
+  setTimeout(fastSync, 4000);      // the engine's index keeps in step with the library (40-fast-search.js)
+}
 // where the program opens (the owner's report, Dec 2026: a home tab reopened as the last book read): the open tab's own place,
 // or with S.startAt === 'home' one home tab, the other tabs closed — only at the start of the main window (a desk window keeps its tabs)
 function startPlace(){

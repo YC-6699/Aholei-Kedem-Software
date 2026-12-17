@@ -12,20 +12,17 @@ const FIXED = [
 const INBOX_DIR = 'קבצים חדשים';
 const FX = { handles: {}, dirs: [], inbox: null, inboxSig: null, timer: null };
 const JUNK = /^(~\$|~WRL|\.)|\.tmp$|^install-log\.txt$|^desktop\.ini$/i;
-// ---- where the choices are kept: plain paths, kept by the desktop program (33-desktop.js)
-let fxLoad; // set in 33-desktop.js
-let fxSave; // set in 33-desktop.js
-let fxPerm; // set in 33-desktop.js
-let fxPickDir; // set in 33-desktop.js
-let fxPickFixed; // set in 33-desktop.js
+// ---- where the choices are kept: plain paths in the program's settings (fxLoad, fxSave, fxPickDir, fxPickFixed: 33-desktop.js)
 const fxWhere = h => (h && h.path) || (h && h.name) || '';
 // ---- the user's folders
 async function fxAddDir(){
   const h = await fxPickDir(); if (!h) return false;
   if (FX.dirs.some(d => fxWhere(d) === fxWhere(h))) { toast('התיקייה כבר בספרייה'); return false; }
-  FX.dirs.push(h); await fxSave(); return true;
+  FX.dirs.push(h); await fxSave();
+  deskSearchRoot(h.path, true); // the files search looks in the library's folders too
+  return true;
 }
-async function fxRemoveDir(i){ FX.dirs.splice(i, 1); await fxSave(); }
+async function fxRemoveDir(i){ const p = FX.dirs[i] && FX.dirs[i].path; FX.dirs.splice(i, 1); await fxSave(); if (p) deskSearchRoot(p, false); }
 // the Otzaria handle may be the folder above otzaria_latest, otzaria_latest itself or its "אוצריא" folder: find the books folder and the links folder
 async function fxOtzDirs(h){
   let base = h;
@@ -44,72 +41,33 @@ async function fxRoots(){
     if (s.kind === 'file') roots.push({ name: uniq(dbRootName(h.name)), handle: h, mine: s.mine, key: s.key });
     else if (s.otz) { const d = await fxOtzDirs(h); roots.push({ name: uniq(d.books.name === 'אוצריא' ? 'אוצריא' : d.books.name), handle: d.books, mine: false, key: s.key, otzBase: d.links }); }
   }
+  // all the packs are one place in the library: their books are joined into one tree (41-packs.js)
+  if (PACKS.list.length) roots.unshift({ name: PACKS.root, pack: true, mine: false, handle: { kind: 'file', name: PACKS.root, path: null, queryPermission: async () => 'granted', requestPermission: async () => 'granted' } });
   return roots;
 }
-function fxPlaces(){ return FX.dirs.concat(FIXED.map(s => FX.handles[s.key]).filter(Boolean)); }
-let fxOpened; // set in 33-desktop.js
+function fxPlaces(){ return FX.dirs.concat(FIXED.map(s => FX.handles[s.key]).filter(Boolean)).concat(PACKS.list); }
 async function fxStart(){
   await fxLoad();
-  const places = fxPlaces();
-  if (!places.length) { fxSetup(); return; }
-  const need = []; for (const h of places) if (!(await fxPerm(h, false))) need.push(h);
-  if (need.length) { fxWelcomeBack(need); return; }
+  if (!fxPlaces().length) { fxSetup(); return; }
   await fxOpenLibrary(); fxOpened();
 }
-function fxWelcomeBack(need){
-  $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>@@APP_NAME@@</h1><div style="color:var(--muted)">הספרייה שלך</div></div></div>
-   <p>הדפדפן מבקש אישור לקרוא את מקומות הספרייה. לחיצה אחת פותחת את כולם:</p>
-   <ul>${need.map(h => `<li>${h.kind === 'file' ? '' : ''} ${esc(h.name)}</li>`).join('')}</ul>
-   <button class="big" id="fxOpen">פתיחת הספרייה</button>
-   <div class="notice" style="margin-top:14px">בחלון האישור של הדפדפן בחרו <b>"אפשר בכל ביקור"</b> (Allow on every visit) אם האפשרות מופיעה – ואז התוכנה תיפתח מעכשיו ישר לספרייה, בלי לשאול.</div>
-   <p><a href="#" id="fxSet">שינוי מקומות הספרייה</a></p></div>`;
-  $('#fxOpen').onclick = async () => { for (const h of need) await fxPerm(h, true); await fxOpenLibrary(); fxOpened(); };
-  $('#fxSet').onclick = e => { e.preventDefault(); fxSetup(); };
-}
-// the first screen of a new installation, and later "מקומות הספרייה": the user's folders and (optionally) Otzaria
-function fxSetup(){
-  const first = !LIB.ready;
-  const dirRows = FX.dirs.map((h, i) => `<tr><td><b>${esc(h.name)}</b>${h.path ? `<br><small><bdi dir="ltr">${esc(h.path)}</bdi></small>` : ''}</td><td><button class="pbtn" data-fxrm="${i}">הסרה</button></td></tr>`).join('');
-  const otzRows = FIXED.map(s => { const h = FX.handles[s.key]; return `<tr><td>${s.kind === 'file' ? '' : ''} <b>${esc(s.label)}</b><br><small>${h ? `<bdi dir="ltr">${esc(fxWhere(h))}</bdi>` : esc(s.hint)}</small></td><td>${h ? `<button class="pbtn" data-fx="${s.key}">שינוי</button> <button class="pbtn" data-fxoff="${s.key}">הסרה</button>` : `<button class="pbtn" data-fx="${s.key}">בחירה</button>`}</td></tr>`; }).join('');
-  $('#view').innerHTML = `<div id="welcome"><div style="display:flex;gap:16px;align-items:center">${LOGO_IMG('72px')}<div><h1>${first ? 'ברוכים הבאים ל@@APP_NAME@@' : 'מקומות הספרייה'}</h1><div style="color:var(--muted)">בחירת התיקיות שבהן נמצאים הספרים שלך</div></div></div>
-   <p>התוכנה מציגה את הספרים והמסמכים <b>מהמחשב שלך</b>: קובצי טקסט, Word ו־PDF. בחרו תיקייה אחת או יותר; אפשר להוסיף ולהסיר תיקיות בכל עת.</p>
-   <div class="notice">התוכנה רק <b>קוראת</b> מהתיקיות – היא לא משנה, לא מוחקת ולא מזיזה שום קובץ.</div>
-   <h3>התיקיות שלי</h3>
-   <table class="links" id="fxDirs">${dirRows || '<tr><td style="color:var(--muted)">עוד לא נבחרה תיקייה</td></tr>'}</table>
-   <div class="row"><button class="big ${FX.dirs.length ? 'sec' : ''}" id="fxAdd">הוספת תיקייה</button></div>
-   <h3>ספריית אוצריא <small style="font-weight:normal;color:var(--muted)">(לא חובה)</small></h3>
-   <p style="font-size:13px;color:var(--muted);margin:0 0 6px">מי שתוכנת אוצריא מותקנת אצלו יכול לצרף את הספרים שלה ואת הקישורים בין הספרים.</p>
-   <table class="links">${otzRows}</table>
-   <div class="row" style="margin-top:14px"><button class="big" id="fxGo" ${fxPlaces().length ? '' : 'disabled'}>פתיחת הספרייה</button></div></div>`;
-  $('#fxAdd').onclick = async () => { if (await fxAddDir()) fxSetup(); };
-  $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); fxSetup(); });
-  $$('[data-fx]').forEach(b => b.onclick = async () => { if (await fxPick(FIXED.find(s => s.key === b.dataset.fx))) fxSetup(); });
-  $$('[data-fxoff]').forEach(b => b.onclick = async () => { FX.handles[b.dataset.fxoff] = null; await fxSave(); fxSetup(); });
-  $('#fxGo').onclick = async () => { CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
-  fxSetupExtras();
-}
-let fxSetupExtras; // set in 33-desktop.js
+/* the first screen of a new installation, and later "מקומות הספרייה" in the settings: fxSetup, 43-pack-setup.js */
 async function fxPick(s){
   const h = await fxPickFixed(s); if (!h) return;
-  if (s.kind === 'file') { try { toast('בודק את המאגר…'); await otzdbOpen(dbRootName(h.name), await h.getFile()); } catch(e) { toast('לא ניתן לפתוח את המאגר: ' + (e.message || e), 7000); return; } }
+  if (s.kind === 'file') { try { toast('בודק את המאגר…'); await otzdbOpen(dbRootName(h.name), await /** @type {{ getFile(): Promise<any> }} */ (h).getFile()); } catch(e) { toast('לא ניתן לפתוח את המאגר: ' + (e.message || e), 7000); return; } }
   FX.handles[s.key] = h; await fxSave();
   return true;
 }
 async function fxOpenLibrary(){
   LIB.roots = await fxRoots();
-  const ok = []; for (const r of LIB.roots) if (await fxPerm(r.handle, false)) ok.push(r);
-  LIB.roots = ok;
   if (!LIB.roots.length) { fxSetup(); return; }
   if ((await addedFiles()).length && !LIB.roots.some(r => r.idb)) LIB.roots.push({ name: ADDED_ROOT, idb: true, mine: true });
-  // Otzaria links (commentaries ↔ sources) are read once from the Otzaria folder
-  const oz = LIB.roots.find(r => r.otzBase);
-  // (in the desktop program the links come from the program itself: see otzLoadSaved there)
-  if (oz && !(typeof DESK !== 'undefined' && DESK)) { await IDB.set('otzDir', oz.otzBase); const saved = await IDB.get('otzLinks'); if (!saved || !saved.pairs) setTimeout(async () => { try { await otzBuildFromFiles(await otzFilesFromHandle(oz.otzBase)); if (OTZ.ready) otzApply(); } catch(e) { console.warn('otz links', e); } }, 4000); }
+  // (Otzaria's links come from the engine: otzLoadSaved, 33-desktop.js)
   await scanLibrary(); afterScan(); fxStartInbox();
 }
 // the buttons of "תיקיות הספרייה" (add a folder, add an Otzaria db, remove) work on the same list
-addRoot = async function(){ if (await fxAddDir()) { CACHE.clear(); await fxOpenLibrary(); } };
-addDbRoot = async function(){ if (await fxPick(FIXED.find(s => s.key === 'otzdb'))) { CACHE.clear(); await fxOpenLibrary(); } };
+async function addRoot(){ if (await fxAddDir()) { CACHE.clear(); await fxOpenLibrary(); } }
+async function addDbRoot(){ if (await fxPick(FIXED.find(s => s.key === 'otzdb'))) { CACHE.clear(); await fxOpenLibrary(); } }
 // --- inbox: new files are picked up by themselves ---
 async function fxInboxHandle(){
   for (const r of LIB.roots) {

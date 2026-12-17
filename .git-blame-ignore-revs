@@ -3,3 +3,6 @@
 
 # cargo fmt --all over the whole Rust code (Dec 2026, the languages plan, stage 0)
 72274172377d56f77bd44c89682996626a406551
+
+# The reader's desktop files without their `if (DESK) {` wrappers: indentation only (Dec 2026, the languages plan, stage 2)
+0e5d2fd6f68b4429c38d772c7566da05fb164c9a

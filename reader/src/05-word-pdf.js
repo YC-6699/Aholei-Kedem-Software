@@ -1,9 +1,6 @@
 /* =====================================================================
    PDF: התצוגה של עמודי המקור (PDF.js), וקריאת הטקסט כשהמנוע לא הצליח
    ===================================================================== */
-/** a book's text in the reader's format: the engine converts every kind of file (booktext.rs; 44-book-engine.js)
- * @returns {Promise<string>} */
-async function getBookText(meta){ throw new Error('הספר נפתח רק בתוכנה'); }
 async function ensurePdfJs(){ // PDF.js is a file beside the page, loaded the first time a PDF is shown
   if (window.pdfjsLib) return window.pdfjsLib;
   if (!PDFW.load) PDFW.load = new Promise((res, rej) => {

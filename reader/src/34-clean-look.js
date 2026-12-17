@@ -139,17 +139,6 @@ function isCanonBase(f){
   if (TANAKH_N.has(norm(f.name)) || (TANAKH_N.has(norm(f.title)) && !/ על /.test(f.title))) return true;
   return ['משנה', 'בבלי', 'ירושלמי', 'תוספתא'].includes(f.coll) && MAS_N.includes(norm(masName(f))) && !/ על /.test(f.name);
 }
-{
-  const bl5 = buildLinks;
-  buildLinks = function(){
-    bl5();
-    for (const f of LIB.files) {
-      if (f.target == null || !isCanonBase(f)) continue;
-      const t = LIB.files[f.target]; if (t) t.children = (t.children || []).filter(x => x !== f.id);
-      f.target = null; f.role = undefined; f.otz = false;
-    }
-  };
-}
 
 /* ---------- citations in the accepted Torah style ---------- */
 function corpusShortName(t){
@@ -226,18 +215,24 @@ const PARSHIOT = {
   'דברים': [['דברים',1,1],['ואתחנן',3,23],['עקב',7,12],['ראה',11,26],['שופטים',16,18],['כי תצא',21,10],['כי תבוא',26,1],['נצבים',29,9],['וילך',31,1],['האזינו',32,1],['וזאת הברכה',33,1]],
 };
 const CORP5 = [['tanakh', 'מקרא'], ['משנה', 'משנה'], ['בבלי', 'תלמוד בבלי'], ['תוספתא', 'תוספתא'], ['ירושלמי', 'תלמוד ירושלמי']];
+// the lists are kept until the library or its links change (buildLinks forgets them), and made in the background after a scan
+const CORPB = { files: null, m: new Map() };
 function corpBooks(c){
+  if (CORPB.files !== LIB.files) { CORPB.files = LIB.files; CORPB.m.clear(); }
+  if (CORPB.m.has(c)) return CORPB.m.get(c);
+  const out = [];
   if (c === 'tanakh') {
-    const out = [];
-    TANAKH.forEach((n, i) => { const cands = LIB.files.filter(f => f.supported && f.role == null && f.target == null && norm(f.name) === norm(n)); const f = cands.find(x => x.mine) || cands[0] || (LIB.keyMap.get(norm(n)) != null ? LIB.files[LIB.keyMap.get(norm(n))] : null); if (f) out.push({ f, nm: n, grp: i < 5 ? 'תורה' : i < 26 ? 'נביאים' : 'כתובים' }); });
-    return out;
+      TANAKH.forEach((n, i) => { const cands = LIB.files.filter(f => f.supported && f.role == null && f.target == null && norm(f.name) === norm(n)); const f = cands.find(x => x.mine) || cands[0] || (LIB.keyMap.get(norm(n)) != null ? LIB.files[LIB.keyMap.get(norm(n))] : null); if (f) out.push({ f, nm: n, grp: i < 5 ? 'תורה' : i < 26 ? 'נביאים' : 'כתובים' }); });
+  } else {
+    const seen = new Set();
+    const fs = LIB.files.filter(x => x.supported && x.coll === c && x.role == null && x.target == null && MAS_N.includes(norm(masName(x))));
+    fs.sort((a, b) => MAS_N.indexOf(norm(masName(a))) - MAS_N.indexOf(norm(masName(b))) || (b.mine ? 1 : 0) - (a.mine ? 1 : 0));
+    for (const f of fs) { const k = norm(masName(f)); if (seen.has(k)) continue; seen.add(k); const i = MAS_N.indexOf(k); const sd = SEDARIM.find(s => i >= s[1] && i < s[2]); out.push({ f, nm: masName(f), grp: sd ? sd[0] : '' }); }
   }
-  const out = [], seen = new Set();
-  const fs = LIB.files.filter(x => x.supported && x.coll === c && x.role == null && x.target == null && MAS_N.includes(norm(masName(x))));
-  fs.sort((a, b) => MAS_N.indexOf(norm(masName(a))) - MAS_N.indexOf(norm(masName(b))) || (b.mine ? 1 : 0) - (a.mine ? 1 : 0));
-  for (const f of fs) { const k = norm(masName(f)); if (seen.has(k)) continue; seen.add(k); const i = MAS_N.indexOf(k); const sd = SEDARIM.find(s => i >= s[1] && i < s[2]); out.push({ f, nm: masName(f), grp: sd ? sd[0] : '' }); }
+  CORPB.m.set(c, out);
   return out;
 }
+function corpBooksPrep(){ if (!LIB.ready) return; let i = 0; const step = () => { if (i < CORP5.length) { corpBooks(CORP5[i++][0]); (window.requestIdleCallback || setTimeout)(step); } }; step(); }
 function corpOfFile(f){
   if (!f) return null;
   const t = f.target != null ? LIB.files[f.target] : f;

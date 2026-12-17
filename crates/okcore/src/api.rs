@@ -83,8 +83,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "net_json" => crate::packget::get_json(a)?,
         "pack_download" => crate::packget::start(a)?,
         "pack_download_status" => crate::packget::status(a)?,
-        // where the search window's preview marks the found words (the window has no Hebrew rules of its own)
-        "mark_ranges" => crate::snippet::mark_ranges(a)?,
         "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
         "pack_export" => crate::packget::export_start(&e.data_dir, a)?,
         "pack_update_file" => crate::packget::update_file_start(a)?,
@@ -131,14 +129,11 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "book_lines_many" => crate::bookmap::lines_many(&e.data_dir, a)?,
         // the Otzaria links of every line of a book (the reader's otzLinksFor)
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
-        // the duplicates tool, in the background
-        "dup_start" => crate::dups::start(&e.data_dir, a)?,
         "feedback_send" => crate::feedback::send(&e.data_dir, a)?,
         "feedback_flush" => crate::feedback::flush(&e.data_dir)?,
         "feedback_pending" => crate::feedback::pending(&e.data_dir),
         "screen_capture" => crate::feedback::capture()?,
         "dictate" => crate::feedback::dictate()?,
-        "dup_status" => crate::dups::status(),
         // the tool "ירוץ קורא" (crate::yk): the masechtot of the installed library as lesson pages, and the user's own
         // corrections, explanations, translations and media, kept in <data>/yk
         c if c.starts_with("mikdash_") => crate::mikdash::call(&e.data_dir, c, a)?,
@@ -147,15 +142,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         c if c.starts_with("yk_") => crate::yk::call(&e.data_dir, c, a)?,
         // the tool "לוח שנה" (crate::hcal): the Hebrew calendar and the times of the day (`hcal_*`: `cal_*` are calc's)
         c if c.starts_with("hcal_") => crate::hcal::call(&e.data_dir, c, a)?,
-        "measures" => crate::measures::measures(),
         // the tool "חישובים" (crate::calc): dates, the counts of years, gematria
         c if c.starts_with("cal_") || c.starts_with("gem") => crate::calc::call(&e.data_dir, c, a)?,
-        "measure" => {
-            let st = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("");
-            let off: Vec<String> = a.get("off").and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            crate::measures::measure(st("kind"), a.get("value").and_then(|v| v.as_f64()).unwrap_or(1.0), st("from"), st("to"), &off)?
-        }
-        "dup_stop" => crate::dups::stop(),
         "qk_index" => crate::library::qk_index(a)?,
         "qk_find" => crate::library::qk_find(a)?,
         // which books are editions, commentaries and translations of which (the reader's buildLinks)
@@ -495,6 +483,76 @@ pub(crate) struct FontsListArgs {
 
 pub(crate) fn fonts_list(_: &Arc<Engine>, a: FontsListArgs) -> Result<Vec<crate::fonts::Font>> {
     Ok(crate::fonts::list(a.fresh.unwrap_or(false)))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct MarkWords {
+    words: Vec<String>,
+    wild: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct MarkRangesArgs {
+    /// the preview's text nodes
+    texts: Vec<String>,
+    /// what the search answered as `highlight`
+    highlight: MarkWords,
+    /// a word may come with its prefix letters (the default)
+    #[cfg_attr(test, ts(optional = nullable))]
+    prefixes: Option<bool>,
+}
+
+/// Where the search window's preview marks the found words (the window has no Hebrew rules of its own):
+/// for each text `[from, to, from, to, …]`, counted in UTF-16 units as the window counts them.
+pub(crate) fn mark_ranges(_: &Arc<Engine>, a: MarkRangesArgs) -> Result<Vec<Vec<u64>>> {
+    let h = crate::query::Highlight { words: a.highlight.words, wild: a.highlight.wild, raw: vec![] };
+    Ok(crate::snippet::mark_ranges(&a.texts, &h, a.prefixes.unwrap_or(true)))
+}
+
+// the duplicates tool, in the background (crate::dups)
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct DupStartArgs {
+    books: Vec<crate::dups::Book>,
+}
+
+pub(crate) fn dup_start(e: &Arc<Engine>, a: DupStartArgs) -> Result<bool> {
+    crate::dups::start(&e.data_dir, a.books)
+}
+
+pub(crate) fn dup_status(_: &Arc<Engine>, _: Nothing) -> Result<crate::dups::Status> {
+    Ok(crate::dups::status())
+}
+
+pub(crate) fn dup_stop(_: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    Ok(crate::dups::stop())
+}
+
+// מידות ושיעורים (crate::measures)
+
+pub(crate) fn measures(_: &Arc<Engine>, _: Nothing) -> Result<Vec<crate::measures::Shown>> {
+    Ok(crate::measures::measures())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct MeasureArgs {
+    kind: String,
+    /// how many of the unit `from` (1 when not said)
+    #[cfg_attr(test, ts(optional = nullable))]
+    value: Option<f64>,
+    from: String,
+    to: String,
+    /// the opinions not shown
+    #[cfg_attr(test, ts(optional = nullable))]
+    off: Option<Vec<String>>,
+}
+
+pub(crate) fn measure(_: &Arc<Engine>, a: MeasureArgs) -> Result<crate::measures::Measured> {
+    crate::measures::measure(&a.kind, a.value.unwrap_or(1.0), &a.from, &a.to, a.off.as_deref().unwrap_or(&[]))
 }
 
 // the program around the books

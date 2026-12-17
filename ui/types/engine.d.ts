@@ -14,6 +14,26 @@ declare namespace Engine {
    */
   auto: boolean, note: string, };
   type BackupSaved = { name: string, time: number, };
+  type DupBook = {
+  /**
+   * the book's path in the library
+   */
+  k: string, title: string, name: string, size: number, mine: boolean, db: boolean, ext: string, role: string | null,
+  /**
+   * the library path of the book this one comments on
+   */
+  target: string | null,
+  /**
+   * where its text is: { path } on the disk, { pack, id } or { db, id, lines }
+   */
+  src?: any, };
+  type DupGroup = { items: Array<string>,
+  /**
+   * "same" (the same text), "title" (the same name), "text" (nearly the same text)
+   */
+  kind: string, sim: number, };
+  type DupStartArgs = { books: Array<DupBook>, };
+  type DupStatus = { done: boolean, groups?: Array<DupGroup>, stopped?: boolean, msg?: string, };
   type ExportArgs = { opts: SearchOpts, file: string, };
   type Font = { family: string, niqqud: boolean, teamim: boolean, };
   type FontsListArgs = {
@@ -46,6 +66,39 @@ declare namespace Engine {
    */
   opts?: Untyped | null, };
   type Hit = { path: string, name: string, root: string, dir: string, ext: string, mtime: number, size: number, status: string, score: number, snippet: string, matches: number, };
+  type MarkRangesArgs = {
+  /**
+   * the preview's text nodes
+   */
+  texts: Array<string>,
+  /**
+   * what the search answered as `highlight`
+   */
+  highlight: MarkWords,
+  /**
+   * a word may come with its prefix letters (the default)
+   */
+  prefixes?: boolean | null, };
+  type MarkWords = { words: Array<string>, wild: Array<string>, };
+  type MeasureArgs = { kind: string,
+  /**
+   * how many of the unit `from` (1 when not said)
+   */
+  value?: number | null, from: string, to: string,
+  /**
+   * the opinions not shown
+   */
+  off?: Array<string> | null, };
+  type MeasureKind = { name: string,
+  /**
+   * Chazal's units: the name for many, for one
+   */
+  units: Array<[string, string]>,
+  /**
+   * today's units
+   */
+  modern: Array<string>, opinions: Array<string>, };
+  type Measured = { same?: number, rows?: Array<[string, number]>, };
   type Nothing = Record<symbol, never>;
   type OcrAvailable = { engine: boolean, hebrew: boolean, };
   type OcrImageArgs = {
@@ -161,9 +214,9 @@ declare namespace Engine {
     corpus_status: { args: any; answer: any };
     corpus_sync: { args: any; answer: any };
     dictate: { args: any; answer: any };
-    dup_start: { args: any; answer: any };
-    dup_status: { args: any; answer: any };
-    dup_stop: { args: any; answer: any };
+    dup_start: { args: DupStartArgs; answer: boolean };
+    dup_status: { args: Nothing; answer: DupStatus };
+    dup_stop: { args: Nothing; answer: boolean };
     export: { args: ExportArgs; answer: number };
     feedback_flush: { args: any; answer: any };
     feedback_pending: { args: any; answer: any };
@@ -201,9 +254,9 @@ declare namespace Engine {
     lib_links: { args: any; answer: any };
     lib_scan: { args: any; answer: any };
     list: { args: Which; answer: Untyped };
-    mark_ranges: { args: any; answer: any };
-    measure: { args: any; answer: any };
-    measures: { args: any; answer: any };
+    mark_ranges: { args: MarkRangesArgs; answer: Array<Array<number>> };
+    measure: { args: MeasureArgs; answer: Measured };
+    measures: { args: Nothing; answer: Array<MeasureKind> };
     meta_find: { args: any; answer: any };
     mikdash_check: { args: any; answer: any };
     mikdash_remove: { args: any; answer: any };

@@ -8,13 +8,14 @@ use crate::hebnum::{norm, strip_tags};
 use anyhow::Result;
 use parking_lot::Mutex;
 use regex::Regex;
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[derive(Deserialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "DupBook"))]
 pub struct Book {
     /// the book's path in the library
     pub k: String,
@@ -37,13 +38,41 @@ pub struct Book {
     pub target: Option<String>,
     /// where its text is: { path } on the disk, { pack, id } or { db, id, lines }
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable, type = "any"))]
     pub src: Value,
+}
+
+/// Books that are one book: their library paths (the one to keep first), why, and how alike.
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "DupGroup"))]
+pub struct Group {
+    pub items: Vec<String>,
+    /// "same" (the same text), "title" (the same name), "text" (nearly the same text)
+    pub kind: &'static str,
+    pub sim: f64,
+}
+
+/// How the search stands: under way (`msg` says where), or done with its groups.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "DupStatus"))]
+pub struct Status {
+    pub done: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub groups: Option<Vec<Group>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub stopped: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub msg: Option<String>,
 }
 
 struct Job {
     stop: AtomicBool,
     msg: Mutex<String>,
-    out: Mutex<Option<Value>>,
+    /// the groups found, and whether the search was stopped before its end
+    out: Mutex<Option<(Vec<Group>, bool)>>,
 }
 
 fn job() -> &'static Mutex<Option<Arc<Job>>> {
@@ -51,8 +80,7 @@ fn job() -> &'static Mutex<Option<Arc<Job>>> {
     J.get_or_init(|| Mutex::new(None))
 }
 
-pub fn start(data_dir: &std::path::Path, a: &Value) -> Result<Value> {
-    let books: Vec<Book> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
+pub fn start(data_dir: &std::path::Path, books: Vec<Book>) -> Result<bool> {
     if let Some(j) = job().lock().take() {
         j.stop.store(true, Ordering::SeqCst);
     }
@@ -62,26 +90,26 @@ pub fn start(data_dir: &std::path::Path, a: &Value) -> Result<Value> {
     std::thread::Builder::new().name("dups".into()).spawn(move || {
         crate::platform::background_thread();
         let r = find(&dd, &books, &j);
-        *j.out.lock() = Some(json!({ "groups": r, "stopped": j.stop.load(Ordering::SeqCst) }));
+        *j.out.lock() = Some((r, j.stop.load(Ordering::SeqCst)));
     })?;
-    Ok(json!(true))
+    Ok(true)
 }
 
-pub fn status() -> Value {
+pub fn status() -> Status {
     match job().lock().as_ref() {
-        None => json!({ "done": true, "groups": [] }),
+        None => Status { done: true, groups: Some(vec![]), stopped: None, msg: None },
         Some(j) => match j.out.lock().clone() {
-            Some(o) => json!({ "done": true, "groups": o["groups"], "stopped": o["stopped"], "msg": *j.msg.lock() }),
-            None => json!({ "done": false, "msg": *j.msg.lock() }),
+            Some((groups, stopped)) => Status { done: true, groups: Some(groups), stopped: Some(stopped), msg: Some(j.msg.lock().clone()) },
+            None => Status { done: false, groups: None, stopped: None, msg: Some(j.msg.lock().clone()) },
         },
     }
 }
 
-pub fn stop() -> Value {
+pub fn stop() -> bool {
     if let Some(j) = job().lock().as_ref() {
         j.stop.store(true, Ordering::SeqCst);
     }
-    json!(true)
+    true
 }
 
 const NOISE: &[&str] = &["טקסט", "מתוקן", "מתוקנת", "סופי", "סופית", "העתקה", "עותק", "חדש", "חדשה", "קובץ", "גרסה", "גירסה", "copy", "final", "new", "docx", "pdf", "txt"];
@@ -217,7 +245,7 @@ impl Uf {
     }
 }
 
-fn find(dd: &std::path::Path, all: &[Book], j: &Job) -> Vec<Value> {
+fn find(dd: &std::path::Path, all: &[Book], j: &Job) -> Vec<Group> {
     let say = |m: String| *j.msg.lock() = m;
     let stopped = || j.stop.load(Ordering::SeqCst);
     let n = all.len();
@@ -399,7 +427,7 @@ fn find(dd: &std::path::Path, all: &[Book], j: &Job) -> Vec<Value> {
                     }
                 }
             }
-            json!({ "items": items.iter().map(|&i| all[i].k.clone()).collect::<Vec<_>>(), "kind": kind, "sim": s })
+            Group { items: items.iter().map(|&i| all[i].k.clone()).collect(), kind, sim: s }
         })
         .collect()
 }

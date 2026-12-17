@@ -39,6 +39,7 @@ fn extract_pool() -> &'static rayon::ThreadPool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Root {
     pub path: String,
     #[serde(default)]
@@ -46,6 +47,7 @@ pub struct Root {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Settings {
     #[serde(default)]
     pub roots: Vec<Root>,
@@ -57,6 +59,7 @@ pub struct Settings {
     pub watch: bool,
     /// free-form UI preferences (theme, font size …) kept by the front end
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "any"))]
     pub ui: serde_json::Value,
 }
 fn yes() -> bool {
@@ -69,6 +72,7 @@ impl Default for Settings {
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Progress {
     pub running: bool,
     pub phase: String,
@@ -81,33 +85,45 @@ pub struct Progress {
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SearchOpts {
     pub q: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub prefixes: Option<bool>,
     /// all plain words within this many words of each other
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub near: Option<u32>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub roots: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub exts: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub from: Option<i64>,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub to: Option<i64>,
     /// "rel" | "name" | "date" | "date_asc"
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub sort: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub offset: usize,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub limit: usize,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub names_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Hit {
     pub path: String,
     pub name: String,
@@ -123,6 +139,7 @@ pub struct Hit {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SearchResult {
     pub total: usize,
     pub hits: Vec<Hit>,

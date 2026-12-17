@@ -44,13 +44,37 @@ macro_rules! cmd {
 
 /// The typed commands, by name (kept in the order of the alphabet: `find` looks one up by halving).
 pub static TABLE: &[Cmd] = &[
+    cmd!("bad_files", crate::api::bad_files),
+    cmd!("clear", crate::api::clear),
+    cmd!("export", crate::api::export),
     cmd!("has_word", crate::api::has_word),
+    cmd!("history_add", crate::api::history_add),
+    cmd!("info", crate::api::info),
+    cmd!("last_crash", crate::api::last_crash),
+    cmd!("list", crate::api::list),
     cmd!("ocr_available", crate::api::ocr_available),
+    cmd!("ocr_image", crate::api::ocr_image),
+    cmd!("open", crate::api::open),
     cmd!("open_url", crate::api::open_url),
+    cmd!("open_word", crate::api::open_word),
     cmd!("pack_dir", crate::api::pack_dir),
     cmd!("pack_is_ours", crate::api::pack_is_ours),
     cmd!("pack_swap", crate::api::pack_swap),
+    cmd!("rebuild", crate::api::rebuild),
+    cmd!("reveal", crate::api::reveal),
+    cmd!("save_settings", crate::api::save_settings),
     cmd!("save_text", crate::api::save_text),
+    cmd!("scan", crate::api::scan),
+    cmd!("scanned", crate::api::scanned),
+    cmd!("search", crate::api::search),
+    cmd!("set_text", crate::api::set_text),
+    cmd!("settings", crate::api::settings),
+    cmd!("stats", crate::api::stats),
+    cmd!("status", crate::api::status),
+    cmd!("stop", crate::api::stop),
+    cmd!("text", crate::api::text),
+    cmd!("touch", crate::api::touch),
+    cmd!("wipe", crate::api::wipe),
 ];
 
 pub fn find(name: &str) -> Option<&'static Cmd> {
@@ -77,6 +101,13 @@ pub struct Nothing {}
 pub struct OfPath {
     pub path: String,
 }
+
+/// A value that has no type yet: an answer, or a part of the arguments, as the code builds or reads it
+/// (`any` in the window). Each one is to get its type.
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(type = "any"))]
+pub struct Untyped(pub Value);
 
 #[cfg(test)]
 mod ts {

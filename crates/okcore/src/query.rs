@@ -317,6 +317,7 @@ pub fn apply_near(node: Node, n: u32) -> Node {
 /// What to highlight in results and previews. `raw`: the query's plain words as typed (operators, excluded
 /// words, brackets and quotes taken out), for the PDF viewer, which looks for them in a page's own text.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Highlight {
     pub words: Vec<String>,
     pub wild: Vec<String>,

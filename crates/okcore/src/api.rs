@@ -1,8 +1,8 @@
 //! One entry point for the user interface: `call(command, args) -> JSON`.
 //! The Tauri app and the development server both use it, so they behave identically.
 
-use crate::contract::{Nothing, OfPath};
-use crate::engine::{Engine, SearchOpts, Settings};
+use crate::contract::{Nothing, OfPath, Untyped};
+use crate::engine::{Engine, Progress, SearchOpts, SearchResult, Settings};
 use crate::{fsx, ocr, okpack, otzdb, platform};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
@@ -52,83 +52,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         return (c.run)(e, a);
     }
     Ok(match cmd {
-        "settings" => serde_json::to_value(e.settings())?,
-        "save_settings" => {
-            let st: Settings = serde_json::from_value(a.get("settings").cloned().unwrap_or_default())?;
-            e.save_settings(st)?;
-            serde_json::to_value(e.settings())?
-        }
-        "status" => serde_json::to_value(e.progress())?,
-        // what the program was doing when it was closed abnormally last time (once)
-        "last_crash" => e.guard.take_report(),
-        "bad_files" => json!(e.guard.bad_files()),
-        "stats" => e.stats(),
-        "scan" => {
-            e.start_scan();
-            json!(true)
-        }
-        "stop" => {
-            e.stop();
-            json!(true)
-        }
-        "rebuild" => {
-            e.rebuild()?;
-            json!(true)
-        }
-        "search" => {
-            let o: SearchOpts = serde_json::from_value(a.clone())?;
-            serde_json::to_value(e.search(&o))?
-        }
-        "text" => json!(e.text_of(s(a, "path")?)?),
-        "info" => e.file_info(s(a, "path")?).unwrap_or(Value::Null),
-        "open" => {
-            let p = s(a, "path")?;
-            platform::open_default(p)?;
-            e.touch("recent", p, true)?;
-            json!(true)
-        }
-        "open_word" => {
-            let p = s(a, "path")?;
-            platform::open_in_word(p)?;
-            e.touch("recent", p, true)?;
-            json!(true)
-        }
-        "reveal" => {
-            platform::reveal(s(a, "path")?)?;
-            json!(true)
-        }
-        "wipe" => {
-            e.wipe()?;
-            json!(true)
-        }
-        "history_add" => {
-            e.add_history(s(a, "q")?, a.get("opts").unwrap_or(&Value::Null))?;
-            json!(true)
-        }
-        "list" => e.list(s(a, "which")?)?,
-        "touch" => {
-            e.touch(s(a, "which")?, s(a, "path")?, a.get("on").and_then(|v| v.as_bool()).unwrap_or(true))?;
-            json!(true)
-        }
-        "clear" => {
-            e.clear(s(a, "which")?)?;
-            json!(true)
-        }
-        "export" => {
-            let o: SearchOpts = serde_json::from_value(a.get("opts").cloned().unwrap_or_default())?;
-            json!(e.export(&o, s(a, "file")?)?)
-        }
-        "scanned" => json!(e.scanned_files()),
-        "set_text" => {
-            e.set_text(s(a, "path")?, s(a, "text")?, a.get("status").and_then(|v| v.as_str()).unwrap_or("ocr"))?;
-            json!(true)
-        }
-        "ocr_image" => {
-            // a page image (PNG, base64) drawn by the viewer
-            let b64 = s(a, "png")?;
-            let bytes = b64_decode(b64)?;
-            json!(ocr::recognize_png(&bytes)?)
-        }
         // ---- direct file access for the reader
         "fs_list" => fsx::list(s(a, "path")?)?,
         "fs_stat" => fsx::stat(s(a, "path")?),
@@ -316,13 +239,189 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
 
 // ---- the typed commands: `contract::TABLE` names each with its function here (or in its own module)
 
+// the search in files (crate::engine)
+
+pub(crate) fn settings(e: &Arc<Engine>, _: Nothing) -> Result<Settings> {
+    Ok(e.settings())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct SaveSettingsArgs {
+    settings: Settings,
+}
+
+pub(crate) fn save_settings(e: &Arc<Engine>, a: SaveSettingsArgs) -> Result<Settings> {
+    e.save_settings(a.settings)?;
+    Ok(e.settings())
+}
+
+pub(crate) fn status(e: &Arc<Engine>, _: Nothing) -> Result<Progress> {
+    Ok(e.progress())
+}
+
+/// What the program was doing when it was closed abnormally last time (given once).
+pub(crate) fn last_crash(e: &Arc<Engine>, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(e.guard.take_report()))
+}
+
+/// The files that closed the program when they were read.
+pub(crate) fn bad_files(e: &Arc<Engine>, _: Nothing) -> Result<Vec<String>> {
+    Ok(e.guard.bad_files())
+}
+
+pub(crate) fn stats(e: &Arc<Engine>, _: Nothing) -> Result<Untyped> {
+    Ok(Untyped(e.stats()))
+}
+
+pub(crate) fn scan(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.start_scan();
+    Ok(true)
+}
+
+pub(crate) fn stop(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.stop();
+    Ok(true)
+}
+
+pub(crate) fn rebuild(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.rebuild()?;
+    Ok(true)
+}
+
+pub(crate) fn wipe(e: &Arc<Engine>, _: Nothing) -> Result<bool> {
+    e.wipe()?;
+    Ok(true)
+}
+
+pub(crate) fn search(e: &Arc<Engine>, o: SearchOpts) -> Result<SearchResult> {
+    Ok(e.search(&o))
+}
+
+/// The text of a file, as the index holds it.
+pub(crate) fn text(e: &Arc<Engine>, a: OfPath) -> Result<String> {
+    e.text_of(&a.path)
+}
+
+/// What the index knows of a file (`null` for a file it does not hold).
+pub(crate) fn info(e: &Arc<Engine>, a: OfPath) -> Result<Untyped> {
+    Ok(Untyped(e.file_info(&a.path).unwrap_or(Value::Null)))
+}
+
+pub(crate) fn open(e: &Arc<Engine>, a: OfPath) -> Result<bool> {
+    platform::open_default(&a.path)?;
+    e.touch("recent", &a.path, true)?;
+    Ok(true)
+}
+
+pub(crate) fn open_word(e: &Arc<Engine>, a: OfPath) -> Result<bool> {
+    platform::open_in_word(&a.path)?;
+    e.touch("recent", &a.path, true)?;
+    Ok(true)
+}
+
+pub(crate) fn reveal(_: &Arc<Engine>, a: OfPath) -> Result<bool> {
+    platform::reveal(&a.path)?;
+    Ok(true)
+}
+
 pub(crate) fn has_word(_: &Arc<Engine>, _: Nothing) -> Result<bool> {
     Ok(platform::has_word())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct HistoryAddArgs {
+    q: String,
+    /// the search's options, kept as the window gave them
+    #[cfg_attr(test, ts(optional = nullable))]
+    opts: Option<Untyped>,
+}
+
+pub(crate) fn history_add(e: &Arc<Engine>, a: HistoryAddArgs) -> Result<bool> {
+    e.add_history(&a.q, a.opts.as_ref().map_or(&Value::Null, |o| &o.0))?;
+    Ok(true)
+}
+
+/// One of the engine's lists of files: `history`, `recent`, `favorites`.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct Which {
+    which: String,
+}
+
+pub(crate) fn list(e: &Arc<Engine>, a: Which) -> Result<Untyped> {
+    Ok(Untyped(e.list(&a.which)?))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct TouchArgs {
+    which: String,
+    path: String,
+    /// into the list (the default) or out of it
+    #[cfg_attr(test, ts(optional = nullable))]
+    on: Option<bool>,
+}
+
+pub(crate) fn touch(e: &Arc<Engine>, a: TouchArgs) -> Result<bool> {
+    e.touch(&a.which, &a.path, a.on.unwrap_or(true))?;
+    Ok(true)
+}
+
+pub(crate) fn clear(e: &Arc<Engine>, a: Which) -> Result<bool> {
+    e.clear(&a.which)?;
+    Ok(true)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct ExportArgs {
+    opts: SearchOpts,
+    file: String,
+}
+
+/// The results of a search written to an Excel or CSV file: how many.
+pub(crate) fn export(e: &Arc<Engine>, a: ExportArgs) -> Result<usize> {
+    e.export(&a.opts, &a.file)
+}
+
+/// The files that have no text of their own (scans), smallest first.
+pub(crate) fn scanned(e: &Arc<Engine>, _: Nothing) -> Result<Vec<String>> {
+    Ok(e.scanned_files())
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct SetTextArgs {
+    path: String,
+    text: String,
+    /// how the text was made (`ocr` when not said)
+    #[cfg_attr(test, ts(optional = nullable))]
+    status: Option<String>,
+}
+
+pub(crate) fn set_text(e: &Arc<Engine>, a: SetTextArgs) -> Result<bool> {
+    e.set_text(&a.path, &a.text, a.status.as_deref().unwrap_or("ocr"))?;
+    Ok(true)
 }
 
 pub(crate) fn ocr_available(_: &Arc<Engine>, _: Nothing) -> Result<ocr::Available> {
     Ok(ocr::available())
 }
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OcrImageArgs {
+    /// a page's picture drawn by the viewer: PNG, base64
+    png: String,
+}
+
+pub(crate) fn ocr_image(_: &Arc<Engine>, a: OcrImageArgs) -> Result<String> {
+    ocr::recognize_png(&b64_decode(&a.png)?)
+}
+
+// the program around the books
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

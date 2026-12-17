@@ -26,7 +26,8 @@ const projects = { reader: ['reader/src/'], yk: ['ui/public/yk/'], app: ['ui/src
 // cannot follow yet.
 const DOM = /on type '(EventTarget|Element|Node|ChildNode|ParentNode|Document|DocumentFragment|Event|Window|Window & typeof globalThis|typeof globalThis|(HTML|SVG)\w*Element( \| (HTML|SVG)\w*Element)*|\(.*)'/;
 // …except where the engine's contract is the type at hand (ui/types/engine.d.ts, made from the Rust types): a
-// command that does not exist, an argument left out, a field the answer does not have are always errors.
+// command that does not exist, an argument left out or of another type, a field the answer does not have are
+// always errors: an error that names one of the contract's types, or whose expected type was declared there.
 const contractFile = join(ui, 'types', 'engine.d.ts');
 const contractNames = existsSync(contractFile) ? [...readFileSync(contractFile, 'utf8').matchAll(/^\s*(?:type|interface) (\w+)/gm)].map(m => m[1]) : [];
 const CONTRACT = new RegExp(`\\b(${contractNames.join('|') || '-'})\\b`);
@@ -49,23 +50,29 @@ const quiet0 = key =>
 function run(name) {
   let out = '';
   try {
-    out = execFileSync(process.execPath, [join(ui, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(ui, 'types', name + '.json'), '--pretty', 'false'], { cwd: ui, encoding: 'utf8', maxBuffer: 1 << 28 });
+    // the long form: only there does TypeScript also say where the expected type was declared
+    out = execFileSync(process.execPath, [join(ui, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(ui, 'types', name + '.json'), '--pretty', 'true'], { cwd: ui, encoding: 'utf8', maxBuffer: 1 << 28 });
   } catch (e) {
     // tsc ends with 1 or 2 when it found errors; anything else it wrote is not a list of errors
     out = String(e.stdout || '');
     if (!out.trim()) throw new Error(`tsc did not run for "${name}": ${e.stderr || e.message}`);
   }
   const errs = [];
-  for (const l of out.split(/\r?\n/)) {
-    const m = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/.exec(l);
-    if (!m) continue;
+  let last = null; // the error whose own lines are being read
+  for (const l of out.replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/)) {
+    const m = /^(\S.*?):(\d+):(\d+) - error (TS\d+): (.*)$/.exec(l);
+    if (!m) {
+      // "the expected type comes from …, declared here": when that place is the contract, the error is about it
+      const r = /^ {2}(\S.*?):\d+:\d+ - /.exec(l);
+      if (r && last && resolve(ui, r[1]) === contractFile) last.contract = true;
+      continue;
+    }
+    last = null;
     const file = relative(root, resolve(ui, m[1])).split('\\').join('/');
     if (!projects[name].some(p => file.startsWith(p))) continue;
-    const key = `${m[4]}: ${m[5].slice(0, 200)}`;
-    if (quiet(key)) { quieted++; continue; }
-    errs.push({ file, line: +m[2], col: +m[3], key });
+    errs.push((last = { file, line: +m[2], col: +m[3], key: `${m[4]}: ${m[5].slice(0, 200)}`, contract: false }));
   }
-  return errs;
+  return errs.filter(e => e.contract || !quiet(e.key) || !++quieted);
 }
 
 const found = {}; // file → key → [places]

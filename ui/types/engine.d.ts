@@ -4,8 +4,21 @@
 // A command with `any` is not typed yet (the languages plan, stage 1).
 
 declare namespace Engine {
+  type ExportArgs = { opts: SearchOpts, file: string, };
+  type Highlight = { words: Array<string>, wild: Array<string>, raw: Array<string>, };
+  type HistoryAddArgs = { q: string,
+  /**
+   * the search's options, kept as the window gave them
+   */
+  opts?: Untyped | null, };
+  type Hit = { path: string, name: string, root: string, dir: string, ext: string, mtime: number, size: number, status: string, score: number, snippet: string, matches: number, };
   type Nothing = Record<symbol, never>;
   type OcrAvailable = { engine: boolean, hebrew: boolean, };
+  type OcrImageArgs = {
+  /**
+   * a page's picture drawn by the viewer: PNG, base64
+   */
+  png: string, };
   type OfPath = { path: string, };
   type OpenUrlArgs = { url: string, };
   type PackSwapArgs = {
@@ -22,12 +35,42 @@ declare namespace Engine {
    * in place now; `false` = it waits as `<pack>.okpack.next` for the next start
    */
   now: boolean, };
+  type Progress = { running: boolean, phase: string, total: number, done: number, current: string, errors: number, indexed_files: number, last_finished: number | null, };
+  type Root = { path: string, name: string, };
+  type SaveSettingsArgs = { settings: Settings, };
   type SaveTextArgs = { path: string, text: string, };
+  type SearchOpts = { q: string, prefixes?: boolean | null,
+  /**
+   * all plain words within this many words of each other
+   */
+  near?: number | null, roots?: Array<string>, exts?: Array<string>, from?: number | null, to?: number | null,
+  /**
+   * "rel" | "name" | "date" | "date_asc"
+   */
+  sort?: string, offset?: number, limit?: number, names_only?: boolean, };
+  type SearchResult = { total: number, hits: Array<Hit>, took_ms: number, highlight: Highlight, prefixes: boolean, error: string | null, };
+  type SetTextArgs = { path: string, text: string,
+  /**
+   * how the text was made (`ocr` when not said)
+   */
+  status?: string | null, };
+  type Settings = { roots: Array<Root>, prefixes: boolean, ocr: boolean, watch: boolean,
+  /**
+   * free-form UI preferences (theme, font size …) kept by the front end
+   */
+  ui: any, };
+  type TouchArgs = { which: string, path: string,
+  /**
+   * into the list (the default) or out of it
+   */
+  on?: boolean | null, };
+  type Untyped = any;
+  type Which = { which: string, };
 
   interface Commands {
     align_pars: { args: any; answer: any };
     align_rows: { args: any; answer: any };
-    bad_files: { args: any; answer: any };
+    bad_files: { args: Nothing; answer: Array<string> };
     book_lines: { args: any; answer: any };
     book_lines_many: { args: any; answer: any };
     book_map: { args: any; answer: any };
@@ -40,7 +83,7 @@ declare namespace Engine {
     cal_info: { args: any; answer: any };
     cal_months: { args: any; answer: any };
     cal_year: { args: any; answer: any };
-    clear: { args: any; answer: any };
+    clear: { args: Which; answer: boolean };
     corpus_find: { args: any; answer: any };
     corpus_scan: { args: any; answer: any };
     corpus_status: { args: any; answer: any };
@@ -49,7 +92,7 @@ declare namespace Engine {
     dup_start: { args: any; answer: any };
     dup_status: { args: any; answer: any };
     dup_stop: { args: any; answer: any };
-    export: { args: any; answer: any };
+    export: { args: ExportArgs; answer: number };
     feedback_flush: { args: any; answer: any };
     feedback_pending: { args: any; answer: any };
     feedback_send: { args: any; answer: any };
@@ -79,13 +122,13 @@ declare namespace Engine {
     hcal_places: { args: any; answer: any };
     hcal_year: { args: any; answer: any };
     hcal_zmanim: { args: any; answer: any };
-    history_add: { args: any; answer: any };
-    info: { args: any; answer: any };
-    last_crash: { args: any; answer: any };
+    history_add: { args: HistoryAddArgs; answer: boolean };
+    info: { args: OfPath; answer: Untyped };
+    last_crash: { args: Nothing; answer: Untyped };
     lib_dates: { args: any; answer: any };
     lib_links: { args: any; answer: any };
     lib_scan: { args: any; answer: any };
-    list: { args: any; answer: any };
+    list: { args: Which; answer: Untyped };
     mark_ranges: { args: any; answer: any };
     measure: { args: any; answer: any };
     measures: { args: any; answer: any };
@@ -95,10 +138,10 @@ declare namespace Engine {
     mikdash_status: { args: any; answer: any };
     net_json: { args: any; answer: any };
     ocr_available: { args: Nothing; answer: OcrAvailable };
-    ocr_image: { args: any; answer: any };
-    open: { args: any; answer: any };
+    ocr_image: { args: OcrImageArgs; answer: string };
+    open: { args: OfPath; answer: boolean };
     open_url: { args: OpenUrlArgs; answer: boolean };
-    open_word: { args: any; answer: any };
+    open_word: { args: OfPath; answer: boolean };
     otz_lines: { args: any; answer: any };
     otz_pairs: { args: any; answer: any };
     otz_summary: { args: any; answer: any };
@@ -135,31 +178,31 @@ declare namespace Engine {
     qk_find: { args: any; answer: any };
     qk_index: { args: any; answer: any };
     read_text_file: { args: any; answer: any };
-    rebuild: { args: any; answer: any };
+    rebuild: { args: Nothing; answer: boolean };
     refs_to: { args: any; answer: any };
-    reveal: { args: any; answer: any };
-    save_settings: { args: any; answer: any };
+    reveal: { args: OfPath; answer: boolean };
+    save_settings: { args: SaveSettingsArgs; answer: Settings };
     save_text: { args: SaveTextArgs; answer: boolean };
-    scan: { args: any; answer: any };
-    scanned: { args: any; answer: any };
+    scan: { args: Nothing; answer: boolean };
+    scanned: { args: Nothing; answer: Array<string> };
     screen_capture: { args: any; answer: any };
-    search: { args: any; answer: any };
-    set_text: { args: any; answer: any };
-    settings: { args: any; answer: any };
+    search: { args: SearchOpts; answer: SearchResult };
+    set_text: { args: SetTextArgs; answer: boolean };
+    settings: { args: Nothing; answer: Settings };
     settings_backup: { args: any; answer: any };
     settings_backup_read: { args: any; answer: any };
     settings_backup_remove: { args: any; answer: any };
     settings_backups: { args: any; answer: any };
-    stats: { args: any; answer: any };
-    status: { args: any; answer: any };
-    stop: { args: any; answer: any };
-    text: { args: any; answer: any };
+    stats: { args: Nothing; answer: Untyped };
+    status: { args: Nothing; answer: Progress };
+    stop: { args: Nothing; answer: boolean };
+    text: { args: OfPath; answer: string };
     text_compare: { args: any; answer: any };
     text_grep: { args: any; answer: any };
-    touch: { args: any; answer: any };
+    touch: { args: TouchArgs; answer: boolean };
     user_all: { args: any; answer: any };
     user_put: { args: any; answer: any };
-    wipe: { args: any; answer: any };
+    wipe: { args: Nothing; answer: boolean };
     xlsx_read: { args: any; answer: any };
     yk_add_media: { args: any; answer: any };
     yk_add_model: { args: any; answer: any };

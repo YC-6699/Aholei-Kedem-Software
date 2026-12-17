@@ -164,12 +164,6 @@ function torahLoc(f, b, idx){
   else loc = hebQ(ch) + (vs > 0 ? ', ' + hebQ(vs) : '');
   return { name: cn.name, loc, label: f.target != null ? f.label : '' };
 }
-{
-  const cite0 = citeOf;
-  citeOf = function(f, b, idx){ const t = torahLoc(f, b, idx); if (!t) return cite0(f, b, idx); return (t.label ? t.label + ' ' : '') + t.name + ' ' + t.loc; };
-  const locus0 = locusOf;
-  locusOf = function(f, b, idx){ const t = torahLoc(f, b, idx); if (!t) return locus0(f, b, idx); return (t.label && f.title.includes(t.name) ? '' : t.name + ' ') + t.loc; };
-}
 /* ---------- home page: everything on one screen ---------- */
 (function(){
   const want = ['mikra', 'targum', 'mishna', 'bavli', 'tosefta', 'yerushalmi', 'midrashH', 'midrash', 'bayit2', 'geonim', 'rishonim', 'acharonim', 'modern'];
@@ -195,10 +189,6 @@ function homeWaiting(msg){
   </div>`;
   $$('#home5 [data-hist]').forEach(d => d.onclick = () => go(S.history[+d.dataset.hist].params));
   if ($('#hCont')) $('#hCont').onclick = () => go(S.lastPlace);
-}
-{
-  const rs0 = renderSection;
-  renderSection = function(id){ if (CHZ_SEC[id]) { history.replaceState(null, '', '#'); renderHome(); openChooser(CHZ_SEC[id]); return; } rs0(id); };
 }
 
 /* ---------- "choose a text" window (like Al HaTorah) ---------- */
@@ -292,7 +282,7 @@ function openChooser(corp){
   };
   draw();
 }
-openNavigator = function(){ openChooser(corpOfFile(ST.bookId != null ? LIB.files[ST.bookId] : null)); };
+function openNavigator(){ openChooser(corpOfFile(ST.bookId != null ? LIB.files[ST.bookId] : null)); }
 
 /* ---------- the book bar: few buttons, the rest under "⋯" ---------- */
 const MODE_NAME = { cmp: 'השוואת נוסחים', par: 'מקור ותרגום', syn: 'כתבי יד ודפוסים' };
@@ -301,47 +291,43 @@ function unitMarks(b){
   if (u) for (let i = u.start; i < u.end && s.length < 20000; i++) s += b.E[i].html;
   return { n: /[ְ-ׇֻּׁׂ]/.test(s), t: /[֑-֯]/.test(s), fn: /class="footnote/.test(s) };
 }
-{
-  const rb0 = renderBar;
-  renderBar = function(f, b, hasMG){
-    rb0(f, b, hasMG);
-    const bar = $('#bar'); bar.classList.add('bar5');
-    const title = $('.title', bar);
-    const more = document.createElement('div'); more.id = 'barMore';
-    const keep = ['uPrev', 'selUnit', 'uNext', 'selParsha', 'bParent'];
-    const kids = Array.from(bar.children).filter(x => x !== title && !keep.includes(x.id) && !x.classList.contains('grow'));
-    const mk = unitMarks(b);
-    const corpNav = corpOfFile(f);
-    title.textContent = f.title + ' ▾'; title.title = 'בחירת ספר ופרק';
-    title.onclick = () => corpNav ? openChooser(corpNav) : openToc(f, b);
-    // the "more" menu
-    const sec = (label) => { const d = document.createElement('div'); d.className = 'sep5'; more.appendChild(d); };
-    for (const x of kids) {
-      if (x.dataset && x.dataset.mode) { x.textContent = MODE_NAME[x.dataset.mode] || x.textContent; }
-      if (x.id === 'bNav') { x.remove(); continue; }
-      const LBL = { bNewWin: 'פתיחה בלשונית חדשה', bMark: 'הוספת סימניה', bPrint: 'הדפסה', bToc: 'תוכן עניינים', bFind: 'חיפוש בספר' };
-      if (LBL[x.id]) x.textContent = LBL[x.id];
-      more.appendChild(x);
-    }
-    sec(); more.insertAdjacentHTML('beforeend', `<button class="bt" id="bZo5">הקטנת טקסט (−)</button><button class="bt" id="bZi5">הגדלת טקסט (+)</button>`);
-    const tg = (id, on, a, b2, t) => `<button class="bt tg ${on ? '' : 'off'}" id="${id}" title="${t}">${on ? a : b2}</button>`;
-    const grp = document.createElement('span'); grp.style.cssText = 'display:inline-flex;gap:6px;align-items:center';
-    grp.innerHTML = `
+function barShort(f, b, hasMG){
+  const bar = $('#bar'); bar.classList.add('bar5');
+  const title = $('.title', bar);
+  const more = document.createElement('div'); more.id = 'barMore';
+  const keep = ['uPrev', 'selUnit', 'uNext', 'selParsha', 'bParent'];
+  const kids = Array.from(bar.children).filter(x => x !== title && !keep.includes(x.id) && !x.classList.contains('grow'));
+  const mk = unitMarks(b);
+  const corpNav = corpOfFile(f);
+  title.textContent = f.title + ' ▾'; title.title = 'בחירת ספר ופרק';
+  title.onclick = () => corpNav ? openChooser(corpNav) : openToc(f, b);
+  // the "more" menu
+  const sec = (label) => { const d = document.createElement('div'); d.className = 'sep5'; more.appendChild(d); };
+  for (const x of kids) {
+    if (x.dataset && x.dataset.mode) { x.textContent = MODE_NAME[x.dataset.mode] || x.textContent; }
+    if (x.id === 'bNav') { x.remove(); continue; }
+    const LBL = { bNewWin: 'פתיחה בלשונית חדשה', bMark: 'הוספת סימניה', bPrint: 'הדפסה', bToc: 'תוכן עניינים', bFind: 'חיפוש בספר' };
+    if (LBL[x.id]) x.textContent = LBL[x.id];
+    more.appendChild(x);
+  }
+  sec(); more.insertAdjacentHTML('beforeend', `<button class="bt" id="bZo5">הקטנת טקסט (−)</button><button class="bt" id="bZi5">הגדלת טקסט (+)</button>`);
+  const tg = (id, on, a, b2, t) => `<button class="bt tg ${on ? '' : 'off'}" id="${id}" title="${t}">${on ? a : b2}</button>`;
+  const grp = document.createElement('span'); grp.style.cssText = 'display:inline-flex;gap:6px;align-items:center';
+  grp.innerHTML = `
       ${mk.n || !S.nikud ? tg('bNik5', S.nikud, 'הסרת ניקוד', 'החזרת ניקוד', 'הסרת הניקוד מהטקסט; לחיצה נוספת מחזירה') : ''}
       ${mk.t || !S.teamim ? tg('bTea5', S.teamim, 'הסרת טעמים', 'החזרת טעמים', 'הסרת טעמי המקרא; לחיצה נוספת מחזירה') : ''}
       ${hasMG ? '<span class="modes5"></span>' : ''}
       <button class="bt" id="bMore5" data-popkeep title="עוד פעולות">⋯</button>`;
-    const grow = $('.grow', bar) || (() => { const g = document.createElement('span'); g.className = 'grow'; bar.appendChild(g); return g; })();
-    grow.after(grp); bar.appendChild(more); bar.style.position = 'sticky';
-    if ($('#bNik5')) $('#bNik5').onclick = () => { S.nikud = !S.nikud; save(); rerender(); };
-    if ($('#bTea5')) $('#bTea5').onclick = () => { S.teamim = !S.teamim; save(); rerender(); };
-    $('#bMore5').onclick = e => { e.stopPropagation(); more.classList.toggle('open'); };
-    $('#bZo5').onclick = () => zoom(-1); $('#bZi5').onclick = () => zoom(1);
-    more.addEventListener('click', e => { if (e.target.closest('.bt')) more.classList.remove('open'); });
-    // buttons added later by the desktop bridge (original file / folder) go into the menu too
-    new MutationObserver(() => { ['bOrig', 'bReveal'].forEach(id => { const x = bar.querySelector('#' + id); if (x && x.parentNode === bar) more.appendChild(x); }); }).observe(bar, { childList: true });
-    document.documentElement.style.setProperty('--k5off', Math.round(bar.getBoundingClientRect().bottom + 6) + 'px');
-  };
+  const grow = $('.grow', bar) || (() => { const g = document.createElement('span'); g.className = 'grow'; bar.appendChild(g); return g; })();
+  grow.after(grp); bar.appendChild(more); bar.style.position = 'sticky';
+  if ($('#bNik5')) $('#bNik5').onclick = () => { S.nikud = !S.nikud; save(); rerender(); };
+  if ($('#bTea5')) $('#bTea5').onclick = () => { S.teamim = !S.teamim; save(); rerender(); };
+  $('#bMore5').onclick = e => { e.stopPropagation(); more.classList.toggle('open'); };
+  $('#bZo5').onclick = () => zoom(-1); $('#bZi5').onclick = () => zoom(1);
+  more.addEventListener('click', e => { if (e.target.closest('.bt')) more.classList.remove('open'); });
+  // buttons added later by the desktop bridge (original file / folder) go into the menu too
+  new MutationObserver(() => { ['bOrig', 'bReveal'].forEach(id => { const x = bar.querySelector('#' + id); if (x && x.parentNode === bar) more.appendChild(x); }); }).observe(bar, { childList: true });
+  document.documentElement.style.setProperty('--k5off', Math.round(bar.getBoundingClientRect().bottom + 6) + 'px');
 }
 document.addEventListener('mousedown', e => { const m = $('#barMore'); if (m && m.classList.contains('open') && !e.target.closest('#barMore') && !e.target.closest('#bMore5')) m.classList.remove('open'); });
 
@@ -386,23 +372,15 @@ window.addEventListener('click', e => {
   const pane = it.parentNode; pane.scrollTop = it.offsetTop - pane.offsetTop - 4;
   $$('.fni.flash').forEach(x => x.classList.remove('flash')); it.classList.add('flash'); setTimeout(() => it.classList.remove('flash'), 1800);
 }, true);
-{
-  const ftb0 = footnotesToBottom;
-  footnotesToBottom = function(root){ if (S.fnMode === 'pane') { fnPanes(root); return; } ftb0(root); };
-}
 // the footnotes toggle in the book bar
-{
-  const rb1 = renderBar;
-  renderBar = function(f, b, hasMG){
-    rb1(f, b, hasMG);
-    const grp = $('#bMore5') && $('#bMore5').parentNode; if (!grp) return;
-    const anyFn = unitMarks(b).fn || (f.children || []).length;
-    if (!anyFn) return;
-    const bt = document.createElement('button'); bt.className = 'bt tg' + (S.fnHide ? ' off' : ''); bt.id = 'bFn5';
-    bt.textContent = S.fnHide ? 'הצגת הערות' : 'הסתרת הערות'; bt.title = 'הערות שוליים';
-    bt.onclick = () => { S.fnHide = !S.fnHide; save(); applySettings(); bt.textContent = S.fnHide ? 'הצגת הערות' : 'הסתרת הערות'; bt.classList.toggle('off', !!S.fnHide); };
-    grp.insertBefore(bt, grp.querySelector('.modes5') || $('#bMore5'));
-  };
+function barNotes(f, b){
+  const grp = $('#bMore5') && $('#bMore5').parentNode; if (!grp) return;
+  const anyFn = unitMarks(b).fn || (f.children || []).length;
+  if (!anyFn) return;
+  const bt = document.createElement('button'); bt.className = 'bt tg' + (S.fnHide ? ' off' : ''); bt.id = 'bFn5';
+  bt.textContent = S.fnHide ? 'הצגת הערות' : 'הסתרת הערות'; bt.title = 'הערות שוליים';
+  bt.onclick = () => { S.fnHide = !S.fnHide; save(); applySettings(); bt.textContent = S.fnHide ? 'הצגת הערות' : 'הסתרת הערות'; bt.classList.toggle('off', !!S.fnHide); };
+  grp.insertBefore(bt, grp.querySelector('.modes5') || $('#bMore5'));
 }
 
 /* (selecting text opens the menu: 56-context.js) */

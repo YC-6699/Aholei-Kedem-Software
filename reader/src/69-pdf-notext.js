@@ -16,17 +16,13 @@ async function pdfHasNoText(f){
   PDF_NOTEXT.set(f.path, none);
   return none;
 }
-{
-  const os0 = openSearch;
-  openSearch = function(scope){
-    const r = os0.apply(this, arguments);
-    const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
-    if (f && (scope === 'book' || !scope)) pdfHasNoText(f).then(none => {
-      if (!none || !$('#sq') || ($('#ssc') && $('#ssc').value !== 'book')) return;
-      const st = $('#sstat');
-      if (st) { st.className = 'notext'; st.innerHTML = `<b>בספר הזה אין שכבת טקסט.</b> הוא סרוק כתמונה, ולכן אי אפשר לחפש בו מילים. אפשר לבחור למעלה לחפש בתיקייה או בכל הספרייה.`; }
-    });
-    return r;
-  };
+// the search panel opened on this book (openSearch, 01-core.js): a scan with no text says so
+function searchNoTextNote(scope){
+  const f = ST.bookId != null ? LIB.files[ST.bookId] : null;
+  if (f && (scope === 'book' || !scope)) pdfHasNoText(f).then(none => {
+    if (!none || !$('#sq') || ($('#ssc') && $('#ssc').value !== 'book')) return;
+    const st = $('#sstat');
+    if (st) { st.className = 'notext'; st.innerHTML = `<b>בספר הזה אין שכבת טקסט.</b> הוא סרוק כתמונה, ולכן אי אפשר לחפש בו מילים. אפשר לבחור למעלה לחפש בתיקייה או בכל הספרייה.`; }
+  });
 }
 // Ctrl+F itself (or the key the user chose): 80-shortcuts.js, the action find

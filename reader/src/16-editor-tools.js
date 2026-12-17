@@ -25,7 +25,10 @@ function jaTransform(root){
 }
 /* printed page of the current place, for citations */
 function pageOf(b, idx){ for (let i = idx; i >= 0; i--) { const m = String(b.E[i].html || '').match(/<span class="pg">\[עמ׳ ([^\]]+)\]<\/span>(?![\s\S]*<span class="pg">)/); if (m) return m[1]; } return null; }
-function citeOf(f, b, idx){ const e = b.E[idx]; const ui = unitIndexOfEntry(b, idx); const u = b.units[ui]; const pg = pageOf(b, idx); return `${f.title}${u && u.title ? ', ' + u.title : ''}${e && e.ord && lineKey(b, e) ? ':' + heb(e.ord) : ''}${pg ? ', עמ׳ ' + pg : ''}`; }
+function citeOf(f, b, idx){
+  // a book of the Torah's order (the Bible, the Talmud …): its known name and the place in letters (torahLoc, 34-clean-look.js)
+  const tl = torahLoc(f, b, idx); if (tl) return (tl.label ? tl.label + ' ' : '') + tl.name + ' ' + tl.loc;
+  const e = b.E[idx]; const ui = unitIndexOfEntry(b, idx); const u = b.units[ui]; const pg = pageOf(b, idx); return `${f.title}${u && u.title ? ', ' + u.title : ''}${e && e.ord && lineKey(b, e) ? ':' + heb(e.ord) : ''}${pg ? ', עמ׳ ' + pg : ''}`; }
 /* research notebook */
 function notebook(){ S.nb = S.nb || { cur: 'מחברת ראשית', books: { 'מחברת ראשית': [] } }; if (!S.nb.books[S.nb.cur]) S.nb.books[S.nb.cur] = []; return S.nb; }
 function addClip(text, src){ const nb = notebook(); nb.books[nb.cur].push({ text, src, t: Date.now(), note: '' }); save(); toast('נוסף למחברת "' + nb.cur + '"'); }

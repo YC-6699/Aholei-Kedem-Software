@@ -91,5 +91,4 @@ function wireCrumbs(f){
   $$('.crumbs [data-dir]').forEach(a => a.onclick = () => { S.libOpen = true; save(); applySettings(); const p = a.dataset.dir; const segs = p.split('/'); for (let i = 1; i <= segs.length; i++) openDirs.add(segs.slice(0, i).join('/')); localStorage.setItem('ok-open', JSON.stringify([...openDirs])); $('#libfilter').value = ''; drawTree(); const el = $(`.tn[data-dir="${CSS.escape(p)}"]`); if (el) el.scrollIntoView({ block: 'center' }); });
   $$('.crumbs [data-book]').forEach(a => a.onclick = () => go({ p: f.path }));
 }
-let openNavigator; // set in 34-clean-look.js
 

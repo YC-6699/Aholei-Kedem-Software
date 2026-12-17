@@ -49,6 +49,7 @@ function navCrumbs(f, b){
   const cu = $('[data-cu]', el); if (cu) cu.onclick = () => crUnits(cu, b);
   $$('[data-ss]', el).forEach(x => x.onclick = () => navSubStep(+x.dataset.ss));
   const cs = $('[data-csub]', el); if (cs) cs.onclick = () => crSubs(cs, b);
+  edCrumb(f);   // a book with editions: the one shown, after its name (84-editions.js)
 }
 function navSubShow(){
   const x = $('#crSub'); if (!x || !NAV.b || NAV.sub < 0) return;
@@ -139,27 +140,22 @@ function navStar(){
   const s = $('#nvStar'); if (!s) return; const f = NAV.f; const on = isFav(f);
   s.classList.toggle('on', on); s.title = on ? 'במועדפים (לחיצה מסירה)' : 'הוספה למועדפים';
 }
-{
-  const rb1 = renderBar;
-  renderBar = function(f, b, hasMG){
-    // the old buttons go first: the book's bar finds its buttons by id (#bMore5 …)
-    const t0 = $('#nvTools'); if (t0) t0.innerHTML = '';
-    rb1(f, b, hasMG);
-    const bar = $('#bar'), tools = $('#nvTools');
-    tools.innerHTML = '';
-    const star = document.createElement('button'); star.className = 'nvb'; star.id = 'nvStar'; star.innerHTML = ICON('star'); star.onclick = () => favToggle(NAV.f || f);
-    const par = $('#bParent'); if (par) { par.classList.add('nvpar'); tools.appendChild(par); }
-    const pv = $('#bPdfView'); if (pv) tools.appendChild(pv); // the OCR text of a PDF: the way back to its pages
-    const grp = $('#bMore5') && $('#bMore5').parentNode; if (grp && grp !== bar) tools.appendChild(grp);
-    tools.prepend(star);
-    const more = $('#barMore'); if (more) tools.appendChild(more);
-    navCrumbs(f, b);
-    const ps = $('#selParsha'); if (ps) { $('#crumbs2').appendChild(ps); }
-    navStar();
-    bar.hidden = true;
-    if (NAV.wantLast) { NAV.wantLast = false; if (NAV.subs.length) requestAnimationFrame(() => navSubGo(NAV.subs.length - 1)); }
-    frameApply();
-  };
+// the book's buttons leave the bar for this row (renderBar, 01-core.js, emptied #nvTools before the bar was made)
+function barToRow(f, b){
+  const bar = $('#bar'), tools = $('#nvTools');
+  tools.innerHTML = '';
+  const star = document.createElement('button'); star.className = 'nvb'; star.id = 'nvStar'; star.innerHTML = ICON('star'); star.onclick = () => favToggle(NAV.f || f);
+  const par = $('#bParent'); if (par) { par.classList.add('nvpar'); tools.appendChild(par); }
+  const pv = $('#bPdfView'); if (pv) tools.appendChild(pv); // the OCR text of a PDF: the way back to its pages
+  const grp = $('#bMore5') && $('#bMore5').parentNode; if (grp && grp !== bar) tools.appendChild(grp);
+  tools.prepend(star);
+  const more = $('#barMore'); if (more) tools.appendChild(more);
+  navCrumbs(f, b);
+  const ps = $('#selParsha'); if (ps) { $('#crumbs2').appendChild(ps); }
+  navStar();
+  bar.hidden = true;
+  if (NAV.wantLast) { NAV.wantLast = false; if (NAV.subs.length) requestAnimationFrame(() => navSubGo(NAV.subs.length - 1)); }
+  frameApply();
 }
 
 // the frame's styles come last, after every style the other parts added

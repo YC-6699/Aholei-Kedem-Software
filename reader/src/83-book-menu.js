@@ -36,32 +36,27 @@
 `; document.head.appendChild(st); }
 
 const BM_HIDE = ['bPrevBook', 'bNextBook', 'bToc', 'bZo5', 'bZi5', 'bPrint'];
-{
-  const rb0 = renderBar;
-  renderBar = function(f, b, hasMG){
-    const r = rb0.apply(this, arguments);
-    const more = $('#barMore'); if (!more || !f) return r;
-    for (const id of BM_HIDE) { const x = $('#' + id, more); if (x) x.classList.add('gone5'); }
-    $$('[data-mode="par"]', more).forEach(x => x.classList.add('gone5'));
-    // a PDF book: its file goes out by ייצוא PDF, so no "original file" / folder rows (the owner's design)
-    more.classList.toggle('pdfbk', f.ext === 'pdf');
-    // a separator that now stands first, last or after another one is not drawn
-    const kids = Array.from(more.children), shown = x => !x.classList.contains('gone5');
-    let prev = null;
-    for (const x of kids) {
-      if (!shown(x)) continue;
-      if (x.classList.contains('sep5') && (!prev || prev.classList.contains('sep5'))) { x.classList.add('gone5'); continue; }
-      prev = x;
-    }
-    if (prev && prev.classList.contains('sep5')) prev.classList.add('gone5');
-    if (!$('#bExp5', more)) {
-      const x = document.createElement('button'); x.className = 'bt bmexp'; x.id = 'bExp5'; x.title = 'ייצוא הספר: PDF, הדפסה, טקסט';
-      x.innerHTML = '<span>ייצוא</span><i class="bmarr">‹</i>';
-      more.appendChild(x);
-      bmSubOn(x, () => bookExportItems(f, 'text'), () => more.classList.remove('open'));
-    }
-    return r;
-  };
+function bmBarMenu(f){
+  const more = $('#barMore'); if (!more || !f) return;
+  for (const id of BM_HIDE) { const x = $('#' + id, more); if (x) x.classList.add('gone5'); }
+  $$('[data-mode="par"]', more).forEach(x => x.classList.add('gone5'));
+  // a PDF book: its file goes out by ייצוא PDF, so no "original file" / folder rows (the owner's design)
+  more.classList.toggle('pdfbk', f.ext === 'pdf');
+  // a separator that now stands first, last or after another one is not drawn
+  const kids = Array.from(more.children), shown = x => !x.classList.contains('gone5');
+  let prev = null;
+  for (const x of kids) {
+    if (!shown(x)) continue;
+    if (x.classList.contains('sep5') && (!prev || prev.classList.contains('sep5'))) { x.classList.add('gone5'); continue; }
+    prev = x;
+  }
+  if (prev && prev.classList.contains('sep5')) prev.classList.add('gone5');
+  if (!$('#bExp5', more)) {
+    const x = document.createElement('button'); x.className = 'bt bmexp'; x.id = 'bExp5'; x.title = 'ייצוא הספר: PDF, הדפסה, טקסט';
+    x.innerHTML = '<span>ייצוא</span><i class="bmarr">‹</i>';
+    more.appendChild(x);
+    bmSubOn(x, () => bookExportItems(f, 'text'), () => more.classList.remove('open'));
+  }
 }
 
 /** the three ways out of a book, for the text view ('text') or the PDF viewer ('pdf') */

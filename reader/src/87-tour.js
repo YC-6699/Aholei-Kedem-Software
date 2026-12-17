@@ -197,22 +197,7 @@ function tourOffer(name, delay){
     tourStart(name);
   }, delay);
 }
-{
-  const rb = renderBar;
-  renderBar = function(f, b, hasMG){
-    const r = rb.apply(this, arguments);
-    if (ST.mode !== 'pdf') tourOffer('book', 1200);
-    return r;
-  };
-}
-{
-  const rp = renderPdfView;
-  renderPdfView = async function(){
-    const r = await rp.apply(this, arguments);
-    if (ST.mode === 'pdf') tourOffer('pdf', 1200);
-    return r;
-  };
-}
+// the short tours are offered where a book or a PDF is shown: renderBar and showBook (01-core.js)
 
 /* ---------- the settings: הגדרות מערכת ← עזרה ---------- */
 SET_MORE.push(secs => {

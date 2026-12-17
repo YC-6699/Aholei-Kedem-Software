@@ -101,13 +101,8 @@ function renderSearchPage(run){
   if (run) { readSearchForm(); runCorpusSearch(); }
 }
 // the run's button is an icon in the narrow form
+function srchGoIcon(){ const g = $('#sGo'); if (g && g.classList.contains('spgo') && !g.classList.contains('wide')) g.innerHTML = ICON('search'); }
 {
-  const rcs = runCorpusSearch;
-  runCorpusSearch = async function(){
-    const r = await rcs.apply(this, arguments);
-    const g = $('#sGo'); if (g && g.classList.contains('spgo') && !g.classList.contains('wide')) g.innerHTML = ICON('search');
-    return r;
-  };
   const mo = new MutationObserver(() => { const g = $('#sGo'); if (g && !g.classList.contains('wide') && /^(עצור|חפש!)$/.test(g.textContent)) g.innerHTML = ICON(SRCH.running ? 'close' : 'search'); });
   setTimeout(() => { const b = $('#srchPane'); if (b) mo.observe(b, { childList: true, subtree: true, characterData: true }); }, 0);
 }

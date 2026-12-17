@@ -1,6 +1,6 @@
 /* =====================================================================
-   לשונית חדשה = דף הבית: היום (תאריך, מועדים, פרשה), תיבת חיפוש בכל הספרייה, הספרים האחרונים,
-   הלימוד היומי (מלוח השנה של המנוע) וכפתור "דפדוף בספרייה" שפותח את הספרייה המורחבת.
+   לשונית חדשה = דף הבית: היום (תאריך, מועדים, פרשה), תיבת חיפוש אחת לשני החיפושים — ספר לפי שמו,
+   או המילים בתוך הספרים — ולידה "דפדוף בספרייה" (הספרייה המורחבת), הספרים האחרונים והלימוד היומי.
    הספרייה המורחבת (#libx=1, גם בלחיצה כפולה על "ספרייה"): העיון לפי סדר הדורות
    (מה שהיה בראש דף הבית), וכל הספרייה בריבועים, תיקייה אחר תיקייה.
    ===================================================================== */
@@ -30,6 +30,85 @@ function homeSearch(text){
   SRCH.q = Object.assign({ dist: 5, order: false, notes: false, cats: null }, q0, { mode: 'basic', terms: [{ text, pre: true, plene: true, suf: true }] });
   srchRun();
 }
+/* the home page's two searches in one box (S.homeQ): 'b' = a book by its name or author — the engine finds and
+   ranks them (qk_index / qk_find, library.rs; the books read last first) —, 't' = the words inside the books
+   (homeSearch: the side panel's search) */
+const HMQ = { scan: null, list: [], at: 0, n: 0, seq: 0 };
+async function hmqIndex(){
+  if (HMQ.scan === LIB.files) return;
+  const rows = [];
+  LIB.files.forEach((f, i) => { if (f.supported) rows.push([i, f.title || '', f.name || '', (f.dirs || []).join(' '), authorOf(f) || '', !f.pack]); });
+  await DESK.call('qk_index', { books: rows });
+  HMQ.scan = LIB.files;
+}
+async function hmqFind(q){
+  const seq = ++HMQ.seq;
+  q = q.trim();
+  let list = [];
+  if (q && DESK) {
+    try {
+      await hmqIndex();
+      const recent = {}, at = new Map(LIB.files.map((f, i) => [f, i])); let n = 0;
+      for (const h of S.history || []) {
+        const i = at.get(h.params && LIB.byPath.get(h.params.p));
+        if (i != null && !(i in recent)) recent[i] = n++;
+        if (n >= 12) break;
+      }
+      const ids = await DESK.call('qk_find', { q, max: 40, recent });
+      list = ids.map(i => LIB.files[i]).filter(f => f && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f)));
+    } catch(e) { console.warn('qk_find', e); }
+  }
+  if (seq !== HMQ.seq) return;
+  HMQ.list = list; HMQ.at = 0; hmqDraw(q);
+}
+// the list under the box: the books found, as many as the screen holds below it, and last the search inside the books
+function hmqDraw(q){
+  const box = $('#hmQ'), ul = $('#hmQl'), page = $('#view > .hm2'); if (!box || !ul || !page) return;
+  if (!q || S.homeQ === 't') { ul.hidden = true; ul.innerHTML = ''; box.classList.remove('open'); return; }
+  const room = page.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom - 12;
+  const books = HMQ.list.slice(0, Math.max(1, Math.min(8, Math.floor((room - 50) / 52))));
+  HMQ.n = books.length;
+  if (HMQ.at > HMQ.n) HMQ.at = 0;
+  ul.innerHTML = books.map((f, i) => {
+    const a = authorOf(f), where = (f.dirs || []).slice(1).slice(-2).join(' › ');
+    return `<li role="option" data-i="${i}"${i === HMQ.at ? ' class="on"' : ''}>${ICON('book')}<span><b>${esc(f.title)}</b>${a ? `<small>${esc(a)}</small>` : ''}</span><i>${esc(where)}</i></li>`;
+  }).join('') + (books.length ? '' : '<li class="none">לא נמצא ספר בשם זה</li>')
+    + `<li role="option" data-i="${books.length}" class="all${HMQ.at === books.length ? ' on' : ''}">${ICON('search')}<span>חיפוש «${esc(q)}» בתוך הספרים</span></li>`;
+  ul.hidden = false; box.classList.add('open');
+}
+function hmqPick(i, ev){
+  if (i < HMQ.n) { const f = HMQ.list[i]; if (f) openBook({ p: f.path }, ev); }
+  else homeSearch($('#hmQi').value);
+}
+const hmqPh = () => S.homeQ === 't' ? 'חיפוש מילים בתוך כל הספרים' : 'חיפוש ספר לפי שם או מחבר';
+function hmqMode(m){
+  S.homeQ = m; save();
+  $$('.hm2kind [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  const i = $('#hmQi'); i.placeholder = hmqPh(); i.setAttribute('aria-label', hmqPh());
+  $('.hm2go').textContent = m === 't' ? 'חיפוש' : 'פתיחה';
+  i.focus(); m === 't' ? hmqDraw('') : hmqFind(i.value);
+}
+function hmqWire(){
+  const i = $('#hmQi'), ul = $('#hmQl');
+  $$('.hm2kind [data-m]').forEach(b => b.onclick = () => hmqMode(b.dataset.m));
+  i.oninput = () => { if (S.homeQ !== 't') hmqFind(i.value); };
+  i.onkeydown = ev => {
+    if (S.homeQ === 't' || ul.hidden) return;
+    const n = HMQ.n + 1;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); HMQ.at = (HMQ.at + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n; hmqDraw(i.value.trim()); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); hmqDraw(''); }
+  };
+  i.onblur = () => hmqDraw('');
+  i.onfocus = () => { if (S.homeQ !== 't' && i.value.trim()) hmqFind(i.value); };
+  ul.onmousedown = ev => ev.preventDefault();   // the box keeps the focus while a row is clicked
+  ul.onclick = ev => { const li = ev.target.closest('li[data-i]'); if (li) hmqPick(+li.dataset.i, ev); };
+  $('#hmQ').onsubmit = ev => {
+    ev.preventDefault();
+    if (S.homeQ === 't') homeSearch(i.value);
+    else if (i.value.trim()) hmqPick(HMQ.list.length ? HMQ.at : HMQ.n, ev);
+  };
+  $('#hmBrowse').onclick = () => go({ libx: 1 });
+}
 {
   const rh0 = renderHome;
   renderHome = function(msg){
@@ -46,15 +125,15 @@ function homeSearch(text){
         <div class="hm2day" id="hmDay"><b>${esc(hebDateText(now))}</b></div>
       </div>
       ${msg ? `<div class="notice">${esc(msg)}</div>` : ''}
-      <form class="hm2q" id="hmQ" autocomplete="off">${ICON('search')}<input id="hmQi" placeholder="חיפוש בכל הספרייה" aria-label="חיפוש בכל הספרייה"><button type="submit" class="hm2go">חיפוש</button></form>
+      <div class="hm2find">
+        <div class="hm2kind"><button type="button" data-m="b"${S.homeQ !== 't' ? ' class="on"' : ''}>חיפוש ספר</button><button type="button" data-m="t"${S.homeQ === 't' ? ' class="on"' : ''}>חיפוש בתוך הספרים</button><button type="button" id="hmBrowse">${ICON('library')}<span>דפדוף בספרייה</span></button></div>
+        <form class="hm2q" id="hmQ" autocomplete="off">${ICON('search')}<input id="hmQi" placeholder="${hmqPh()}" aria-label="${hmqPh()}"><button type="submit" class="hm2go">${S.homeQ === 't' ? 'חיפוש' : 'פתיחה'}</button><ul id="hmQl" role="listbox" hidden></ul></form>
+      </div>
       <section class="hm2sec"><h3>המשך לימוד</h3>${recent.length ? `<div class="hm2rec">${recent.map((h, i) => `<button class="hm2book" data-h="${i}"><b>${esc(h.title)}</b><small>${esc(h.label || '')}</small><i>${esc(whenText(h.t))}</i></button>`).join('')}</div>` : `<div class="hm2none">הספרים שתפתחו יופיעו כאן</div>`}</section>
       <section class="hm2sec" id="hmLearnSec"><h3>לימוד יומי</h3><div class="hm2learn" id="hmDaily"></div></section>
-      <div class="hm2foot"><button id="hmBrowse">${ICON('library')}<span>דפדוף בספרייה</span></button>${typeof calOpen === 'function' ? `<button id="hmCal">${ICON('calendar')}<span>לוח שנה</span></button>` : ''}</div>
     </div>`;
     $$('.hm2 [data-h]').forEach(x => x.onclick = ev => { const h = recent[+x.dataset.h]; (ev.ctrlKey || ev.metaKey) ? openInNewTab(h.params) : go(h.params); });
-    $('#hmQ').onsubmit = ev => { ev.preventDefault(); homeSearch($('#hmQi').value); };
-    $('#hmBrowse').onclick = () => go({ libx: 1 });
-    if ($('#hmCal')) $('#hmCal').onclick = () => calOpen();
+    hmqWire();
     homeDay().then(d => {
       const day = $('#hmDay'); if (!day) return;
       if (d) {
@@ -65,6 +144,7 @@ function homeSearch(text){
       const box = $('#hmDaily'); if (!box) return;
       const list = (d && d.learn) || [];
       if (!list.length) { $('#hmLearnSec').hidden = true; return; }
+      $('#hmLearnSec').dataset.on = 1;
       box.innerHTML = list.map((l, i) => `<button class="hm2l" data-d="${i}" title="${esc(l.name + ": " + l.t)}"><small>${esc(l.name)}</small><b>${esc(l.t)}</b></button>`).join('');
       $$('[data-d]', box).forEach(x => x.onclick = ev => calOpenLearn(list[+x.dataset.d].open, ev, !(ev.ctrlKey || ev.metaKey)));
       hm2Fit();
@@ -78,15 +158,17 @@ function homeSearch(text){
 // the home page never scrolls: what does not fit is left out — the logo, the civil date, the marks of the day,
 // then the cards of the last books, a row at a time (one row stays)
 function hm2Fit(){
-  const page = $('#view > .hm2'); if (!page) return;
+  const page = $('#view > .hm2'); if (!page || $('#hmQ.open', page)) return;   // the open list of books is not part of the page
   const hide = (els, on) => els.forEach(e => e.hidden = on);
-  const books = $$('.hm2book', page), parts = $$('.hm2logo, .hm2day span, .hm2day em', page);
-  hide(books, false); hide(parts, false);
+  const books = $$('.hm2book', page), parts = $$('.hm2logo, .hm2day span, .hm2day em', page), secs = $$('.hm2sec', page).filter(x => x.id !== 'hmLearnSec' || x.dataset.on);
+  hide(books, false); hide(parts, false); hide(secs, false);
   const over = () => page.scrollHeight > page.clientHeight + 1;
   if (!over()) return;
   for (const x of parts) { if (!over()) break; x.hidden = true; }
   const cols = Math.max(1, getComputedStyle($('.hm2rec', page) || page).gridTemplateColumns.split(' ').length);
   for (let n = books.length - cols; n >= cols && over(); n -= cols) hide(books.slice(n), true);
+  // a very low window: the daily learning, then the last books
+  for (const x of $$('.hm2sec', page).reverse()) { if (!over()) break; x.hidden = true; }
 }
 document.fonts && document.fonts.ready.then(() => hm2Fit());
 

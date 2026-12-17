@@ -327,24 +327,6 @@ pub fn summary_for_window(dir: &str) -> Result<Value> {
     Ok(json!({ "pairs": rows, "files": ix.paths.len(), "links": ix.links, "built": ix.built }))
 }
 
-/// As `otzlinks::pairs`.
-pub fn pairs(dir: &str, keys: &[(String, String)]) -> Result<Value> {
-    let ix = index(dir)?;
-    let mut out = vec![];
-    for (src, tgt) in keys {
-        let p = match (ix.n(src), ix.n(tgt)) {
-            (Some(s), Some(nt)) => ix.by_src.get(&s).and_then(|v| v.iter().find(|(t, _)| *t == nt)).map(|(_, i)| *i as usize),
-            _ => None,
-        };
-        let (l1, l2, ty, he) = match p {
-            Some(i) => lists(&ix, i)?,
-            None => Default::default(),
-        };
-        out.push(json!({ "src": src, "tgt": tgt, "l1": l1, "l2": l2, "ty": ty, "he": he }));
-    }
-    Ok(Value::Array(out))
-}
-
 /// As `otzlinks::pair_for`.
 pub fn pair_for(dir: &str, src_names: &[&str], tgt_names: &[&str]) -> Result<Option<PairLists>> {
     let ix = index(dir)?;
@@ -434,8 +416,8 @@ mod tests {
         assert_eq!((as_tgt.len(), as_src.len()), (1, 0));
         assert_eq!(as_tgt[0].2 .1, vec![3, 5]);
         // the same answers through otzlinks, as the window asks
-        let p = crate::otzlinks::pairs(&d, dir.path(), &[("פירוש".into(), "ספר".into())]).unwrap();
-        assert_eq!(p[0]["l1"], json!([2, 3]));
+        let (l1, ..) = crate::otzlinks::pair_for(&d, dir.path(), &["פירוש"], &["ספר"]).unwrap().unwrap();
+        assert_eq!(l1, vec![2, 3]);
 
         // a second pack whose book links to the first pack's book (kept with it as links_out)
         let books2 = dir.path().join("ספרים2");

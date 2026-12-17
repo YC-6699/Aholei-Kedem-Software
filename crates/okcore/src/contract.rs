@@ -135,7 +135,6 @@ pub static TABLE: &[Cmd] = &[
     cmd!("open_url", crate::api::open_url),
     cmd!("open_word", crate::api::open_word),
     cmd!("otz_lines", crate::bookmap::otz_lines),
-    cmd!("otz_pairs", crate::api::otz_pairs),
     cmd!("otz_summary", crate::api::otz_summary),
     cmd!("otzdb_book", crate::api::otzdb_book),
     cmd!("otzdb_open", crate::api::otzdb_open),

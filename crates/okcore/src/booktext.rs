@@ -5,10 +5,12 @@
 //! This is the reader's own converters (reader/src/05-word-pdf.js, 06-converters.js), moved here.
 //! Converted texts are kept on the disk (`<data>/booktext`), so each file is converted once.
 
+use crate::contract::lenient;
 use crate::extract;
 use crate::hebnum::{esc, gem, heb, js_space, js_trim, parse_heading, strip_tags};
 use anyhow::{anyhow, bail, Context, Result};
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -38,19 +40,69 @@ pub enum Src {
     Db { db: String, id: i64, lines: Option<i64> },
 }
 
-impl Src {
-    pub fn from_args(a: &Value) -> Result<Src> {
-        let st = |k: &str| a.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
-        let id = a.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
-        if let Some(pack) = st("pack") {
+/// A book as the window names it: a file (`path`; `name` when it is not the file's own name), a book of a
+/// pack (`pack`, `id`) or of an Otzaria database (`db`, `id`, and `lines`). The window builds it from the
+/// library's list and from what tabs and the history kept, so each part is read for what it is and anything
+/// else counts as not said.
+#[derive(Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "BookSrc"))]
+pub struct SrcIn {
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pack: Option<String>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    db: Option<String>,
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    id: Option<i64>,
+    #[serde(default, deserialize_with = "lenient::int")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    lines: Option<i64>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    path: Option<String>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    name: Option<String>,
+}
+
+impl SrcIn {
+    pub fn src(&self) -> Result<Src> {
+        let id = self.id.unwrap_or(0);
+        if let Some(pack) = self.pack.clone() {
             return Ok(Src::Pack { pack, id });
         }
-        if let Some(db) = st("db") {
-            return Ok(Src::Db { db, id, lines: a.get("lines").and_then(|v| v.as_i64()) });
+        if let Some(db) = self.db.clone() {
+            return Ok(Src::Db { db, id, lines: self.lines });
         }
-        let path = st("path").ok_or_else(|| anyhow!("חסר הפרמטר path"))?;
-        let name = st("name").unwrap_or_else(|| Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
+        let path = self.path.clone().ok_or_else(|| anyhow!("חסר הפרמטר path"))?;
+        let name = self.name.clone().unwrap_or_else(|| Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
         Ok(Src::File { path, name })
+    }
+}
+
+/// A book and the title it is shown under (its headings are read by it).
+#[derive(Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "BookRef"))]
+pub struct BookIn {
+    #[serde(flatten)]
+    pub src: SrcIn,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub title: Option<String>,
+}
+
+impl BookIn {
+    pub fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or("")
+    }
+}
+
+impl Src {
+    /// The same from a value not read yet (a book named inside other data).
+    pub fn from_args(a: &Value) -> Result<Src> {
+        SrcIn::deserialize(a).unwrap_or_default().src()
     }
     /// a short name for notes about what the program was doing
     pub fn key(&self) -> String {

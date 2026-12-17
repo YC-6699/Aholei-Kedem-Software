@@ -14,6 +14,40 @@ declare namespace Engine {
    */
   auto: boolean, note: string, };
   type BackupSaved = { name: string, time: number, };
+  type BookLinesArgs = { c: BookRef,
+  /**
+   * the entries wanted, by their numbers in the book
+   */
+  idx?: Array<number> | null, };
+  type BookLinesManyArgs = {
+  /**
+   * (an item that is no such request gets an error in its place, the others their answers)
+   */
+  items: Array<BookLinesArgs | null>, };
+  type BookMapArgs = {
+  /**
+   * the commentary, and the base text
+   */
+  c: BookRef, b: BookRef,
+  /**
+   * `comm` for a commentary (so it may go by its opening words)
+   */
+  role?: string | null,
+  /**
+   * each book's [name, title], for the Otzaria links
+   */
+  cn?: Array<string> | null, bn?: Array<string> | null,
+  /**
+   * the Otzaria links folder (only when its links are on)
+   */
+  otz?: string | null, };
+  type BookParseArgs = {
+  /**
+   * the book's text, in the reader's format (it stays in the request)
+   */
+  text: string, title?: string | null, };
+  type BookRef = { title?: string | null, pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
+  type BookSrc = { pack?: string | null, db?: string | null, id?: number | null, lines?: number | null, path?: string | null, name?: string | null, };
   type CalAddArgs = { date: CalDay,
   /**
    * how many (less than nothing: back)
@@ -141,7 +175,7 @@ declare namespace Engine {
    * the witnesses hidden, the witnesses' order, spelling differences left out (so when none is said):
    * the user's choices, as the settings keep them
    */
-  hidden?: string[] | null, order?: string[] | null, minor?: boolean | null,
+  hidden?: Array<string> | null, order?: Array<string> | null, minor?: boolean | null,
   /**
    * the unit's number (it may come from a tab's address: what is no number is "none")
    */
@@ -153,7 +187,7 @@ declare namespace Engine {
   /**
    * (the user's choices, as the settings keep them)
    */
-  bases?: string[] | null, };
+  bases?: Array<string> | null, };
   type GarsinanPlace = { corpus?: string | null, book?: string | null, sub?: string | null,
   /**
    * the daf or the chapter in letters or words, or `daf`, its number (read from the book's own heading)
@@ -168,7 +202,7 @@ declare namespace Engine {
    * in this unit only; else in the units of `corpus` (the Bavli when none), of `book` only when it is named,
    * from the unit numbered `from` in their order
    */
-  id?: number | null, corpus?: string | null, book?: string | null, from?: number | null, bases?: string[] | null, };
+  id?: number | null, corpus?: string | null, book?: string | null, from?: number | null, bases?: Array<string> | null, };
   type GarsinanUnitArgs = {
   /**
    * the unit's number (it may come from a tab's address: what is no number is "none")
@@ -181,7 +215,7 @@ declare namespace Engine {
   /**
    * (the user's choices, as the settings keep them)
    */
-  bases?: string[] | null, };
+  bases?: Array<string> | null, };
   type GemArgs = {
   /**
    * words, or a number in digits
@@ -230,11 +264,11 @@ declare namespace Engine {
   /**
    * the cycles of daily learning shown, by their ids (the daf when none is said)
    */
-  learn?: string[] | null,
+  learn?: Array<string> | null,
   /**
    * the user's own days, as the settings keep them
    */
-  events?: any[] | null, };
+  events?: Array<Untyped> | null, };
   type HcalDiff = { days: number, };
   type HcalDiffArgs = {
   /**
@@ -258,11 +292,11 @@ declare namespace Engine {
   /**
    * the cycles of daily learning shown, by their ids (the daf when none is said)
    */
-  learn?: string[] | null,
+  learn?: Array<string> | null,
   /**
    * the user's own days, as the settings keep them
    */
-  events?: any[] | null, };
+  events?: Array<Untyped> | null, };
   type HcalZmanimArgs = { date?: string | null, lat?: number | null, lon?: number | null, elev?: number | null, };
   type Highlight = { words: Array<string>, wild: Array<string>, raw: Array<string>, };
   type HistoryAddArgs = { q: string,
@@ -343,6 +377,15 @@ declare namespace Engine {
   type OfPath = { path: string, };
   type OfPaths = { paths: Array<string>, };
   type OpenUrlArgs = { url: string, };
+  type OtzLinesArgs = { b: BookRef,
+  /**
+   * the book's [name, title]
+   */
+  names?: Array<string> | null,
+  /**
+   * the links folder
+   */
+  otz?: string | null, };
   type OtzPairsArgs = { path: string,
   /**
    * the pairs asked for: (the commentary, its book), by their titles
@@ -459,6 +502,15 @@ declare namespace Engine {
    */
   auto?: boolean | null, note?: string | null, };
   type SettingsText = { text: string, };
+  type TextGrepArgs = {
+  /**
+   * the books to search, in order (one that is no book is passed over, and counted)
+   */
+  books: Array<BookSrc | null>, q?: string | null, ignoreMarks?: boolean | null, whole?: boolean | null, regex?: boolean | null,
+  /**
+   * at most so many lines (3000), in about so many milliseconds (250)
+   */
+  max?: number | null, ms?: number | null, };
   type TouchArgs = { which: string, path: string,
   /**
    * into the list (the default) or out of it
@@ -542,13 +594,13 @@ declare namespace Engine {
     align_pars: { args: any; answer: any };
     align_rows: { args: any; answer: any };
     bad_files: { args: Nothing; answer: Array<string> };
-    book_lines: { args: any; answer: any };
-    book_lines_many: { args: any; answer: any };
-    book_map: { args: any; answer: any };
-    book_open: { args: any; answer: any };
-    book_parse: { args: any; answer: any };
-    book_refs: { args: any; answer: any };
-    book_text: { args: any; answer: any };
+    book_lines: { args: BookLinesArgs; answer: Untyped };
+    book_lines_many: { args: BookLinesManyArgs; answer: Untyped };
+    book_map: { args: BookMapArgs; answer: Untyped };
+    book_open: { args: BookRef; answer: Untyped };
+    book_parse: { args: BookParseArgs; answer: Untyped };
+    book_refs: { args: BookSrc; answer: Untyped };
+    book_text: { args: BookSrc; answer: Untyped };
     cal_add: { args: CalAddArgs; answer: Untyped };
     cal_diff: { args: CalDiffArgs; answer: Untyped };
     cal_info: { args: CalDay; answer: Untyped };
@@ -613,7 +665,7 @@ declare namespace Engine {
     open: { args: OfPath; answer: boolean };
     open_url: { args: OpenUrlArgs; answer: boolean };
     open_word: { args: OfPath; answer: boolean };
-    otz_lines: { args: any; answer: any };
+    otz_lines: { args: OtzLinesArgs; answer: Untyped };
     otz_pairs: { args: OtzPairsArgs; answer: Untyped };
     otz_summary: { args: OfPath; answer: Untyped };
     otzdb_book: { args: OtzdbBookArgs; answer: string };
@@ -669,7 +721,7 @@ declare namespace Engine {
     stop: { args: Nothing; answer: boolean };
     text: { args: OfPath; answer: string };
     text_compare: { args: any; answer: any };
-    text_grep: { args: any; answer: any };
+    text_grep: { args: TextGrepArgs; answer: Untyped };
     touch: { args: TouchArgs; answer: boolean };
     user_all: { args: Nothing; answer: UserAll };
     user_put: { args: UserPut; answer: UserKept };

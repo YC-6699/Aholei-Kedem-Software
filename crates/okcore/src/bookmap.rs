@@ -4,10 +4,13 @@
 //! window only asks and draws.
 
 use crate::bookparse::{Addr, Entry, Parsed};
+use crate::booktext::BookIn;
+use crate::contract::{lenient, Untyped};
 use crate::hebnum::{daf_label, gem, heb, Val};
 use anyhow::Result;
 use parking_lot::Mutex;
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
@@ -41,9 +44,9 @@ pub fn remember(src: &crate::booktext::Src, title: &str, p: Arc<Parsed>) {
 }
 
 /// The parsed book: the one the reader opened last, or read and parsed now.
-fn book(data_dir: &Path, a: &Value) -> Result<Arc<Parsed>> {
-    let src = crate::booktext::Src::from_args(a)?;
-    let title = a.get("title").and_then(|v| v.as_str()).unwrap_or("");
+fn book(data_dir: &Path, a: &BookIn) -> Result<Arc<Parsed>> {
+    let src = a.src.src()?;
+    let title = a.title();
     let k = key_of(&src, title);
     {
         // the one used last goes to the end: the base text, used for every commentary, is never the first thrown away
@@ -493,15 +496,40 @@ fn by_opening_words(c: &Parsed, b: &Parsed) -> Option<Res> {
 
 /// `book_map`: { c: commentary (a book source + title), b: base text, role, cn: [name, title], bn: [name, title],
 /// otz: the Otzaria links folder (only when its links are on) } → { res: [[unit, [[key, label, idx, v1], …]], …], otz }
-pub fn map(data_dir: &Path, a: &Value) -> Result<Value> {
-    let c = book(data_dir, &a["c"])?;
-    let b = book(data_dir, &a["b"])?;
-    let role = a.get("role").and_then(|v| v.as_str()).unwrap_or("");
-    let names = |k: &str| -> Vec<String> { a.get(k).and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default() };
-    if let Some(dir) = a.get("otz").and_then(|v| v.as_str()) {
-        let (cn, bn) = (names("cn"), names("bn"));
-        let cn: Vec<&str> = cn.iter().map(|s| s.as_str()).collect();
-        let bn: Vec<&str> = bn.iter().map(|s| s.as_str()).collect();
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "BookMapArgs"))]
+pub(crate) struct MapArgs {
+    /// the commentary, and the base text
+    c: BookIn,
+    b: BookIn,
+    /// `comm` for a commentary (so it may go by its opening words)
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    role: Option<String>,
+    /// each book's [name, title], for the Otzaria links
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    cn: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    bn: Option<Vec<String>>,
+    /// the Otzaria links folder (only when its links are on)
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    otz: Option<String>,
+}
+
+pub(crate) fn book_map(data_dir: &Path, a: MapArgs) -> Result<Untyped> {
+    map(data_dir, &a).map(Untyped)
+}
+
+fn map(data_dir: &Path, a: &MapArgs) -> Result<Value> {
+    let c = book(data_dir, &a.c)?;
+    let b = book(data_dir, &a.b)?;
+    let role = a.role.as_deref().unwrap_or("");
+    if let Some(dir) = a.otz.as_deref() {
+        let cn: Vec<&str> = a.cn.iter().flatten().map(|s| s.as_str()).collect();
+        let bn: Vec<&str> = a.bn.iter().flatten().map(|s| s.as_str()).collect();
         if let Some(l) = crate::otzlinks::pair_for(dir, &data_dir.join("otzlinks.sqlite"), &cn, &bn)? {
             if let Some(r) = by_otzaria(&c, &b, &l) {
                 return Ok(json!({ "res": r.to_json(), "otz": true }));
@@ -523,17 +551,29 @@ pub fn map(data_dir: &Path, a: &Value) -> Result<Value> {
 /// window need not receive the whole book to show it beside another (תצוגת טקסטים מרובים); `biling` = the book
 /// keeps a source line and a translation line `<small>תרגום:</small>` (the window's mgBiling); `refs` = the references
 /// written in these lines.
-pub fn lines(data_dir: &Path, a: &Value) -> Result<Value> {
-    let c = book(data_dir, &a["c"])?;
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "BookLinesArgs"))]
+pub(crate) struct LinesArgs {
+    c: BookIn,
+    /// the entries wanted, by their numbers in the book
+    #[serde(default, deserialize_with = "lenient::uints")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    idx: Option<Vec<u64>>,
+}
+
+pub(crate) fn book_lines(data_dir: &Path, a: LinesArgs) -> Result<Untyped> {
+    lines(data_dir, &a).map(Untyped)
+}
+
+fn lines(data_dir: &Path, a: &LinesArgs) -> Result<Value> {
+    let c = book(data_dir, &a.c)?;
     let mut out = Vec::new();
     let mut text = String::new();
-    if let Some(ix) = a.get("idx").and_then(|v| v.as_array()) {
-        for i in ix.iter().filter_map(|v| v.as_u64()) {
-            if let Some(e) = c.e.get(i as usize) {
-                out.push(json!([i, e]));
-                text.push_str(&e.html);
-                text.push('\n');
-            }
+    for &i in a.idx.iter().flatten() {
+        if let Some(e) = c.e.get(i as usize) {
+            out.push(json!([i, e]));
+            text.push_str(&e.html);
+            text.push('\n');
         }
     }
     static TR: OnceLock<Regex> = OnceLock::new();
@@ -556,8 +596,16 @@ pub fn lines(data_dir: &Path, a: &Value) -> Result<Value> {
 /// `book_lines_many`: { items: [{c, idx}, …] } → [the answer of `book_lines` | {error}, …] in the same order: the
 /// books read and parsed side by side, on threads below normal priority, as this serves work done ahead of the
 /// user (the view of many texts makes the next chapter ready while the user reads this one).
-pub fn lines_many(data_dir: &Path, a: &Value) -> Result<Value> {
-    let items: &[Value] = a.get("items").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[]);
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "BookLinesManyArgs"))]
+pub(crate) struct ManyArgs {
+    /// (an item that is no such request gets an error in its place, the others their answers)
+    #[serde(default, deserialize_with = "lenient::each")]
+    items: Vec<Option<LinesArgs>>,
+}
+
+pub(crate) fn book_lines_many(data_dir: &Path, a: ManyArgs) -> Result<Untyped> {
+    let items = a.items.as_slice();
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4).min(items.len().max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let out: Vec<Mutex<Value>> = items.iter().map(|_| Mutex::new(Value::Null)).collect();
@@ -568,23 +616,43 @@ pub fn lines_many(data_dir: &Path, a: &Value) -> Result<Value> {
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(it) = items.get(i) else { break };
-                    *out[i].lock() = lines(data_dir, it).unwrap_or_else(|e| json!({ "error": format!("{e:#}") }));
+                    *out[i].lock() = match it {
+                        Some(it) => lines(data_dir, it).unwrap_or_else(|e| json!({ "error": format!("{e:#}") })),
+                        None => json!({ "error": "חסר הפרמטר path" }),
+                    };
                 }
             });
         }
     });
-    Ok(Value::Array(out.into_iter().map(|m| m.into_inner()).collect()))
+    Ok(Untyped(Value::Array(out.into_iter().map(|m| m.into_inner()).collect())))
 }
 
 /// `otz_lines`: { b: a book (source + title), names: [name, title], otz: the links folder } → the reader's
 /// otzLinksFor for every line of the book at once: { n: [names], by: { entry: [["t", commentary, its line, type] |
 /// ["s", commentary, base text, line there, type, heRef], …] } } — books as their numbers in `n` (a book like
 /// בראשית has some 300,000 links: its names once each, not in every link); the window finds the books by name.
-pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
-    let b = book(data_dir, &a["b"])?;
-    let dir = a.get("otz").and_then(|v| v.as_str()).unwrap_or("");
-    let names: Vec<String> = a.get("names").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect()).unwrap_or_default();
-    let names: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "OtzLinesArgs"))]
+pub(crate) struct OtzLinesArgs {
+    b: BookIn,
+    /// the book's [name, title]
+    #[serde(default, deserialize_with = "lenient::texts")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    names: Option<Vec<String>>,
+    /// the links folder
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    otz: Option<String>,
+}
+
+pub(crate) fn otz_lines(data_dir: &Path, a: OtzLinesArgs) -> Result<Untyped> {
+    otz_lines_of(data_dir, &a).map(Untyped)
+}
+
+fn otz_lines_of(data_dir: &Path, a: &OtzLinesArgs) -> Result<Value> {
+    let b = book(data_dir, &a.b)?;
+    let dir = a.otz.as_deref().unwrap_or("");
+    let names: Vec<&str> = a.names.iter().flatten().map(|s| s.as_str()).collect();
     let (as_tgt, as_src) = crate::otzlinks::pairs_touching(dir, &data_dir.join("otzlinks.sqlite"), &names)?;
     let mut of_raw: HashMap<i64, Vec<usize>> = HashMap::new();
     for (i, e) in b.e.iter().enumerate() {
@@ -631,6 +699,7 @@ pub fn otz_lines(data_dir: &Path, a: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::{args, run};
 
     #[test]
     fn many_books_lines_at_once_are_each_book_s_own_answer() {
@@ -643,11 +712,11 @@ mod tests {
             items.push(json!({ "c": { "path": p.to_string_lossy(), "title": format!("ספר {k}") }, "idx": [2, 5] }));
         }
         items.push(json!({ "c": { "path": dir.join("אין.txt").to_string_lossy() }, "idx": [0] }));
-        let all = lines_many(&dir, &json!({ "items": items })).unwrap();
+        let all = run(book_lines_many, dir.as_path(), &json!({ "items": items })).unwrap();
         let all = all.as_array().unwrap();
         assert_eq!(all.len(), 8);
         for (k, it) in items.iter().take(7).enumerate() {
-            assert_eq!(all[k], lines(&dir, it).unwrap());
+            assert_eq!(all[k], lines(&dir, &args(it.clone())).unwrap());
             assert!(all[k]["lines"][1][1]["html"].as_str().unwrap().contains(&format!("שלישית {k}")));
         }
         assert!(all[7]["error"].is_string());

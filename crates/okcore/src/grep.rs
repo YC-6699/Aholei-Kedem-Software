@@ -6,10 +6,12 @@
 //! search can be stopped at any moment and shows its progress.
 
 use crate::booktext;
+use crate::contract::{lenient, Untyped};
 use crate::rsearch::esc;
 use anyhow::{anyhow, Result};
 use regex::Regex;
-use serde_json::{json, Value};
+use serde::Deserialize;
+use serde_json::json;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -171,12 +173,39 @@ pub fn book(text: &str, q: &Query, max: usize) -> Vec<(usize, String, String, St
 /// `text_grep {books:[src…], q, ignoreMarks, whole, regex, max, ms}`: searches the books in order,
 /// for about `ms` milliseconds, up to `max` lines. Answers `{hits:[[book index, line, heading, sub-heading, snippet]], done}`:
 /// `done` = how many of the books were searched (the window sends the rest in the next call).
-pub fn grep(data_dir: &Path, a: &Value) -> Result<Value> {
-    let b = |k: &str| a.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
-    let q = Query::new(a.get("q").and_then(|v| v.as_str()).unwrap_or("").trim(), b("ignoreMarks"), b("whole"), b("regex"))?;
-    let max = a.get("max").and_then(|v| v.as_u64()).unwrap_or(3000) as usize;
-    let budget = Duration::from_millis(a.get("ms").and_then(|v| v.as_u64()).unwrap_or(250));
-    let books = a.get("books").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(rename = "TextGrepArgs"))]
+pub(crate) struct GrepArgs {
+    /// the books to search, in order (one that is no book is passed over, and counted)
+    #[serde(default, deserialize_with = "lenient::each")]
+    books: Vec<Option<booktext::SrcIn>>,
+    #[serde(default, deserialize_with = "lenient::text")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    q: Option<String>,
+    #[serde(default, rename = "ignoreMarks", deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    ignore_marks: Option<bool>,
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    whole: Option<bool>,
+    #[serde(default, deserialize_with = "lenient::flag")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    regex: Option<bool>,
+    /// at most so many lines (3000), in about so many milliseconds (250)
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    max: Option<u64>,
+    #[serde(default, deserialize_with = "lenient::uint")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    ms: Option<u64>,
+}
+
+pub(crate) fn text_grep(data_dir: &Path, a: GrepArgs) -> Result<Untyped> {
+    let b = |x: Option<bool>| x.unwrap_or(false);
+    let q = Query::new(a.q.as_deref().unwrap_or("").trim(), b(a.ignore_marks), b(a.whole), b(a.regex))?;
+    let max = a.max.unwrap_or(3000) as usize;
+    let budget = Duration::from_millis(a.ms.unwrap_or(250));
+    let books = a.books;
     let t0 = Instant::now();
     let mut hits = vec![];
     let mut done = 0;
@@ -185,13 +214,13 @@ pub fn grep(data_dir: &Path, a: &Value) -> Result<Value> {
             break;
         }
         done = k + 1;
-        let Ok(src) = booktext::Src::from_args(src) else { continue };
+        let Some(Ok(src)) = src.as_ref().map(|s| s.src()) else { continue };
         let Ok(bt) = booktext::get(data_dir, &src) else { continue };
         for (l, h, h3, snip) in book(&bt.text, &q, max - hits.len()) {
             hits.push(json!([k, l, h, h3, snip]));
         }
     }
-    Ok(json!({ "hits": hits, "done": done }))
+    Ok(Untyped(json!({ "hits": hits, "done": done })))
 }
 
 #[cfg(test)]

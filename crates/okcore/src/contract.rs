@@ -62,6 +62,13 @@ macro_rules! cmd {
 /// The typed commands, by name (kept in the order of the alphabet: `find` looks one up by halving).
 pub static TABLE: &[Cmd] = &[
     cmd!("bad_files", crate::api::bad_files),
+    cmd!("book_lines", crate::bookmap::book_lines),
+    cmd!("book_lines_many", crate::bookmap::book_lines_many),
+    cmd!("book_map", crate::bookmap::book_map),
+    cmd!("book_open", crate::api::book_open),
+    cmd!("book_parse", crate::api::book_parse),
+    cmd!("book_refs", crate::api::book_refs),
+    cmd!("book_text", crate::api::book_text),
     cmd!("cal_add", crate::calc::cal_add),
     cmd!("cal_diff", crate::calc::cal_diff),
     cmd!("cal_info", crate::calc::cal_info),
@@ -118,6 +125,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("open", crate::api::open),
     cmd!("open_url", crate::api::open_url),
     cmd!("open_word", crate::api::open_word),
+    cmd!("otz_lines", crate::bookmap::otz_lines),
     cmd!("otz_pairs", crate::api::otz_pairs),
     cmd!("otz_summary", crate::api::otz_summary),
     cmd!("otzdb_book", crate::api::otzdb_book),
@@ -161,6 +169,7 @@ pub static TABLE: &[Cmd] = &[
     cmd!("status", crate::api::status),
     cmd!("stop", crate::api::stop),
     cmd!("text", crate::api::text),
+    cmd!("text_grep", crate::grep::text_grep),
     cmd!("touch", crate::api::touch),
     cmd!("user_all", crate::api::user_all),
     cmd!("user_put", crate::api::user_put),
@@ -241,8 +250,9 @@ pub struct OfPath {
 #[cfg_attr(test, derive(ts_rs::TS), ts(type = "any"))]
 pub struct Untyped(pub Value);
 
-/// A value as a box of the window gives it, or as the user's own data hold it (mostly a number): whatever came
-/// is kept, and each command reads it by its own rule and says what it lacks when it is not what it needs.
+/// A number as a box of the window gives it, or as the user's own data hold it: whatever came is kept, and
+/// each command reads it by its own rule and says what it lacks when it is no number. (A field of one known
+/// kind is read by [`lenient`] instead.)
 #[derive(Default)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(type = "number | string | null"))]
 pub struct Loose(pub Value);
@@ -267,13 +277,69 @@ impl Loose {
     pub fn float(&self) -> Option<f64> {
         self.0.as_f64()
     }
-    /// The strings of a list (what is no string is left out); none when it is no list.
-    pub fn strs(&self) -> Option<Vec<String>> {
-        self.0.as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-    }
     /// A field that was sent at all, whatever it holds (`null` too): for `deserialize_with`, on an `Option<Loose>`.
     pub fn sent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Loose>, D::Error> {
         Loose::deserialize(d).map(Some)
+    }
+}
+
+/// Readers of a field as the commands always read one (`a.get(k).and_then(|v| v.as_str())`): a value of another
+/// kind counts as none said, never as a mistake. For what comes from the user's own kept data (settings, tabs,
+/// backups) or from window code that never promised its kind: data kept by an older version must not make a
+/// command fail. On an `Option<…>` field, `#[serde(default, deserialize_with = "lenient::text")]`; the field has
+/// its true type here and in the window's types.
+pub mod lenient {
+    use super::Untyped;
+    use serde::de::DeserializeOwned;
+    use serde::{Deserialize, Deserializer};
+    use serde_json::Value;
+
+    pub fn text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+        Ok(match Value::deserialize(d)? {
+            Value::String(s) => Some(s),
+            _ => None,
+        })
+    }
+    /// A whole number written as a number.
+    pub fn int<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+        Ok(Value::deserialize(d)?.as_i64())
+    }
+    /// A whole number, not below zero, written as a number.
+    pub fn uint<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+        Ok(Value::deserialize(d)?.as_u64())
+    }
+    pub fn float<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+        Ok(Value::deserialize(d)?.as_f64())
+    }
+    pub fn flag<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+        Ok(Value::deserialize(d)?.as_bool())
+    }
+    /// A list as it is, each item still without a type.
+    pub fn list<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<Untyped>>, D::Error> {
+        Ok(match Value::deserialize(d)? {
+            Value::Array(l) => Some(l.into_iter().map(Untyped).collect()),
+            _ => None,
+        })
+    }
+    /// The texts of a list (what is no text is left out).
+    pub fn texts<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
+        Ok(list(d)?.map(|l| {
+            l.into_iter()
+                .filter_map(|x| match x.0 {
+                    Value::String(s) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        }))
+    }
+    /// The whole numbers of a list (what is none is left out).
+    pub fn uints<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u64>>, D::Error> {
+        Ok(list(d)?.map(|l| l.iter().filter_map(|x| x.0.as_u64()).collect()))
+    }
+    /// A list of `T`, an item that is no `T` being `None` in its place (none of them when it is no list): one
+    /// bad item never spoils the others.
+    pub fn each<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<Option<T>>, D::Error> {
+        Ok(list(d)?.unwrap_or_default().into_iter().map(|x| T::deserialize(x.0).ok()).collect())
     }
 }
 

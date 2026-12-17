@@ -52,10 +52,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         return (c.run)(e, a);
     }
     Ok(match cmd {
-        // ---- direct file access for the reader
-        "fs_list" => fsx::list(s(a, "path")?)?,
-        "fs_stat" => fsx::stat(s(a, "path")?),
-        "fs_sig" => fsx::sig(s(a, "path")?)?,
         // Otzaria links: a short summary for the whole library, full links only per book
         // (the packs' links: only the pairs of a commentary or translation and its book — the window needs no more,
         // the line links of a book come with otz_lines and the library's matching (lib_links) reads them all here)
@@ -64,11 +60,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "otz_pairs" => {
             let keys: Vec<(String, String)> = serde_json::from_value(a.get("keys").cloned().unwrap_or_default())?;
             crate::otzlinks::pairs(s(a, "path")?, &e.data_dir.join("otzlinks.sqlite"), &keys)?
-        }
-        "fs_walk" => fsx::walk(s(a, "path")?)?,
-        "fs_heads" => {
-            let paths: Vec<String> = serde_json::from_value(a.get("paths").cloned().unwrap_or_default())?;
-            fsx::heads(paths, a.get("n").and_then(|v| v.as_u64()).unwrap_or(1500) as usize)
         }
         "otzdb_open" => otzdb::open(s(a, "path")?)?,
         "otzdb_book" => json!(otzdb::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), a.get("lines").and_then(|v| v.as_i64()))?),
@@ -92,17 +83,8 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "net_json" => crate::packget::get_json(a)?,
         "pack_download" => crate::packget::start(a)?,
         "pack_download_status" => crate::packget::status(a)?,
-        "fonts_list" => crate::fonts::list(a),
-        // backups of the reader's settings (<data>/backups), and reading a settings file the user chose
-        "settings_backup" => crate::backup::save(&e.data_dir, s(a, "text")?, a.get("auto").and_then(|v| v.as_bool()).unwrap_or(false), a.get("note").and_then(|v| v.as_str()).unwrap_or(""))?,
         // where the search window's preview marks the found words (the window has no Hebrew rules of its own)
         "mark_ranges" => crate::snippet::mark_ranges(a)?,
-        "user_all" => crate::store::all(&e.data_dir)?,
-        "user_put" => crate::store::put(&e.data_dir, a)?,
-        "settings_backups" => crate::backup::list(&e.data_dir)?,
-        "settings_backup_read" => crate::backup::read(&e.data_dir, s(a, "name")?)?,
-        "settings_backup_remove" => crate::backup::remove(&e.data_dir, s(a, "name")?)?,
-        "read_text_file" => crate::backup::read_file(s(a, "path")?)?,
         "pack_import" => crate::packget::import_start(&e.data_dir, a)?,
         "pack_export" => crate::packget::export_start(&e.data_dir, a)?,
         "pack_update_file" => crate::packget::update_file_start(a)?,
@@ -419,6 +401,100 @@ pub(crate) struct OcrImageArgs {
 
 pub(crate) fn ocr_image(_: &Arc<Engine>, a: OcrImageArgs) -> Result<String> {
     ocr::recognize_png(&b64_decode(&a.png)?)
+}
+
+// direct file access for the reader (crate::fsx)
+
+pub(crate) fn fs_list(_: &Arc<Engine>, a: OfPath) -> Result<Vec<fsx::Listed>> {
+    fsx::list(&a.path)
+}
+
+pub(crate) fn fs_stat(_: &Arc<Engine>, a: OfPath) -> Result<fsx::Stat> {
+    Ok(fsx::stat(&a.path))
+}
+
+pub(crate) fn fs_sig(_: &Arc<Engine>, a: OfPath) -> Result<fsx::Sig> {
+    fsx::sig(&a.path)
+}
+
+pub(crate) fn fs_walk(_: &Arc<Engine>, a: OfPath) -> Result<Vec<fsx::Walked>> {
+    fsx::walk(&a.path)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct FsHeadsArgs {
+    paths: Vec<String>,
+    /// how many bytes of each (1500 when not said)
+    #[cfg_attr(test, ts(optional = nullable))]
+    n: Option<usize>,
+}
+
+/// The beginning of each file, `null` for one that is only in the cloud or did not answer in time.
+pub(crate) fn fs_heads(_: &Arc<Engine>, a: FsHeadsArgs) -> Result<Vec<Option<String>>> {
+    Ok(fsx::heads(a.paths, a.n.unwrap_or(1500)))
+}
+
+// the user's own data (crate::store), the backups of the settings (crate::backup: <data>/backups), the fonts
+
+pub(crate) fn user_all(e: &Arc<Engine>, _: Nothing) -> Result<crate::store::All> {
+    crate::store::all(&e.data_dir)
+}
+
+pub(crate) fn user_put(e: &Arc<Engine>, a: crate::store::Put) -> Result<crate::store::Kept> {
+    crate::store::put(&e.data_dir, &a)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct SettingsBackupArgs {
+    /// the settings, as the JSON text the window made
+    text: String,
+    /// made by the program itself: only the newest of these are kept
+    #[cfg_attr(test, ts(optional = nullable))]
+    auto: Option<bool>,
+    #[cfg_attr(test, ts(optional = nullable))]
+    note: Option<String>,
+}
+
+pub(crate) fn settings_backup(e: &Arc<Engine>, a: SettingsBackupArgs) -> Result<crate::backup::Saved> {
+    crate::backup::save(&e.data_dir, &a.text, a.auto.unwrap_or(false), a.note.as_deref().unwrap_or(""))
+}
+
+pub(crate) fn settings_backups(e: &Arc<Engine>, _: Nothing) -> Result<Vec<crate::backup::Backup>> {
+    crate::backup::list(&e.data_dir)
+}
+
+/// A backup, by the name the list gave.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct OfName {
+    name: String,
+}
+
+pub(crate) fn settings_backup_read(e: &Arc<Engine>, a: OfName) -> Result<crate::backup::Text> {
+    crate::backup::read(&e.data_dir, &a.name)
+}
+
+pub(crate) fn settings_backup_remove(e: &Arc<Engine>, a: OfName) -> Result<bool> {
+    crate::backup::remove(&e.data_dir, &a.name)
+}
+
+/// A settings file the user chose, for loading.
+pub(crate) fn read_text_file(_: &Arc<Engine>, a: OfPath) -> Result<crate::backup::Text> {
+    crate::backup::read_file(&a.path)
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct FontsListArgs {
+    /// read the computer's fonts again (the list is otherwise read once)
+    #[cfg_attr(test, ts(optional = nullable))]
+    fresh: Option<bool>,
+}
+
+pub(crate) fn fonts_list(_: &Arc<Engine>, a: FontsListArgs) -> Result<Vec<crate::fonts::Font>> {
+    Ok(crate::fonts::list(a.fresh.unwrap_or(false)))
 }
 
 // the program around the books

@@ -4,7 +4,41 @@
 // A command with `any` is not typed yet (the languages plan, stage 1).
 
 declare namespace Engine {
+  type Backup = { name: string,
+  /**
+   * when it was made (ms)
+   */
+  time: number, size: number,
+  /**
+   * made by the program itself, not by the user's button
+   */
+  auto: boolean, note: string, };
+  type BackupSaved = { name: string, time: number, };
   type ExportArgs = { opts: SearchOpts, file: string, };
+  type Font = { family: string, niqqud: boolean, teamim: boolean, };
+  type FontsListArgs = {
+  /**
+   * read the computer's fonts again (the list is otherwise read once)
+   */
+  fresh?: boolean | null, };
+  type FsHeadsArgs = { paths: Array<string>,
+  /**
+   * how many bytes of each (1500 when not said)
+   */
+  n?: number | null, };
+  type FsKind = "directory" | "file";
+  type FsListed = { name: string, kind: FsKind, size?: number, mtime?: number, };
+  type FsSig = { sig: string, n: number, };
+  type FsStat = { exists: boolean, kind?: FsKind, size?: number, mtime?: number, };
+  type FsWalked = {
+  /**
+   * its path under the folder, with `/`: "sub/dir/name.ext"
+   */
+  p: string, size: number, mtime: number,
+  /**
+   * only in the cloud (not downloaded to this computer)
+   */
+  cloud: boolean, };
   type Highlight = { words: Array<string>, wild: Array<string>, raw: Array<string>, };
   type HistoryAddArgs = { q: string,
   /**
@@ -19,6 +53,7 @@ declare namespace Engine {
    * a page's picture drawn by the viewer: PNG, base64
    */
   png: string, };
+  type OfName = { name: string, };
   type OfPath = { path: string, };
   type OpenUrlArgs = { url: string, };
   type PackSwapArgs = {
@@ -59,12 +94,49 @@ declare namespace Engine {
    * free-form UI preferences (theme, font size …) kept by the front end
    */
   ui: any, };
+  type SettingsBackupArgs = {
+  /**
+   * the settings, as the JSON text the window made
+   */
+  text: string,
+  /**
+   * made by the program itself: only the newest of these are kept
+   */
+  auto?: boolean | null, note?: string | null, };
+  type SettingsText = { text: string, };
   type TouchArgs = { which: string, path: string,
   /**
    * into the list (the default) or out of it
    */
   on?: boolean | null, };
   type Untyped = any;
+  type UserAll = {
+  /**
+   * when the window last changed it (its own clock, ms)
+   */
+  t: number,
+  /**
+   * each key's value, as the JSON text the window gave (in the order they were first kept)
+   */
+  data: Record<string, string>, };
+  type UserKept = { t: number, n: number, };
+  type UserPut = {
+  /**
+   * when the window changed them (its own clock, ms)
+   */
+  t?: number | null,
+  /**
+   * each key's new value, as JSON text
+   */
+  set?: Record<string, string>,
+  /**
+   * the keys to remove
+   */
+  del?: Array<string> | null,
+  /**
+   * the keys not in `set` are removed
+   */
+  replace?: boolean | null, };
   type Which = { which: string, };
 
   interface Commands {
@@ -96,12 +168,12 @@ declare namespace Engine {
     feedback_flush: { args: any; answer: any };
     feedback_pending: { args: any; answer: any };
     feedback_send: { args: any; answer: any };
-    fonts_list: { args: any; answer: any };
-    fs_heads: { args: any; answer: any };
-    fs_list: { args: any; answer: any };
-    fs_sig: { args: any; answer: any };
-    fs_stat: { args: any; answer: any };
-    fs_walk: { args: any; answer: any };
+    fonts_list: { args: FontsListArgs; answer: Array<Font> };
+    fs_heads: { args: FsHeadsArgs; answer: Array<string | null> };
+    fs_list: { args: OfPath; answer: Array<FsListed> };
+    fs_sig: { args: OfPath; answer: FsSig };
+    fs_stat: { args: OfPath; answer: FsStat };
+    fs_walk: { args: OfPath; answer: Array<FsWalked> };
     garsinan_check: { args: any; answer: any };
     garsinan_export: { args: any; answer: any };
     garsinan_find: { args: any; answer: any };
@@ -177,7 +249,7 @@ declare namespace Engine {
     pdf_text: { args: any; answer: any };
     qk_find: { args: any; answer: any };
     qk_index: { args: any; answer: any };
-    read_text_file: { args: any; answer: any };
+    read_text_file: { args: OfPath; answer: SettingsText };
     rebuild: { args: Nothing; answer: boolean };
     refs_to: { args: any; answer: any };
     reveal: { args: OfPath; answer: boolean };
@@ -189,10 +261,10 @@ declare namespace Engine {
     search: { args: SearchOpts; answer: SearchResult };
     set_text: { args: SetTextArgs; answer: boolean };
     settings: { args: Nothing; answer: Settings };
-    settings_backup: { args: any; answer: any };
-    settings_backup_read: { args: any; answer: any };
-    settings_backup_remove: { args: any; answer: any };
-    settings_backups: { args: any; answer: any };
+    settings_backup: { args: SettingsBackupArgs; answer: BackupSaved };
+    settings_backup_read: { args: OfName; answer: SettingsText };
+    settings_backup_remove: { args: OfName; answer: boolean };
+    settings_backups: { args: Nothing; answer: Array<Backup> };
     stats: { args: Nothing; answer: Untyped };
     status: { args: Nothing; answer: Progress };
     stop: { args: Nothing; answer: boolean };
@@ -200,8 +272,8 @@ declare namespace Engine {
     text_compare: { args: any; answer: any };
     text_grep: { args: any; answer: any };
     touch: { args: TouchArgs; answer: boolean };
-    user_all: { args: any; answer: any };
-    user_put: { args: any; answer: any };
+    user_all: { args: Nothing; answer: UserAll };
+    user_put: { args: UserPut; answer: UserKept };
     wipe: { args: Nothing; answer: boolean };
     xlsx_read: { args: any; answer: any };
     yk_add_media: { args: any; answer: any };

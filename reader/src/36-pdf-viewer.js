@@ -201,6 +201,12 @@ function pdfTeardown(){
   for (const rec of PDFV.rendered.values()) pdfCancel(rec);
   pdfFreeAll();
   PDFV.rendered.clear(); PDFV.vis.clear(); PDFV.pages = []; PDFV.thumbs.clear(); PDFV.thumbWant.clear(); PDFV.small.clear(); PDFV.smallBusy.clear(); PDFV.find = null; PDFV.sv = null; PDFV.q.ms = 0;
+  // no PDF shown for a while: the book's small pictures (PDFN.tiny, up to 64 MB) and the pictures' worker, with all
+  // it allocated, are given back (on Windows ~150 MB stayed in the page after two books were read and left)
+  clearTimeout(PDFN.idleT); const tok = PDFV.token;
+  PDFN.idleT = setTimeout(() => { if (PDFV.token !== tok || PDFV.pages.length || document.querySelector('.pdfv')) return; PDFN.tiny = null; if (PDFN.w && !PDFN.wait.size) { PDFN.w.terminate(); PDFN.w = undefined; }
+    // and the engine closes the books in every drawing thread (they would stay open five minutes)
+    for (const path of PDFN.open) DESK.call('pdf_close', { path }).catch(() => {}); PDFN.open.clear(); }, 30000);
 }
 /** a picture's pixels given back now: WebView2 keeps a canvas's pixels (on the graphics card) until the canvas is
     collected, and with the page's own memory small that may take long — 1.4 GB was seen in its graphics process */
@@ -221,7 +227,7 @@ async function pdfOpenDoc(f){
   if (file.path && !PDFN.off.has(key) && !DESK.BAD.has('pdfview#' + file.path) && await pdfEngineOk()) {
     try {
       const r = await DESK.call('pdf_open', { path: file.path });
-      PDFV.nat = { path: file.path, n: r.pages, sizes: r.sizes }; PDFV.n = r.pages; PDFV.key = key; PDFV.path = f.path;
+      PDFV.nat = { path: file.path, n: r.pages, sizes: r.sizes }; PDFN.open.add(file.path); PDFV.n = r.pages; PDFV.key = key; PDFV.path = f.path;
       return;
     } catch(e) { PDFN.off.add(key); } // a document PDFium does not open: pdf.js tries, and says why if it cannot either
   }
@@ -240,7 +246,7 @@ async function pdfOpenDoc(f){
 }
 
 /* ---------- the engine draws (PDFium, pdfview.rs): what is on the screen comes first ---------- */
-const PDFN = { ok: null, workers: 1, off: new Set(), mctx: null, w: undefined, wait: new Map(), id: 0, tiny: null, pos: new Map() };
+const PDFN = { ok: null, workers: 1, off: new Set(), w: undefined, wait: new Map(), id: 0, tiny: null, pos: new Map(), open: new Set() };
 const PDF_PIX = 16e6;  // a page's picture: at most this many pixels
 const PDF_KEEP = 32e6; // the pictures kept, in pixels (the pages on the screen are always kept): 128 MB
 /** whether the engine can draw PDFs here (asked once; the first question also loads its library).
@@ -460,11 +466,13 @@ function pdfTextLayer(div, t){
   const tl = document.createElement('div'); tl.className = 'textLayer';
   tl.style.width = `calc(var(--scale-factor) * ${t.w}px)`; tl.style.height = `calc(var(--scale-factor) * ${t.h}px)`;
   tl.setAttribute('data-main-rotation', PDFV.rot);
-  if (!PDFN.mctx) { PDFN.mctx = document.createElement('canvas').getContext('2d'); PDFN.mctx.font = '20px sans-serif'; }
+  // a measuring context for this page only: a context keeps the shaping of every text it measured as long as it lives
+  // (a book read through left ~60 MB in a kept one), so none outlives its page
+  const mctx = new OffscreenCanvas(1, 1).getContext('2d'); mctx.font = '20px sans-serif';
   const out = [];
   for (const [x, y, w, h, text] of t.runs || []) {
     const sp = document.createElement('span'); sp.textContent = text; sp.dir = 'auto';
-    const nat = PDFN.mctx.measureText(text).width * h / 20; // the line's width in the layer's own font, at this height
+    const nat = mctx.measureText(text).width * h / 20; // the line's width in the layer's own font, at this height
     sp.style.cssText = `left:${(x / t.w * 100).toFixed(3)}%;top:${(y / t.h * 100).toFixed(3)}%;font-size:calc(var(--scale-factor) * ${h}px);font-family:sans-serif` + (nat > 0 ? `;transform:scaleX(${(w / nat).toFixed(4)})` : '');
     tl.appendChild(sp); out.push(sp);
   }

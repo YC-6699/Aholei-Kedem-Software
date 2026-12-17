@@ -1,9 +1,10 @@
 //! "כתבו לנו": the users' feedback, sent from the program.
 //!
-//! A report becomes an issue in the program's private feedback repository (`app.json` →
-//! `feedbackRepo`), with its screenshots saved beside it in the same repository (`shots/`). The
-//! key that may write there is put into the program only when a release is built (the secret
-//! `FEEDBACK_TOKEN`, read by `build.rs`); it can do nothing but write in that one repository.
+//! A report goes to the site's small server (`app.json` → `feedbackUrl`, `site/api/feedback.js`),
+//! which makes it an issue in the program's private feedback repository, its screenshots saved
+//! beside it (`shots/`). Only that server holds the repository's key: the program carries none
+//! (a key inside a distributed program can be taken out of it, and that one could read every
+//! user's report). Each picture goes in a request of its own, then the report itself.
 //! A report that cannot be sent now (no internet, a filter) waits in `<data>/feedback-outbox`
 //! and is sent at the next start. The window also takes a picture of the program's window
 //! (`screen_capture`, Windows only).
@@ -13,20 +14,16 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const REPO: &str = env!("OK_FEEDBACK_REPO");
-const KEY_X: &str = env!("OK_FEEDBACK_KEY");
-
-/// The key, as `build.rs` hid it (each byte xor'ed), so it is not lying in the program as plain text.
-fn token() -> Option<String> {
-    if KEY_X.is_empty() { return None; }
-    let b: Vec<u8> = (0..KEY_X.len() / 2).filter_map(|i| u8::from_str_radix(&KEY_X[i * 2..i * 2 + 2], 16).ok())
-        .enumerate().map(|(i, c)| c ^ (0x5a ^ (i as u8).wrapping_mul(31))).collect();
-    String::from_utf8(b).ok().filter(|t| !t.is_empty())
+/// Where reports are sent. `OK_FEEDBACK_TO` in the environment names another address (the tests
+/// name one that answers nothing, so no test ever sends a report).
+fn url() -> String {
+    if cfg!(test) { return "http://127.0.0.1:9/feedback".into(); }
+    std::env::var("OK_FEEDBACK_TO").ok().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| env!("OK_FEEDBACK_URL").to_string())
 }
 
-/// Whether this copy of the program can send (a release build has the key).
+/// Whether this copy of the program can send.
 pub fn ready() -> Value {
-    json!({ "ready": token().is_some() && !REPO.is_empty() })
+    json!({ "ready": !url().is_empty() })
 }
 
 fn outbox(data: &Path) -> PathBuf { data.join("feedback-outbox") }
@@ -80,38 +77,23 @@ pub fn pending(data: &Path) -> Value {
     json!({ "pending": n })
 }
 
-fn api(method: &str, path: &str, body: &Value) -> Result<Value> {
-    match api1(REPO, method, path, body) {
-        // the repository was renamed (app.json → repoMoves)
-        Err(e) if e.to_string().contains("404") => match crate::packget::moved(&format!("/{REPO}/")) {
-            Some(r) => api1(r.trim_matches('/'), method, path, body),
-            None => Err(e),
-        },
-        r => r,
-    }
-}
-
-fn api1(repo: &str, method: &str, path: &str, body: &Value) -> Result<Value> {
-    let tok = token().ok_or_else(|| anyhow!("שליחת משוב אינה זמינה בעותק זה של התוכנה"))?;
-    if repo.is_empty() { bail!("לא הוגדר לאן לשלוח משוב"); }
-    let url = if path.is_empty() { format!("https://api.github.com/repos/{repo}") } else { format!("https://api.github.com/repos/{repo}/{path}") };
-    let ag = crate::packget::agent();
-    let auth = |r: ureq::RequestBuilder<ureq::typestate::WithoutBody>| r.header("Accept", "application/vnd.github+json").header("User-Agent", "ohalei-kedem-feedback")
-        .header("Authorization", &format!("Bearer {tok}")).header("X-GitHub-Api-Version", "2022-11-28");
-    let res = if method == "GET" {
-        auth(ag.get(&url)).call()
-    } else {
-        let req = if method == "PUT" { ag.put(&url) } else { ag.post(&url) };
-        req.header("Accept", "application/vnd.github+json").header("User-Agent", "ohalei-kedem-feedback")
-        .header("Authorization", &format!("Bearer {tok}")).header("X-GitHub-Api-Version", "2022-11-28")
-        .header("Content-Type", "application/json").send(serde_json::to_vec(body)?.as_slice())
-    }.map_err(|e| anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})"))?;
+fn api(body: &Value) -> Result<Value> {
+    let url = url();
+    if url.is_empty() { bail!("לא הוגדר לאן לשלוח משוב"); }
+    let res = crate::packget::agent().post(&url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json")
+        .send(serde_json::to_vec(body)?.as_slice())
+        .map_err(|e| anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})"))?;
     let st = res.status().as_u16();
     let mut res = res;
-    let txt = res.body_mut().with_config().limit(4 * 1024 * 1024).read_to_string().unwrap_or_default();
+    let txt = res.body_mut().with_config().limit(1024 * 1024).read_to_string().unwrap_or_default();
     match st {
-        200..=299 => Ok(serde_json::from_str(&txt).unwrap_or(Value::Null)),
-        401 | 403 => bail!("השרת סירב לקבל את ההודעה ({st})"),
+        200..=299 => {
+            let v: Value = serde_json::from_str(&txt).unwrap_or(Value::Null);
+            // a filter's own page instead of the server's answer is not "sent"
+            if v.get("ok").and_then(|x| x.as_bool()) != Some(true) { bail!("השרת לא ענה כמצופה"); }
+            Ok(v)
+        }
+        429 => bail!("נשלחו הודעות רבות מדי בזמן קצר; ההודעה תישלח מאוחר יותר"),
         s => bail!("השרת החזיר שגיאה {s}"),
     }
 }
@@ -119,50 +101,19 @@ fn api1(repo: &str, method: &str, path: &str, body: &Value) -> Result<Value> {
 fn post(rep: &Value) -> Result<u64> {
     let g = |k: &str| rep.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let at = rep.get("at").and_then(|v| v.as_u64()).unwrap_or(0);
-    let kind = match g("kind").as_str() { "bug" => "תקלה", "idea" => "בקשת פונקציה", "typo" | "book" => "טעות בספר", _ => "משוב" };
-    let text = g("text");
     let mut shots = Vec::new();
     if let Some(imgs) = rep.get("images").and_then(|v| v.as_array()) {
         for (i, im) in imgs.iter().enumerate() {
-            let Some(b64) = im.as_str() else { continue };
-            let b64 = b64.split_once("base64,").map(|x| x.1).unwrap_or(b64);
-            let ext = if im.as_str().unwrap_or("").starts_with("data:image/jpeg") { "jpg" } else { "png" };
-            let name = format!("shots/{at}-{}.{ext}", i + 1);
-            let r = api("PUT", &format!("contents/{name}"), &json!({ "message": format!("צילום למשוב {at}"), "content": b64 }));
-            match r {
-                Ok(v) => {
-                    let link = v.pointer("/content/html_url").and_then(|x| x.as_str()).map(|s| s.to_string())
-                        .unwrap_or_else(|| format!("https://github.com/{REPO}/blob/main/{name}"));
-                    shots.push(link);
-                }
-                // the same name was already sent by an earlier try of this report
-                Err(e) if e.to_string().contains("422") => shots.push(format!("https://github.com/{REPO}/blob/main/{name}")),
-                Err(e) => return Err(e),
-            }
+            let Some(src) = im.as_str() else { continue };
+            let b64 = src.split_once("base64,").map(|x| x.1).unwrap_or(src);
+            let ext = if src.starts_with("data:image/jpeg") { "jpg" } else { "png" };
+            // sent again by a later try of this report, the server keeps the one it has
+            api(&json!({ "op": "shot", "at": at, "n": i + 1, "ext": ext, "data": b64 }))?;
+            shots.push(json!([i + 1, ext]));
         }
     }
-    let first: String = text.lines().next().unwrap_or("").chars().take(70).collect();
-    let title = format!("[{kind}] {first}");
-    let mut body = String::new();
-    body.push_str(&text);
-    body.push_str("\n\n---\n");
-    let email = g("email");
-    if !email.is_empty() { body.push_str(&format!("**מייל לבירור:** {email}\n\n")); }
-    let ver = g("version");
-    if !ver.is_empty() { body.push_str(&format!("**גרסה:** {ver}\n\n")); }
-    let info = g("info");
-    if !info.is_empty() { body.push_str(&format!("**פרטי המחשב:** {info}\n\n")); }
-    for (i, s) in shots.iter().enumerate() {
-        body.push_str(&format!("**צילום {}:**\n\n![צילום {}]({s}?raw=true)\n\n", i + 1, i + 1));
-    }
-    let v = api("POST", "issues", &json!({ "title": title, "body": body }))?;
+    let v = api(&json!({ "op": "report", "at": at, "kind": g("kind"), "text": g("text"), "email": g("email"), "version": g("version"), "info": g("info"), "shots": shots }))?;
     Ok(v.get("number").and_then(|n| n.as_u64()).unwrap_or(0))
-}
-
-/// Whether the key this copy was built with can write in the feedback repository (checked by the build).
-pub fn check() -> Result<Value> {
-    let v = api("GET", "", &Value::Null)?;
-    Ok(json!({ "repo": v.get("full_name"), "private": v.get("private"), "push": v.pointer("/permissions/push") }))
 }
 
 /// base64 of bytes (for the picture shown in the window and sent to the server).
@@ -284,7 +235,6 @@ mod tests {
     #[test]
     fn unsent_waits() {
         let d = tempfile::tempdir().unwrap();
-        if token().is_some() { return; }
         let r = send(d.path(), &json!({ "kind": "bug", "text": "בדיקה" })).unwrap();
         assert_eq!(r["queued"], true);
         assert_eq!(pending(d.path())["pending"], 1);

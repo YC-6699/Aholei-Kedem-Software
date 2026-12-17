@@ -239,68 +239,117 @@ fn index_text(w: &IndexWriter, f: &F, ord: u64, text: &str, base: u64) -> Vec<Re
 /// `books(id, work, hash, state)`: a book of a later version of the pack is still covered when its (work, hash) is here; `refs`: the references written in each book, by book id).
 pub fn build_pack_index(pack: &Path, out: &Path) -> Result<Value> {
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 8);
-    build_pack_index_with(pack, out, threads, 100_000_000, &|_, _| true)
+    build_pack_index_with(pack, out, threads, 100_000_000, false, &|_, _| true)
+}
+
+/// how often a build that can be taken up again notes how far it is
+const BUILD_NOTE: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 45 });
+
+/// A build left in `out` by a program that closed in its middle, when it is of this very pack (its id, version
+/// and books, and this version of the index): the index, its list, and how many of the pack's books — in the
+/// catalog's order, `ids` — are in both. What the list holds beyond the index's last note is taken out of it.
+fn build_resume(out: &Path, want: &[(&str, String)], ids: &[i64]) -> Option<(Index, Connection, usize)> {
+    let db = Connection::open(out.join("pack.sqlite")).ok()?;
+    for (k, v) in want {
+        let has: String = db.query_row("SELECT value FROM meta WHERE key = ?1", params![k], |r| r.get(0)).ok()?;
+        if has != *v {
+            return None;
+        }
+    }
+    let index = Index::open_in_dir(out.join("index")).ok()?;
+    if index.schema() != schema().0 {
+        return None;
+    }
+    let n = index.load_metas().ok()?.payload.and_then(|p| p.parse::<usize>().ok()).unwrap_or(0).min(ids.len());
+    db.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; CREATE TEMP TABLE later(id INTEGER PRIMARY KEY);").ok()?;
+    let tx = db.unchecked_transaction().ok()?;
+    for id in &ids[n..] {
+        tx.execute("INSERT OR IGNORE INTO later(id) VALUES (?1)", params![id]).ok()?;
+    }
+    tx.execute_batch("DELETE FROM books WHERE id IN (SELECT id FROM later); DELETE FROM refs WHERE book IN (SELECT id FROM later); DROP TABLE later;").ok()?;
+    tx.commit().ok()?;
+    Some((index, db, n))
 }
 
 /// [`build_pack_index`] with the writer's threads and memory (per thread) given — the program builds a pack's
 /// index on the user's computer with fewer of both, in the background — and `progress(done, total)` after each
-/// book; it returns false to stop (the build then fails).
-pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usize, progress: &dyn Fn(u64, u64) -> bool) -> Result<Value> {
+/// book; it returns false to stop (the build then fails). `resume`: the build can be taken up again — every
+/// [`BUILD_NOTE`] what was done is kept in `out` (the list first, then the index with the number of books in it
+/// as its note, so the index never holds less than its note says), and a build found there, of this very pack,
+/// goes on from its last note instead of beginning again (a big library takes the better part of an hour, and a
+/// program closed before that began anew at every start).
+pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usize, resume: bool, progress: &dyn Fn(u64, u64) -> bool) -> Result<Value> {
     let t0 = Instant::now();
     let path = pack.to_string_lossy().to_string();
     let cat = crate::okpack::open(&path)?;
-    let _ = std::fs::remove_dir_all(out);
+    let m = &cat["meta"];
+    let want = [("corpus_version", VERSION.to_string()), ("id", m["id"].as_str().unwrap_or("").to_string()), ("version", m["version"].as_str().unwrap_or("").to_string()), ("books_hash", m["books_hash"].as_str().unwrap_or("").to_string())];
+    let list: Vec<&Value> = cat["books"].as_array().into_iter().flatten().collect();
+    let ids: Vec<i64> = list.iter().map(|b| b["id"].as_i64().unwrap_or(0)).collect();
     let dir = out.join("index");
-    std::fs::create_dir_all(&dir)?;
-    let (sch, f) = schema();
-    let index = Index::create_in_dir(&dir, sch)?;
+    let (index, db, from) = match if resume { build_resume(out, &want, &ids) } else { None } {
+        Some(r) => r,
+        None => {
+            let _ = std::fs::remove_dir_all(out);
+            std::fs::create_dir_all(&dir)?;
+            let (sch, _) = schema();
+            let index = Index::create_in_dir(&dir, sch)?;
+            let db = Connection::open(out.join("pack.sqlite"))?;
+            // a build that can be taken up again must find its list whole after the program closed in its middle
+            db.execute_batch(if resume { "PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL;" } else { "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;" })?;
+            db.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE books(id INTEGER PRIMARY KEY, work TEXT NOT NULL, hash TEXT NOT NULL, state TEXT NOT NULL);
+                CREATE TABLE refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);")?;
+            for (k, v) in &want {
+                db.execute("INSERT INTO meta(key, value) VALUES (?1, ?2)", params![k, v])?;
+            }
+            (index, db, 0)
+        }
+    };
+    let (_, f) = schema();
     index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
     let mut w = index.writer_with_num_threads(threads.max(1), heap.max(20_000_000) * threads.max(1))?;
     // no merges of its own: the segments are joined into one at the end, and a merge the writer started by itself
     // after the commit took segments from under that one ("The segments that were merged could not be found in
     // the SegmentManager", seen on a big private pack built in the program)
     w.set_merge_policy(Box::new(NoMergePolicy));
-    let db = Connection::open(out.join("pack.sqlite"))?;
-    db.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
-        CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-        CREATE TABLE books(id INTEGER PRIMARY KEY, work TEXT NOT NULL, hash TEXT NOT NULL, state TEXT NOT NULL);
-        CREATE TABLE refs(book INTEGER NOT NULL, line INTEGER NOT NULL, t TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, s TEXT NOT NULL);")?;
-    let tx = db.unchecked_transaction()?;
-    let (mut books, mut skipped) = (0u64, 0u64);
-    let all = cat["books"].as_array().map(|a| a.len()).unwrap_or(0) as u64;
-    for (i, b) in cat["books"].as_array().into_iter().flatten().enumerate() {
+    let all = list.len() as u64;
+    let mut noted = Instant::now();
+    db.execute_batch("BEGIN")?;
+    for (i, b) in list.iter().enumerate().skip(from) {
         if !progress(i as u64, all) {
             bail!("stopped");
         }
-        let id = b["id"].as_i64().unwrap_or(0);
+        if resume && noted.elapsed() >= BUILD_NOTE {
+            db.execute_batch("COMMIT")?;
+            let mut c = w.prepare_commit()?;
+            c.set_payload(&i.to_string());
+            c.commit()?;
+            db.execute_batch("BEGIN")?;
+            noted = Instant::now();
+        }
+        let id = ids[i];
         let hash = b["hash"].as_str().unwrap_or("");
         let work = b["work"].as_str().unwrap_or("");
         let text = crate::booktext::text_of_pack_book(&path, id).ok().filter(|t| is_structured(t));
         let state = match &text {
             Some(t) => {
                 let refs = index_text(&w, &f, id as u64, t, 0);
-                let mut ins = tx.prepare_cached("INSERT INTO refs(book, line, t, a, b, s) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+                let mut ins = db.prepare_cached("INSERT INTO refs(book, line, t, a, b, s) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
                 for r in &refs {
                     ins.execute(params![id, r.line as i64, r.t, r.a, r.b, r.s])?;
                 }
-                books += 1;
                 "ok"
             }
-            None => {
-                skipped += 1;
-                "skip"
-            }
+            None => "skip",
         };
-        tx.execute("INSERT INTO books(id, work, hash, state) VALUES (?1, ?2, ?3, ?4)", params![id, work, hash, state])?;
+        db.execute("INSERT INTO books(id, work, hash, state) VALUES (?1, ?2, ?3, ?4)", params![id, work, hash, state])?;
     }
     progress(all, all);
-    let m = &cat["meta"];
-    for (k, v) in [("corpus_version", VERSION.to_string()), ("id", m["id"].as_str().unwrap_or("").to_string()), ("version", m["version"].as_str().unwrap_or("").to_string()), ("books_hash", m["books_hash"].as_str().unwrap_or("").to_string())] {
-        tx.execute("INSERT INTO meta(key, value) VALUES (?1, ?2)", params![k, v])?;
-    }
-    tx.execute_batch("CREATE INDEX refs_t ON refs(t); CREATE INDEX refs_book ON refs(book);")?;
-    tx.commit()?;
-    w.commit()?;
+    db.execute_batch("CREATE INDEX IF NOT EXISTS refs_t ON refs(t); CREATE INDEX IF NOT EXISTS refs_book ON refs(book); COMMIT;")?;
+    let mut c = w.prepare_commit()?;
+    c.set_payload(&all.to_string());
+    c.commit()?;
     // one segment: smaller, and searched as fast as possible
     let ids = index.searchable_segment_ids()?;
     if ids.len() > 1 {
@@ -308,7 +357,8 @@ pub fn build_pack_index_with(pack: &Path, out: &Path, threads: usize, heap: usiz
     }
     w.wait_merging_threads()?;
     let lines = index.reader()?.searcher().num_docs();
-    Ok(json!({ "books": books, "skipped": skipped, "lines": lines, "ms": t0.elapsed().as_millis() as u64 }))
+    let count = |st: &str| db.query_row("SELECT count(*) FROM books WHERE state = ?1", params![st], |r| r.get::<_, i64>(0)).unwrap_or(0);
+    Ok(json!({ "books": count("ok"), "skipped": count("skip"), "lines": lines, "resumed": from, "ms": t0.elapsed().as_millis() as u64 }))
 }
 
 // ---------------------------------------------------------------- books
@@ -325,21 +375,43 @@ pub enum Source {
     File { p: String },
 }
 
+/// a file's size and time, or None when it is not on the disk
+fn file_stat(path: &str) -> Option<(u64, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    Some((m.len(), mt))
+}
+
 impl Source {
     fn sig(&self) -> Option<String> {
-        if let Source::Pack { pack, h: Some(h), .. } = self {
-            return std::fs::metadata(pack).ok().map(|_| format!("{VERSION}|{h}"));
-        }
+        self.sig_in(&mut HashMap::new())
+    }
+    /// [`Source::sig`] for many books at once: a pack or a database that holds thousands of them is looked at once
+    /// (`seen`), not once for each of its books.
+    fn sig_in(&self, seen: &mut HashMap<String, Option<(u64, u64)>>) -> Option<String> {
         let path = match self {
-            Source::File { p } => p,
+            // a file of the user's is one book: nothing to remember
+            Source::File { p } => {
+                let (len, mt) = file_stat(p)?;
+                // a PDF of the user's is indexed again when the PDF reading improved (a pack book carries its own hash)
+                return Some(format!("{VERSION}{}|{len}|{mt}", crate::extract::pdf_mark(Path::new(p))));
+            }
             Source::Db { db, .. } => db,
             Source::Pack { pack, .. } => pack,
         };
-        let m = std::fs::metadata(path).ok()?;
-        let mt = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-        // a PDF of the user's is indexed again when the PDF reading improved (a pack book carries its own hash)
-        let mark = if let Source::File { p } = self { crate::extract::pdf_mark(Path::new(p)) } else { String::new() };
-        Some(format!("{VERSION}{mark}|{}|{mt}", m.len()))
+        let st = match seen.get(path) {
+            Some(st) => *st,
+            None => {
+                let st = file_stat(path);
+                seen.insert(path.clone(), st);
+                st
+            }
+        };
+        let (len, mt) = st?;
+        if let Source::Pack { h: Some(h), .. } = self {
+            return Some(format!("{VERSION}|{h}"));
+        }
+        Some(format!("{VERSION}|{len}|{mt}"))
     }
     fn book_src(&self) -> booktext::Src {
         match self {
@@ -422,10 +494,21 @@ struct PackIx {
     _index: Index,
     reader: IndexReader,
     db: Mutex<Connection>,
-    /// (work, hash) → the book's id in the pack index (books it could index)
-    by_wh: HashMap<(String, String), u64>,
-    /// every (work, hash) the index was made from, also books with no text to index: what it is up to date for
-    known: HashSet<(String, String)>,
+    /// every (work, hash) the index was made from — what it is up to date for — with the book's id in the pack
+    /// index, or None for a book with no text to index (one map: these names are long, and there are tens of
+    /// thousands of them)
+    by_wh: HashMap<(String, String), Option<u64>>,
+}
+
+impl PackIx {
+    /// the book's id in the pack index, when the index holds its text
+    fn book(&self, wh: &(String, String)) -> Option<u64> {
+        self.by_wh.get(wh).copied().flatten()
+    }
+    /// how many books the index holds the text of
+    fn books(&self) -> usize {
+        self.by_wh.values().filter(|v| v.is_some()).count()
+    }
 }
 
 impl PackIx {
@@ -436,14 +519,15 @@ impl PackIx {
             return Err(anyhow!("a pack index of another version"));
         }
         let (id, version, books_hash) = (meta("id")?, meta("version").unwrap_or_default(), meta("books_hash").unwrap_or_default());
-        let mut by_wh = HashMap::new();
-        let mut known = HashSet::new();
+        let mut by_wh: HashMap<(String, String), Option<u64>> = HashMap::new();
         {
             let mut st = db.prepare("SELECT id, work, hash, state FROM books")?;
             for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?.flatten() {
-                known.insert((r.1.clone(), r.2.clone()));
-                if r.3 == "ok" {
-                    by_wh.insert((r.1, r.2), r.0 as u64);
+                let id = (r.3 == "ok").then_some(r.0 as u64);
+                // the same text twice: the one that was indexed serves
+                let e = by_wh.entry((r.1, r.2)).or_insert(None);
+                if id.is_some() {
+                    *e = id;
                 }
             }
         }
@@ -453,7 +537,7 @@ impl PackIx {
         }
         index.tokenizers().register(TOKENIZER, TextAnalyzer::from(WhitespaceTokenizer::default()));
         let reader = index.reader_builder().reload_policy(ReloadPolicy::Manual).try_into()?;
-        Ok(PackIx { id, version, books_hash, dir: dir.to_path_buf(), _index: index, reader, db: Mutex::new(db), by_wh, known })
+        Ok(PackIx { id, version, books_hash, dir: dir.to_path_buf(), _index: index, reader, db: Mutex::new(db), by_wh })
     }
 }
 
@@ -476,9 +560,17 @@ fn load_pack_indexes(data_dir: &Path) -> Vec<Arc<PackIx>> {
             }
             continue;
         }
-        // an index that was being unpacked or built when the program closed
+        // an index that was being unpacked when the program closed
         if p.extension().and_then(|e| e.to_str()) == Some("tmp") {
             let _ = std::fs::remove_dir_all(&p);
+            continue;
+        }
+        // one that was being built: its build goes on from it (`build_pack_index_here`), unless it was left long ago
+        if p.extension().and_then(|e| e.to_str()) == Some("part") {
+            let age = std::fs::metadata(p.join("pack.sqlite")).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+            if age.map(|a| a > Duration::from_secs(30 * 86400)).unwrap_or(true) {
+                let _ = std::fs::remove_dir_all(&p);
+            }
             continue;
         }
         match PackIx::open(&p) {
@@ -566,7 +658,7 @@ fn put_in_place(data_dir: &Path, root: &Path, n: u128) -> Result<Value> {
     let fin = d.join(format!("{id}-{n}"));
     std::fs::rename(root, &fin)?;
     let ix = Arc::new(PackIx::open(&fin)?);
-    let out = json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.by_wh.len() });
+    let out = json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.books() });
     get(data_dir)?.add_pack_index(ix);
     Ok(out)
 }
@@ -579,16 +671,26 @@ pub fn build_pack_index_here(data_dir: &Path, pack: &Path, progress: &dyn Fn(u64
     let d = packs_dir(data_dir);
     std::fs::create_dir_all(&d)?;
     let n = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|t| t.as_millis()).unwrap_or(0);
-    let tmp = d.join(format!("build-{n}.tmp"));
+    let id = crate::okpack::version_info(pack)?["id"].as_str().unwrap_or("").to_string();
+    let tmp = build_dir(data_dir, &id);
     // half the computer at most, and modest memory: the user goes on working meanwhile
     let threads = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(1).clamp(1, 4);
-    let r = build_pack_index_with(pack, &tmp, threads, 60_000_000, progress).and_then(|info| {
+    let r = build_pack_index_with(pack, &tmp, threads, 60_000_000, true, progress).and_then(|info| {
         let mut out = put_in_place(data_dir, &tmp, n)?;
         out["built"] = info;
         Ok(out)
     });
+    // a build that was stopped or failed leaves nothing; one cut off by the program's closing stays, to be taken up
     let _ = std::fs::remove_dir_all(&tmp);
     r
+}
+
+/// Where the index of the pack `id` is built here. The folder outlives the program (unlike a `.tmp` one, removed at
+/// the start): a build the program's closing cut off goes on from it. It goes when the build ends, when the pack
+/// is removed, and when nothing touched it for a month.
+fn build_dir(data_dir: &Path, id: &str) -> PathBuf {
+    let safe: String = id.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    packs_dir(data_dir).join(format!("build-{safe}.part"))
 }
 
 
@@ -674,7 +776,7 @@ pub struct Corpus {
     /// one by one (`hold`); meanwhile the reader reads them itself (they are in `status`'s `skip`)
     held: Mutex<HashSet<String>>,
     /// the reader's last list of books, to sync again when a pack's index comes in
-    last_sync: Mutex<Option<Value>>,
+    last_sync: Mutex<Option<Arc<crate::libscan::Packed>>>,
 }
 
 fn schema() -> (Schema, F) {
@@ -797,13 +899,26 @@ impl Corpus {
     /// The reader's list of books: new and changed ones are indexed in the background, removed ones are dropped.
     pub fn sync(&self, a: &Value) -> Result<Value> {
         let list: Vec<BookIn> = serde_json::from_value(a.get("books").cloned().unwrap_or_default())?;
-        *self.last_sync.lock() = Some(a.clone());
-        let held = self.held.lock().clone();
+        *self.last_sync.lock() = Some(Arc::new(crate::libscan::Packed::of(a)));
         let mut want: HashMap<String, (Source, Option<String>)> = HashMap::with_capacity(list.len());
+        let mut seen = HashMap::new();
         for b in list {
-            let sig = b.src.sig();
+            let sig = b.src.sig_in(&mut seen);
             want.insert(b.k, (b.src, sig));
         }
+        // each pack's catalog is asked for once (asking means opening the pack's file: a library of forty thousand
+        // books opened it for every book, and a core stayed busy for a long while after the library was open)
+        let cats: HashMap<String, Option<Arc<PackCat>>> = {
+            let mut m: HashMap<String, Option<Arc<PackCat>>> = HashMap::new();
+            for (src, _) in want.values() {
+                if let Source::Pack { pack, .. } = src {
+                    if !m.contains_key(pack) {
+                        m.insert(pack.clone(), self.pack_cat(pack));
+                    }
+                }
+            }
+            m
+        };
         let mut gone: Vec<(String, u64)> = vec![];
         let mut todo: Vec<String> = vec![];
         // which pack books a pack index holds already (the same work with the same text)
@@ -813,12 +928,12 @@ impl Corpus {
             if !packs.is_empty() {
                 for (k, (src, _)) in &want {
                     if let Source::Pack { pack, id, .. } = src {
-                        let Some(cat) = self.pack_cat(pack) else { continue };
+                        let Some(cat) = cats.get(pack).and_then(|c| c.as_ref()) else { continue };
                         let Some(ix) = packs.iter().find(|x| x.id == cat.id) else { continue };
                         if let Some((work, hash)) = cat.books.get(id) {
                             let h = match src { Source::Pack { h: Some(h), .. } => h.clone(), _ => hash.clone() };
-                            if let Some(old) = ix.by_wh.get(&(work.clone(), h)) {
-                                out.insert(k.clone(), (ix.id.clone(), *old));
+                            if let Some(old) = ix.book(&(work.clone(), h)) {
+                                out.insert(k.clone(), (ix.id.clone(), old));
                             }
                         }
                     }
@@ -889,13 +1004,9 @@ impl Corpus {
                     }
                 };
                 tx.execute("INSERT OR REPLACE INTO books(key, ord, src, sig, state) VALUES (?1, ?2, ?3, ?4, 'pending')", params![k, ord as i64, src_json(&src), sig])?;
-                // a book of a pack whose index is being built waits for it
-                let wait = !held.is_empty() && matches!(&src, Source::Pack { pack, .. } if self.pack_cat(pack).map(|c| held.contains(&c.id)).unwrap_or(false));
                 bs.keys.insert(ord, k.clone());
                 bs.by_key.insert(k.clone(), Book { ord, src, sig, state: State::Pending, cov: None });
-                if !wait {
-                    todo.push(k);
-                }
+                todo.push(k);
             }
             tx.commit()?;
             bs.rebuild_cov();
@@ -906,8 +1017,9 @@ impl Corpus {
                 w.delete_term(Term::from_field_u64(self.f.book, *ord));
             }
             drop(w);
-            let mut q = self.queue.lock();
+            // the books first, then the queue, as everywhere (the worker's commit holds them in that order)
             let bs = self.books.read();
+            let mut q = self.queue.lock();
             q.retain(|k| bs.by_key.get(k).map(|b| b.state != State::Ready).unwrap_or(false));
             drop(q);
             drop(bs);
@@ -923,10 +1035,20 @@ impl Corpus {
             }
         }
         if !gone.is_empty() || !todo.is_empty() {
+            let gone_keys: HashSet<&String> = gone.iter().map(|(g, _)| g).collect();
+            let bs = self.books.read();
             let mut q = self.queue.lock();
-            q.retain(|k| !gone.iter().any(|(g, _)| g == k));
+            q.retain(|k| !gone_keys.contains(k));
+            // a book of a pack whose index is being built waits for it. Asked now, with the queue in hand: a build that
+            // began while this list was being gone over has already taken its books out of the queue (`hold`), and
+            // they must not come back into it (they did: such a pack was indexed twice at once, here and by the build)
+            let held = self.held_files();
+            let mut inq: HashSet<String> = q.iter().cloned().collect();
             for k in todo {
-                if !q.contains(&k) {
+                if !held.is_empty() && matches!(bs.by_key.get(&k).map(|b| &b.src), Some(Source::Pack { pack, .. }) if held.contains(pack)) {
+                    continue;
+                }
+                if inq.insert(k.clone()) {
                     q.push_back(k);
                 }
             }
@@ -940,9 +1062,7 @@ impl Corpus {
 
     /// How far the index is: books ready, waiting, and the keys of books the reader must search itself.
     pub fn status(&self) -> Value {
-        let held = self.held.lock().clone();
-        // the pack files whose index is being built (by the catalogs already read)
-        let held_files: HashSet<String> = if held.is_empty() { HashSet::new() } else { self.cats.lock().iter().filter(|(_, (_, c))| held.contains(&c.id)).map(|(p, _)| p.clone()).collect() };
+        let held_files = self.held_files();
         let bs = self.books.read();
         let (mut ok, mut pending) = (0usize, 0usize);
         let mut skip: Vec<&String> = vec![];
@@ -963,7 +1083,7 @@ impl Corpus {
                 (Source::Pack { pack, .. }, None) => self.cats.lock().get(pack).map(|(_, c)| c.id == ix.id).unwrap_or(false),
                 _ => false,
             }).count();
-            json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.by_wh.len(), "covered": covered, "total": total })
+            json!({ "id": ix.id, "version": ix.version, "books_hash": ix.books_hash, "books": ix.books(), "covered": covered, "total": total })
         }).collect();
         json!({ "books": bs.by_key.len(), "ok": ok, "pending": pending, "skip": skip, "ready": pending == 0 && !bs.by_key.is_empty(), "corpus_version": VERSION, "packs": packs })
     }
@@ -992,6 +1112,10 @@ impl Corpus {
             let Some(k) = next else { continue };
             let job = self.books.read().by_key.get(&k).map(|b| (b.ord, b.src.clone()));
             let Some((ord, src)) = job else { continue };
+            // its pack's index is being built: the book waits for it (it stays pending, and is synced again after)
+            if matches!(&src, Source::Pack { pack, .. } if self.held_files().contains(pack)) {
+                continue;
+            }
             // a book the engine cannot read must never stop the index
             let (state, refs) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.index_book(ord, &src))).unwrap_or((State::Skip, vec![]));
             done.push((k, state, ord, refs));
@@ -1321,7 +1445,7 @@ impl Corpus {
     pub fn hold(&self, pack_id: &str, on: bool) {
         if on {
             self.held.lock().insert(pack_id.to_string());
-            let files: HashSet<String> = self.cats.lock().iter().filter(|(_, (_, c))| c.id == pack_id).map(|(p, _)| p.clone()).collect();
+            let files = self.held_files();
             let bs = self.books.read();
             self.queue.lock().retain(|k| !matches!(bs.by_key.get(k).map(|b| &b.src), Some(Source::Pack { pack, .. }) if files.contains(pack)));
         } else {
@@ -1330,11 +1454,20 @@ impl Corpus {
         }
     }
 
+    /// The pack files whose index is being built now (by the catalogs already read): their books wait for it.
+    fn held_files(&self) -> HashSet<String> {
+        let held = self.held.lock();
+        if held.is_empty() {
+            return HashSet::new();
+        }
+        self.cats.lock().iter().filter(|(_, (_, c))| held.contains(&c.id)).map(|(p, _)| p.clone()).collect()
+    }
+
     /// Syncs the reader's last list of books again (after a pack index came in or was given up).
     pub fn resync(&self) {
         let last = self.last_sync.lock().clone();
         if let Some(a) = last {
-            let _ = self.sync(&a);
+            let _ = self.sync(&a.get());
         }
     }
 
@@ -1343,7 +1476,7 @@ impl Corpus {
     pub fn pack_cover(&self, pack: &str) -> Option<Value> {
         let cat = self.pack_cat(pack)?;
         let ix = self.packs.read().iter().find(|x| x.id == cat.id).cloned();
-        let covered = ix.as_ref().map(|ix| cat.books.values().filter(|wh| ix.known.contains(*wh)).count()).unwrap_or(0);
+        let covered = ix.as_ref().map(|ix| cat.books.values().filter(|wh| ix.by_wh.contains_key(*wh)).count()).unwrap_or(0);
         Some(json!({ "id": cat.id, "books": cat.books.len(), "covered": covered, "index": ix.is_some(), "version": ix.as_ref().map(|x| x.version.clone()) }))
     }
 
@@ -1360,6 +1493,8 @@ impl Corpus {
             drop(o);
             let _ = std::fs::remove_dir_all(dir);
         }
+        // and a build of it that an earlier run left unfinished
+        let _ = std::fs::remove_dir_all(build_dir(&self.data_dir, pack_id));
     }
 
     /// The folder of a pack's ready index in use (by the pack's id), for an export of the pack.
@@ -1610,6 +1745,49 @@ mod tests {
     }
 
     #[test]
+    fn the_books_of_a_pack_whose_index_is_being_built_wait_for_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mk = |id: &str, n: usize| {
+            let pack = tmp.path().join(format!("{id}.okpack"));
+            let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: id.into(), name: id.into(), ..Default::default() }).unwrap();
+            for i in 0..n {
+                w.add(okpack::BookIn { work: format!("{id}{i}"), title: format!("ספר {i}"), category: vec!["קטגוריה".into()], lines: vec!["<h1>ספר</h1>".into(), format!("שורה של {id} {i}")], ..Default::default() }).unwrap();
+            }
+            w.finish().unwrap();
+            pack.to_string_lossy().to_string()
+        };
+        let (held, free) = (mk("held", 3), mk("free", 1));
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let c = Corpus::open(&data).unwrap();
+        // the build begins before the reader's list comes (as at the start of the program), and the same list
+        // comes again while it runs: neither may send the pack's books to be indexed one by one
+        c.hold("held", true);
+        let list = json!({ "books": [
+            { "k": "p/held0.txt", "pack": held, "id": 1 }, { "k": "p/held1.txt", "pack": held, "id": 2 }, { "k": "p/held2.txt", "pack": held, "id": 3 },
+            { "k": "p/free0.txt", "pack": free, "id": 1 },
+        ] });
+        for _ in 0..2 {
+            c.sync(&list).unwrap();
+            let t0 = Instant::now();
+            while c.status()["ok"] != 1 || !c.status()["ready"].as_bool().unwrap() {
+                assert!(t0.elapsed() < Duration::from_secs(20), "the other pack's book was not indexed: {}", c.status());
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            let st = c.status();
+            assert_eq!((st["ok"].as_u64(), st["pending"].as_u64(), st["skip"].as_array().map(|a| a.len())), (Some(1), Some(0), Some(3)), "{st}");
+        }
+        // the build is given up: now they are indexed here
+        c.hold("held", false);
+        let t0 = Instant::now();
+        while c.status()["ok"] != 4 {
+            assert!(t0.elapsed() < Duration::from_secs(20), "not indexed after the build: {}", c.status());
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    #[test]
     fn a_packs_ready_index_holds_what_the_program_would_index() {
         let tmp = tempfile::tempdir().unwrap();
         let pack = tmp.path().join("p.okpack");
@@ -1657,6 +1835,59 @@ mod tests {
         let a = docs(&ready, &|b| b);
         assert_eq!(a.len(), 4, "{a:?}");
         assert_eq!(a, docs(&mine, &|b| ords[&b]));
+    }
+
+    #[test]
+    fn a_build_cut_off_goes_on_from_where_it_was_and_gives_the_same_index() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack = tmp.path().join("p.okpack");
+        let mut w = okpack::Writer::create(&pack, okpack::PackMeta { id: "t".into(), name: "t".into(), version: "7".into(), ..Default::default() }).unwrap();
+        for i in 1..=9 {
+            w.add(okpack::BookIn { work: format!("w{i}"), title: format!("ספר {i}"), category: vec!["ק".into()], lines: vec![format!("<h1>ספר {i}</h1>"), "<h2>פרק א</h2>".into(), format!("והארץ היתה תהו {i} (בראשית א, ב)"), "ויכלו השמים".into()], ..Default::default() }).unwrap();
+        }
+        w.finish().unwrap();
+        let whole = tmp.path().join("whole");
+        let r0 = build_pack_index_with(&pack, &whole, 1, 20_000_000, false, &|_, _| true).unwrap();
+        assert_eq!(r0["resumed"], 0);
+        // the program "closes" at the sixth book, then at the eighth, and the third run finishes
+        let out = tmp.path().join("ix");
+        assert!(build_pack_index_with(&pack, &out, 1, 20_000_000, true, &|i, _| i < 5).is_err());
+        assert!(build_pack_index_with(&pack, &out, 1, 20_000_000, true, &|i, _| i < 7).is_err());
+        let r = build_pack_index_with(&pack, &out, 1, 20_000_000, true, &|_, _| true).unwrap();
+        assert!(r["resumed"].as_u64().unwrap() >= 5, "the build began again: {r}");
+        assert_eq!((&r["books"], &r["lines"]), (&r0["books"], &r0["lines"]));
+        let rows = |d: &Path, q: &str| -> Vec<String> {
+            let db = Connection::open(d.join("pack.sqlite")).unwrap();
+            let mut st = db.prepare(q).unwrap();
+            let v: Vec<String> = st.query_map([], |r| r.get::<_, String>(0)).unwrap().flatten().collect();
+            v
+        };
+        for q in ["SELECT id || work || hash || state FROM books ORDER BY id", "SELECT book || '|' || line || t || a || b || s FROM refs ORDER BY book, line", "SELECT key || value FROM meta ORDER BY key"] {
+            assert_eq!(rows(&out, q), rows(&whole, q), "{q}");
+        }
+        // every line once: nothing of the runs that were cut off stayed twice
+        let hits = |d: &Path| {
+            let ix = PackIx::open(d).unwrap();
+            let (_, f) = schema();
+            let s = ix.reader.searcher();
+            let mut v = vec![];
+            for w in ["ארצ", "שמימ"] {
+                let q = TermQuery::new(Term::from_field_text(f.words, &skel(w)), IndexRecordOption::Basic);
+                for h in s.search(&q, &LinesCollector).unwrap() {
+                    v.push((w, h.book, h.line, h.off, h.len));
+                }
+            }
+            v.sort();
+            v
+        };
+        assert_eq!(hits(&out).len(), 18);
+        assert_eq!(hits(&out), hits(&whole));
+        // another version of the pack: a build left for the earlier one is not taken up
+        okpack::forget(&pack);
+        okpack::set_key(&pack, "version", "8").unwrap();
+        okpack::forget(&pack);
+        let r = build_pack_index_with(&pack, &out, 1, 20_000_000, true, &|_, _| true).unwrap();
+        assert_eq!(r["resumed"], 0);
     }
 
     #[test]

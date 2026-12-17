@@ -509,29 +509,41 @@ fn remember(fs: &[F], key_map: &HashMap<String, usize>, short_map: &HashMap<Stri
     KNOWN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-// lib_links keeps its answers for a library it has seen (libscan::memo): the names that went with each answer
-// are kept beside it, so that an answer given again from there brings back its own names, not the last library's
-fn kept() -> &'static parking_lot::Mutex<Vec<(u64, std::sync::Arc<Known>)>> {
-    static K: OnceLock<parking_lot::Mutex<Vec<(u64, std::sync::Arc<Known>)>>> = OnceLock::new();
-    K.get_or_init(|| parking_lot::Mutex::new(vec![]))
-}
+// lib_links keeps its answers for a library it has seen (libscan::memo). The names are kept once, with the key
+// of the answer they came with; an answer given again from what was kept makes its own names anew from the
+// answer itself (rare: another window with another library), so no library's names are kept beside the last.
+static KNOWN_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The names lib_links just found go with its answer `key`.
 pub fn keep_known(key: u64) {
-    let Some(k) = known().read().clone() else { return };
-    let mut l = kept().lock();
-    l.retain(|(x, _)| *x != key);
-    l.push((key, k));
-    if l.len() > 8 {
-        l.remove(0);
-    }
+    KNOWN_KEY.store(key, std::sync::atomic::Ordering::SeqCst);
 }
-/// lib_links answered `key` from what it kept: its names are the library's names again.
-pub fn recall_known(key: u64) {
-    let Some(k) = kept().lock().iter().find(|(x, _)| *x == key).map(|(_, k)| k.clone()) else { return };
-    let mut g = known().write();
-    if !g.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(c, &k)) {
-        *g = Some(k);
-        KNOWN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+/// lib_links answered `key` from what it kept: the library's names are that answer's again, made from it and
+/// from the files it was asked about (`[{id, path, …}]`, in the order they were given).
+pub fn recall_known(key: u64, answer: &Value, files: impl FnOnce() -> Value) {
+    if KNOWN_KEY.load(std::sync::atomic::Ordering::SeqCst) == key && known().read().is_some() {
+        return;
+    }
+    *known().write() = Some(std::sync::Arc::new(known_from(answer, &files())));
+    KNOWN_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    KNOWN_KEY.store(key, std::sync::atomic::Ordering::SeqCst);
+}
+/// What `remember` kept when `links` gave `answer` for `files`, from the answer itself: it names books by the
+/// window's ids, `Known` by their place in the list.
+fn known_from(answer: &Value, files: &Value) -> Known {
+    let files = files.as_array().map(|v| v.as_slice()).unwrap_or(&[]);
+    let at: HashMap<i64, usize> = files.iter().enumerate().filter_map(|(i, f)| Some((f["id"].as_i64()?, i))).collect();
+    let pairs = |k: &str| answer[k].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
+    Known {
+        key_map: pairs("keyMap").iter().filter_map(|e| Some((e[0].as_str()?.to_string(), *at.get(&e[1].as_i64()?)?))).collect(),
+        short_map: pairs("shortMap")
+            .iter()
+            .filter_map(|e| {
+                let list = e[1].as_array()?.iter().filter_map(|s| Some((*at.get(&s["id"].as_i64()?)?, s["coll"].as_str().unwrap_or("").is_empty()))).collect();
+                Some((e[0].as_str()?.to_string(), list))
+            })
+            .collect(),
+        paths: files.iter().map(|f| f["path"].as_str().unwrap_or("").to_string()).collect(),
     }
 }
 
@@ -733,6 +745,32 @@ mod tests {
         assert_eq!(r["files"][2][5], Value::Null);
         assert_ne!(r["files"][1][1], "משנה");
         assert_eq!(r["files"][4][5], 3);
+    }
+    #[test]
+    fn the_names_made_again_from_a_kept_answer_are_the_ones_that_were_kept() {
+        // ids that are not the places in the list, as the window's are
+        let list = json!([
+            { "id": 40, "path": "ספרייה/תנך/תורה/בראשית.txt", "title": "בראשית" },
+            { "id": 7, "path": "ספרייה/תנך/מפרשים/רשי/רשי על בראשית.txt", "title": "רש\"י על בראשית" },
+            { "id": 12, "path": "ספרייה/תנך כתר/בראשית.txt", "title": "בראשית" },
+            { "id": 3, "path": "ספרייה/תלמוד בבלי/סדר מועד/שבת.txt", "title": "שבת" },
+            { "id": 9, "path": "ספרייה/משנה/סדר מועד/משנה שבת.txt", "title": "משנה שבת" },
+        ]);
+        for _ in 0..200 {
+            let answer = links(&json!({ "files": list }), None).unwrap();
+            let kept = known().read().clone().unwrap();
+            // the names are the whole engine's: another test's library may have come in between
+            if kept.paths.len() != 5 || kept.paths[3] != "ספרייה/תלמוד בבלי/סדר מועד/שבת.txt" {
+                continue;
+            }
+            let again = known_from(&answer, &list);
+            assert!(!kept.key_map.is_empty() && !kept.short_map.is_empty());
+            assert_eq!(kept.key_map, again.key_map);
+            assert_eq!(kept.short_map, again.short_map);
+            assert_eq!(kept.paths, again.paths);
+            return;
+        }
+        panic!("the names were never this library's");
     }
     #[test]
     fn a_commentary_finds_its_base() {

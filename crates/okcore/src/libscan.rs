@@ -25,6 +25,22 @@ pub fn exact() -> bool {
     EXACT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A JSON value the engine keeps for later, small: its text, compressed. The list of a library of 40,000 books
+/// is ~55 MB as a tree of values and ~2 MB so; the price is reading it back (a tenth of a second) on the rare
+/// time it is asked for again.
+pub struct Packed(Vec<u8>);
+
+impl Packed {
+    pub fn of(v: &Value) -> Packed {
+        // written out whole and compressed at once: a word at a time into the compressor took several times longer
+        let text = serde_json::to_vec(v).unwrap_or_default();
+        Packed(zstd::bulk::compress(&text, 1).unwrap_or_default())
+    }
+    pub fn get(&self) -> Value {
+        zstd::decode_all(&self.0[..]).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
+    }
+}
+
 /// one book (or file) of a scan, as the next steps need it
 pub struct Entry {
     /// the place in the library: "root/folder/name.ext"
@@ -66,7 +82,9 @@ fn keep(entries: Vec<Entry>) -> u64 {
     let mut s = scans().lock();
     let n = s.next;
     s.next += 1;
-    s.list.push((n, Arc::new(entries), hash));
+    // a scan of an unchanged library (a rescan, another window) shares the books of the one before
+    let same = s.list.iter().rev().find(|(_, v, h)| *h == hash && v.len() == entries.len() && v.iter().zip(&entries).all(|(a, b)| a.path == b.path && a.title == b.title && a.aliases == b.aliases)).map(|(_, v, _)| v.clone());
+    s.list.push((n, same.unwrap_or_else(|| Arc::new(entries)), hash));
     if s.list.len() > 6 {
         s.list.remove(0);
     }
@@ -209,27 +227,29 @@ fn scan_dir(data_dir: &Path, root: &str, dir: &str, entries: &mut Vec<Entry>) ->
 
 /// a pack root's books, kept while the packs are unchanged: compact rows for the window, and the entries
 struct PackRoot {
-    rows: Value,
+    rows: Packed,
     entries: Vec<(String, String, Vec<String>)>,
     packs: Value,
     cats: Value,
     errors: Value,
 }
 
-fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<Arc<PackRoot>> {
+/// The root and its rows (just made, or read back from the kept ones).
+fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<(Arc<PackRoot>, Value)> {
     static C: OnceLock<Mutex<Option<(String, Arc<PackRoot>)>>> = OnceLock::new();
     let c = C.get_or_init(|| Mutex::new(None));
     let key = format!("{root}\n{exact}\n{}", pack_key(paths));
-    if let Some((k, v)) = c.lock().as_ref() {
-        if *k == key {
-            return Ok(v.clone());
-        }
+    let kept = c.lock().as_ref().filter(|(k, _)| *k == key).map(|(_, v)| v.clone());
+    if let Some(v) = kept {
+        let rows = v.rows.get();
+        return Ok((v, rows));
     }
     let cat = crate::okpack::catalog(paths)?;
     let mut used: HashSet<String> = HashSet::new();
     let books = cat["books"].as_array().map(|v| v.as_slice()).unwrap_or(&[]);
     let mut rows = Vec::with_capacity(books.len());
-    let mut entries = Vec::with_capacity(books.len());
+    // the books the rows are of, for the entries (made after the rows, see below)
+    let mut of: Vec<&Value> = Vec::with_capacity(books.len());
     // a more exact text of another installed book (`replaces`): never listed, and served in that book's
     // place when the setting is on
     let works: HashSet<&str> = books.iter().filter_map(|b| b["work"].as_str()).collect();
@@ -280,20 +300,30 @@ fn pack_root(root: &str, paths: &[String], exact: bool) -> Result<Arc<PackRoot>>
             r.push(e.clone());
         }
         rows.push(row);
-        let aliases: Vec<String> = b["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-        entries.push((path, title.to_string(), aliases));
+        of.push(b);
     }
-    let v = Arc::new(PackRoot { rows: Value::Array(rows), entries, packs: cat["packs"].clone(), cats: cat["cats"].clone(), errors: cat["errors"].clone() });
+    // the entries are kept and the rows are not: made in a pass of their own they lie together in the memory,
+    // not between the rows (where each would be left alone in the middle of freed memory)
+    let entries: Vec<(String, String, Vec<String>)> = rows
+        .iter()
+        .zip(&of)
+        .map(|(row, b)| {
+            let aliases: Vec<String> = b["aliases"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            (row[0].as_str().unwrap_or("").to_string(), row[1].as_str().unwrap_or("").to_string(), aliases)
+        })
+        .collect();
+    let rows = Value::Array(rows);
+    let v = Arc::new(PackRoot { rows: Packed::of(&rows), entries, packs: cat["packs"].clone(), cats: cat["cats"].clone(), errors: cat["errors"].clone() });
     *c.lock() = Some((key, v.clone()));
-    Ok(v)
+    Ok((v, rows))
 }
 
 fn scan_packs(root: &str, packs: Vec<Value>, exact: bool, entries: &mut Vec<Entry>) -> Result<Value> {
     let paths: Vec<String> = packs.iter().filter_map(|p| p["path"].as_str().map(String::from)).collect();
-    let pr = pack_root(root, &paths, exact)?;
+    let (pr, rows) = pack_root(root, &paths, exact)?;
     let g0 = entries.len();
     entries.extend(pr.entries.iter().map(|(path, title, aliases)| Entry { path: path.clone(), title: title.clone(), aliases: aliases.clone() }));
-    Ok(json!({ "g0": g0, "rows": pr.rows, "packs": pr.packs, "cats": pr.cats, "errors": pr.errors }))
+    Ok(json!({ "g0": g0, "rows": rows, "packs": pr.packs, "cats": pr.cats, "errors": pr.errors }))
 }
 
 /// the input of `lib_links` from a scan: `{scan, gs:[g…], ids:[id…]}` → files `[{id, path, title}]`
@@ -343,7 +373,7 @@ pub fn memo(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -
 /// The same, with the answer's key and whether it was kept from before.
 pub fn memo_k(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce() -> Value, f: impl FnOnce(&Value) -> Result<Value>) -> Result<(Value, u64, bool)> {
     use std::hash::{Hash, Hasher};
-    static M: OnceLock<Mutex<Vec<(u64, Arc<Value>)>>> = OnceLock::new();
+    static M: OnceLock<Mutex<Vec<(u64, Arc<Packed>)>>> = OnceLock::new();
     let m = M.get_or_init(|| Mutex::new(vec![]));
     let mut h = std::collections::hash_map::DefaultHasher::new();
     kind.hash(&mut h);
@@ -365,8 +395,9 @@ pub fn memo_k(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce()
         }
     };
     let key = h.finish();
-    if let Some((_, v)) = m.lock().iter().find(|(k, _)| *k == key) {
-        return Ok(((**v).clone(), key, true));
+    let kept = m.lock().iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone());
+    if let Some(v) = kept {
+        return Ok((v.get(), key, true));
     }
     let input = match built {
         Some(v) => v,
@@ -374,7 +405,7 @@ pub fn memo_k(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce()
     };
     let v = f(&input)?;
     let mut l = m.lock();
-    l.push((key, Arc::new(v.clone())));
+    l.push((key, Arc::new(Packed::of(&v))));
     if l.len() > 8 {
         l.remove(0);
     }
@@ -384,6 +415,23 @@ pub fn memo_k(kind: &str, a: &Value, extra: Option<&Value>, input: impl FnOnce()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_value_comes_back_as_it_was() {
+        let v = json!({ "rows": [["חבילות/תנ\"ך/בראשית.txt", "בְּרֵאשִׁית", 1533, "", 0, 7, null, { "mime": "application/pdf", "size": 12345678901u64 }], []], "g0": 0, "ב": [true, false, -3] });
+        let p = Packed::of(&v);
+        assert_eq!(p.get(), v);
+        assert_eq!(p.get().to_string(), v.to_string(), "the keys keep their order");
+    }
+
+    #[test]
+    fn a_scan_of_an_unchanged_library_shares_the_books_of_the_one_before() {
+        let list = |last: &str| vec![Entry { path: "שורש/א.txt".into(), title: "א".into(), aliases: vec![] }, Entry { path: format!("שורש/{last}.txt"), title: last.into(), aliases: vec!["שם ישן".into()] }];
+        let (a, b, c) = (keep(list("ב")), keep(list("ב")), keep(list("ג")));
+        assert!(Arc::ptr_eq(&get(a).unwrap(), &get(b).unwrap()));
+        assert!(!Arc::ptr_eq(&get(a).unwrap(), &get(c).unwrap()));
+        assert_eq!(get(c).unwrap()[1].title, "ג");
+    }
 
     #[test]
     fn titles_and_paths_like_the_reader() {

@@ -282,7 +282,7 @@ function mgDrawText(){
     $$('[data-rm]', t).forEach(x => x.onclick = () => mgToggle(LIB.files[+x.dataset.rm], false));
     $$('[data-src]', t).forEach(x => x.onclick = () => { mgSrcToggle(LIB.files[+x.dataset.src]); mgDrawText(); mgComms(); });
   }
-  if (MG.cur >= 0) { $$(`#baseText [data-i="${MG.cur}"]`).forEach(x => x.classList.add('cur')); }
+  if (MG.cur >= 0) { $$(`#baseText [data-i="${MG.cur}"]`).forEach(x => x.classList.add('cur')); mgCite(); }
   if (anchor != null) { const v = $(`#baseText .v[data-i="${anchor}"]`); if (v) { MG.lock = performance.now(); t.scrollTop += v.getBoundingClientRect().top - t.getBoundingClientRect().top - off; } }
 }
 
@@ -331,6 +331,16 @@ window.addEventListener('click', ev => {
   ev.stopPropagation(); ev.preventDefault();
   mgSelect(+v.dataset.i, { user: true }); mgFlashNote(fm.textContent.trim());
 }, true);
+
+// "מצוטט ב…" belongs to the passage, not to the commentaries (the owner's wish): a small mark at the end of the passage at hand
+function mgCite(){
+  $$('#baseText .mgcite').forEach(x => x.remove());
+  const { f, b } = MG; const e = b && b.E[MG.cur]; if (!e || !lineKey(b, e)) return;
+  const v = $(`#baseText .v[data-i="${MG.cur}"]`); if (!v) return;
+  const nr = typeof refsFor === 'function' ? refsFor(f, b, e).length : 0; if (!nr) return;
+  v.insertAdjacentHTML('beforeend', `<button class="mgcite" id="mg2src" title="המקומות בספרייה שמביאים את ה${b.kind0 === 'daf' ? 'קטע' : 'פסוק'} הזה">${nr === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${nr} מקומות`}</button>`);
+  $('#mg2src').onclick = ev => { ev.stopPropagation(); openSources(f, b, e); };
+}
 
 /* the place the reader is at */
 function mgSelect(i, o = {}){
@@ -407,6 +417,7 @@ function mgCommsSoon(){
 const mgWhere = k => (S.mgWhere || {})[norm(mgLab(k))] || '';
 function mgComms(){
   const box = $('#mg2cb'); if (!box || !MG.b) return;
+  mgCite();
   if (MG.inline) return;
   const { f, b } = MG; const e = b.E[MG.cur];
   const key = e ? lineKey(b, e) : null;
@@ -430,8 +441,6 @@ function mgComms(){
   let foot = '';
   if (wait.length) foot += `<div class="mg2more loading">טוען ${wait.length === 1 ? 'מפרש' : wait.length + ' מפרשים'}…</div>`;
   if (none.length && parts.length) foot += `<div class="mg2more">אין כאן פירוש של: ${none.map(k => esc(mgLab(k))).join(' · ')}</div>`;
-  const nr = e && key && typeof refsFor === 'function' ? refsFor(f, b, e).length : 0;
-  if (nr) foot += `<div class="mg2more"><button class="mg2lnk" id="mg2src">מצוטט ב־${nr} מקומות</button></div>`;
   let empty = '';
   if (!parts.length && !wait.length) {
     const trOnly = MG.kids.length && !kids.length;
@@ -454,7 +463,6 @@ function mgComms(){
   }
   mgOneTools(kids[0]);
   mgDnD();
-  if ($('#mg2src')) $('#mg2src').onclick = () => openSources(f, b, e);
   if ($('#mg2pick2')) $('#mg2pick2').onclick = ev => { ev.stopPropagation(); mgPicker($('#mg2pick') || ev.currentTarget); };
 }
 // one commentary: its tools stand in the row of its name (the picker), so its window needs no title row

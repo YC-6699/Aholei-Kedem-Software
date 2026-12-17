@@ -585,28 +585,7 @@ calStyle.textContent = `#calRoot{display:flex;flex-direction:column;height:100%;
 document.head.appendChild(calStyle);
 
 // the tab: one only; opening the tool again goes to it
-{
-  const rh = renderHome;
-  renderHome = function(msg){
-    if (parseHash().cal) return calShow();
-    if ($('#calRoot') && !parseHash().cal) $('#calRoot').remove();
-    return rh(msg);
-  };
-  const np = navPlain;
-  navPlain = function(){ np(); if (parseHash().cal) $('#crumbs2').innerHTML = `<span class="crhere">לוח שנה</span>`; };
-  const sy = syncTab;
-  syncTab = function(){
-    sy();
-    const t = S.tabs && S.tabs[S.tabIdx];
-    if (t && parseHash().cal && t.title !== 'לוח שנה') { t.title = 'לוח שנה'; save(); drawTabs(); }
-  };
-  const dt = drawTabs;
-  drawTabs = function(){
-    for (const t of S.tabs || []) if (t && t.params && t.params.cal && t.title !== 'לוח שנה') t.title = 'לוח שנה';
-    return dt.apply(this, arguments);
-  };
-}
-TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(), settings: calSettings });
-// the date in the taskbar: once the page is up, and whenever the tool is turned on or off
+TABVIEWS.push({ key: 'cal', show: calShow, title: () => 'לוח שנה' });   // (10-navigation.js)
+TOOLS.add({ id: 'cal', icon: 'calendar', name: 'לוח שנה', about: 'לוח עברי ולועזי: חגים, פרשות, זמני היום, לימוד יומי, וימים אישיים', open: () => calOpen(), settings: calSettings, toggled: () => calTraySync() });
+// the date in the taskbar: once the page is up, and (`toggled`) whenever the tool is turned on or off
 setTimeout(calTraySync, 1500);
-{ const ts = TOOLS.set; TOOLS.set = function(id, on){ const r = ts.call(this, id, on); if (id === 'cal') calTraySync(); return r; }; }

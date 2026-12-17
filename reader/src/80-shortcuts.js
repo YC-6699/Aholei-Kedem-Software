@@ -142,17 +142,6 @@ document.addEventListener('load', ev => {
 }
 
 /* ---------- closed tabs: kept while the program runs, so the last one can be opened again ---------- */
-{
-  const dt0 = drawTabs;
-  drawTabs = function(){
-    dt0();
-    $$('#tabs [data-close]').forEach(x => {
-      const f = x.onclick; if (!f || f.keysWrap) return;
-      x.onclick = function(ev){ keysKeepTab(S.tabs && S.tabs[+x.dataset.close]); return f.call(this, ev); };
-      x.onclick.keysWrap = true;
-    });
-  };
-}
 function keysKeepTab(t){
   if (!t || !t.params || !Object.keys(t.params).length) return;
   KEYS.closed.push(JSON.parse(JSON.stringify(t))); if (KEYS.closed.length > 25) KEYS.closed.shift();

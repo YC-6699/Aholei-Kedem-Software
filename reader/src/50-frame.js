@@ -168,7 +168,7 @@ function sideToggle(which){
 }
 $('#tbSearch').onclick = () => sideToggle('search');
 $('#tbBase').onclick = () => LIB.ready ? openNavigator() : toast('יש לפתוח ספרייה קודם');
-$('#tbTools').onclick = () => openTools();
+$('#tbTools').onclick = () => calcOpen();
 $('#tbSet').onclick = () => document.body.classList.contains('set-open') ? setClose() : openSettings();
 // S.libOpen (the old list switch) follows the panel
 Object.defineProperty(S, 'libOpen', { get(){ return S.side === 'lib'; }, set(v){ if (v) S.side = 'lib'; else if (S.side === 'lib') S.side = null; }, enumerable: false, configurable: true });

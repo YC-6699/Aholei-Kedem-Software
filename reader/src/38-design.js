@@ -56,22 +56,6 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
 // #bQuick is hidden by the earlier clean look; it is shown again here
 { const st = document.createElement('style'); st.textContent = '#top #bQuick.keep{display:inline-flex!important}'; document.head.appendChild(st); }
 
-// tabs: small icons for close and new
-{
-  const dt0 = drawTabs;
-  drawTabs = function(){
-    dt0();
-    // a tab: its title, the close button, and (on the active one) the second outward curve
-    $$('#tabs .tab[data-t]').forEach(tb => {
-      const txt = [...tb.childNodes].find(n => n.nodeType === 3);
-      if (txt) { const s = document.createElement('span'); s.className = 'tt'; s.textContent = txt.textContent; txt.replaceWith(s); }
-      if (tb.classList.contains('cur')) tb.insertAdjacentHTML('afterbegin', '<i class="ce"></i>');
-    });
-    $$('#tabs [data-close]').forEach(x => { x.innerHTML = ICON('close'); x.setAttribute('role', 'button'); x.setAttribute('aria-label', 'סגירת הלשונית'); });
-    const a = $('#tabAdd'); if (a) { a.innerHTML = ICON('plus'); a.title = 'לשונית חדשה'; }
-    try { markRail(); } catch(e) {}
-  };
-}
 
 // the design styles come last, after every style the other parts added
 document.head.appendChild($('#designcss'));

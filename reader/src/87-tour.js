@@ -198,14 +198,6 @@ function tourOffer(name, delay){
   }, delay);
 }
 {
-  const rh = renderHome;
-  renderHome = function(){
-    const r = rh.apply(this, arguments);
-    if (typeof LIB !== 'undefined' && LIB.ready && !parseHash().libx) tourOffer('main', 900);
-    return r;
-  };
-}
-{
   const rb = renderBar;
   renderBar = function(f, b, hasMG){
     const r = rb.apply(this, arguments);

@@ -384,7 +384,7 @@ function highlightIn(root, q){
 function stripAllMarksKeepLen(s){ return s.replace(/[֑-ׇ]/g, m => m === '־' ? ' ' : '​'); }
 
 /* ---------------- state / routing ---------------- */
-const ST = { bookId: null, unit: 0, sel: null, mode: 'mg', hl: null, line: null, loadingToken: 0 };
+const ST = { bookId: null, unit: 0, sel: null, mode: 'mg', hl: null, line: null, loadingToken: 0, lastBook: null };
 function corpusOf(f){ if (TANAKH_N.has(norm(f.name)) || TANAKH_N.has(norm(f.title))) return 'תנך'; return f.coll || (f.dirs[1] || f.dirs[0] || 'כללי'); }
 function go(params, push = true){
   const h = '#' + Object.entries(params).filter(([k, v]) => v != null && v !== '').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
@@ -393,6 +393,8 @@ function go(params, push = true){
 function parseHash(){ const o = {}; location.hash.slice(1).split('&').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
 async function route(){
   const p = parseHash();
+  for (let i = TABVIEWS.length - 1; i >= 0; i--) { const v = TABVIEWS[i]; if (v.leave && !p[v.key]) v.leave(); }   // a tool's own page is left (10-navigation.js)
+  if (p.p && LIB.byPath) { const f = LIB.byPath.get(p.p); if (f) ST.lastBook = f.id; }   // the last book a place named (the gematria can search it)
   if (!LIB.ready) return;
   pdfTeardown();
   if (ST.hl && ST.hl.path !== p.p) ST.hl = null;
@@ -423,7 +425,6 @@ function place(extra = {}){ const f = LIB.files[ST.bookId]; return Object.assign
 
 /* ---------------- views ---------------- */
 function setProg(p){ $('#prog').style.width = p ? p + '%' : '0'; }
-let renderHome; // set in 34-clean-look.js
 
 async function showBook(){
   const token = ++ST.loadingToken;
@@ -881,7 +882,7 @@ $('#bFwd').onclick = () => history.forward();
 $('#bSearch').onclick = () => go({ search: 1 });
 $('#bGuide').onclick = () => go({ guide: 1 });
 $('#bNb').onclick = openNotebook;
-$('#bTools').onclick = () => openTools();
+$('#bTools').onclick = () => calcOpen();
 $('#bLinks').onclick = () => LIB.ready ? openLinks() : toast('יש לפתוח ספרייה קודם');
 $('#bAdd').onclick = () => openAddBooks();
 $('#bNavTop').onclick = () => LIB.ready ? openNavigator() : toast('יש לפתוח ספרייה קודם');

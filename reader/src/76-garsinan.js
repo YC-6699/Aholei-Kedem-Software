@@ -792,26 +792,10 @@ async function grRedraw(){
   GR.cur = id;
   if (id && GR.unit) { S.grLast[GR.unit.corpus] = id; S.grCorpus = GR.unit.corpus; save(); syncTab(); }
 }
-{
-  const rh = renderHome;
-  renderHome = function(msg){
-    if (parseHash().gars) return grShow();
-    grSync();
-    return rh(msg);
-  };
-  window.addEventListener('hashchange', grSync);
-  const rt = route;
-  route = async function(){ if (!parseHash().gars) grSync(); return rt.apply(this, arguments); };
-  const np = navPlain;
-  navPlain = function(){ np(); if (parseHash().gars) $('#crumbs2').innerHTML = `<span class="crhere">${esc(GR_NAME)}${GR.unit ? ' · ' + esc(grUnitName(GR.unit)) : ''}</span>`; };
-  const title = () => GR_NAME + (GR.unit ? ' – ' + grUnitName(GR.unit) : '');
-  const sy = syncTab;
-  syncTab = function(){
-    sy();
-    const t = S.tabs && S.tabs[S.tabIdx];
-    if (t && parseHash().gars && t.title !== title()) { t.title = title(); save(); drawTabs(); }
-  };
-}
+// the tool's page in its tab (10-navigation.js)
+TABVIEWS.push({ key: 'gars', show: grShow, leave: grSync,
+  title: () => GR_NAME + (GR.unit ? ' – ' + grUnitName(GR.unit) : ''), crumb: () => GR_NAME + (GR.unit ? ' · ' + grUnitName(GR.unit) : '') });
+window.addEventListener('hashchange', grSync);
 
 /* ---------- inside the reader: the book's mode "כ״י" ---------- */
 {

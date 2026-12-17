@@ -151,31 +151,11 @@ function ykSync(){
     Promise.resolve(w && w.ykFlush ? w.ykFlush() : 0).catch(() => {}).then(() => f.remove());
   } else if (w && w.ykFlush) w.ykFlush().catch(() => {});
 }
+// the tool's page in its tab (10-navigation.js)
+TABVIEWS.push({ key: 'yk', show: ykShow, leave: ykSync, title: ykTitle, crumb: () => YK_NAME,
+  tabsDrawn: () => { if (YK.frame && ykTabIdx() < 0) ykSync(); } });   // its tab was closed while another tab was shown
+window.addEventListener('hashchange', ykSync);
 {
-  const rh = renderHome;
-  renderHome = function(msg){
-    if (parseHash().yk) return ykShow();
-    ykSync();
-    return rh(msg);
-  };
-  window.addEventListener('hashchange', ykSync);
-  const rt = route;
-  route = async function(){ if (!parseHash().yk) ykSync(); return rt.apply(this, arguments); };
-  const np = navPlain;
-  navPlain = function(){ np(); if (parseHash().yk) $('#crumbs2').innerHTML = `<span class="crhere">${esc(YK_NAME)}</span>`; };
-  const sy = syncTab;
-  syncTab = function(){
-    sy();
-    const t = S.tabs && S.tabs[S.tabIdx];
-    if (t && parseHash().yk && t.title !== ykTitle()) { t.title = ykTitle(); save(); drawTabs(); }
-  };
-  const dt = drawTabs;
-  drawTabs = function(){
-    for (const t of S.tabs || []) if (t && t.params && t.params.yk && (!t.title || t.title === 'בית' || t.title === 'דף הבית')) t.title = ykTitle();
-    const r = dt.apply(this, arguments);
-    if (YK.frame && ykTabIdx() < 0) ykSync(); // its tab was closed while another tab was shown
-    return r;
-  };
   // the theme or a font changed in the settings: the open tool takes the new look
   const as = applySettings;
   applySettings = function(){ const r = as.apply(this, arguments); if (YK.frame) ykLookSoon(); return r; };

@@ -21,21 +21,6 @@ function navArrows(){
   const t = tabCur(); const b = !!(t && t.back.length), f = !!(t && t.fwd.length);
   for (const [id, on] of [['nvBack', b], ['nvFwd', f], ['bBack', b], ['bFwd', f]]) { const el = document.getElementById(id); if (el) { el.disabled = !on; el.classList.toggle('off', !on); } }
 }
-{
-  const st0 = syncTab;
-  syncTab = function(){
-    const i = S.tabIdx, old = S.tabs && S.tabs[i];
-    const back = old && Array.isArray(old.back) ? old.back : [], fwd = old && Array.isArray(old.fwd) ? old.fwd : [];
-    const prev = old && old.params;
-    st0();
-    const t = S.tabs && S.tabs[S.tabIdx];
-    if (t && S.tabIdx === i) {
-      t.back = back; t.fwd = fwd;
-      if (prev && tabPlaceKey(prev) !== tabPlaceKey(t.params)) { back.push(prev); if (back.length > TABH.max) back.splice(0, back.length - TABH.max); fwd.length = 0; save(); }
-    }
-    navArrows();
-  };
-}
 // back (d < 0) or forward (d > 0) inside the current tab
 function tabGo(d){
   const t = tabCur(); if (!t) return;
@@ -53,16 +38,6 @@ for (const ev of ['mouseup', 'pointerup']) window.addEventListener(ev, e => { if
 
 // closing keeps the widths while the mouse is on the tabs row
 {
-  const dt0 = drawTabs;
-  drawTabs = function(){
-    // a tab not shown yet (several opened at once) has its book's name, not "home"
-    for (const t of S.tabs || []) if (t && !t.title && t.params) { const pr = t.params; if (pr.p) t.title = tabTitle(pr); else if (pr.fpv) t.title = String(pr.fpv).split(/[\\/]/).pop(); }
-    dt0();
-    const el = $('#tabs'); if (!el) return;
-    if (TABH.w) $$('.tab[data-t]', el).forEach(tb => { tb.style.flex = `0 0 ${TABH.w}px`; });
-    el.style.paddingInlineStart = TABH.pad ? (12 + TABH.pad) + 'px' : '';
-    navArrows();
-  };
   const el = $('#tabs');
   if (el) {
     el.addEventListener('mousedown', e => {

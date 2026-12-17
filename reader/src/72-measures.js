@@ -66,7 +66,6 @@ function measDraw(){
   }
   calc();
 }
-let measOpen; // set in 73-calc.js: the tab of חשבון ושיעורים, at the measures
 function measSettings(){
   return [{ name: 'השיטות שיוצגו', rows: [{ kind: 'html', t: '', d: '', wideRow: true, kw: 'שיטות רמב"ם חזון איש נאה אגרות משה צל"ח חתם סופר',
     html: () => {

@@ -18,35 +18,21 @@ const CALC_ERAS = [['briah', 'לבריאת העולם'], ['ce', 'למניינם'
 /** @type {Engine.Call} */
 const calcCall = (cmd, a) => DESK.call(cmd, a);
 const calcErr = e => `<div class="cxerr">${esc(String((e && e.message) || e || '').replace(/^Error:\s*/, ''))}</div>`;
-let calcOpen = () => {};
 
 ICONS.gem = '<path d="M10 4 8 20M16 4l-2 16M5 9h15M4 15h15"/>';
 
 /* ---------- the tab ---------- */
 const calcTabIdx = () => (S.tabs || []).findIndex(t => t && t.params && t.params.calc);
-calcOpen = function(sec){
+function calcOpen(sec){
   if (sec) S.calcSec = sec;
   const want = { calc: S.calcSec || 'dates' };
   const i = calcTabIdx();
   if (i >= 0) { S.tabIdx = i; S.tabs[i].params = want; save(); ST.hl = null; go(want); return; }
   const cur = parseHash();
   if (Object.keys(cur).length) openInNewTab(want); else go(want);
-};
-measOpen = () => calcOpen('meas'); // the lesson tool's bar opens the tab at the measures
-openTools = () => calcOpen();
-
-{
-  const rh = renderHome;
-  renderHome = function(msg){ if (parseHash().calc) return calcShow(); return rh(msg); };
-  const np = navPlain;
-  navPlain = function(){ np(); if (parseHash().calc) $('#crumbs2').innerHTML = `<span class="crhere">${esc(CALC_NAME)}</span>`; };
-  const sy = syncTab;
-  syncTab = function(){
-    sy();
-    const t = S.tabs && S.tabs[S.tabIdx];
-    if (t && parseHash().calc && t.title !== CALC_NAME) { t.title = CALC_NAME; save(); drawTabs(); }
-  };
 }
+function measOpen(){ calcOpen('meas'); }   // the lesson tool's bar opens the tab at the measures
+TABVIEWS.push({ key: 'calc', show: calcShow, title: () => CALC_NAME });   // its page in its tab (10-navigation.js)
 
 function calcShow(){
   ST.bookId = null; markTree();
@@ -213,7 +199,7 @@ function calcGem(body){
         <div class="cxpick"><input id="cxFn" type="number" min="1" placeholder="מספר" style="width:110px">
           <select id="cxFm" title="שיטה"></select>
           <select id="cxFk"><option value="word">מילים</option><option value="phrase">צירופי מילים</option><option value="verse">פסוקים ושורות</option></select>
-          <select id="cxFs"><option value="torah">בתורה</option><option value="tanakh">בתנ״ך</option>${CALC.lastBook != null ? '<option value="book">בספר האחרון שנפתח</option>' : ''}<option value="all">בכל הספרייה</option></select>
+          <select id="cxFs"><option value="torah">בתורה</option><option value="tanakh">בתנ״ך</option>${ST.lastBook != null ? '<option value="book">בספר האחרון שנפתח</option>' : ''}<option value="all">בכל הספרייה</option></select>
           <button class="cxgo" id="cxFgo">חיפוש</button></div>
         <div id="cxFst" class="cxsub"></div><div id="cxFr" class="cxfound"></div></section></div>`;
   const methods = [['std', 'רגיל'], ['big', 'גדול'], ['small', 'קטן'], ['ord', 'סידורי'], ['kolel', 'עם הכולל'], ['milui', 'מילוי'], ['atbash', 'אתב״ש'], ['albam', 'אלב״ם']];
@@ -251,7 +237,7 @@ function calcBooks(scope){
   const byName = names => names.map(n => LIB.keyMap.get(norm(n))).filter(id => id != null).map(id => LIB.files[id]);
   if (scope === 'torah') return byName(TANAKH.slice(0, 5));
   if (scope === 'tanakh') return byName(TANAKH);
-  if (scope === 'book') { const f = LIB.files[CALC.lastBook]; return f ? [f] : []; }
+  if (scope === 'book') { const f = LIB.files[ST.lastBook]; return f ? [f] : []; }
   return LIB.files.filter(x => x.supported);
 }
 async function findRun(){
@@ -303,7 +289,6 @@ async function calcMeas(body){
 }
 
 // the last book opened, for "בספר האחרון שנפתח"
-{ const r0 = route; route = async function(){ const p = parseHash(); if (p.p && LIB.byPath) { const f = LIB.byPath.get(p.p); if (f) CALC.lastBook = f.id; } return r0.apply(this, arguments); }; }
 
 const calcStyle = document.createElement('style');
 calcStyle.textContent = `.cx{max-width:1100px;margin:0 auto;padding:22px 26px 60px;font-family:var(--ui);color:var(--ink)}

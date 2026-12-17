@@ -14,9 +14,6 @@ function bookFsApply(){
 {
   const as0 = applySettings;
   applySettings = function(){ as0(); if (S.bookZoom) bookFsApply(); };
-  // every book shown (and every other page) gets its own size
-  const st0 = syncTab;
-  syncTab = function(){ st0(); if (S.bookZoom) bookFsApply(); };
   const step = (d, all) => function(){
     const f = ST.bookId != null && LIB.files[ST.bookId];
     if (!S.bookZoom || !f || (ST.mode === 'pdf' && $('.pdfv'))) return all.call(this);

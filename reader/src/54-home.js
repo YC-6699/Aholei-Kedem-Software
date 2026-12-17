@@ -110,17 +110,27 @@ function hmqWire(){
   };
   $('#hmBrowse').onclick = () => go({ libx: 1 });
 }
-{
-  const rh0 = renderHome;
-  renderHome = function(msg){
-    if (parseHash().libx) { renderLibX(); return; }
-    markTree(); setTimeout(syncTab, 0);
-    if (!LIB.ready) { rh0(msg); return; }
-    const now = new Date();
-    // the last books, each once
-    const seen = new Set(), recent = [];
-    for (const h of S.history || []) { if (!h.params || !LIB.byPath.get(h.params.p) || seen.has(h.params.p)) continue; seen.add(h.params.p); recent.push(h); if (recent.length >= 8) break; }
-    $('#view').innerHTML = `<div class="hm2">
+/* What a tab shows when its place is no book and no page of the library: a tool's own page (TABVIEWS, 10-navigation.js),
+   a file of the files search, the large library, or the home page. */
+function renderHome(msg){
+  const p = parseHash();
+  let tool = null;
+  for (let i = TABVIEWS.length - 1; i >= 0 && !tool; i--) { const v = TABVIEWS[i]; if (p[v.key]) tool = v; else if (v.leave) v.leave(); }
+  if (tool) tool.show();
+  else {
+    document.body.classList.remove('fpv');
+    if (p.fpv) renderFileTab(p);
+    else if (p.libx) renderLibX();
+    else { markTree(); setTimeout(syncTab, 0); if (LIB.ready) homePage(msg); else homeWaiting(msg); }
+  }
+  if (LIB.ready && !parseHash().libx) tourOffer('main', 900);   // the guided tour, offered once (87-tour.js)
+}
+function homePage(msg){
+  const now = new Date();
+  // the last books, each once
+  const seen = new Set(), recent = [];
+  for (const h of S.history || []) { if (!h.params || !LIB.byPath.get(h.params.p) || seen.has(h.params.p)) continue; seen.add(h.params.p); recent.push(h); if (recent.length >= 8) break; }
+  $('#view').innerHTML = `<div class="hm2">
       <div class="hm2head">
         <img class="hm2logo" src="brand/eshkolot.webp" alt="@@APP_NAME@@">
         <div class="hm2day" id="hmDay"><b>${esc(hebDateText(now))}</b></div>
@@ -133,28 +143,27 @@ function hmqWire(){
       <section class="hm2sec"><h3>המשך לימוד</h3>${recent.length ? `<div class="hm2rec">${recent.map((h, i) => `<button class="hm2book" data-h="${i}"><b>${esc(h.title)}</b><small>${esc(h.label || '')}</small><i>${esc(whenText(h.t))}</i></button>`).join('')}</div>` : `<div class="hm2none">הספרים שתפתחו יופיעו כאן</div>`}</section>
       <section class="hm2sec" id="hmLearnSec"><h3>לימוד יומי</h3><div class="hm2learn" id="hmDaily"></div></section>
     </div>`;
-    $$('.hm2 [data-h]').forEach(x => x.onclick = ev => { const h = recent[+x.dataset.h]; (ev.ctrlKey || ev.metaKey) ? openInNewTab(h.params) : go(h.params); });
-    hmqWire();
-    homeDay().then(d => {
-      const day = $('#hmDay'); if (!day) return;
-      if (d) {
-        const g = d.g ? `${d.g[2]} ב${CAL_GM[d.g[1] - 1]} ${d.g[0]}` : '';
-        const marks = (d.items || []).map(x => x.t).concat(d.parasha ? ['פרשת ' + d.parasha] : d.week ? ['פרשת ' + d.week] : []);
-        day.innerHTML = `<b>${esc(d.full || hebDateText(now))}</b>${g ? `<span>${esc(g)}</span>` : ''}${marks.length ? `<em>${marks.map(esc).join(' · ')}</em>` : ''}`;
-      }
-      const box = $('#hmDaily'); if (!box) return;
-      const list = (d && d.learn) || [];
-      if (!list.length) { $('#hmLearnSec').hidden = true; return; }
-      $('#hmLearnSec').dataset.on = 1;
-      box.innerHTML = list.map((l, i) => `<button class="hm2l" data-d="${i}" title="${esc(l.name + ": " + l.t)}"><small>${esc(l.name)}</small><b>${esc(l.t)}</b></button>`).join('');
-      $$('[data-d]', box).forEach(x => x.onclick = ev => calOpenLearn(list[+x.dataset.d].open, ev, !(ev.ctrlKey || ev.metaKey)));
-      hm2Fit();
-    });
+  $$('.hm2 [data-h]').forEach(x => x.onclick = ev => { const h = recent[+x.dataset.h]; (ev.ctrlKey || ev.metaKey) ? openInNewTab(h.params) : go(h.params); });
+  hmqWire();
+  homeDay().then(d => {
+    const day = $('#hmDay'); if (!day) return;
+    if (d) {
+      const g = d.g ? `${d.g[2]} ב${CAL_GM[d.g[1] - 1]} ${d.g[0]}` : '';
+      const marks = (d.items || []).map(x => x.t).concat(d.parasha ? ['פרשת ' + d.parasha] : d.week ? ['פרשת ' + d.week] : []);
+      day.innerHTML = `<b>${esc(d.full || hebDateText(now))}</b>${g ? `<span>${esc(g)}</span>` : ''}${marks.length ? `<em>${marks.map(esc).join(' · ')}</em>` : ''}`;
+    }
+    const box = $('#hmDaily'); if (!box) return;
+    const list = (d && d.learn) || [];
+    if (!list.length) { $('#hmLearnSec').hidden = true; return; }
+    $('#hmLearnSec').dataset.on = 1;
+    box.innerHTML = list.map((l, i) => `<button class="hm2l" data-d="${i}" title="${esc(l.name + ": " + l.t)}"><small>${esc(l.name)}</small><b>${esc(l.t)}</b></button>`).join('');
+    $$('[data-d]', box).forEach(x => x.onclick = ev => calOpenLearn(list[+x.dataset.d].open, ev, !(ev.ctrlKey || ev.metaKey)));
     hm2Fit();
-    // the window's size changes: fit again
-    if (!hm2Fit.ro) hm2Fit.ro = new ResizeObserver(() => hm2Fit());
-    hm2Fit.ro.disconnect(); hm2Fit.ro.observe($('#main'));
-  };
+  });
+  hm2Fit();
+  // the window's size changes: fit again
+  if (!hm2Fit.ro) hm2Fit.ro = new ResizeObserver(() => hm2Fit());
+  hm2Fit.ro.disconnect(); hm2Fit.ro.observe($('#main'));
 }
 // the home page never scrolls: what does not fit is left out — the logo, the civil date, the marks of the day,
 // then the cards of the last books, a row at a time (one row stays)
@@ -295,13 +304,3 @@ function lxShow(from){
   a.onfinish = done;
 }
 function lxCount(key){ const k = libKids(key); return k.files.length + k.dirs.reduce((a, d) => a + lxCount(d.key), 0); }
-{
-  const st2 = syncTab;
-  syncTab = function(){
-    st2();
-    const p = parseHash(), t = S.tabs && S.tabs[S.tabIdx];
-    if (!t || p.p || p.search || p.guide) return;
-    const want = p.fpv ? p.fpv.split(/[\\/]/).pop() : p.libx ? 'הספרייה' : p.sec ? 'הספרייה' : p.dups ? 'ספרים כפולים' : 'דף הבית';
-    if (t.title !== want) { t.title = want; save(); drawTabs(); }
-  };
-}

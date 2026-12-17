@@ -179,40 +179,14 @@ function mkSync(){
   if (on) { try { MK.frame.contentWindow.focus(); } catch(e) {} return; }
   if (mkTabIdx() < 0) { MK.frame.remove(); MK.frame = null; MK.shown = null; }
 }
-{
-  const rh = renderHome;
-  renderHome = function(msg){
-    if (parseHash().mikdash) return mkShow();
-    mkSync();
-    return rh(msg);
-  };
-  window.addEventListener('hashchange', mkSync);
-  const rt = route;
-  route = async function(){ if (!parseHash().mikdash) mkSync(); return rt.apply(this, arguments); };
-  const np = navPlain;
-  navPlain = function(){ np(); if (parseHash().mikdash) $('#crumbs2').innerHTML = `<span class="crhere">${esc(MK_NAME)}</span>`; };
-  const sy = syncTab;
-  syncTab = function(){
-    sy();
-    const t = S.tabs && S.tabs[S.tabIdx];
-    if (t && parseHash().mikdash && t.title !== MK_NAME) { t.title = MK_NAME; save(); drawTabs(); }
-  };
-  const dt = drawTabs;
-  drawTabs = function(){
-    for (const t of S.tabs || []) if (t && t.params && t.params.mikdash && t.title !== MK_NAME) t.title = MK_NAME;
-    const r = dt.apply(this, arguments);
-    if (MK.frame && mkTabIdx() < 0) mkSync();
-    return r;
-  };
-}
+// the tool's page in its tab (10-navigation.js)
+TABVIEWS.push({ key: 'mikdash', show: mkShow, leave: mkSync, title: () => MK_NAME,
+  tabsDrawn: () => { if (MK.frame && mkTabIdx() < 0) mkSync(); } });   // its tab was closed while another tab was shown
+window.addEventListener('hashchange', mkSync);
 
 // turned on in the settings: the model is downloaded at once; turned off: it stays (removal is a button)
-{
-  const ts = TOOLS.set.bind(TOOLS);
-  TOOLS.set = function(id, on){
-    ts(id, on);
-    if (id === 'mikdash' && on) mkStatus().then(() => { const ids = mkInUse().filter(m => !m.installed && !m.busy).map(m => m.id); if (ids.length) mkCheck(false, ids); });
-  };
+function mkToggled(on){
+  if (on) mkStatus().then(() => { const ids = mkInUse().filter(m => !m.installed && !m.busy).map(m => m.id); if (ids.length) mkCheck(false, ids); });
 }
 // at the start of the program, when the tool is on: a newer model is downloaded quietly
 setTimeout(() => { if (TOOLS.on('mikdash') && S.mikdashAuto !== false) mkCheck(false); }, 20000);
@@ -272,4 +246,4 @@ function mkSettingsGroups(){
   ];
 }
 
-TOOLS.add({ id: 'mikdash', icon: 'cube', name: MK_NAME, about: 'מודלים תלת־ממדיים של בית המקדש, מתעדכנים בנפרד מהתוכנה', open: mkOpen, settings: mkSettingsGroups });
+TOOLS.add({ id: 'mikdash', icon: 'cube', name: MK_NAME, about: 'מודלים תלת־ממדיים של בית המקדש, מתעדכנים בנפרד מהתוכנה', open: mkOpen, settings: mkSettingsGroups, toggled: mkToggled });

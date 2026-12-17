@@ -69,9 +69,6 @@
  "ui/e2e/pack-setup.spec.mjs": {
   "TS2304: Cannot find name '__ixCalls'.": 2
  },
- "ui/e2e/packs.spec.mjs": {
-  "TS2304: Cannot find name 'pksAddFile'.": 1
- },
  "ui/e2e/reader.spec.mjs": {
   "TS2304: Cannot find name 'REF_RE'.": 1,
   "TS2304: Cannot find name 'okFileTab'.": 1

@@ -36,10 +36,6 @@ function homeSectionOf(f){
   if (era && ERA2SEC[era]) return (f._sec = ERA2SEC[era]);
   return (f._sec = CAT2TOPIC[c] || 'klali');
 }
-function homeCounts(){
-  const n = {}; for (const f of LIB.files) if (f.supported) { const s = homeSectionOf(f); n[s] = (n[s] || 0) + 1; }
-  return n;
-}
 function renderSection(id){
   const s = HOME_SECTIONS.find(x => x.id === id); if (!s) { renderHome(); return; }
   const list = LIB.files.filter(f => f.supported && homeSectionOf(f) === id);

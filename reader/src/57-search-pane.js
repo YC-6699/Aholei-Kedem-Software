@@ -135,16 +135,7 @@ function renderFileTab(p){
   document.body.classList.add('fpv');
   setTimeout(syncTab, 0);
 }
-{
-  const rh = renderHome;
-  renderHome = function(msg){
-    document.body.classList.remove('fpv');
-    const p = parseHash();
-    if (p.fpv) return renderFileTab(p);
-    return rh(msg);
-  };
-  window.addEventListener('hashchange', () => { if (!parseHash().fpv) document.body.classList.remove('fpv'); });
-}
+window.addEventListener('hashchange', () => { if (!parseHash().fpv) document.body.classList.remove('fpv'); });
 // the concordance view of the results opens like a result
 $('#srchPane') && $('#srchPane').addEventListener('click', ev => {
   const tr = ev.target.closest('.kwic tr[data-p]'); if (!tr) return;

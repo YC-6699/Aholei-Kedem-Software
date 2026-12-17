@@ -8,7 +8,7 @@
 //! ```json
 //! { "cats":  [ { "from": ["תנ״ך"], "to": ["מקרא"] } ],          // a category (and all under it) moves / is renamed;
 //!                                                                //   "to" = its parent's path dissolves it into the parent
-//!   "books": [ { "work": "otzaria:123", "to": ["מקרא", "תורה"], "title": "…" } ],
+//!   "books": [ { "work": "otzaria:123", "to": ["מקרא", "תורה"], "title": "…" } ],  // also "edition", "edition_default", "base": the work id of the book it comments on
 //!   "order": [ { "path": ["מקרא"], "seq": ["c:תורה", "w:otzaria:123"] },        // this order; others after it
 //!              { "path": ["מוסר", "אחרונים"], "alpha": true, "first": [], "last": [] } ],  // by name, books and folders together
 //!   "bold":  [ ["מקרא", "תורה"] ] }
@@ -267,6 +267,7 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     // (book id, final path, title, source ord, meta)
     let mut placed: Vec<(i64, String, Vec<String>, String, i64, String)> = vec![];
     let mut editions: Vec<(i64, Value)> = vec![];
+    let mut bases: Vec<(i64, String)> = vec![];
     for b in &books {
         let mut path = fxp(map_path(&src_path(b.3)));
         let mut title = b.2.clone();
@@ -274,6 +275,11 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
         let mut edition: Option<(String, bool)> = None;
         if let Some(r) = book_rules.get(&b.1) {
             edition = r["edition"].as_str().map(|e| (fx(e), r["edition_default"].as_bool() == Some(true)));
+            // the book it comments on, by work id (the owner's word, where names cannot tell: Lieberman's
+            // commentaries on the Tosefta of a private pool, whose title is also Otzaria's book's)
+            if let Some(w) = r["base"].as_str().filter(|w| !w.is_empty()) {
+                bases.push((b.0, w.to_string()));
+            }
             if r.get("to").is_some() {
                 path = fxp(strs(&r["to"]));
                 moved_books += 1;
@@ -478,6 +484,10 @@ pub fn apply(pack: &Path, rules: &Value) -> Result<Value> {
     for (id, e) in &editions {
         crate::okpack::put_extra(&tx, *id, "edition", e)?;
     }
+    tx.execute("DELETE FROM book_extra WHERE key = 'base'", [])?;
+    for (id, w) in &bases {
+        crate::okpack::put_extra(&tx, *id, "base", &json!(w))?;
+    }
     let fl: Vec<Value> = flags
         .iter()
         .map(|(k, v)| {
@@ -529,7 +539,8 @@ mod tests {
         std::fs::copy(&a, &a_before).unwrap();
         let rules = json!({
             "cats": [ { "from": ["תנך"], "to": ["מקרא"] }, { "from": ["שונות", "ישן"], "to": ["שונות"] } ],
-            "books": [ { "work": "a:קבלה/ספר הזהר", "title": "ספר הזוהר" }, { "work": "b:מוסר/אחרונים/תומר דבורה", "edition": "מהדורה ״ב״", "edition_default": true } ],
+            "books": [ { "work": "a:קבלה/ספר הזהר", "title": "ספר הזוהר" }, { "work": "b:מוסר/אחרונים/תומר דבורה", "edition": "מהדורה ״ב״", "edition_default": true },
+                       { "work": "a:תנך/ראשונים/רשי", "base": "a:תנך/תורה/בראשית" } ],
             "order": [ { "path": ["מקרא"], "seq": ["c:ראשונים", "c:תורה"] },
                        { "path": ["מוסר", "אחרונים"], "alpha": true, "first": ["w:a:מוסר/אחרונים/מסילת ישרים"], "last": [] } ],
             "bold": [ ["מקרא", "תורה"] ]
@@ -545,6 +556,9 @@ mod tests {
         // an edition's name (written by the names rules too) and whether it is the one shown first
         assert_eq!(book("תומר דבורה")["edition"], json!({ "name": "מהדורה ״ב״", "first": true }));
         assert!(book("ספר הזוהר").get("edition").is_none());
+        // the book a commentary is on, by work id
+        assert_eq!(book("רשי")["base"], json!("a:תנך/תורה/בראשית"));
+        assert!(book("ספר הזוהר").get("base").is_none());
         let cats = cat["cats"].as_array().unwrap();
         let c = |p: Value| cats.iter().find(|x| x["path"] == p).unwrap_or_else(|| panic!("{p}"));
         assert!(c(json!(["מקרא", "ראשונים"]))["ord"].as_i64() < c(json!(["מקרא", "תורה"]))["ord"].as_i64());

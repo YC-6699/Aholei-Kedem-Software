@@ -15,9 +15,8 @@ pub fn call(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
     // light commands run many times a second; the heavy ones are noted while they run,
     // so that a request that closes the program is known (and refused) after the restart
     const LIGHT: &[&str] = &[
-        "fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_search", "corpus_find",
-        "qk_find", "dup_status", "dup_stop", "pack_download_status", "pack_dir", "pack_download_stop", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_text", "pdf_links", "pdf_layer", "pdf_outline", "pdf_meta",
-        "pdf_close",
+        "fs_stat", "fs_list", "settings", "status", "list", "has_word", "touch", "history_add", "info", "last_crash", "bad_files", "stats", "scanned", "fs_walk", "fs_heads", "corpus_sync", "corpus_status", "corpus_find", "qk_find",
+        "dup_status", "dup_stop", "pack_download_status", "pack_dir", "user_all", "user_put", "mark_ranges", "pdf_available", "pdf_open", "pdf_text", "pdf_links", "pdf_layer", "pdf_outline", "pdf_meta", "pdf_close",
     ];
     if LIGHT.contains(&cmd) {
         return call0(e, cmd, a);
@@ -91,16 +90,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
             platform::reveal(s(a, "path")?)?;
             json!(true)
         }
-        // a book's own file kept in a pack (a PDF), opened in the computer's own program: copied into the
-        // program's temporary folder first (the user's files are never touched)
-        "pack_file_open" => {
-            let id = a.get("id").and_then(|v| v.as_i64()).ok_or_else(|| anyhow::anyhow!("no id"))?;
-            let name: String = a.get("name").and_then(|v| v.as_str()).unwrap_or("book").chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).take(80).collect();
-            let dest = e.data_dir.join("tmp").join(format!("{}-{id}.pdf", name.trim()));
-            crate::okpack::file_copy_out(s(a, "pack")?, id, &dest)?;
-            platform::open_default(&dest.to_string_lossy())?;
-            json!(dest.to_string_lossy())
-        }
         "open_url" => {
             platform::open_url(s(a, "url")?)?;
             json!(true)
@@ -167,7 +156,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_book" => json!(okpack::book_text(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?),
         "pack_version" => okpack::version_info(std::path::Path::new(s(a, "path")?))?,
         "pack_credits" => okpack::credits(std::path::Path::new(s(a, "path")?))?,
-        "pack_sha256" => json!(okpack::sha256_file(std::path::Path::new(s(a, "path")?))?),
         "pack_apply_delta" => {
             let delta = std::path::Path::new(s(a, "delta")?);
             okpack::apply_delta(std::path::Path::new(s(a, "old")?), delta, std::path::Path::new(s(a, "out")?))?;
@@ -180,7 +168,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "net_json" => crate::packget::get_json(a)?,
         "pack_download" => crate::packget::start(a)?,
         "pack_download_status" => crate::packget::status(a)?,
-        "pack_download_stop" => crate::packget::stop(a)?,
         "pack_dir" => json!(crate::packget::dir(&e.data_dir).to_string_lossy()),
         "fonts_list" => crate::fonts::list(a),
         // backups of the reader's settings (<data>/backups), and reading a settings file the user chose
@@ -208,12 +195,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "pack_index_status" => crate::packindex::status(&e.data_dir, a)?,
         "pack_is_ours" => json!(crate::packget::is_ours(&e.data_dir, std::path::Path::new(s(a, "path")?))),
         "pack_swap" => json!({ "now": okpack::swap_or_defer(std::path::Path::new(s(a, "target")?), std::path::Path::new(s(a, "new")?))? }),
-        "pack_sections" => okpack::sections(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
-        "pack_links" => okpack::book_links(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
-        "pack_link_pairs" => okpack::link_pairs(s(a, "path")?)?,
-        "pack_relations" => okpack::relations(s(a, "path")?)?,
-        "pack_book_meta" => okpack::book_meta(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0))?,
-        "pack_extra" => okpack::book_extra(s(a, "path")?, a.get("id").and_then(|v| v.as_i64()).unwrap_or(0), s(a, "key")?)?,
         "save_text" => {
             std::fs::write(s(a, "path")?, s(a, "text")?)?;
             json!(true)
@@ -253,7 +234,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         "otz_lines" => crate::bookmap::otz_lines(&e.data_dir, a)?,
         // the duplicates tool, in the background
         "dup_start" => crate::dups::start(&e.data_dir, a)?,
-        "feedback_ready" => crate::feedback::ready(),
         "feedback_send" => crate::feedback::send(&e.data_dir, a)?,
         "feedback_flush" => crate::feedback::flush(&e.data_dir)?,
         "feedback_pending" => crate::feedback::pending(&e.data_dir),
@@ -333,7 +313,6 @@ fn call0(e: &Arc<Engine>, cmd: &str, a: &Value) -> Result<Value> {
         }
         "corpus_sync" => crate::corpus::get(&e.data_dir)?.sync(a)?,
         "corpus_status" => crate::corpus::get(&e.data_dir)?.status(),
-        "corpus_search" => crate::corpus::get(&e.data_dir)?.search(a)?,
         "corpus_find" => crate::corpus::get(&e.data_dir)?.find(a)?,
         "corpus_scan" => crate::corpus::get(&e.data_dir)?.scan(a)?,
         "refs_to" => crate::corpus::get(&e.data_dir)?.refs_to(s(a, "path")?)?,

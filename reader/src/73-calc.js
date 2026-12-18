@@ -6,7 +6,7 @@
      שנים ומניינים – a year in one count (לבריאה, למניינם, לשטרות, לחורבן …, also in letters) in all the others
      גימטריה     – a text by eight methods, a sum with numbers in letters, and the words, phrases and verses of
                    the Torah, the Tanakh or the library with the same value
-     מידות ושיעורים – the measures converter (72-measures.js, drawn into this tab)
+     מידות ושיעורים – the measures converter (72-measures.ts, drawn into this tab)
    Every calculation is the engine's (crates/okcore/src/calc.rs: cal_* and gem*); this file only draws.
    The section shown: S.calcSec. The tool's settings (the opinions of the measures) are its page in the settings.
    ===================================================================== */

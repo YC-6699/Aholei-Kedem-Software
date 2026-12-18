@@ -1,15 +1,15 @@
-import { MODE, HOST } from './frame.js';
+import { MODE, HOST } from './frame.ts';
 import './style.css';
-import { call, pickFolder, pickSaveFile, isApp } from './api.js';
-import { showPreview, clearPreview, previewNav, renderPdfPages } from './preview.js';
+import { call, pickFolder, pickSaveFile, isApp } from './api.ts';
+import { showPreview, previewNav, renderPdfPages, type FileRef } from './preview.ts';
+import { $, $$, esc, errText } from './util.ts';
 
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const fmtDate = (t) => (t ? new Date(t * 1000).toLocaleDateString('he-IL') : '');
-const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
-const baseName = (p) => p.split(/[\\/]/).pop();
-const dirName = (p) => p.split(/[\\/]/).slice(0, -1).join(p.includes('\\') ? '\\' : '/');
+const fmtDate = (t: number) => (t ? new Date(t * 1000).toLocaleDateString('he-IL') : '');
+const fmtSize = (n: number) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+const baseName = (p: string) => p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1);
+const dirName = (p: string) => p.split(/[\\/]/).slice(0, -1).join(p.includes('\\') ? '\\' : '/');
+/** a box of the page the user types or chooses in */
+const box = (sel: string) => $<HTMLInputElement>(sel);
 
 const TYPES = [
   { id: 'pdf', label: 'PDF', exts: ['pdf'] },
@@ -18,36 +18,54 @@ const TYPES = [
   { id: 'txt', label: 'טקסט', exts: ['txt', 'md'] },
 ];
 
+/** the page's own preferences, kept by the engine inside the settings as they are */
+type Ui = { dark?: boolean; fontSize?: number; split?: number };
+type Settings = Omit<Engine.Settings, 'ui'> & { ui: Ui };
+/** the settings as the engine gave them, their `ui` surely an object */
+const settingsOf = (st: Engine.Settings): Settings => ({ ...st, ui: st.ui && typeof st.ui === 'object' ? st.ui : {} });
+/** what a search asks for, as the boxes of the page say it */
+type Opts = { q: string; prefixes: boolean; near: number | null; sort: string; roots: string[]; exts: string[]; from: number | null; to: number | null };
+// what the engine answers where the contract does not say yet (`Untyped`): only what this page reads
+type HistoryRow = { q: string; t: number; opts?: { prefixes?: boolean; sort?: string } | null };
+type FileRow = { path: string; t: number };
+type FileInfo = { status?: string; root?: string; mtime?: number; size?: number };
+type Stats = { by_root: { root: string; status: string; n: number }[] };
+
 const S = {
-  settings: null,
-  res: null, // last search result
-  hits: [],
+  /** the engine's settings; `loaded` says they came */
+  settings: { roots: [], prefixes: true, ocr: false, watch: false, ui: {} } as Settings,
+  loaded: false,
+  res: null as Engine.SearchResult | null, // last search result
+  hits: [] as Engine.Hit[],
   sel: -1,
-  opts: null,
+  opts: null as Opts | null,
   loadingMore: false,
-  favs: new Set(),
-  types: new Set(),
-  roots: new Set(),
+  favs: new Set<string>(),
+  types: new Set<string>(),
+  roots: new Set<string>(),
   seq: 0,
-  ocr: { running: false, stop: false },
+  ocr: { running: false, stop: false, file: '', n: 0, total: 0, page: '' },
+  hasWord: false,
+  wasRunning: false,
 };
 
-function toast(msg, ms = 3500) {
+let toastTimer: number | undefined;
+function toast(msg: string, ms = 3500) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('on');
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('on'), ms);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
-async function safe(p) {
-  try { return await p; } catch (e) { toast(String(e.message || e), 6000); return null; }
+async function safe<T>(p: Promise<T>): Promise<T | null> {
+  try { return await p; } catch (e) { toast(errText(e), 6000); return null; }
 }
 
 // ---------------------------------------------------------------- appearance
 function applyUi() {
-  const ui = S.settings?.ui || {};
+  const ui = S.settings.ui;
   // the colors follow the theme chosen in the reader (same storage); the old dark switch is the fallback
-  let theme = null, font = '';
+  let theme: string | null = null, font = '';
   try { const r = JSON.parse(localStorage.getItem('ohalei-kedem') || '{}'); theme = r.theme || null; font = r.font || ''; } catch (e) {}
   document.documentElement.dataset.theme = theme || (ui.dark ? 'dark' : 'light');
   // the text of the books in the previews: the font chosen in the reader for the books
@@ -57,18 +75,18 @@ function applyUi() {
   if (ui.split) document.documentElement.style.setProperty('--split', ui.split + 'px');
 }
 // a theme changed in the reader window applies here at once
-window.addEventListener('storage', (e) => { if (e.key === 'ohalei-kedem' && S.settings) applyUi(); });
+window.addEventListener('storage', (e) => { if (e.key === 'ohalei-kedem' && S.loaded) applyUi(); });
 // the reader's settings changed the engine's settings of this search (folders, prefixes, font size, OCR)
 window.addEventListener('storage', async (e) => {
-  if (e.key !== 'ok-files-rev' || !S.settings) return;
+  if (e.key !== 'ok-files-rev' || !S.loaded) return;
   const st = await call('settings', {}).catch(() => null); if (!st) return;
-  S.settings = st; S.settings.ui = st.ui && typeof st.ui === 'object' ? st.ui : {};
-  applyUi(); $('#oPfx').checked = S.settings.prefixes !== false; drawFilters();
+  S.settings = settingsOf(st);
+  applyUi(); box('#oPfx').checked = S.settings.prefixes !== false; drawFilters();
 });
-async function saveUi(patch) {
-  S.settings.ui = Object.assign({}, S.settings.ui || {}, patch);
+async function saveUi(patch: Ui) {
+  S.settings.ui = Object.assign({}, S.settings.ui, patch);
   applyUi();
-  S.settings = await call('save_settings', { settings: S.settings });
+  S.settings = settingsOf(await call('save_settings', { settings: S.settings }));
 }
 
 // ---------------------------------------------------------------- filters
@@ -76,25 +94,27 @@ function drawFilters() {
   const roots = S.settings.roots || [];
   $('#fRoots').innerHTML = roots.length > 1 ? roots.map((r) => `<button class="chip ${S.roots.has(r.path) ? 'on' : ''}" data-root="${esc(r.path)}" title="${esc(r.path)}">${esc(r.name)}</button>`).join('') : '';
   $('#fTypes').innerHTML = TYPES.map((t) => `<button class="chip ${S.types.has(t.id) ? 'on' : ''}" data-type="${t.id}">${t.label}</button>`).join('');
-  $$('[data-root]').forEach((b) => (b.onclick = () => { S.roots.has(b.dataset.root) ? S.roots.delete(b.dataset.root) : S.roots.add(b.dataset.root); drawFilters(); search(); }));
-  $$('[data-type]').forEach((b) => (b.onclick = () => { S.types.has(b.dataset.type) ? S.types.delete(b.dataset.type) : S.types.add(b.dataset.type); drawFilters(); search(); }));
+  /** a press on a chip puts its value into the set, or takes it out */
+  const flip = (set: Set<string>, v: string | undefined) => { if (v === undefined) return; set.has(v) ? set.delete(v) : set.add(v); drawFilters(); search(); };
+  $$('[data-root]').forEach((b) => (b.onclick = () => flip(S.roots, b.dataset.root)));
+  $$('[data-type]').forEach((b) => (b.onclick = () => flip(S.types, b.dataset.type)));
 }
-function currentOpts() {
-  const day = (v, end) => (v ? Math.floor(new Date(v + (end ? 'T23:59:59' : 'T00:00:00')).getTime() / 1000) : null);
+function currentOpts(): Opts {
+  const day = (v: string, end = false) => (v ? Math.floor(new Date(v + (end ? 'T23:59:59' : 'T00:00:00')).getTime() / 1000) : null);
   return {
-    q: $('#q').value,
-    prefixes: $('#oPfx').checked,
-    near: $('#oNear').checked ? Math.max(1, +$('#oNearN').value || 5) : null,
-    sort: $('#oSort').value,
+    q: box('#q').value,
+    prefixes: box('#oPfx').checked,
+    near: box('#oNear').checked ? Math.max(1, +box('#oNearN').value || 5) : null,
+    sort: $<HTMLSelectElement>('#oSort').value,
     roots: [...S.roots],
-    exts: [...S.types].flatMap((id) => TYPES.find((t) => t.id === id).exts),
-    from: day($('#fFrom').value),
-    to: day($('#fTo').value, true),
+    exts: [...S.types].flatMap((id) => TYPES.find((t) => t.id === id)?.exts ?? []),
+    from: day(box('#fFrom').value),
+    to: day(box('#fTo').value, true),
   };
 }
 
 // ---------------------------------------------------------------- search
-let typingTimer = null;
+let typingTimer: number | undefined;
 function scheduleSearch() {
   clearTimeout(typingTimer);
   typingTimer = setTimeout(search, 250);
@@ -122,9 +142,9 @@ function addHistory() {
   if (o.q.trim()) call('history_add', { q: o.q.trim(), opts: o }).catch(() => {});
 }
 
-function hitHtml(h, i) {
+function hitHtml(h: Engine.Hit, i: number) {
   const st = h.status === 'scanned' ? '<span class="badge">סרוק</span>' : h.status === 'toobig' ? '<span class="badge">גדול מדי</span>' : h.status.startsWith('error') ? `<span class="badge err" title="${esc(h.status)}">לא נקרא</span>` : '';
-  const root = (S.settings.roots.find((r) => r.path === h.root) || {}).name || '';
+  const root = S.settings.roots.find((r) => r.path === h.root)?.name || '';
   return `<div class="hit ${i === S.sel ? 'sel' : ''}" role="option" data-i="${i}" aria-selected="${i === S.sel}">
     <div class="hname"><span class="ext e-${esc(h.ext)}">${esc(h.ext.toUpperCase())}</span><span class="nm">${esc(h.name)}</span>${st}${S.favs.has(h.path) ? '<span class="fav">★</span>' : ''}</div>
     <div class="hdir">${esc(root)}${h.dir ? ' › ' + esc(h.dir.replace(/[\\/]/g, ' › ')) : ''} · ${fmtDate(h.mtime)} · ${fmtSize(h.size)}${h.matches ? ` · ${h.matches.toLocaleString()} מופעים` : ''}</div>
@@ -145,44 +165,44 @@ function drawResults(more = false) {
 }
 const helpLine = () => 'מילים רגילות – כולן; <code>"ביטוי מדויק"</code>; <code>א OR ב</code>; <code>-מילה</code> בלי; <code>א NEAR/5 ב</code> בקרבה; <code>מיל*</code> כל סיומת.';
 
-function select(i, focusList = true) {
-  if (i < 0 || i >= S.hits.length) return;
-  if (S.sel !== i && i >= 0 && focusList) addHistory();
+function select(i: number, focusList = true) {
+  const h = S.hits[i];
+  if (!h) return;
+  if (S.sel !== i && focusList) addHistory();
   S.sel = i;
-  $$('#rlist .hit').forEach((el) => { const on = +el.dataset.i === i; el.classList.toggle('sel', on); el.setAttribute('aria-selected', on); if (on) el.scrollIntoView({ block: 'nearest' }); });
+  $$('#rlist .hit').forEach((el) => { const on = Number(el.dataset.i) === i; el.classList.toggle('sel', on); el.setAttribute('aria-selected', String(on)); if (on) el.scrollIntoView({ block: 'nearest' }); });
   if (focusList) $('#rlist').focus({ preventScroll: true });
   if (MODE === 'pane') return;
-  openPreview(S.hits[i]);
+  openPreview(h);
 }
 // pane: the file opens in a tab of the reader, with the search's words marked
-function openInTab(h, ev) {
+function openInTab(h: FileRef | undefined, ev?: MouseEvent | KeyboardEvent) {
   if (!h || !HOST || !HOST.okFileTab) return;
   addHistory();
   const o = S.opts || currentOpts();
   HOST.okFileTab({ path: h.path, name: h.name, q: o.q, pfx: o.prefixes ? 1 : 0, near: o.near || '' }, ev);
 }
 
-let pvHit = null;
-async function openPreview(h) {
+let pvHit: FileRef | null = null;
+async function openPreview(h: FileRef) {
   pvHit = h;
   $('#pvtitle').innerHTML = `<b>${esc(h.name)}</b><small>${esc(dirName(h.path))}</small>`;
   $('#pCount').textContent = '…';
   $('#pWord').hidden = !['doc', 'docx', 'rtf', 'odt', 'txt'].includes(h.ext) || !S.hasWord;
   $('#pFav').textContent = S.favs.has(h.path) ? '★' : '☆';
   $('#preview').classList.add('has');
-  await showPreview($('#pvbody'), h, S.res ? { ...S.res, q: S.opts?.q || $('#q').value } : { highlight: {}, prefixes: true, q: '' }, (cur, tot) => { $('#pCount').textContent = tot ? `${cur || 0}/${tot}` : '0'; });
+  await showPreview($('#pvbody'), h, S.res || { highlight: {}, prefixes: true }, (cur, tot) => { $('#pCount').textContent = tot ? `${cur || 0}/${tot}` : '0'; });
 }
 
 // ---------------------------------------------------------------- actions on the open file
-async function act(what, h = pvHit) {
+async function act(what: 'copy' | 'reader' | 'fav' | 'open' | 'word' | 'reveal', h = pvHit) {
   if (!h) return;
   if (what === 'copy') {
     try { await navigator.clipboard.writeText(h.path); toast('הנתיב הועתק'); } catch { prompt('הנתיב:', h.path); }
     return;
   }
   if (what === 'reader') {
-    if (HOST && HOST.__deskOpenPath) { HOST.__deskOpenPath(h.path); return; }
-    try { await window.__TAURI_INTERNALS__.invoke('open_in_reader', { path: h.path }); } catch (e) { toast(String(e)); }
+    HOST?.__deskOpenPath?.(h.path);
     return;
   }
   if (what === 'fav') {
@@ -195,20 +215,22 @@ async function act(what, h = pvHit) {
     return;
   }
   addHistory();
-  const cmd = { open: 'open', word: 'open_word', reveal: 'reveal' }[what];
+  const cmd = ({ open: 'open', word: 'open_word', reveal: 'reveal' } as const)[what];
   if (await safe(call(cmd, { path: h.path })) !== null && what !== 'reveal') call('touch', { which: 'recent', path: h.path, on: true }).catch(() => {});
 }
 
 // ---------------------------------------------------------------- drawers: history, favourites, recent, settings
 // inside the reader, every setting is in the reader's settings (הגדרות ← חיפוש בקבצים): the gear only opens them there
 const readerSettings = (() => { try { return window.parent !== window && typeof window.parent.openSettings === 'function' ? window.parent.openSettings : null; } catch (e) { return null; } })();
-async function openDrawer(which) {
+const DRAWERS = { history: 'היסטוריית חיפושים', favorites: 'מועדפים', recent: 'קבצים אחרונים', settings: 'הגדרות', help: 'תחביר החיפוש' };
+type Drawer = keyof typeof DRAWERS;
+const isDrawer = (s: string | undefined): s is Drawer => s !== undefined && Object.hasOwn(DRAWERS, s);
+async function openDrawer(which: Drawer): Promise<void> {
   if (which === 'settings' && readerSettings) { closeDrawer(); readerSettings(['files']); return; }
   const d = $('#drawer');
   d.hidden = false;
   d.dataset.which = which;
-  const titles = { history: 'היסטוריית חיפושים', favorites: 'מועדפים', recent: 'קבצים אחרונים', settings: 'הגדרות', help: 'תחביר החיפוש' };
-  $('#dTitle').textContent = titles[which];
+  $('#dTitle').textContent = DRAWERS[which];
   const body = $('#dBody');
   if (which === 'settings') return drawSettings(body);
   if (which === 'help') {
@@ -231,28 +253,40 @@ async function openDrawer(which) {
   }
   const list = (await safe(call('list', { which }))) || [];
   if (which === 'history') {
-    body.innerHTML = (list.length ? `<button class="ghost small" id="dClear">ניקוי ההיסטוריה</button>` : '') + (list.map((h, i) => `<div class="ditem" data-h="${i}"><b>${esc(h.q)}</b><small>${fmtDate(h.t)}</small></div>`).join('') || '<div class="empty">אין עדיין חיפושים</div>');
-    $$('[data-h]', body).forEach((el) => (el.onclick = () => { const h = list[+el.dataset.h]; $('#q').value = h.q; if (h.opts) { $('#oPfx').checked = h.opts.prefixes !== false; $('#oSort').value = h.opts.sort || 'rel'; } closeDrawer(); search(); }));
+    const rows: HistoryRow[] = list;
+    body.innerHTML = (rows.length ? `<button class="ghost small" id="dClear">ניקוי ההיסטוריה</button>` : '') + (rows.map((h, i) => `<div class="ditem" data-h="${i}"><b>${esc(h.q)}</b><small>${fmtDate(h.t)}</small></div>`).join('') || '<div class="empty">אין עדיין חיפושים</div>');
+    $$('[data-h]', body).forEach((el) => (el.onclick = () => { const h = rows[Number(el.dataset.h)]; if (!h) return; box('#q').value = h.q; if (h.opts) { box('#oPfx').checked = h.opts.prefixes !== false; $<HTMLSelectElement>('#oSort').value = h.opts.sort || 'rel'; } closeDrawer(); search(); }));
   } else {
-    body.innerHTML = (list.length ? `<button class="ghost small" id="dClear">ניקוי הרשימה</button>` : '') + (list.map((h, i) => `<div class="ditem" data-f="${i}"><b>${esc(baseName(h.path))}</b><small>${esc(dirName(h.path))}</small></div>`).join('') || `<div class="empty">${which === 'favorites' ? 'אין מועדפים. אפשר לסמן ☆ בתצוגה של קובץ.' : 'עוד לא נפתחו קבצים'}</div>`);
+    const rows: FileRow[] = list;
+    body.innerHTML = (rows.length ? `<button class="ghost small" id="dClear">ניקוי הרשימה</button>` : '') + (rows.map((h, i) => `<div class="ditem" data-f="${i}"><b>${esc(baseName(h.path))}</b><small>${esc(dirName(h.path))}</small></div>`).join('') || `<div class="empty">${which === 'favorites' ? 'אין מועדפים. אפשר לסמן ☆ בתצוגה של קובץ.' : 'עוד לא נפתחו קבצים'}</div>`);
     $$('[data-f]', body).forEach((el) => (el.onclick = async () => {
-      const p = list[+el.dataset.f].path;
-      const info = (await safe(call('info', { path: p }))) || {};
-      const ext = (p.split('.').pop() || '').toLowerCase();
-      const hit = { path: p, name: baseName(p), ext, status: info.status || 'ok', root: info.root || '', dir: '', mtime: info.mtime || 0, size: info.size || 0 };
+      const row = rows[Number(el.dataset.f)];
+      if (!row) return;
+      const hit = await fileRef(row.path, true);
       if (MODE === 'pane') { closeDrawer(); openInTab(hit); } else openPreview(hit);
     }));
   }
-  if ($('#dClear')) $('#dClear').onclick = async () => { await safe(call('clear', { which })); openDrawer(which); };
+  const clear = body.querySelector<HTMLElement>('#dClear');
+  if (clear) clear.onclick = async () => {
+    if ((await safe(call('clear', { which }))) !== null && which === 'favorites') { S.favs.clear(); if (pvHit) $('#pFav').textContent = '☆'; drawResults(); }
+    openDrawer(which);
+  };
+}
+/** a file known only by its path (a favourite, a recent file, the file of a tab), as the preview needs it */
+async function fileRef(path: string, say: boolean): Promise<FileRef> {
+  const asked = call('info', { path });
+  const info: FileInfo = (await (say ? safe(asked) : asked.catch(() => null))) || {};
+  const name = baseName(path);
+  return { path, name, ext: (name.split('.').pop() ?? '').toLowerCase(), status: info.status || 'ok', root: info.root || '', dir: '', mtime: info.mtime || 0, size: info.size || 0 };
 }
 function closeDrawer() { $('#drawer').hidden = true; }
 
-async function drawSettings(body) {
+async function drawSettings(body: HTMLElement) {
   const st = S.settings;
-  const stats = (await safe(call('stats', {}))) || { by_root: [] };
-  const per = (root) => stats.by_root.filter((x) => x.root === root).reduce((a, x) => a + x.n, 0);
+  const stats: Stats = (await safe(call('stats', {}))) || { by_root: [] };
+  const per = (root: string) => stats.by_root.filter((x) => x.root === root).reduce((a, x) => a + x.n, 0);
   const scanned = stats.by_root.filter((x) => x.status === 'scanned').reduce((a, x) => a + x.n, 0);
-  const ocrAv = (await safe(call('ocr_available', {}))) || {};
+  const ocrAv = (await safe(call('ocr_available', {}))) || { engine: false, hebrew: false };
   body.innerHTML = `
     <h3>תיקיות לחיפוש</h3>
     <div class="roots">${st.roots.map((r, i) => `<div class="root"><div><b>${esc(r.name)}</b><small>${esc(r.path)} · ${per(r.path).toLocaleString()} קבצים</small></div><button class="ghost small" data-rm="${i}" title="הסרת התיקייה מהחיפוש (הקבצים עצמם לא נמחקים)">הסרה</button></div>`).join('') || '<div class="empty">עוד לא נבחרו תיקיות</div>'}</div>
@@ -260,7 +294,7 @@ async function drawSettings(body) {
     <label class="chk"><input type="checkbox" id="sWatch" ${st.watch ? 'checked' : ''}> מעקב אוטומטי אחרי שינויים בתיקיות</label>
     <h3>תצוגה</h3>
     <div style="font-size:.9em;color:var(--muted)">ערכת הצבעים נקבעת בהגדרות התצוגה של חלון הקריאה.</div>
-    <label>גודל גופן <input type="range" id="sFont" min="12" max="22" value="${st.ui?.fontSize || 15}"> <span id="sFontV">${st.ui?.fontSize || 15}</span></label>
+    <label>גודל גופן <input type="range" id="sFont" min="12" max="22" value="${st.ui.fontSize || 15}"> <span id="sFontV">${st.ui.fontSize || 15}</span></label>
     <label class="chk"><input type="checkbox" id="sPfx" ${st.prefixes ? 'checked' : ''}> ברירת מחדל: חיפוש כולל תחיליות</label>
     <h3>זיהוי טקסט בקבצים סרוקים (OCR)</h3>
     <label class="chk"><input type="checkbox" id="sOcr" ${st.ocr ? 'checked' : ''}> להפעיל זיהוי טקסט (כבוי כברירת מחדל)</label>
@@ -268,7 +302,7 @@ async function drawSettings(body) {
     <div class="row"><button id="sOcrRun" class="ghost" ${st.ocr && ocrAv.hebrew && scanned ? '' : 'disabled'}>${S.ocr.running ? 'עצירת הזיהוי' : 'זיהוי טקסט בקבצים הסרוקים'}</button></div>
     <h3>עזרה</h3><button class="ghost" id="sHelp">תחביר החיפוש וקיצורי מקלדת</button>
     <p class="note">הנתונים של התוכנה (האינדקס וההגדרות) נשמרים במחשב בלבד. התוכנה רק קוראת את הקבצים – היא לא משנה, לא מוחקת ולא מזיזה אותם.</p>`;
-  const saveSt = async () => { S.settings = await call('save_settings', { settings: S.settings }); drawFilters(); };
+  const saveSt = async () => { S.settings = settingsOf(await call('save_settings', { settings: S.settings })); drawFilters(); };
   $('#sAdd').onclick = async () => {
     const p = await pickFolder();
     if (!p) return;
@@ -279,20 +313,21 @@ async function drawSettings(body) {
     drawSettings(body);
   };
   $$('[data-rm]', body).forEach((b) => (b.onclick = async () => {
-    const r = S.settings.roots[+b.dataset.rm];
-    if (!confirm(`להסיר את "${r.name}" מהחיפוש?\nהקבצים במחשב לא יימחקו.`)) return;
-    S.settings.roots.splice(+b.dataset.rm, 1);
+    const at = Number(b.dataset.rm), r = S.settings.roots[at];
+    if (!r || !confirm(`להסיר את "${r.name}" מהחיפוש?\nהקבצים במחשב לא יימחקו.`)) return;
+    S.settings.roots.splice(at, 1);
     S.roots.delete(r.path);
     await safe(saveSt());
     drawSettings(body);
   }));
   $('#sScan').onclick = () => { call('scan', {}); toast('סריקה התחילה'); };
   $('#sRebuild').onclick = async () => { if (confirm('לבנות את האינדקס מחדש מאפס? זה עלול לקחת זמן.')) { await safe(call('rebuild', {})); toast('הבנייה מחדש התחילה'); } };
-  $('#sWatch').onchange = (e) => { S.settings.watch = e.target.checked; saveSt(); };
-  $('#sFont').oninput = (e) => { $('#sFontV').textContent = e.target.value; document.documentElement.style.setProperty('--fs', e.target.value + 'px'); };
-  $('#sFont').onchange = (e) => saveUi({ fontSize: +e.target.value });
-  $('#sPfx').onchange = (e) => { S.settings.prefixes = e.target.checked; $('#oPfx').checked = e.target.checked; saveSt(); };
-  $('#sOcr').onchange = async (e) => { S.settings.ocr = e.target.checked; await saveSt(); drawSettings(body); };
+  const watch = box('#sWatch'), font = box('#sFont'), pfx = box('#sPfx'), ocr = box('#sOcr');
+  watch.onchange = () => { S.settings.watch = watch.checked; saveSt(); };
+  font.oninput = () => { $('#sFontV').textContent = font.value; document.documentElement.style.setProperty('--fs', font.value + 'px'); };
+  font.onchange = () => saveUi({ fontSize: +font.value });
+  pfx.onchange = () => { S.settings.prefixes = pfx.checked; box('#oPfx').checked = pfx.checked; saveSt(); };
+  ocr.onchange = async () => { S.settings.ocr = ocr.checked; await saveSt(); drawSettings(body); };
   $('#sOcrRun').onclick = () => { S.ocr.running ? (S.ocr.stop = true) : runOcr(); setTimeout(() => drawSettings(body), 300); };
   $('#sHelp').onclick = () => openDrawer('help');
 }
@@ -303,12 +338,12 @@ window.__okRunOcr = () => { if (!S.ocr.running) runOcr(); };
 async function runOcr() {
   const files = (await safe(call('scanned', {}))) || [];
   if (!files.length) return toast('אין קבצים סרוקים');
-  S.ocr = { running: true, stop: false, file: '', n: 0, total: files.length };
+  S.ocr = { running: true, stop: false, file: '', n: 0, total: files.length, page: '' };
   for (const path of files) {
     if (S.ocr.stop) break;
     S.ocr.file = baseName(path);
     S.ocr.n++;
-    const pages = [];
+    const pages: string[] = [];
     try {
       await renderPdfPages(path, async (p, n, png) => {
         S.ocr.page = `${p}/${n}`;
@@ -317,7 +352,7 @@ async function runOcr() {
       }, () => S.ocr.stop);
       if (!S.ocr.stop) await call('set_text', { path, text: pages.join('\n'), status: 'ocr' });
     } catch (e) {
-      toast('זיהוי טקסט נכשל ב-' + baseName(path) + ': ' + (e.message || e), 6000);
+      toast('זיהוי טקסט נכשל ב-' + baseName(path) + ': ' + errText(e), 6000);
     }
   }
   S.ocr.running = false;
@@ -330,7 +365,7 @@ async function pollStatus() {
   if (p) {
     const bar = $('#sBar > div');
     if (S.ocr.running) {
-      $('#sText').textContent = `זיהוי טקסט (OCR): קובץ ${S.ocr.n}/${S.ocr.total} – ${S.ocr.file} · עמוד ${S.ocr.page || ''}`;
+      $('#sText').textContent = `זיהוי טקסט (OCR): קובץ ${S.ocr.n}/${S.ocr.total} – ${S.ocr.file} · עמוד ${S.ocr.page}`;
       bar.style.width = (100 * S.ocr.n / S.ocr.total) + '%';
       $('#sStop').hidden = false;
     } else if (p.running) {
@@ -356,7 +391,7 @@ function drawWelcome() {
     const p = await pickFolder();
     if (!p) return;
     S.settings.roots.push({ path: p, name: '' });
-    S.settings = await call('save_settings', { settings: S.settings });
+    S.settings = settingsOf(await call('save_settings', { settings: S.settings }));
     drawFilters();
     drawWelcome();
     toast('האינדוקס התחיל. אפשר להוסיף עוד תיקיות או להתחיל לחפש.');
@@ -371,12 +406,14 @@ function wire() {
     if (e.key === 'Enter') { e.preventDefault(); clearTimeout(typingTimer); addHistory(); search(); }
   });
   ['#oPfx', '#oNear', '#oSort', '#fFrom', '#fTo'].forEach((s) => $(s).addEventListener('change', () => search()));
-  $('#oNearN').addEventListener('input', () => $('#oNear').checked && scheduleSearch());
-  $('#fClear').onclick = () => { S.roots.clear(); S.types.clear(); $('#fFrom').value = ''; $('#fTo').value = ''; drawFilters(); search(); };
-  $('#rlist').addEventListener('click', (e) => { const h = e.target.closest('.hit'); if (!h) return; select(+h.dataset.i); if (MODE === 'pane') openInTab(S.hits[+h.dataset.i], e); });
-  $('#rlist').addEventListener('dblclick', (e) => { if (e.target.closest('.hit')) act('open'); });
-  $('#rlist').addEventListener('scroll', async (e) => {
-    const l = e.target;
+  $('#oNearN').addEventListener('input', () => box('#oNear').checked && scheduleSearch());
+  $('#fClear').onclick = () => { S.roots.clear(); S.types.clear(); box('#fFrom').value = ''; box('#fTo').value = ''; drawFilters(); search(); };
+  /** the result a click fell on */
+  const hitAt = (e: MouseEvent) => (e.target instanceof Element ? e.target.closest<HTMLElement>('.hit') : null);
+  const l = $('#rlist');
+  l.addEventListener('click', (e) => { const h = hitAt(e); if (!h) return; const i = Number(h.dataset.i); select(i); if (MODE === 'pane') openInTab(S.hits[i], e); });
+  l.addEventListener('dblclick', (e) => { if (hitAt(e)) act('open'); });
+  l.addEventListener('scroll', async () => {
     if (S.res && S.hits.length < S.res.total && !S.loadingMore && l.scrollTop + l.clientHeight > l.scrollHeight - 300) {
       S.loadingMore = true;
       await search(true);
@@ -392,12 +429,12 @@ function wire() {
   $('#pReveal').onclick = () => act('reveal');
   $('#pCopy').onclick = () => act('copy');
   $('#pFav').onclick = () => act('fav');
-  $$('[data-drawer]').forEach((b) => (b.onclick = () => ($('#drawer').hidden || $('#drawer').dataset.which !== b.dataset.drawer ? openDrawer(b.dataset.drawer) : closeDrawer())));
+  $$('[data-drawer]').forEach((b) => (b.onclick = () => { const which = b.dataset.drawer; if (!isDrawer(which)) return; $('#drawer').hidden || $('#drawer').dataset.which !== which ? openDrawer(which) : closeDrawer(); }));
   $('#qHelp').onclick = () => openDrawer('help');
   $('#dClose').onclick = closeDrawer;
   $('#sStop').onclick = () => (S.ocr.running ? (S.ocr.stop = true) : call('stop', {}));
   $('#bExport').onclick = async () => {
-    if (!S.res || !S.res.total) return toast('אין תוצאות לייצוא');
+    if (!S.res || !S.res.total || !S.opts) return toast('אין תוצאות לייצוא');
     const file = await pickSaveFile('תוצאות חיפוש.xlsx');
     if (!file) return;
     const n = await safe(call('export', { opts: S.opts, file }));
@@ -406,19 +443,20 @@ function wire() {
   // drag the divider between results and preview
   $('#split').addEventListener('pointerdown', (e) => {
     const start = e.clientX, w0 = $('#results').getBoundingClientRect().width;
-    const mv = (ev) => document.documentElement.style.setProperty('--split', Math.max(280, Math.min(window.innerWidth - 320, w0 - (ev.clientX - start))) + 'px');
+    const mv = (ev: PointerEvent) => document.documentElement.style.setProperty('--split', Math.max(280, Math.min(window.innerWidth - 320, w0 - (ev.clientX - start))) + 'px');
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); saveUi({ split: Math.round($('#results').getBoundingClientRect().width) }); };
     window.addEventListener('pointermove', mv);
     window.addEventListener('pointerup', up);
   });
   document.addEventListener('keydown', (e) => {
-    const inInput = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.id !== 'q';
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F' || e.code === 'KeyF')) { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+    const at = document.activeElement;
+    const inInput = !!at && /INPUT|SELECT|TEXTAREA/.test(at.tagName) && at.id !== 'q';
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F' || e.code === 'KeyF')) { e.preventDefault(); box('#q').focus(); box('#q').select(); return; }
     if (e.key === 'F3') { e.preventDefault(); e.shiftKey ? previewNav.prev() : previewNav.next(); return; }
-    if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '=' || e.key === '-')) { e.preventDefault(); const v = Math.max(12, Math.min(22, (S.settings.ui?.fontSize || 15) + (e.key === '-' ? -1 : 1))); saveUi({ fontSize: v }); return; }
+    if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '=' || e.key === '-')) { e.preventDefault(); const v = Math.max(12, Math.min(22, (S.settings.ui.fontSize || 15) + (e.key === '-' ? -1 : 1))); saveUi({ fontSize: v }); return; }
     if (e.key === 'Escape') {
       if (!$('#drawer').hidden) return closeDrawer();
-      $('#q').value = ''; search(); $('#q').focus(); return;
+      box('#q').value = ''; search(); $('#q').focus(); return;
     }
     if (inInput) return;
     const inList = document.activeElement === $('#rlist') || document.activeElement === $('#q');
@@ -433,13 +471,13 @@ function wire() {
 }
 
 async function start() {
-  S.settings = await call('settings', {});
-  S.settings.ui = S.settings.ui && typeof S.settings.ui === 'object' ? S.settings.ui : {};
+  S.settings = settingsOf(await call('settings', {}));
+  S.loaded = true;
   applyUi();
-  $('#oPfx').checked = S.settings.prefixes !== false;
+  box('#oPfx').checked = S.settings.prefixes !== false;
   S.hasWord = await call('has_word', {}).catch(() => false);
   if (!isApp) S.hasWord = true;
-  const favs = (await call('list', { which: 'favorites' }).catch(() => [])) || [];
+  const favs: FileRow[] = (await call('list', { which: 'favorites' }).catch(() => [])) || [];
   S.favs = new Set(favs.map((f) => f.path));
   drawFilters();
   wire();
@@ -456,16 +494,14 @@ async function start() {
 // view: one file, as a tab of the reader
 async function startView() {
   const u = new URLSearchParams(location.search), path = u.get('path') || '', q = u.get('q') || '';
-  const prefixes = u.get('pfx') !== '0', near = +u.get('near') || null;
-  $('#q').value = q;
+  const prefixes = u.get('pfx') !== '0', near = Number(u.get('near')) || null;
+  box('#q').value = q;
   if (q.trim()) {
     S.opts = { q, prefixes, near, sort: 'rel', roots: [], exts: [], from: null, to: null };
     S.res = await call('search', { ...S.opts, offset: 0, limit: 1 }).catch(() => null);
   }
-  const info = (await call('info', { path }).catch(() => null)) || {};
-  const name = baseName(path), ext = (name.split('.').pop() || '').toLowerCase();
-  openPreview({ path, name, ext, status: info.status || 'ok', root: info.root || '', dir: '', mtime: info.mtime || 0, size: info.size || 0 });
+  openPreview(await fileRef(path, false));
 }
 // the reader asks the pane to search for words
-window.okFilesSearch = (q) => { $('#q').value = q; search(); };
-start().catch((e) => { document.body.insertAdjacentHTML('afterbegin', `<div class="fatal">שגיאה בהפעלה: ${esc(e.message || e)}</div>`); });
+window.okFilesSearch = (q) => { box('#q').value = q; search(); };
+start().catch((e) => { document.body.insertAdjacentHTML('afterbegin', `<div class="fatal">שגיאה בהפעלה: ${esc(errText(e))}</div>`); });

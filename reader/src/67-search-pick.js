@@ -164,7 +164,7 @@ function openCatPicker(){
   };
   inp.oninput = find;
   inp.onfocus = () => { if (inp.value) find(); };
-  inp.onkeydown = e => { if (e.key === 'Escape' && !drop.hidden) { e.stopPropagation(); drop.hidden = true; } else if (e.key === 'Enter') { const c = $('[data-hp]', drop); if (c) { c.checked = !c.checked; c.onchange(); } } };
+  inp.onkeydown = e => { if (e.key === 'Escape' && !drop.hidden) { e.stopPropagation(); drop.hidden = true; } else if (e.key === 'Enter') { const c = $('[data-hp]', drop); if (c) { c.checked = !c.checked; c.onchange(new Event('change')); } } };
   body.addEventListener('mousedown', e => { if (!drop.hidden && !e.target.closest('.pkfind')) drop.hidden = true; });
   draw();
   setTimeout(() => inp.focus(), 50);

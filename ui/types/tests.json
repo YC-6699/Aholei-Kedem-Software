@@ -26,6 +26,8 @@
     "../e2e/*.mjs",
     "../../scripts/guide-*.mjs",
     "../../reader/src/*.js",
+    "../../reader/src/*.ts",
+    "reader.d.ts",
     "engine.d.ts"
   ]
 }

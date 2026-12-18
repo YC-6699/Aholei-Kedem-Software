@@ -93,7 +93,7 @@ function renderSearchPage(run){
   $('#sClear').onclick = () => { SRCH.q = null; S.lastSearch = null; save(); SRCH.results = []; SRCH.groups = new Map(); renderSearchPage(); };
   $('#sGo').onclick = () => { if (SRCH.running) { SRCH.stop = true; return; } readSearchForm(); runCorpusSearch(); };
   $$('input', box).forEach(i => i.onkeydown = e => { if (e.key === 'Enter') { readSearchForm(); runCorpusSearch(); } });
-  (($('#sBasic') || $('.stin') || $('#sPar')) || {}).focus?.();
+  ($('#sBasic') || $('.stin') || $('#sPar'))?.focus();
   if (SRCH.groups && SRCH.groups.size) { drawSearchResults(); if (SRCH.stat) $('#sStat').textContent = SRCH.stat; }
   if (run) { readSearchForm(); runCorpusSearch(); }
 }

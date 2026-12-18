@@ -1,24 +1,39 @@
-// Builds the reader page (ui/public/index.html) from reader/shell.html and reader/src/*.js, and puts PDF.js (the npm package) beside it.
+// Builds the reader page (ui/public/index.html) from reader/shell.html and reader/src/*, and puts PDF.js (the npm package) beside it.
 // Runs before every UI build (`npm run build` in ui/). Usage: node reader/build.mjs [--check]
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync, rmSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as nodeModule from 'node:module';
 import vm from 'node:vm';
 import { fillName } from '../scripts/apply-name.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = p => readFileSync(join(here, p), 'utf8').replace(/\r\n/g, '\n');
 
-// the parts of the program, in the order of their numbers
-const parts = readdirSync(join(here, 'src')).filter(f => f.endsWith('.js')).sort();
-const app = parts.map(f => read(join('src', f))).join('');
+// The parts of the program, in the order of their numbers. A part that is TypeScript (`NN-name.ts`: the languages plan,
+// stage 3) goes into the page with its types taken out and nothing else touched — every type becomes spaces, so each
+// line and column stays where it was written. Node's own type stripping does it, and it takes only what can simply be
+// taken out; the type check lets nothing else into such a file (`erasableSyntaxOnly`, ui/types/reader-ts.json).
+const parts = readdirSync(join(here, 'src')).filter(f => /\.(js|ts)$/.test(f) && !f.endsWith('.d.ts')).sort();
+{
+  const stems = parts.map(f => f.replace(/\.(js|ts)$/, '')), both = stems.filter((s, i) => stems.indexOf(s) !== i);
+  if (both.length) { console.error('The reader has a part written twice, as .js and as .ts: ' + both.join(', ')); process.exit(1); }
+}
+const code = new Map(parts.map(f => {
+  const text = read(join('src', f));
+  if (!f.endsWith('.ts')) return [f, text];
+  if (!nodeModule.stripTypeScriptTypes) { console.error('the reader has TypeScript parts: its build needs Node 22.13 or newer (this is ' + process.version + ')'); process.exit(1); }
+  try { return [f, nodeModule.stripTypeScriptTypes(text, { mode: 'strip' })]; }
+  catch (e) { console.error(`reader/src/${f} holds TypeScript that is more than types:\n` + (e.message || e)); process.exit(1); }
+}));
+const app = parts.map(f => code.get(f)).join('');
 try { new vm.Script(app, { filename: 'reader/src (joined)' }); }
 catch (e) { console.error('The reader does not compile:\n' + (e.stack || e)); process.exit(1); }
 // The parts are one script, so a function written twice under one name is legal and the later one silently wins,
 // everywhere: a function has one body, in one file (a top-level function begins its line).
 {
   const at = new Map(), twice = [];
-  for (const f of parts) for (const m of read(join('src', f)).matchAll(/^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/gm)) {
+  for (const f of parts) for (const m of code.get(f).matchAll(/^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/gm)) {
     if (at.has(m[1])) twice.push(`  ${m[1]}: ${at.get(m[1])} and ${f}`); else at.set(m[1], f);
   }
   if (twice.length) { console.error('The reader has a function written twice (the later one would replace the first everywhere):\n' + twice.join('\n')); process.exit(1); }
@@ -54,7 +69,7 @@ if (!process.argv.includes('--check')) {
   writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
   // PDF.js is not part of the page: it is loaded only when a PDF is shown (ensurePdfJs in 05-word-pdf.js). There is ONE
   // PDF.js in the program, the npm package at the version ui/package-lock.json locks, for the reader and the files search
-  // alike (ui/src/preview.js loads this very copy): its `legacy` build, which brings along what an older WebView2 lacks,
+  // alike (ui/src/preview.ts loads this very copy): its `legacy` build, which brings along what an older WebView2 lacks,
   // and `wasm`, its decoders of scanned pages (JBIG2, JPEG 2000) and of colour profiles, without which such pages stay empty.
   const pkg = join(here, '..', 'ui', 'node_modules', 'pdfjs-dist');
   if (!existsSync(join(pkg, 'legacy', 'build', 'pdf.min.mjs'))) { console.error('PDF.js is not installed: run `npm ci` in ui/ first'); process.exit(1); }

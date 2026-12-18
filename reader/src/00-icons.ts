@@ -2,7 +2,8 @@
    סמלים: סט אחד של סמלים בקו דק, בצבע הטקסט (currentColor), במקום אימוג'י.
    ICON('search') מחזיר SVG; כל הסמלים 24×24, קו 1.75.
    ===================================================================== */
-const ICONS = {
+/** every icon by its name: the inside of its SVG (a part of the program with an icon of its own adds it here) */
+const ICONS: Record<string, string> = {
   collapse: '<path d="M12 2v6.5"/><path d="m8 5 4 4 4-4"/><path d="M12 22v-6.5"/><path d="m8 19 4-4 4 4"/><path d="M5 12h14"/>',
   home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/><path d="M10 21v-6h4v6"/>',
   library: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
@@ -39,7 +40,8 @@ const ICONS = {
   key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3"/><path d="m16 7 3 3"/><path d="m14 9 2 2"/>',
   download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
 };
-function ICON(name, cls){
+/** an icon as SVG (with one more class, when given); '' for a name that is no icon */
+function ICON(name: string, cls?: string): string {
   const p = ICONS[name]; if (!p) return '';
   return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 }

@@ -7,7 +7,15 @@
    waits in `data-otip`, so that Windows' own tip does not come up beside ours, and it is put back when
    the mouse leaves. No cost while nothing is pointed at: one `mouseover` listener, and one timer only
    while the mouse rests on something that has a tip. */
-const OTIP = { el: null, on: null, t: 0, x: 0, y: 0, doc: null };
+/** the tip's window, the element it speaks of now, the timer that waits to show it, and the mouse's place (in `doc`) */
+const OTIP: { el: HTMLElement | null; on: HTMLElement | null; t: number; x: number; y: number; doc: Document } = { el: null, on: null, t: 0, x: 0, y: 0, doc: document };
+/** the pages inside the program that are already watched */
+const OTIP_DOCS = new WeakSet<Document>();
+/** the element's title goes to wait in `data-otip`, so that Windows' own tip does not come up */
+function otipTake(e: HTMLElement){
+  const title = e.getAttribute('title');
+  if (title !== null) { e.dataset.otip = title; e.removeAttribute('title'); }
+}
 function otipBox(){
   if (OTIP.el) return OTIP.el;
   const b = document.createElement('div'); b.id = 'otip'; b.setAttribute('role', 'tooltip'); b.dir = 'auto';
@@ -19,13 +27,13 @@ function otipHide(){
   if (OTIP.el) OTIP.el.classList.remove('on');
   const e = OTIP.on; OTIP.on = null;
   // the title goes back, unless the program wrote a new one meanwhile
-  if (e && e.dataset && e.dataset.otip != null) { if (!e.hasAttribute('title')) e.setAttribute('title', e.dataset.otip); delete e.dataset.otip; }
+  if (e && e.dataset.otip != null) { if (!e.hasAttribute('title')) e.setAttribute('title', e.dataset.otip); delete e.dataset.otip; }
 }
 function otipShow(){
   OTIP.t = 0;
   const e = OTIP.on; if (!e || !e.isConnected) return otipHide();
   // a title the program wrote while the mouse was already there
-  if (e.hasAttribute('title')) { e.dataset.otip = e.getAttribute('title'); e.removeAttribute('title'); }
+  otipTake(e);
   const text = (e.dataset.otip || '').trim(); if (!text) return;
   const b = otipBox(); b.textContent = text;
   // the mouse's place in the main window, also when it is over a page inside it
@@ -37,24 +45,26 @@ function otipShow(){
   b.style.left = Math.max(6, Math.min(W - w - 6, x - w / 2)) + 'px';
   b.style.top = (y + 22 + h > H - 6 ? Math.max(6, y - h - 12) : y + 22) + 'px';
 }
-function otipWatch(doc){
+function otipWatch(doc: Document){
+  // an element of a page inside the program is an Element of that page's own window, not of this one
+  const view = doc.defaultView; if (!view) return;
   doc.addEventListener('mouseover', ev => {
-    const t = ev.target, e = t && t.closest ? t.closest('[title], [data-otip]') : null;
+    const t = ev.target, e = t instanceof view.Element ? t.closest('[title], [data-otip]') : null;
     if (e === OTIP.on) return;
     otipHide();
-    if (!e || e.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
-    if (e.hasAttribute('title')) { e.dataset.otip = e.getAttribute('title'); e.removeAttribute('title'); }
+    if (!(e instanceof view.HTMLElement)) return;
+    otipTake(e);
     if (!e.dataset.otip) { delete e.dataset.otip; return; }
     OTIP.on = e; OTIP.doc = doc; OTIP.x = ev.clientX; OTIP.y = ev.clientY;
     OTIP.t = setTimeout(otipShow, 500);
   }, true);
   doc.addEventListener('mousemove', ev => { if (OTIP.t) { OTIP.x = ev.clientX; OTIP.y = ev.clientY; } }, { capture: true, passive: true });
-  for (const k of ['mousedown', 'keydown', 'wheel', 'blur']) doc.defaultView.addEventListener(k, () => { if (OTIP.on) otipHide(); }, { capture: true, passive: true });
+  for (const k of ['mousedown', 'keydown', 'wheel', 'blur']) view.addEventListener(k, () => { if (OTIP.on) otipHide(); }, { capture: true, passive: true });
   doc.addEventListener('mouseleave', () => { if (OTIP.on) otipHide(); });
 }
 otipWatch(document);
 // the pages shown inside the program (same origin only)
 document.addEventListener('load', ev => {
-  const f = ev.target; if (!f || f.tagName !== 'IFRAME') return;
-  try { const d = f.contentDocument; if (!d || !d.body || d.OTIP_ON) return; d.OTIP_ON = 1; otipWatch(d); } catch(_) {} // another origin
+  const f = ev.target; if (!(f instanceof HTMLIFrameElement)) return;
+  try { const d = f.contentDocument; if (!d || !d.body || OTIP_DOCS.has(d)) return; OTIP_DOCS.add(d); otipWatch(d); } catch {} // another origin
 }, true);

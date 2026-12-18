@@ -860,7 +860,7 @@ function pdfFindGo(i){
   const out = $('#pFindN'); if (out) out.textContent = `${F.i + 1} / ${F.pages.length} ${F.pages.length === 1 ? 'עמוד' : 'עמודים'}`;
 }
 async function pdfFindStep(d){
-  const q = ($('#pFind') || {}).value || '';
+  const q = $('#pFind')?.value || '';
   if (!PDFV.find || PDFV.find.q !== q.trim()) { await pdfFindRun(q); return; }
   pdfFindGo(PDFV.find.i + d);
 }

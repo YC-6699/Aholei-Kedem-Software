@@ -1,13 +1,7 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
     "noEmit": true,
-    "strict": false,
-    "noImplicitAny": false,
-    "strictNullChecks": false,
-    "noImplicitThis": false,
-    "useUnknownInCatchVariables": false,
+    "strict": true,
     "target": "es2023",
     "skipLibCheck": true,
     "lib": [
@@ -19,10 +13,18 @@
     "moduleResolution": "bundler",
     "types": [
       "vite/client"
-    ]
+    ],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowImportingTsExtensions": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "verbatimModuleSyntax": true
   },
   "include": [
-    "../src/*.js",
+    "../src/*.ts",
     "engine.d.ts"
   ]
 }

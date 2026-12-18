@@ -18,7 +18,7 @@ async function updFetch(u){
   } catch(e) { console.warn('update fetch', e); return null; }
   finally { UPD.fetching = false; }
 }
-// a new version was found (the automatic checks, 37-updates.js and 65-checks-periodic.js): with the setting on it is
+// a new version was found (the automatic checks, 37-updates.js and 65-checks-periodic.ts): with the setting on it is
 // downloaded and waits for the program to close; else, or when the download fails, the notice
 function updBanner(u){
   if (!u || !u.version || S.updSkip === u.version) return;
@@ -32,7 +32,7 @@ function updCloseChanged(){
 
 /* the version is ready: a small card (like the notice of a new version) with a button that opens the program
    again on the new version now; "אחר כך" leaves it to be installed when the program is closed.
-   Shown once for each version, also when the check every few hours (65-checks-periodic.js) finds it again. */
+   Shown once for each version, also when the check every few hours (65-checks-periodic.ts) finds it again. */
 function updReadyCard(v){
   if (UPD.readyShown === v || $('#updReady')) return;
   UPD.readyShown = v;

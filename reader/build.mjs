@@ -57,6 +57,12 @@ const guideMark = '"@@GUIDE_HTML@@"';
 if (html.split(guideMark).length !== 2) { console.error('the reader must contain ' + guideMark + ' exactly once'); process.exit(1); }
 html = html.split(guideMark).join(JSON.stringify(guideHtml).replace(/<\//g, '<\\/'));
 html = html.split('/*@@GUIDE_CSS@@*/').join(read('guide/guide.css'));
+// what is new (whatsnew/whatsnew.json, the one source): the file of now goes into 90-whatsnew.ts, which also asks the
+// repository for a newer one (app.json → whatsnewUrl); its pictures are copied beside the page below
+const wnMark = '"@@WHATSNEW_JSON@@"';
+if (html.split(wnMark).length !== 2) { console.error('the reader must contain ' + wnMark + ' exactly once'); process.exit(1); }
+html = html.split(wnMark).join(JSON.stringify(JSON.parse(read('../whatsnew/whatsnew.json'))).replace(/<\//g, '<\\/'));
+html = html.split('@@WHATSNEW_URL@@').join(JSON.parse(read('../app.json')).whatsnewUrl || '');
 html = fillName(html); // the program's name comes from app.json
 // the program's version (set by scripts/set-version.mjs before a release build)
 const version = JSON.parse(read('../src-tauri/tauri.conf.json')).version;
@@ -73,6 +79,10 @@ if (!process.argv.includes('--check')) {
   // and `wasm`, its decoders of scanned pages (JBIG2, JPEG 2000) and of colour profiles, without which such pages stay empty.
   const pkg = join(here, '..', 'ui', 'node_modules', 'pdfjs-dist');
   if (!existsSync(join(pkg, 'legacy', 'build', 'pdf.min.mjs'))) { console.error('PDF.js is not installed: run `npm ci` in ui/ first'); process.exit(1); }
+  const wnTo = join(here, '..', 'ui', 'public', 'whatsnew', 'img'), wnFrom = join(here, '..', 'whatsnew', 'img');
+  rmSync(join(here, '..', 'ui', 'public', 'whatsnew'), { recursive: true, force: true });
+  mkdirSync(wnTo, { recursive: true });
+  for (const f of readdirSync(wnFrom)) if (f.endsWith('.webp')) copyFileSync(join(wnFrom, f), join(wnTo, f));
   const vend = join(here, '..', 'ui', 'public', 'vendor');
   rmSync(vend, { recursive: true, force: true }); // only what this build puts there (an older build left pdf.js of 2023)
   mkdirSync(join(vend, 'pdfjs', 'wasm'), { recursive: true });

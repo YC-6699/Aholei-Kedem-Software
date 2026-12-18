@@ -32,23 +32,27 @@ body.on-light .rail a{color:#6d7d80}
 body.on-light .rail a.act{color:var(--gold2);background:rgba(178,131,75,.14)}
 
 /* ---- hero: pinned, dark → light ---- */
-.hero{height:320vh;position:relative}
+.hero{height:430vh;position:relative}
 .hero-pin{position:sticky;top:0;height:100vh;overflow:hidden;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#14323b 0%,var(--night) 62%)}
 #dust{position:absolute;inset:0;width:100%;height:100%}
 .hero-light{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,#fffaf0 0%,var(--paper) 45%,var(--paper2) 100%);clip-path:circle(calc(var(--light,0) * 120%) at 50% 42%);box-shadow:inset 0 0 0 0 transparent}
 .hero-light::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 42%,rgba(216,169,100,.0) 0,rgba(216,169,100,.0) 60%,rgba(216,169,100,.35) 100%);opacity:calc(1 - var(--light,0))}
-.hero-in{position:relative;text-align:center;transform:translateY(calc(var(--p,0) * -90px)) scale(calc(1 - var(--p,0) * .35));opacity:calc(1 - (var(--p,0) - .28) * 4)}
+.hero-in{position:relative;text-align:center;transform:translateY(calc(var(--out,0) * -90px)) scale(calc(1 - var(--out,0) * .35));opacity:calc(1 - var(--out,0))}
 .hero-logo{width:min(440px,72vw);height:auto;margin:0 auto;filter:drop-shadow(0 18px 50px rgba(216,169,100,.25));animation:breathe 6s ease-in-out infinite}
 @keyframes breathe{50%{transform:translateY(-8px);filter:drop-shadow(0 26px 60px rgba(216,169,100,.38))}}
-.hero-tag{font-family:"Pnina",serif;font-size:clamp(30px,4vw,50px);margin:18px 0 2px;color:#f4efe4;animation:rise 1.2s .3s both}
-.hero-by{color:var(--gold);letter-spacing:.06em;font-size:16px;margin:0;animation:rise 1.2s .6s both}
+.hero-tag{font-family:"Pnina",serif;font-size:clamp(30px,4vw,50px);margin:18px 0 2px;color:#f4efe4;transition:color .8s;animation:rise 1.2s .3s both}
+.hero-by{color:var(--gold);letter-spacing:.06em;font-size:16px;margin:0;transition:color .8s;animation:rise 1.2s .6s both}
+/* on the light the words turn to ink, and the logo keeps a softer glow */
+.hero.lit .hero-tag{color:var(--brand)}
+.hero.lit .hero-by{color:#8a6233}
+.hero.lit .hero-logo{filter:drop-shadow(0 14px 34px rgba(0,88,115,.16))}
 @keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
-.hero-two{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 24px;color:var(--dark);opacity:calc((var(--p,0) - .5) * 3.4);transform:translateY(calc((1 - var(--p,0)) * 60px));pointer-events:none}
+.hero-two{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 24px;color:var(--dark);opacity:var(--two,0);transform:translateY(calc((1 - var(--two,0)) * 60px));pointer-events:none}
 .hero-two.live{pointer-events:auto}
 .hero-two h1{font-size:clamp(46px,7vw,96px);line-height:1.05;color:var(--brand)}
 .hero-two p{max-width:640px;color:var(--dmut);font-size:20px;margin:20px 0 28px}
 .ver{font-size:14px!important;margin:14px 0 0!important}
-.scroll-hint{position:absolute;bottom:26px;left:50%;width:26px;height:42px;margin-left:-13px;border:2px solid rgba(255,255,255,.35);border-radius:14px;opacity:calc(1 - var(--p,0) * 5)}
+.scroll-hint{position:absolute;bottom:26px;left:50%;width:26px;height:42px;margin-left:-13px;border:2px solid rgba(255,255,255,.35);border-radius:14px;opacity:calc(1 - var(--p,0) * 12)}
 .scroll-hint span{position:absolute;top:8px;left:50%;width:4px;height:8px;margin-left:-2px;border-radius:2px;background:var(--gold);animation:wheel 1.8s infinite}
 @keyframes wheel{0%{opacity:0;transform:translateY(0)}30%{opacity:1}100%{opacity:0;transform:translateY(14px)}}
 

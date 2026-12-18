@@ -37,8 +37,14 @@
     // hero: the logo in the dark, then the light comes up and the words come in
     const p = prog(hero);
     hero.style.setProperty('--p', p.toFixed(3));
-    hero.style.setProperty('--light', clamp((p - .3) * 2.6).toFixed(3));
-    heroTwo.classList.toggle('live', p > .6);
+    // dark logo (to .1), the light opens (to .3), the logo and its words stand
+    // on the light (to .6: a whole screen of scrolling), then they go and the words come
+    const light = clamp((p - .1) / .2);
+    hero.style.setProperty('--light', light.toFixed(3));
+    hero.style.setProperty('--out', clamp((p - .6) / .12).toFixed(3));
+    hero.style.setProperty('--two', clamp((p - .7) / .14).toFixed(3));
+    hero.classList.toggle('lit', light > .45);
+    heroTwo.classList.toggle('live', p > .76);
     // the story: the frame is drawn, then the screens follow the step
     const q = prog(learn);
     frame.style.setProperty('--draw', clamp(q * 14).toFixed(3));
@@ -57,7 +63,7 @@
     for (const a of rail) { const sec = $(a.getAttribute('href')); if (sec && sec.getBoundingClientRect().top < innerHeight * .45) cur = a; }
     rail.forEach((a) => a.classList.toggle('act', a === cur));
     const mid = innerHeight / 2;
-    document.body.classList.toggle('on-light', p > .55 && hero.getBoundingClientRect().bottom > mid || lights.some((l) => { const b = l.getBoundingClientRect(); return b.top < mid && b.bottom > mid; }));
+    document.body.classList.toggle('on-light', p > .22 && hero.getBoundingClientRect().bottom > mid || lights.some((l) => { const b = l.getBoundingClientRect(); return b.top < mid && b.bottom > mid; }));
   }
   let ticking = false;
   const onScroll = () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; frameTick(); }); } };
@@ -97,7 +103,7 @@
   function draw(t) {
     if (!seen) return;
     cx.clearRect(0, 0, W, H);
-    const fade = 1 - clamp((parseFloat(hero.style.getPropertyValue('--p')) || 0) * 2.2);
+    const fade = 1 - clamp((parseFloat(hero.style.getPropertyValue('--light')) || 0) * 1.4);
     for (const m of motes) {
       if (!still) { m.y -= m.v; if (m.y < -.02) { m.y = 1.02; m.x = Math.random(); } }
       const tw = .5 + .5 * Math.sin(t / 900 + m.ph);

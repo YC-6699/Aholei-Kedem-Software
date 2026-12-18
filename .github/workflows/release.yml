@@ -12,7 +12,7 @@ on:
         description: "מספר הגרסה, שלושה מספרים (למשל 2.1.0)"
         required: true
       notes:
-        description: "מה חדש בגרסה (יוצג למשתמשים בחלון העדכון)"
+        description: "מה חדש בגרסה, בידיים. אם ריק: נלקח מ־whatsnew/whatsnew.json (הגרסה חייבת להיות כתובה שם)"
         required: false
         default: ""
 
@@ -49,6 +49,14 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: node scripts/set-version.mjs "$env:VERSION"
+
+      # what's new: whatsnew/whatsnew.json is the one source (the program's window, the site and the release read it);
+      # a version missing there stops the release here, before the long build. `notes` given by hand still wins.
+      - name: Write the release notes
+        env:
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ inputs.version }}
+        run: node scripts/whatsnew.mjs notes "$env:VERSION"
 
       - name: Apply the program's name (app.json)
         run: node scripts/apply-name.mjs
@@ -97,9 +105,7 @@ jobs:
         run: echo "name=$(node -p "require('./app.json').name")" >> "$GITHUB_OUTPUT"
 
       - name: Collect the release files
-        env:
-          NOTES: ${{ inputs.notes }}
-        run: node scripts/release-files.mjs "${{ github.repository }}" "$env:NOTES"
+        run: node scripts/release-files.mjs "${{ github.repository }}" notes-plain.txt
 
       - name: Publish the release
         uses: softprops/action-gh-release@v2
@@ -107,11 +113,7 @@ jobs:
           tag_name: v${{ inputs.version }}
           target_commitish: ${{ github.sha }}
           name: ${{ steps.app.outputs.name }} ${{ inputs.version }}
-          body: |
-            ${{ inputs.notes }}
-
-            להתקנה ראשונה: מורידים את קובץ ה-setup.exe שלמטה ומריצים (בלי הרשאות מנהל).
-            מי שהתוכנה כבר מותקנת אצלו מקבל הודעה בתוך התוכנה ומתעדכן בלחיצה.
+          body_path: notes-gh.md
           files: |
             release/*.exe
             release/latest.json

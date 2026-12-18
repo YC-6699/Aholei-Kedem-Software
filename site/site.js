@@ -261,11 +261,57 @@
     });
   }
 
+  // ---- the features: a stack of cards, each held while the next rises over it ----
+  const feat = $('.features'), cards = feat ? [...feat.children].filter((c) => c.matches('.panel, .duo')) : [];
+  let stackOn = false;
+  function stackLayout() {
+    stackOn = !still && innerWidth >= 1000 && innerHeight >= 700 && cards.every((c) => c.offsetHeight < innerHeight * 0.86);
+    feat?.classList.toggle('stack-on', stackOn);
+    cards.forEach((c, i) => { c.style.setProperty('--si', String(i)); c.classList.toggle('last', i === cards.length - 1); if (!stackOn) c.style.transform = c.style.filter = ''; });
+  }
+  function stackTick() {
+    if (!stackOn) return;
+    cards.forEach((c, i) => {
+      const next = cards[i + 1];
+      if (!next) return;
+      const a = c.getBoundingClientRect(), b = next.getBoundingClientRect();
+      const cover = clamp(1 - (b.top - a.top) / a.height);
+      c.style.transform = cover > 0 ? `scale(${(1 - cover * 0.07).toFixed(4)})` : '';
+      c.style.filter = cover > 0 ? `brightness(${(1 - cover * 0.45).toFixed(3)})` : '';
+    });
+  }
+
+  // ---- the wheel: a heavier, smoother scroll, so each scene is seen ----
+  // (a notch moves about half as far, and the page glides there; the keys, the
+  // scroll bar and a touch screen keep their own way)
+  if (!still && fine) {
+    let target = scrollY, cur = scrollY, run = false, last = 0;
+    const maxY = () => document.documentElement.scrollHeight - innerHeight;
+    addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      if (!run) target = cur = scrollY;
+      const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1);
+      target = Math.max(0, Math.min(maxY(), target + d * 0.5));
+      if (!run) { run = true; last = performance.now(); requestAnimationFrame(glide); }
+    }, { passive: false });
+    function glide(t) {
+      const k = 1 - Math.pow(1 - 0.07, Math.min(4, (t - last) / 16.7));
+      last = t;
+      cur += (target - cur) * k;
+      if (Math.abs(target - cur) < 0.4) { cur = target; run = false; }
+      scrollTo({ top: cur, behavior: 'instant' });
+      if (run) requestAnimationFrame(glide);
+    }
+    // the scroll bar, the keys or a link moved the page: start from there
+    addEventListener('scroll', () => { if (!run) target = cur = scrollY; }, { passive: true });
+  }
+
   // ---- one frame of work per scroll ----
   let ticking = false;
-  const tick = () => { ticking = false; threadTick(); hsTick(); };
+  const tick = () => { ticking = false; threadTick(); hsTick(); stackTick(); };
   addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(tick); } }, { passive: true });
-  const layout = () => { hsLayout(); threadLayout(); measure(); tick(); };
+  const layout = () => { hsLayout(); stackLayout(); threadLayout(); measure(); tick(); };
   addEventListener('resize', layout);
   addEventListener('load', layout);
   if ('ResizeObserver' in window) { let t = 0; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(layout, 150); }).observe(main); }

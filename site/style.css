@@ -32,7 +32,7 @@ body.on-light .rail a{color:#6d7d80}
 body.on-light .rail a.act{color:var(--gold2);background:rgba(178,131,75,.14)}
 
 /* ---- hero: pinned, dark → light ---- */
-.hero{height:230vh;position:relative}
+.hero{height:320vh;position:relative}
 .hero-pin{position:sticky;top:0;height:100vh;overflow:hidden;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#14323b 0%,var(--night) 62%)}
 #dust{position:absolute;inset:0;width:100%;height:100%}
 .hero-light{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,#fffaf0 0%,var(--paper) 45%,var(--paper2) 100%);clip-path:circle(calc(var(--light,0) * 120%) at 50% 42%);box-shadow:inset 0 0 0 0 transparent}
@@ -53,7 +53,7 @@ body.on-light .rail a.act{color:var(--gold2);background:rgba(178,131,75,.14)}
 @keyframes wheel{0%{opacity:0;transform:translateY(0)}30%{opacity:1}100%{opacity:0;transform:translateY(14px)}}
 
 /* ---- the story: pinned, the real screens change with the scroll ---- */
-.learn{height:420vh;position:relative;background:var(--paper);color:var(--dark)}
+.learn{height:680vh;position:relative;background:var(--paper);color:var(--dark)}
 .learn-pin{position:sticky;top:0;height:100vh;display:grid;grid-template-columns:minmax(300px,.8fr) 1.6fr;gap:56px;align-items:center;padding:0 90px 0 70px}
 .learn-text .big{font-size:clamp(48px,6vw,84px);line-height:1.05;color:var(--dark);margin-bottom:28px}
 .caps{position:relative;min-height:170px}
@@ -213,7 +213,7 @@ body.threaded .thread{display:block}
 .th-nodes circle.lit{fill:#e2b66f;stroke:#e2b66f;r:5.5px;filter:drop-shadow(0 0 8px rgba(226,182,111,.8))}
 
 /* the tools: on a wide screen the panels pass sideways while the page is scrolled */
-#hs.hs-on{position:relative;height:calc(var(--n,4) * 85vh);width:100vw;margin-inline:calc(50% - 50vw)}
+#hs.hs-on{position:relative;height:calc(var(--n,4) * 150vh);width:100vw;margin-inline:calc(50% - 50vw)}
 #hs.hs-on .hs-pin{position:sticky;top:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
 #hs.hs-on .hs-track{display:flex;gap:44px;padding:0 max(24px,calc(50vw - 600px));width:max-content;will-change:transform}
 #hs.hs-on .panel{flex:none;width:min(1100px,82vw);margin:0;grid-template-columns:.9fr 1.5fr}
@@ -257,3 +257,10 @@ body.threaded .thread{display:block}
   .shelf-run[aria-hidden]{display:none}
   .shelf-run{flex-wrap:wrap;justify-content:center}
 }
+
+/* the features as a stack of cards: each one stays while the next rises over it */
+.features.stack-on>.panel,.features.stack-on>.duo{position:sticky;top:calc(9vh + var(--si,0) * 14px);margin-bottom:28vh;transform-origin:50% 0;will-change:transform}
+.features.stack-on>.panel,.features.stack-on>.duo>.panel{background:linear-gradient(160deg,#17292f,#0e1b20)}
+.features.stack-on>.duo{background:var(--night);border-radius:26px}
+.features.stack-on>.duo>.panel{margin-bottom:0}
+.features.stack-on>.last{margin-bottom:10vh}

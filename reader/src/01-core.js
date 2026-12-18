@@ -210,7 +210,6 @@ async function scanByWalk(opts, roots){
     try {
       if (r.pack) await packRootEntries(r, part);
       else if (r.handle && r.handle.kind === 'file') await dbRootEntries(r, part);
-      else if (r.idb) { for (const x of await addedFiles()) part.push({ path: x.key, name: x.name, getFile: async () => new File([x.blob], x.name, { lastModified: x.t }) }); }
       else if (r.handle) await walkHandle(r.handle, r.name, part);
     } catch(e) { console.warn('scan failed', r.name, e); toast('לא ניתן לקרוא את התיקייה ' + r.name); }
     for (const x of part) x.mine = r.mine !== false;

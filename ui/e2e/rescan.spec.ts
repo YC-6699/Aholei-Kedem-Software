@@ -67,7 +67,7 @@ test('a book that comes into a watched folder: the open book stays itself, where
   expect(await page.evaluate(() => parseHash().p)).toBe(path);
 });
 
-test('a book added in the program never shows the text of the book whose number it took', async ({ page }) => {
+test('a book added in the program is shown as itself, not as the book whose number it took', async ({ page, request }) => {
   const dir = folder('תיקייה לספר נוסף');   // after "ספרים שהוספתי" in the order of the alphabet: the added book comes first
   await openLibrary(page, dir);
   const path = await pathOf(page, 'ספר ארוך');
@@ -76,12 +76,14 @@ test('a book added in the program never shows the text of the book whose number 
   await page.evaluate(() => openAddBooks([new File(['<h1>ספר שנוסף</h1>\n<h2>פרק א</h2>\nזה הטקסט של הספר שנוסף\n'], 'ספר שנוסף.txt', { type: 'text/plain' })]));
   await page.locator('#abSave').click();
   // the program goes to the added book, which has the number the open book had
-  await expect.poll(() => page.evaluate(() => LIB.files[ST.bookId ?? -1]?.title)).toBe('ספר שנוסף');
-  expect(await page.evaluate(p => LIB.byPath.get(p)?.id, path)).toBe(1);
+  await expect(page.locator('#content')).toContainText('זה הטקסט של הספר שנוסף');
   await expect(page.locator('#content')).not.toContainText('של פרק ראשון');
+  expect(await page.evaluate(p => [LIB.files[ST.bookId ?? -1]?.title, ST.bookId, LIB.byPath.get(p)?.id], path)).toEqual(['ספר שנוסף', 0, 1]);
   // and the book that was open is still itself
   await page.evaluate(p => go({ p, m: 'plain' }), path);
   await expect(page.locator('#content .plain')).toContainText('שורה 120 של פרק ראשון');
+  // (the engine's folder of added books is one for all the tests of the run: left empty)
+  await request.post('/api/added_remove', { data: { name: 'ספר שנוסף.txt' } });
 });
 
 test("the search's results stay with their books, and a word of the dictionary is found again", async ({ page }) => {

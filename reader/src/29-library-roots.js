@@ -55,9 +55,10 @@ async function fxStart(){
 async function fxOpenLibrary(){
   LIB.roots = await fxRoots();
   if (!LIB.roots.length) { fxSetup(); return; }
-  if ((await addedFiles()).length && !LIB.roots.some(r => r.idb)) LIB.roots.push({ name: ADDED_ROOT, idb: true, mine: true });
+  await addedPlace(); // the books added in the program itself (09-added-store.ts)
   // (Otzaria's links come from the engine: otzLoadSaved, 33-desktop.js)
   await scanLibrary(); afterScan(); fxStartInbox();
+  addedMoveOld(); // books an older version kept in the window's storage go to the engine, in the background (09-added-store.ts)
 }
 // --- inbox: new files are picked up by themselves ---
 async function fxInboxHandle(){

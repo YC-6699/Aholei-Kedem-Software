@@ -180,7 +180,7 @@ function setSections(){
       ] },
       { name: 'קליטה אוטומטית', rows: [
         htm('תיקיות קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט לבד', () => {
-          const rs = LIB.roots.filter(r => r.handle && r.handle.kind !== 'file');
+          const rs = LIB.roots.filter(r => r.handle && r.handle.kind !== 'file' && !r.added);
           return rs.length ? `<div class="setchips">${rs.map(r => `<button class="setchip ${(S.watch || []).includes(r.name) ? 'on' : ''}" data-watch="${esc(r.name)}">${esc(r.name)}</button>`).join('')}</div>` : '<span class="setmuted">אין תיקיות</span>';
         }, box => $$('[data-watch]', box).forEach(b => b.onclick = () => {
           b.classList.toggle('on'); S.watch = $$('[data-watch].on', box).map(x => x.dataset.watch); save(); startWatch();

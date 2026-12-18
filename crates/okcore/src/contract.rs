@@ -60,6 +60,9 @@ macro_rules! cmd {
 
 /// The typed commands, by name (kept in the order of the alphabet: `find` looks one up by halving).
 pub static TABLE: &[Cmd] = &[
+    cmd!("added_info", crate::added::added_info),
+    cmd!("added_put", crate::added::added_put),
+    cmd!("added_remove", crate::added::added_remove),
     cmd!("align_pars", crate::synopsis::align_pars_many),
     cmd!("align_rows", crate::synopsis::align_rows_many),
     cmd!("bad_files", crate::api::bad_files),

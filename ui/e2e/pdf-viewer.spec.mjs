@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import { mkdtempSync, writeFileSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { textPdf } from './fixtures.mjs';
+import { textPdf, scanPdf } from './fixtures.mjs';
 
 const lib = JSON.parse(process.env.OK_E2E);
 const READER = '/index.html?desk=1';
@@ -19,6 +19,8 @@ function makeDoc() {
   writeFileSync(join(dir, 'מסמך ארוך.pdf'), textPdf(Array.from({ length: 300 }, (_, i) => `Long page ${i + 1}`)));
   // page 1 has a link to page 5; the table of contents points at pages 1, 3 and 6
   writeFileSync(join(dir, 'מסמך לבדיקה.pdf'), textPdf(WORDS.map((w, i) => `${w} page ${i + 1}`), { outline: [['Opening', 0], ['Middle', 2], ['Closing', 5]], links: [[0, 4]] }));
+  // a scan: a page packed as JBIG2 and a page packed as JPEG 2000
+  writeFileSync(join(dir, 'סריקה.pdf'), scanPdf());
   return dir;
 }
 
@@ -425,6 +427,25 @@ test(mode + ': ' + 'the hand drags the page, the area picture is copied, the det
   await expect(page.locator('.pdfprops')).toContainText('14.1 × 14.1 ס״מ');
 });
 
+test(mode + ': ' + 'a scanned page is drawn whichever way it is packed: JBIG2 (black and white) and JPEG 2000', async ({ page }) => {
+  await openDoc(page, mode, 'סריקה', 2);
+  // how dark the page's picture is at a place in it (0 black … 255 white), read from what is on the screen
+  const lum = (n, x, y) => page.evaluate(([n, x, y]) => {
+    const cv = PDFV.pages[n - 1].querySelector('canvas'); if (!cv || !cv.width) return -1;
+    const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+    const g = c.getContext('2d'); g.drawImage(cv, 0, 0);
+    const d = g.getImageData(Math.floor(cv.width * x), Math.floor(cv.height * y), 1, 1).data;
+    return Math.round((d[0] + d[1] + d[2]) / 3);
+  }, [n, x, y]);
+  for (const n of [1, 2]) {
+    if (n === 2) { await page.locator('#pLast').click(); await expect.poll(() => cur(page)).toBe(2); }
+    await expect.poll(() => lum(n, .25, .25), 'page ' + n + ': the dark quarter').toBeLessThan(90);
+    expect(await lum(n, .75, .25), 'page ' + n + ': white beside it').toBeGreaterThan(200);
+    expect(await lum(n, .75, .6), 'page ' + n + ': white under it').toBeGreaterThan(200);
+    expect(await lum(n, .5, .95), 'page ' + n + ': the dark bar at the bottom').toBeLessThan(90);
+  }
+});
+
 test(mode + ': ' + 'the bar: under the pages by default, above them by the setting; find opens with Ctrl+F and closes with Esc', async ({ page }) => {
   await openDoc(page, mode);
   const where = () => page.evaluate(() => { const b = $('#bar').getBoundingClientRect(), m = $('#main').getBoundingClientRect(); return { bottom: Math.abs(b.bottom - m.bottom) < 2, top: Math.abs(b.top - m.top) < 2 }; });
@@ -486,7 +507,7 @@ test('the engine draws what is on the screen, not the pages scrolled past; pdf.j
   expect(asked.filter(n => n > 125 && n < 240).length).toBeLessThan(12);
   // the first picture asked for after the drag ended is of a page on the screen, not of one passed on the way
   expect(asked.some(n => n >= 249 && n <= 251)).toBe(true);
-  expect(await page.evaluate(() => !!window.pdfjsLib)).toBe(false);
+  expect(await page.evaluate(() => !!PDFW.lib)).toBe(false);
 });
 
 test('at a great size the part on the screen is drawn again at the screen\'s full sharpness', async ({ page }) => {

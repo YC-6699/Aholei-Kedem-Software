@@ -68,7 +68,7 @@ async function pdfPrintPage(n, dpi = PDF_PRINT_DPI){
   const page = await PDFV.doc.getPage(n);
   const vp = page.getViewport({ scale: k, rotation: pdfRotOf(page) });
   const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-  await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp }).promise;
+  await page.render({ canvas: null, canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp }).promise;
   return cv;
 }
 /** "1-5, 8, 11-13" → [1..5, 8, 11..13] (in the order written, each page once); `bad` when something is not a page */

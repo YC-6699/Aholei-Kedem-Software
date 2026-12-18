@@ -609,7 +609,7 @@ test('the page is light: PDF.js is loaded only when a PDF is shown, and then wor
   await page.waitForFunction(() => typeof ensurePdfJs === 'function');
   const size = await page.evaluate(() => document.documentElement.outerHTML.length);
   expect(size).toBeLessThan(1.6 * 1048576);
-  expect(await page.evaluate(() => !!window.pdfjsLib)).toBe(false);
+  expect(await page.evaluate(() => !!PDFW.lib)).toBe(false);
   // a one-page PDF, written here
   const text = await page.evaluate(async () => {
     const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',

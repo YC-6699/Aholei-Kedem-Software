@@ -146,7 +146,13 @@ details p{margin:8px 22px 0 0;color:var(--dmut)}
 
 .end{padding:170px 24px;text-align:center;background:radial-gradient(ellipse at 50% 60%,#163842 0%,var(--night) 65%)}
 .huge{font-size:clamp(60px,10vw,150px);line-height:1;margin-bottom:46px;background:linear-gradient(180deg,#fff 30%,#d8c7a6);-webkit-background-clip:text;background-clip:text;color:transparent}
-footer{background:var(--night);border-top:1px solid rgba(255,255,255,.07);padding:22px;display:flex;justify-content:center;color:var(--mut);font-size:15px}
+footer{background:var(--night);border-top:1px solid rgba(255,255,255,.07);padding:22px;display:flex;justify-content:center;align-items:center;gap:28px;flex-wrap:wrap;color:var(--mut);font-size:15px}
+.foot-news{text-decoration:none;color:var(--gold)}
+.foot-news:hover{text-decoration:underline}
+.rail a.rail-news{margin-top:4px;border-top:1px solid rgba(255,255,255,.1);border-radius:0 0 50% 50%;padding-top:2px;color:var(--gold)}
+body.on-light .rail a.rail-news{color:var(--gold2);border-color:rgba(0,0,0,.08)}
+.news-link{display:inline-block;margin-top:6px;font-size:15px;color:var(--brand);text-decoration:none;border-bottom:1px solid rgba(0,88,115,.3)}
+.news-link:hover{border-color:var(--brand)}
 .maker{display:flex;align-items:center;gap:12px}
 
 /* ---- reveal on scroll ---- */

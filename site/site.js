@@ -30,7 +30,7 @@
   // ---- scroll-driven scenes ----
   const hero = $('.hero'), learn = $('.learn'), tilt = $('#tilt'), heroTwo = $('.hero-two');
   const caps = $$('.cap'), shots = $$('.learn-shot img'), dots = $$('.steps-dots i'), frame = $('.learn-shot');
-  const rail = $$('.rail a'), lights = $$('.learn, .library, .faq');
+  const rail = $$('.rail a[href^="#"]'), lights = $$('.learn, .library, .faq');
   const prog = (el) => { const r = el.getBoundingClientRect(); return clamp(-r.top / Math.max(1, r.height - innerHeight)); };
   let step = -1;
   function frameTick() {

@@ -29,6 +29,7 @@
 </nav>
 
 <main>
+<svg class="thread" id="thread" aria-hidden="true"><path class="th-base"/><path class="th-line"/><g class="th-nodes"></g></svg>
 <!-- ============ HERO: the logo in the dark, then the light comes up ============ -->
 <section class="hero" id="top">
   <div class="hero-pin">
@@ -152,7 +153,8 @@
     </div>
     <img class="tools-menu rv" src="/assets/screens/tools.webp?v=1216" alt="תפריט הכלים בתוכנה" width="796" height="1018" loading="lazy">
   </div>
-  <div class="tool-shots">
+  <div class="tool-shots" id="hs">
+   <div class="hs-pin"><div class="hs-track">
     <div class="panel rv">
       <div class="p-text"><span class="kicker">ירוץ קורא</span><h3>הדף, על המסך הגדול.</h3><p>שיעור גמרא להקרנה: אותיות גדולות, ביאורים ותמונות על מילים, תרגום, הסתרת ניקוד ומסמן.</p></div>
       <div class="p-shot"><img src="/assets/screens/yk.webp?v=1216" alt="ירוץ קורא" width="2880" height="1800" loading="lazy"></div>
@@ -169,6 +171,7 @@
       <div class="p-text"><span class="kicker">חשבון ושיעורים</span><h3>תאריכים, שנים וגימטריה.</h3><p>מעבר בין הלוחות, כמה זמן בין תאריכים, מניין השנים, גימטריה ומידות ושיעורים.</p></div>
       <div class="p-shot"><img src="/assets/screens/calc.webp?v=1216" alt="חשבון ושיעורים" width="2880" height="1800" loading="lazy"></div>
     </div>
+   </div><div class="hs-bar" aria-hidden="true"><i></i></div></div>
   </div>
   <div class="tgrid">
     <article class="tool rv">
@@ -204,6 +207,13 @@
       <p>הפרק שלפניכם מול כל טקסט אחר בספרייה, מילה מול מילה: שני טורים או טקסט אחד, מעבר מהבדל להבדל, עם ובלי ניקוד.</p>
     </article>
   </div>
+</section>
+
+<!-- ============ THE SHELF: names of books drifting by, faster with the scroll ============ -->
+<section class="shelf" aria-label="מן הספרים שבספרייה">
+    <div class="shelf-row " data-v="1"><div class="shelf-run"><span>בראשית</span><span>משנה ברכות</span><span>תלמוד בבלי</span><span>רש"י</span><span>תוספות</span><span>משנה תורה</span><span>שולחן ערוך</span><span>משנה ברורה</span><span>מדרש רבה</span><span>זוהר</span><span>הכוזרי</span><span>מסילת ישרים</span><span>חובות הלבבות</span><span>ערוך השולחן</span><span>רמב"ן</span><span>אבן עזרא</span><span>ספורנו</span></div><div class="shelf-run" aria-hidden="true"><span>בראשית</span><span>משנה ברכות</span><span>תלמוד בבלי</span><span>רש"י</span><span>תוספות</span><span>משנה תורה</span><span>שולחן ערוך</span><span>משנה ברורה</span><span>מדרש רבה</span><span>זוהר</span><span>הכוזרי</span><span>מסילת ישרים</span><span>חובות הלבבות</span><span>ערוך השולחן</span><span>רמב"ן</span><span>אבן עזרא</span><span>ספורנו</span></div></div>
+    <div class="shelf-row hollow" data-v="-1.3"><div class="shelf-run"><span>אור החיים</span><span>כלי יקר</span><span>מלבי"ם</span><span>תלמוד ירושלמי</span><span>תוספתא</span><span>מכילתא</span><span>ספרא</span><span>ספרי</span><span>רי"ף</span><span>רא"ש</span><span>ארבעה טורים</span><span>בית יוסף</span><span>ש"ך</span><span>ט"ז</span><span>מגן אברהם</span><span>חיי אדם</span><span>קיצור שולחן ערוך</span></div><div class="shelf-run" aria-hidden="true"><span>אור החיים</span><span>כלי יקר</span><span>מלבי"ם</span><span>תלמוד ירושלמי</span><span>תוספתא</span><span>מכילתא</span><span>ספרא</span><span>ספרי</span><span>רי"ף</span><span>רא"ש</span><span>ארבעה טורים</span><span>בית יוסף</span><span>ש"ך</span><span>ט"ז</span><span>מגן אברהם</span><span>חיי אדם</span><span>קיצור שולחן ערוך</span></div></div>
+    <div class="shelf-row " data-v="0.8"><div class="shelf-run"><span>שו"ת הרשב"א</span><span>שו"ת חתם סופר</span><span>פני יהושע</span><span>מהרש"א</span><span>ריטב"א</span><span>רשב"א</span><span>רמב"ם</span><span>ספר החינוך</span><span>נפש החיים</span><span>שמונה פרקים</span><span>פרקי אבות</span><span>תהלים</span><span>משלי</span><span>איוב</span><span>דברי הימים</span><span>תרגום אונקלוס</span></div><div class="shelf-run" aria-hidden="true"><span>שו"ת הרשב"א</span><span>שו"ת חתם סופר</span><span>פני יהושע</span><span>מהרש"א</span><span>ריטב"א</span><span>רשב"א</span><span>רמב"ם</span><span>ספר החינוך</span><span>נפש החיים</span><span>שמונה פרקים</span><span>פרקי אבות</span><span>תהלים</span><span>משלי</span><span>איוב</span><span>דברי הימים</span><span>תרגום אונקלוס</span></div></div>
 </section>
 
 <!-- ============ LIBRARY ============ -->

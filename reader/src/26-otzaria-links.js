@@ -16,11 +16,12 @@ function otzIndexPairs(){
    links to which (otzLoadSaved, otzBuildFromFiles, otzPick, otzRefresh: 33-desktop.js) */
 
 /* --- matching Otzaria book names to library files --- */
-// by an index made once per pass over the library (not 51,000 files for every pair)
-const OTZNAMED = { idx: null, n: -1 };
+// by an index made once for a list of the library's books (not 51,000 files for every pair), and anew for another list:
+// it holds the books themselves, and their numbers are of their own list (a scan may keep the count and move the numbers)
+const OTZNAMED = { idx: null, of: null };
 function otzFilesNamed(nm){
-  if (!OTZNAMED.idx || OTZNAMED.n !== LIB.files.length) {
-    OTZNAMED.idx = new Map(); OTZNAMED.n = LIB.files.length;
+  if (!OTZNAMED.idx || OTZNAMED.of !== LIB.files) {
+    OTZNAMED.idx = new Map(); OTZNAMED.of = LIB.files;
     for (const f of LIB.files) if (f.supported) for (const k of new Set([norm(f.name), norm(f.title)])) { if (!OTZNAMED.idx.has(k)) OTZNAMED.idx.set(k, []); OTZNAMED.idx.get(k).push(f); }
   }
   const out = (OTZNAMED.idx.get(nm) || []).slice();

@@ -53,6 +53,7 @@ const DESK = (() => {
   }
   class DDirHandle {
     constructor(path, name){ this.kind = 'directory'; this.path = path; this.name = name || baseName(path); }
+    /** @returns {AsyncGenerator<[string, Reader.Handle]>} */
     async *entries(){ const list = await call('fs_list', { path: this.path }); for (const e of list) yield [e.name, e.kind === 'directory' ? new DDirHandle(join(this.path, e.name), e.name) : new DFileHandle(join(this.path, e.name), e.name, e.size, e.mtime)]; }
     async getDirectoryHandle(n){ const p = join(this.path, n); const s = await call('fs_stat', { path: p }); if (!s.exists || s.kind !== 'directory') throw new DOMException('לא נמצא', 'NotFoundError'); return new DDirHandle(p, n); }
     async getFileHandle(n){ const p = join(this.path, n); const s = await call('fs_stat', { path: p }); if (!s.exists || s.kind !== 'file') throw new DOMException('לא נמצא', 'NotFoundError'); return new DFileHandle(p, n, s.size, s.mtime); }

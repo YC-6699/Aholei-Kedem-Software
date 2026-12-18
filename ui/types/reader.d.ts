@@ -477,8 +477,8 @@ declare namespace Reader {
     otzBase?: Handle;
     /** all the installed packs, as one place */
     pack?: boolean;
-    /** the books added to the program itself (09-added-books.js) */
-    idb?: boolean;
+    /** the books added in the program itself: the engine's folder of them (09-added-store.ts) */
+    added?: boolean;
     /** its files as the last scan listed them (`scanRaw`), kept so an unchanged place is not walked again */
     raw?: RawFile[];
   }

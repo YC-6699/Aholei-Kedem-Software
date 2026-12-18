@@ -408,6 +408,7 @@ async function wipeLibrary(){
     for (const st of ['idx', 'bloom', 'conv', 'files']) await IDB.clear(st);
     for (const k of ['titles', 'roots', 'fixed', 'otzLinks', 'otzPairs', 'meta', 'index', 'idxMeta']) { try { await IDB.del('kv', k); } catch(e) {} }
     try { await IDB.clear('kv'); } catch(e) {}
+    try { await addedWipe(); } catch(e) { console.warn(e); }   // the added books: the program's own copies (09-added-store.ts)
     try { await DESK.call('wipe', {}); } catch(e) { console.warn(e); }
     DESK.store.set('fixedBak', DESK.store.get('fixed') || {}); DESK.store.set('extraBak', DESK.store.get('extra') || []); DESK.store.set('fixed', Object.fromEntries(FIXED.map(s => [s.key, '']))); DESK.store.set('extra', []); DESK.store.set('cleared', true);
     S.lastPlace = null; S.tabs = null; save();

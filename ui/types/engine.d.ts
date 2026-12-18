@@ -4,6 +4,30 @@
 // An answer that is `Untyped` (any) is still built as a tree of values, and is to get its type.
 
 declare namespace Engine {
+  type AddedFile = { name: string, size: number, };
+  type AddedInfo = {
+  /**
+   * the folder of the added books (made when it is not there yet)
+   */
+  dir: string,
+  /**
+   * the books in it, by name
+   */
+  files: Array<AddedFile>, };
+  type AddedName = { name: string, };
+  type AddedPutArgs = { name: string,
+  /**
+   * this part of the file, as base64 (a book may be a PDF of hundreds of MB: it stays in the request)
+   */
+  b64: string,
+  /**
+   * how many bytes of the file were sent before this part (0 begins it)
+   */
+  at: number,
+  /**
+   * this is the file's last part: the book is put in its place
+   */
+  last: boolean, };
   type AlignPar = { text: string, mtext?: boolean, };
   type AlignParsArgs = {
   /**
@@ -839,6 +863,9 @@ declare namespace Engine {
   b64: string, };
 
   interface Commands {
+    added_info: { args: Nothing; answer: AddedInfo };
+    added_put: { args: AddedPutArgs; answer: number };
+    added_remove: { args: AddedName; answer: boolean };
     align_pars: { args: AlignParsArgs; answer: Array<Array<[[number, number], [number, number]]>> };
     align_rows: { args: AlignRowsArgs; answer: Untyped };
     bad_files: { args: Nothing; answer: Array<string> };

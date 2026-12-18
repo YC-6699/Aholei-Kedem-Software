@@ -293,12 +293,26 @@
   if (!still && fine) {
     let target = scrollY, cur = scrollY, run = false, last = 0;
     const maxY = () => document.documentElement.scrollHeight - innerHeight;
+    // a screen of the program in the middle of the window holds the wheel more:
+    // the page slows down as it comes and lets it be seen (the pinned scenes
+    // already hold by themselves)
+    const held = $$('#tilt, .features > .panel, .features > .duo > .panel, .lib-shot');
+    const hold = () => {
+      let m = 0;
+      for (const el of held) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight) continue;
+        const c = clamp(1 - Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) / (innerHeight * 0.5));
+        m = Math.max(m, c * c * (3 - 2 * c));
+      }
+      return m;
+    };
     addEventListener('wheel', (e) => {
       if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
       e.preventDefault();
       if (!run) target = cur = scrollY;
       const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1);
-      target = Math.max(0, Math.min(maxY(), target + d * 0.5));
+      target = Math.max(0, Math.min(maxY(), target + d * 0.5 * (1 - 0.6 * hold())));
       if (!run) { run = true; last = performance.now(); requestAnimationFrame(glide); }
     }, { passive: false });
     function glide(t) {

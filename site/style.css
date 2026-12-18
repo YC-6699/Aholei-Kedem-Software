@@ -263,7 +263,7 @@ body.threaded .thread{display:block}
 }
 
 /* the features as a stack of cards: each one stays while the next rises over it */
-.features.stack-on>.panel,.features.stack-on>.duo{position:sticky;top:calc(9vh + var(--si,0) * 14px);margin-bottom:28vh;transform-origin:50% 0;will-change:transform}
+.features.stack-on>.panel,.features.stack-on>.duo{position:sticky;top:calc(9vh + var(--si,0) * 14px);margin-bottom:45vh;transform-origin:50% 0;will-change:transform}
 .features.stack-on>.panel,.features.stack-on>.duo>.panel{background:linear-gradient(160deg,#17292f,#0e1b20)}
 .features.stack-on>.duo{background:var(--night);border-radius:26px}
 .features.stack-on>.duo>.panel{margin-bottom:0}

@@ -164,9 +164,9 @@ async function shots(page) {
   await page.evaluate(() => {
     S.theme = 'clear'; S.sidePin = true; S.side = 'lib'; S.sideView = 'tree'; S.treeMode = 'cat';
     S.desks = [{ id: 'd1', name: 'שולחן א' }]; S.deskCur = 'd1'; S.tabs = [{ params: {}, title: 'דף הבית' }]; S.tabIdx = 0;
-    S.history = []; S.favs = []; S.bookmarks = []; S.openDirs = [];
+    S.history = []; S.favs = []; S.bookmarks = [];
     S.tourSeen = { main: true, book: true, pdf: true };
-    S.mode = {}; S.dbl = {}; S.oneHow = 'side'; S.tocSide = false;
+    S.mode = {}; S.dbl = {}; S.oneHow = 'side';
     save(); applySettings();
   });
   await page.goto(BASE + '/index.html?desk=1#'); await ready(page);

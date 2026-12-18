@@ -35,7 +35,11 @@ const DOM = /on type '(EventTarget|Element|Node|ChildNode|ParentNode|Document|Do
 // always errors: an error that names one of the contract's types, or whose expected type was declared there.
 const contractFile = join(ui, 'types', 'engine.d.ts');
 const contractNames = existsSync(contractFile) ? [...readFileSync(contractFile, 'utf8').matchAll(/^\s*(?:type|interface) (\w+)/gm)].map(m => m[1]) : [];
-const CONTRACT = new RegExp(`\\b(${contractNames.join('|') || '-'})\\b`);
+// …and where one of the reader's shared things is (ui/types/reader.d.ts: the settings, a tab, a book …): a setting
+// or a field that does not exist, a settings row that names no setting, a thing made without a field it must have.
+const readerFile = join(ui, 'types', 'reader.d.ts');
+const readerNames = existsSync(readerFile) ? [...readFileSync(readerFile, 'utf8').matchAll(/^\s*(?:type|interface) (\w+)/gm)].map(m => m[1]).filter(n => n !== 'Window') : [];
+const CONTRACT = new RegExp(`\\b(${contractNames.concat(readerNames).join('|') || '-'})\\b`);
 // one fixed name given where another is expected (a command's name among the commands)
 const NAME = /^TS2345: Argument of type '"[^"]*"' is not assignable to parameter of type '("[^"]*"( \| )?)+'/;
 const quiet = key => !CONTRACT.test(key.replace(/^TS\d+: /, '')) && !NAME.test(key) && quiet0(key);

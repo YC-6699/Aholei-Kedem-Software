@@ -390,9 +390,11 @@ async function calEventEdit(ev, iso){
   $('#evOk', w).onclick = () => {
     const name = $('#evN', w).value.trim(); if (!name) { $('#evN', w).focus(); return; }
     const c = val('evC'), g = $('#evD', w).value.split('-').map(Number);
-    const out = { id: ev.id, kind: val('evK') || 'other', name, note: $('#evT', w).value.trim() || undefined };
-    if (c === 'g') Object.assign(out, { cal: 'g', y: g[0], m: g[1], d: g[2] });
-    else { if (!hd) return; Object.assign(out, { cal: 'h', y: hd.h[0], m: hd.h[1], d: hd.h[2] }); if (c === 'once') out.once = true; }
+    if (c !== 'g' && !hd) return;
+    const [y, m, d] = c === 'g' ? g : hd.h;
+    /** @type {Reader.CalEvent} */
+    const out = { id: ev.id, kind: val('evK') || 'other', name, note: $('#evT', w).value.trim() || undefined, cal: c === 'g' ? 'g' : 'h', y, m, d };
+    if (c === 'once') out.once = true;
     const list = calEvents().filter(e => e.id !== ev.id); list.push(out); S.calEvents = list; save();
     calDlgClose(); calDraw();
   };

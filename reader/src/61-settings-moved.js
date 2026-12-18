@@ -286,7 +286,7 @@ function filesSection(){
   const fs = () => FSET.st || {};
   const per = root => ((FSET.stats && FSET.stats.by_root) || []).filter(x => x.root === root).reduce((a, x) => a + x.n, 0);
   const scanned = () => ((FSET.stats && FSET.stats.by_root) || []).filter(x => x.status === 'scanned').reduce((a, x) => a + x.n, 0);
-  const eng = (k, t, d, opt = {}) => Object.assign(sw('fs_' + k, t, d), { get: () => !!fs()[k], set: v => { if (FSET.st) { FSET.st[k] = v; fsetSave(false); } } }, opt);
+  const eng = (k, t, d, opt = {}) => Object.assign(sw(`fs_${k}`, t, d), { get: () => !!fs()[k], set: v => { if (FSET.st) { FSET.st[k] = v; fsetSave(false); } } }, opt);
   return { id: 'files', name: 'חיפוש בקבצים', icon: 'folderSearch', groups: [
     { name: 'תיקיות לחיפוש', note: 'התיקיות שקובצי ה־Word, ה־PDF והטקסט שבהן נכנסים לחיפוש בקבצים. התוכנה רק קוראת את הקבצים: היא לא משנה, לא מוחקת ולא מזיזה אותם.', rows: [
       Object.assign(htm('', '', () => {

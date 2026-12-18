@@ -6,6 +6,11 @@
 //   cd ui && npm run types            check
 //   cd ui && npm run types -- --update   write the list anew (after errors were fixed; not to let a new one in)
 //
+// New code of the screen is TypeScript (the plan's stage 5): the plain JS files of the reader, of the files search and
+// of the browser tests are the ones named in scripts/js-files.json, and a JS file there that the list does not name
+// fails the check. The list only gets shorter (`--update` takes out a file that was converted or removed); it is
+// changed by hand only when a listed file is renamed, in the same change.
+//
 // The projects (ui/types/*.json): `reader` (reader/src, joined into one script: its files share one scope, and
 // TypeScript reads them so), `reader-ts` (the same script once more, by the strict rules, for its parts that are
 // TypeScript: there the plain JS parts only give their names and types), `yk` (the lesson tool's page), `app` (the files search: TypeScript modules), `node` (the
@@ -13,7 +18,7 @@
 // together with the reader's sources so that the names used there are known; only their own errors count),
 // `tests-ts` (the browser tests that are TypeScript).
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -82,6 +87,20 @@ function run(name) {
   return errs.filter(e => e.contract || TS.test(e.file) || !quiet(e.key) || !++quieted);
 }
 
+// ---- new code of the screen is TypeScript: no plain JS file beyond the list ----
+const jsListFile = join(root, 'scripts', 'js-files.json');
+/** where the screen's code and its tests live, and what a plain JS file there is called */
+const SCREEN = { 'reader/src': /\.js$/, 'ui/src': /\.(js|mjs|jsx)$/, 'ui/e2e': /\.(js|mjs)$/ };
+const jsNow = Object.entries(SCREEN).flatMap(([dir, re]) => readdirSync(join(root, dir)).filter(n => re.test(n)).map(n => `${dir}/${n}`)).sort();
+const jsListed = JSON.parse(readFileSync(jsListFile, 'utf8'));
+const jsNew = jsNow.filter(f => !jsListed.includes(f));
+if (jsNew.length) {
+  console.error(`types: new code of the screen is written in TypeScript, and ${jsNew.length === 1 ? 'this file is' : 'these files are'} new and plain JS:\n\n  ${jsNew.join('\n  ')}\n\n` +
+    'Write it as TypeScript: a part of the reader is reader/src/NN-name.ts, a file of the files search ui/src/name.ts, a browser test ui/e2e/name.spec.ts ' +
+    '(CLAUDE.md, "New code of the screen is TypeScript"). If a listed file was only renamed, change its name in scripts/js-files.json in the same change.');
+  process.exit(1);
+}
+
 const found = {}; // file → key → [places]
 let total = 0, quieted = 0;
 for (const name of Object.keys(projects)) {
@@ -103,7 +122,10 @@ if (process.argv.includes('--update')) {
     for (const k of Object.keys(found[f]).sort()) list[f][k] = found[f][k].length;
   }
   writeFileSync(listFile, JSON.stringify(list, null, 1) + '\n');
-  console.log(`types: the list now holds ${total} errors in ${Object.keys(list).length} files`);
+  // the plain JS files: only those still there stay in their list
+  const jsLeft = jsListed.filter(f => jsNow.includes(f));
+  if (jsLeft.length < jsListed.length) writeFileSync(jsListFile, JSON.stringify(jsLeft, null, 1) + '\n');
+  console.log(`types: the list now holds ${total} errors in ${Object.keys(list).length} files; ${jsLeft.length} files of the screen are still plain JS`);
   process.exit(0);
 }
 
@@ -123,4 +145,4 @@ if (fresh.length) {
   console.error('Fix the code. Where TypeScript cannot know a type, say it: in a .ts file as a type, in plain JS in a JSDoc comment (/** @type {…} */).');
   process.exit(1);
 }
-console.log(`types: no new error (${total} now, ${listed} in the list${total < listed ? `; ${listed - total} were fixed: "npm run types -- --update" shortens the list` : ''}; ${quieted} of kinds not held yet)`);
+console.log(`types: no new error (${total} now, ${listed} in the list${total < listed ? `; ${listed - total} were fixed: "npm run types -- --update" shortens the list` : ''}; ${quieted} of kinds not held yet); no new plain JS file (${jsNow.length} are left)`);

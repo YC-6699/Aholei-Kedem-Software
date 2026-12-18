@@ -73,8 +73,21 @@ pub struct Sent {
     pub error: Option<String>,
 }
 
+/// Why a report was not sent: for now (no internet, a filter, the server busy or stopped: the report waits and
+/// is tried again), or never (the server read it and refused it, and would answer the same every time: a
+/// picture too heavy, the computer's clock days ahead).
+enum Fail {
+    Later(anyhow::Error),
+    Never(anyhow::Error),
+}
+use Fail::{Later, Never};
+
 /// Sends the report, or keeps it to send later.
 pub fn send(data: &Path, a: &Report) -> Result<Sent> {
+    send_to(&url(), data, a)
+}
+
+fn send_to(url: &str, data: &Path, a: &Report) -> Result<Sent> {
     let text = a.text.trim();
     if text.is_empty() {
         bail!("לא נכתב דבר");
@@ -87,9 +100,11 @@ pub fn send(data: &Path, a: &Report) -> Result<Sent> {
     }
     let mut rep = serde_json::to_value(a)?;
     rep["at"] = json!(now_ms() as u64);
-    match post(&rep) {
+    match post(url, &rep) {
         Ok(n) => Ok(Sent { ok: true, number: Some(n), queued: None, error: None }),
-        Err(e) => {
+        // said to the user now, while the window still holds what was written: waiting would never send it
+        Err(Never(e)) => Err(e),
+        Err(Later(e)) => {
             // kept, and sent at the next start
             let dir = outbox(data);
             std::fs::create_dir_all(&dir)?;
@@ -110,6 +125,10 @@ pub struct Flushed {
 
 /// Sends the reports that waited (called once after the start, in the background).
 pub fn flush(data: &Path) -> Result<Flushed> {
+    flush_to(&url(), data)
+}
+
+fn flush_to(url: &str, data: &Path) -> Result<Flushed> {
     let dir = outbox(data);
     let mut sent = 0;
     let mut left = 0;
@@ -121,12 +140,22 @@ pub fn flush(data: &Path) -> Result<Flushed> {
                 let _ = std::fs::remove_file(&f);
                 continue;
             };
-            match post(&rep) {
+            let mut res = post(url, &rep);
+            if let Err(Never(_)) = res {
+                // the server will never take this report as it is; its words still can arrive: without the
+                // pictures, and with the time of now
+                res = post(url, &plain(&rep));
+            }
+            match res {
                 Ok(_) => {
                     let _ = std::fs::remove_file(&f);
                     sent += 1;
                 }
-                Err(_) => {
+                // nor so: it is put aside (never tried again, never counted), so it does not hold up those after it
+                Err(Never(_)) => {
+                    let _ = std::fs::rename(&f, f.with_extension("refused"));
+                }
+                Err(Later(_)) => {
                     left += 1;
                     break;
                 }
@@ -136,36 +165,51 @@ pub fn flush(data: &Path) -> Result<Flushed> {
     Ok(Flushed { sent, left })
 }
 
+/// A waiting report's words alone: no pictures, the time of now, and a line saying so with the computer's details.
+fn plain(rep: &Value) -> Value {
+    let mut r = rep.clone();
+    let had = r.get("images").and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty());
+    r["images"] = Value::Null;
+    r["at"] = json!(now_ms() as u64);
+    if had {
+        let info = r.get("info").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        r["info"] = json!(format!("{info}{}התמונות שצורפו לא התקבלו בשרת", if info.is_empty() { "" } else { " · " }));
+    }
+    r
+}
+
 /// How many reports wait to be sent.
 pub fn pending(data: &Path) -> usize {
     std::fs::read_dir(outbox(data)).map(|rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "json")).count()).unwrap_or(0)
 }
 
-fn api(body: &Value) -> Result<Value> {
-    let url = url();
+fn api(url: &str, body: &Value) -> Result<Value, Fail> {
     if url.is_empty() {
-        bail!("לא הוגדר לאן לשלוח משוב");
+        return Err(Later(anyhow!("לא הוגדר לאן לשלוח משוב")));
     }
-    let res =
-        crate::packget::agent().post(&url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json").send(serde_json::to_vec(body)?.as_slice()).map_err(|e| anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})"))?;
+    let bytes = serde_json::to_vec(body).map_err(|e| Never(e.into()))?;
+    let res = crate::packget::agent().post(url).header("User-Agent", "eshkolot-feedback").header("Content-Type", "application/json").send(bytes.as_slice()).map_err(|e| Later(anyhow!("אין חיבור לאינטרנט, או שהשרת לא ענה ({e})")))?;
     let st = res.status().as_u16();
     let mut res = res;
     let txt = res.body_mut().with_config().limit(1024 * 1024).read_to_string().unwrap_or_default();
+    let v: Value = serde_json::from_str(&txt).unwrap_or(Value::Null);
     match st {
         200..=299 => {
-            let v: Value = serde_json::from_str(&txt).unwrap_or(Value::Null);
             // a filter's own page instead of the server's answer is not "sent"
             if v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
-                bail!("השרת לא ענה כמצופה");
+                return Err(Later(anyhow!("השרת לא ענה כמצופה")));
             }
             Ok(v)
         }
-        429 => bail!("נשלחו הודעות רבות מדי בזמן קצר; ההודעה תישלח מאוחר יותר"),
-        s => bail!("השרת החזיר שגיאה {s}"),
+        // the server's own "no" to what was sent (`site/api/feedback.js` answers so, with the reason as `error`);
+        // the same code from anything else on the way (a filter's page) is not its answer
+        400 | 413 if v.get("error").is_some_and(|e| e.is_string()) || st == 413 => Err(Never(anyhow!("השרת לא קיבל את ההודעה (שגיאה {st})"))),
+        429 => Err(Later(anyhow!("נשלחו הודעות רבות מדי בזמן קצר; ההודעה תישלח מאוחר יותר"))),
+        s => Err(Later(anyhow!("השרת החזיר שגיאה {s}"))),
     }
 }
 
-fn post(rep: &Value) -> Result<u64> {
+fn post(url: &str, rep: &Value) -> Result<u64, Fail> {
     let g = |k: &str| rep.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let at = rep.get("at").and_then(|v| v.as_u64()).unwrap_or(0);
     let mut shots = Vec::new();
@@ -175,11 +219,17 @@ fn post(rep: &Value) -> Result<u64> {
             let b64 = src.split_once("base64,").map(|x| x.1).unwrap_or(src);
             let ext = if src.starts_with("data:image/jpeg") { "jpg" } else { "png" };
             // sent again by a later try of this report, the server keeps the one it has
-            api(&json!({ "op": "shot", "at": at, "n": i + 1, "ext": ext, "data": b64 }))?;
+            api(url, &json!({ "op": "shot", "at": at, "n": i + 1, "ext": ext, "data": b64 })).map_err(|e| match e {
+                Never(_) => Never(anyhow!("תמונה {} לא התקבלה בשרת: היא כבדה מדי, או שאינה תמונה רגילה. אפשר להסיר אותה ולשלוח שוב. (אם כל התמונות נדחות, כדאי לבדוק שהתאריך והשעה במחשב נכונים.)", i + 1)),
+                e => e,
+            })?;
             shots.push(json!([i + 1, ext]));
         }
     }
-    let v = api(&json!({ "op": "report", "at": at, "kind": g("kind"), "text": g("text"), "email": g("email"), "version": g("version"), "info": g("info"), "shots": shots }))?;
+    let v = api(url, &json!({ "op": "report", "at": at, "kind": g("kind"), "text": g("text"), "email": g("email"), "version": g("version"), "info": g("info"), "shots": shots })).map_err(|e| match e {
+        Never(e) => Never(anyhow!("{e}. כדאי לבדוק שהתאריך והשעה במחשב נכונים, ולשלוח שוב.")),
+        e => e,
+    })?;
     Ok(v.get("number").and_then(|n| n.as_u64()).unwrap_or(0))
 }
 
@@ -327,5 +377,91 @@ mod tests {
         assert_eq!((kept["kind"].as_str(), kept["text"].as_str()), (Some("bug"), Some("בדיקה")));
         assert!(kept["at"].as_u64().unwrap() > 0);
         assert!(send(d.path(), &Report { text: "  ".into(), ..Default::default() }).is_err());
+    }
+
+    /// A pretend server of the site: it answers every request by `answer(the request's JSON)` → (status, body),
+    /// and keeps what it was asked. Returns its address.
+    fn server(answer: impl Fn(&Value) -> (u16, Value) + Send + 'static) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/feedback", l.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c);
+                let mut len = 0;
+                let mut line = String::new();
+                while r.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; len];
+                if r.read_exact(&mut body).is_err() {
+                    continue;
+                }
+                let req: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                let (st, out) = answer(&req);
+                seen.lock().unwrap().push(req);
+                let out = out.to_string();
+                let _ = write!(r.get_mut(), "HTTP/1.1 {st} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len());
+            }
+        });
+        (url, asked)
+    }
+    const PIC: &str = "data:image/png;base64,iVBORw0KGgo=";
+
+    #[test]
+    fn a_report_the_server_refuses_is_said_at_once_and_never_waits() {
+        let d = tempfile::tempdir().unwrap();
+        // the server refuses every picture, as it does one that is too heavy
+        let (url, _) = server(|r| if r["op"] == "shot" { (400, json!({ "error": "shot" })) } else { (200, json!({ "ok": true, "number": 7 })) });
+        let with = Report { text: "עם תמונה".into(), images: Some(vec![PIC.into()]), ..Default::default() };
+        let e = send_to(&url, d.path(), &with).err().expect("the user is told").to_string();
+        assert!(e.contains("תמונה 1"), "{e}");
+        assert_eq!(pending(d.path()), 0);
+        // without it the report is taken
+        let r = send_to(&url, d.path(), &Report { text: "בלי".into(), ..Default::default() }).unwrap();
+        assert_eq!((r.ok, r.number), (true, Some(7)));
+        // a server that stopped, a filter's page with the same code, too many reports: these wait
+        for (st, body) in [(502, json!({ "error": "github 500" })), (400, json!("<html>")), (429, json!({ "error": "too many" })), (200, json!("<html>"))] {
+            let d = tempfile::tempdir().unwrap();
+            let (url, _) = server(move |_| (st, body.clone()));
+            let r = send_to(&url, d.path(), &with).unwrap();
+            assert_eq!((r.ok, r.queued, pending(d.path())), (false, Some(true), 1), "{st}");
+        }
+    }
+
+    #[test]
+    fn a_waiting_report_the_server_refuses_does_not_hold_up_the_others() {
+        let d = tempfile::tempdir().unwrap();
+        let dead = "http://127.0.0.1:9/feedback";
+        // three reports waited while there was no internet: one with a picture, one plain, one the server never takes
+        for (text, images) in [("ראשונה", Some(vec![PIC.to_string()])), ("שנייה", None), ("נדחית תמיד", None)] {
+            let r = send_to(dead, d.path(), &Report { text: text.into(), info: Some("Windows".into()), images, ..Default::default() }).unwrap();
+            assert_eq!(r.queued, Some(true));
+            std::thread::sleep(std::time::Duration::from_millis(3)); // a file's name is its time
+        }
+        assert_eq!(pending(d.path()), 3);
+        let (url, asked) = server(|r| if r["op"] == "shot" || r["text"] == "נדחית תמיד" { (400, json!({ "error": "no" })) } else { (200, json!({ "ok": true, "number": 1 })) });
+        let f = flush_to(&url, d.path()).unwrap();
+        assert_eq!((f.sent, f.left, pending(d.path())), (2, 0, 0));
+        let asked = asked.lock().unwrap();
+        let reports: Vec<&Value> = asked.iter().filter(|r| r["op"] == "report").collect();
+        // the first went without its picture, and says so; the second as it was; the third was tried twice and put aside
+        assert_eq!(reports[0]["text"], "ראשונה");
+        assert_eq!(reports[0]["shots"], json!([]));
+        assert_eq!(reports[0]["info"], "Windows · התמונות שצורפו לא התקבלו בשרת");
+        assert_eq!((&reports[1]["text"], &reports[1]["info"]), (&json!("שנייה"), &json!("Windows")));
+        assert_eq!(reports.len(), 4);
+        let aside = std::fs::read_dir(outbox(d.path())).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "refused")).count();
+        assert_eq!(aside, 1);
+        // while there is no answer at all every report waits, in its order
+        let d = tempfile::tempdir().unwrap();
+        send_to(dead, d.path(), &Report { text: "א".into(), ..Default::default() }).unwrap();
+        let f = flush_to(dead, d.path()).unwrap();
+        assert_eq!((f.sent, f.left, pending(d.path())), (0, 1, 1));
     }
 }

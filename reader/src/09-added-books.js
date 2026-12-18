@@ -45,7 +45,7 @@ function openAddBooks(preFiles){
 /** after a scan that only added or removed books while the program is open (afterScan: after a whole one) */
 function afterScanQuiet(){
   refsRefresh(); buildSynIndex(); loadIndex();
-  libShowAgain();                  // the books' numbers changed: the view is drawn again where it was (09-renumber.ts)
+  libShowAgain();                  // the open book is read again and drawn where it was (09-renumber.ts)
   setTimeout(corpBooksPrep, 2500); // the lists of the "choose a text" window (34-clean-look.js)
   setTimeout(fastSync, 2000);      // the engine's index keeps in step with the library (40-fast-search.js)
 }

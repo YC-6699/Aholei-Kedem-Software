@@ -29,13 +29,14 @@ async function openLibrary(page: Page, dir: string) {
   await page.waitForFunction(() => LIB.ready && LIB.files.length === 3);
 }
 const pathOf = (page: Page, title: string) => page.evaluate(t => LIB.files.find(f => f.title === t)?.path ?? '', title);
-/** the folder is watched, and a book whose name comes before all the others is put in it: every book gets another number */
-async function aBookComesFirst(page: Page, dir: string) {
+/** the folder is watched, and a book comes into it: `file` is its name there, `titles` the library's books after the scan */
+async function aBookComes(page: Page, dir: string, file: string, title: string, titles: string[]) {
   await page.evaluate(async () => { S.watch = LIB.roots.map(r => r.name); save(); await watchTick(); });
-  writeFileSync(join(dir, 'א ספר חדש.txt'), '<h1>ספר חדש</h1>\n<h2>פרק א</h2>\nשורה של הספר החדש\n');
-  await expect.poll(() => page.evaluate(async () => { await watchTick(); return LIB.files.map(f => f.title); }), { timeout: 20_000 })
-    .toEqual(['ספר חדש', 'ספר ארוך', 'ספר שכן', 'ערכים']);
+  writeFileSync(join(dir, file), `<h1>${title}</h1>\n<h2>פרק א</h2>\nשורה של ${title}\n`);
+  await expect.poll(() => page.evaluate(async () => { await watchTick(); return LIB.files.map(f => f.title); }), { timeout: 20_000 }).toEqual(titles);
 }
+/** a book whose name comes before all the others: every book gets another number */
+const aBookComesFirst = (page: Page, dir: string) => aBookComes(page, dir, 'א ספר חדש.txt', 'ספר חדש', ['ספר חדש', 'ספר ארוך', 'ספר שכן', 'ערכים']);
 /** the line at the top of the page */
 const topLine = (page: Page) => page.evaluate(() => {
   const el = document.querySelector('#main'), top = el?.getBoundingClientRect().top ?? 0;
@@ -64,6 +65,31 @@ test('a book that comes into a watched folder: the open book stays itself, where
   // and the step to the next chapter stays inside it
   await page.evaluate(() => stepUnit(1));
   await expect(page.locator('#content .plain')).toContainText('שורה 1 של פרק שני');
+  expect(await page.evaluate(() => parseHash().p)).toBe(path);
+});
+
+test('a book that comes last into a watched folder: no number changes, and the open book still has its book behind it', async ({ page }) => {
+  const dir = folder('ספר בסוף');
+  await openLibrary(page, dir);
+  const path = await pathOf(page, 'ספר ארוך');
+  await page.goto(READER + '#p=' + encodeURIComponent(path) + '&m=plain');
+  await expect(page.locator('#content .plain')).toContainText('שורה 120 של פרק ראשון');
+  await page.locator('#main').hover();
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 900);
+  await expect.poll(() => page.evaluate(() => document.querySelector('#main')?.scrollTop ?? 0)).toBeGreaterThan(2000);
+  await page.waitForTimeout(300);
+  const line = await topLine(page);
+  const id = await page.evaluate(() => ST.bookId);
+
+  await aBookComes(page, dir, 'ת ספר אחרון.txt', 'ספר אחרון', ['ספר ארוך', 'ספר שכן', 'ערכים', 'ספר אחרון']);
+  expect(await page.evaluate(() => [ST.bookId, place().p])).toEqual([id, path]);
+  await expect(page.locator('#content .plain')).toContainText('שורה 120 של פרק ראשון');
+  await expect.poll(() => topLine(page)).toBe(line);
+  // the scan emptied the parsed books: the open one is read again, so the step to the next chapter finds it
+  await expect(async () => {
+    await page.evaluate(() => stepUnit(1));
+    await expect(page.locator('#content .plain')).toContainText('שורה 1 של פרק שני', { timeout: 700 });
+  }).toPass({ timeout: 10_000 });
   expect(await page.evaluate(() => parseHash().p)).toBe(path);
 });
 

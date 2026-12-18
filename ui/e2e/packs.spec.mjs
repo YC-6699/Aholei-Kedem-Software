@@ -210,14 +210,14 @@ test('מאגרים: the user orders and hides categories at every level, and mak
   await page.locator('#luQ').fill('תורה');
   await page.locator('.luhit', { hasText: 'תורה' }).first().click();
   await expect(page.locator('.lufind ~ .ctxed .ctxe')).toHaveCount(2);
-  const sets = () => page.evaluate(() => LIBSETS.list().map(s => [s.name, s.searchOnly, s.files().map(f => f.title).sort()]));
-  expect(await sets()).toEqual([['לימוד הבוקר', false, ['בראשית', 'שמות', 'תהלים']]]);
+  const sets = () => page.evaluate(() => LIBSETS.list().map(s => [s.name, s.files().map(f => f.title).sort()]));
+  expect(await sets()).toEqual([['לימוד הבוקר', ['בראשית', 'שמות', 'תהלים']]]);
   // a normal one is a section of the library list and of the tree
   expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).toContain('לימוד הבוקר');
   await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(1);
   // not shown: not in the library at all, still offered for the search
   await page.locator('.setrow', { hasText: 'מוצג בספרייה' }).locator('.setsw').click();
-  expect(await sets()).toEqual([['לימוד הבוקר', false, ['בראשית', 'שמות', 'תהלים']]]);
+  expect(await sets()).toEqual([['לימוד הבוקר', ['בראשית', 'שמות', 'תהלים']]]);
   expect(await page.evaluate(() => libKids(null).dirs.map(d => d.label))).not.toContain('לימוד הבוקר');
   await expect(page.locator('#tree > .tn.dir.cat', { hasText: 'לימוד הבוקר' })).toHaveCount(0);
   expect(await page.evaluate(() => LIBPOOLS.list().map(p => [p.name, p.on]))).toEqual([['חבילה מקוננת', true], ['לימוד הבוקר', false]]);

@@ -28,6 +28,7 @@ const HOME_SECTIONS = [
 const CAT2SEC = { 'מקרא': 'mikra', 'תרגומים': 'targum', 'בית שני': 'bayit2', 'משנה': 'mishna', 'תוספתא': 'mishna', 'מדרשי הלכה': 'midrashH', 'תלמוד בבלי': 'talmud', 'תלמוד ירושלמי': 'talmud', 'מדרשי אגדה': 'midrash', 'ספרות הגאונים': 'geonim', 'ספרות מחקר': 'modern', 'מכון תורת הגאונים': 'machon' };
 const CAT2TOPIC = { 'מפרשי המקרא': 'parshanut', 'מפרשי התלמוד': 'shas', 'הלכה': 'halacha', 'שו״ת': 'halacha', 'מחשבה ומוסר': 'machshava', 'קבלה וחסידות': 'kabbala', 'תפילה ופיוט': 'tefila', 'מילונים ודקדוק': 'milonim', 'תעודות, איגרות והיסטוריה': 'teudot', 'ספרות יפה ושירה': 'yafa', 'ערבית־יהודית': 'geonim', 'כללי': 'klali' };
 const ERA2SEC = { 'גאונים': 'geonim', 'ראשונים': 'rishonim', 'אחרונים': 'acharonim', 'מחברי זמננו': 'modern', 'מדרשים': 'midrash', 'תרגומים': 'targum' };
+/** @param {Reader.Book} f */
 function homeSectionOf(f){
   if (f._sec) return f._sec;
   const c = categoryOf(f);

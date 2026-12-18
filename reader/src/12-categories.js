@@ -30,7 +30,8 @@ const CAT_RULES = [
 function catOrder(){ const list = (S.cats && S.cats.length) ? S.cats.slice() : CAT_DEFAULT.map(n => ({ name: n })); for (const n of CAT_DEFAULT) if (!list.some(c => c.name === n)) list.push({ name: n }); for (const n of Object.values(S.catMap || {})) if (!list.some(c => c.name === n)) list.push({ name: n }); return list; }
 /** the top section of a book: a pack's book where its pack puts it; a book of the user's folders by the user's own choice
     (S.catMap), else by the old fixed sections (catByRules), and from there into the library's own section when the installed
-    packs have it (61-own-sections.js) */
+    packs have it (61-own-sections.js)
+    @param {Reader.Book} f */
 function categoryOf(f){
   const c = f.packCat ? (f._cat = f.packCat) : f._cat || (f._cat = catByRules(f));
   if (f.pack || f.dirs[0] === MACHON) return c;
@@ -40,6 +41,7 @@ function categoryOf(f){
   let to = OWN_MAP[c]; if (typeof to === 'function') to = to(f);
   return (f._cat = to && tops.has(to) ? to : c);
 }
+/** @param {Reader.Book} f */
 function catByRules(f){
   if (f.dirs[0] === MACHON) return MACHON; // the institute folder keeps its own order
   const rules = S.catMap || {};

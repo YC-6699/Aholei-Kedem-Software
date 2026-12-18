@@ -55,6 +55,7 @@ function baseBooksFind(c){
   }
   return [...seen.values()].sort((a, b) => (RAMBAM_BOOKS.indexOf(a.grp) + 1 || 99) - (RAMBAM_BOOKS.indexOf(b.grp) + 1 || 99) || a.ord - b.ord || a.nm.localeCompare(b.nm, 'he'));
 }
+/** @param {Reader.Book} f */
 function baseOfFile(f){
   if (!f) return null;
   const t = f.target != null ? LIB.files[f.target] : f;

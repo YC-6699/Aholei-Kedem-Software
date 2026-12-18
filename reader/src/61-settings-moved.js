@@ -88,7 +88,8 @@ if (!S.libShow || typeof S.libShow !== 'object') S.libShow = { off: [] };
 // "לחיפוש בלבד" was replaced by this choice: such a מאגר is simply not shown
 for (const x of S.libSets) if (x.searchOnly) { delete x.searchOnly; const k = 'set:' + x.id; if (!S.libShow.off.includes(k)) S.libShow.off.push(k); }
 const poolOfPack = () => { const m = new Map(); const ps = (PACKS.cat && PACKS.cat.packs) || []; ps.forEach((pk, i) => m.set(i, { id: 'pack:' + (pk.meta && pk.meta.id || DESK.baseName(pk.path)), name: (pk.meta && pk.meta.name) || DESK.baseName(pk.path), path: pk.path })); return m; };
-/** Whether a book is shown: its pool (or, for a book that several packs hold, any of them) is not turned off. */
+/** Whether a book is shown: its pool (or, for a book that several packs hold, any of them) is not turned off.
+    @param {Reader.Book} f */
 function libShown(f){
   const off = S.libShow && S.libShow.off; if (!off || !off.length) return true;
   if (!f.pack) return !off.includes('own');

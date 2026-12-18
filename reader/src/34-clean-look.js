@@ -134,6 +134,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && K5.pops.le
 /* ---------- canonical books never become "translations" of other books ---------- */
 const MAS_PFX = /^(משנה|תוספתא|תלמוד בבלי|תלמוד ירושלמי|בבלי|ירושלמי|מסכת)\s+/;
 const masName = f => String(f.name || '').replace(MAS_PFX, '').replace(MAS_PFX, '').trim();
+/** @param {Reader.Book} f */
 function isCanonBase(f){
   if (!f) return false;
   if (TANAKH_N.has(norm(f.name)) || (TANAKH_N.has(norm(f.title)) && !/ על /.test(f.title))) return true;
@@ -150,6 +151,7 @@ function corpusShortName(t){
   if (t.coll === 'תוספתא') return { name: 'תוספתא ' + m, kind: 'tos' };
   return null;
 }
+/** @param {Reader.Book} f */
 function torahLoc(f, b, idx){
   const e = b.E[idx]; if (!e) return null;
   const t = f.target != null ? LIB.files[f.target] : f;
@@ -219,12 +221,14 @@ function corpBooks(c){
   return out;
 }
 function corpBooksPrep(){ if (!LIB.ready) return; let i = 0; const step = () => { if (i < CORP5.length) { corpBooks(CORP5[i++][0]); (window.requestIdleCallback || setTimeout)(step); } }; step(); }
+/** @param {Reader.Book} f */
 function corpOfFile(f){
   if (!f) return null;
   const t = f.target != null ? LIB.files[f.target] : f;
   if (TANAKH_N.has(norm(t.name))) return 'tanakh';
   return ['משנה', 'בבלי', 'תוספתא', 'ירושלמי'].includes(t.coll) ? t.coll : null;
 }
+/** @param {Reader.Book} f */
 async function gotoChapterVerse(f, ch, vs){
   const b = await loadBook(f.id);
   let ui = b.units.findIndex(u => +u.val === ch); if (ui < 0) ui = Math.min(ch, b.units.length - 1);
@@ -290,6 +294,7 @@ function unitMarks(b){
   if (u) for (let i = u.start; i < u.end && s.length < 20000; i++) s += b.E[i].html;
   return { n: /[ְ-ׇֻּׁׂ]/.test(s), t: /[֑-֯]/.test(s), fn: /class="footnote/.test(s) };
 }
+/** @param {Reader.Book} f */
 function barShort(f, b, hasMG){
   const bar = $('#bar'); bar.classList.add('bar5');
   const title = $('.title', bar);
@@ -339,6 +344,7 @@ function transOf(k){
   return childMetas(LIB.files[k.target] || k).find(x => x !== k && norm(x.title) !== norm(k.title) && strip(x.title) === base) || null;
 }
 const isTransName = k => /תרגום( עברי)?\s*$|\(עברית\)\s*$/.test(k.title || '');
+/** @param {Reader.Book} f */
 function commList(f){ const kids = childMetas(f).slice().sort((a, c) => chronoKey(a) - chronoKey(c)); return kids.filter(k => !(isTransName(k) && kids.some(o => o !== k && transOf(o) === k))); }
 function blockHtml(c, bl){ return bl.idx.map(i => render(c.E[i].html)).join('<br>'); }
 
@@ -372,6 +378,7 @@ window.addEventListener('click', e => {
   $$('.fni.flash').forEach(x => x.classList.remove('flash')); it.classList.add('flash'); setTimeout(() => it.classList.remove('flash'), 1800);
 }, true);
 // the footnotes toggle in the book bar
+/** @param {Reader.Book} f */
 function barNotes(f, b){
   const grp = $('#bMore5') && $('#bMore5').parentNode; if (!grp) return;
   const anyFn = unitMarks(b).fn || (f.children || []).length;

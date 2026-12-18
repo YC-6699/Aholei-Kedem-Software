@@ -75,6 +75,7 @@ function drawTabs(){
   for (const v of TABVIEWS) if (v.tabsDrawn) v.tabsDrawn();
 }
 function openInNewTab(params){ S.tabs = S.tabs || []; S.tabs.push({ params, title: '' }); S.tabIdx = S.tabs.length - 1; save(); ST.hl = null; go(params); }
+/** @param {Reader.Book} f */
 function siblingsOf(f){
   if (TANAKH_N.has(norm(f.name)) && f.role == null) return TANAKH.map(n => LIB.keyMap.get(norm(n))).filter(id => id != null).map(id => LIB.files[id]);
   const i = MAS_N.indexOf(norm(f.name));
@@ -82,11 +83,13 @@ function siblingsOf(f){
   return LIB.files.filter(x => x.supported && x.dirs.join('/') === f.dirs.join('/')).sort((a, b) => a.name.localeCompare(b.name, 'he', { numeric: true }));
 }
 function stepBook(d){ const f = LIB.files[ST.bookId]; if (!f) return; const sib = siblingsOf(f); const i = sib.findIndex(x => x.id === f.id); const n = sib[i + d]; if (n) { ST.hl = null; go({ p: n.path, m: ST.mode }); } else toast(d > 0 ? 'זה הספר האחרון בסדרה' : 'זה הספר הראשון בסדרה'); }
+/** @param {Reader.Book} f */
 function breadcrumbsHtml(f, b){
   const parts = f.dirs.map((d, i) => `<a data-dir="${esc(f.dirs.slice(0, i + 1).join('/'))}">${esc(d)}</a>`);
   const u = b.units[ST.unit];
   return `<div class="crumbs">${parts.join(' › ')} › <a data-book="1">${esc(f.title)}</a>${u && u.title ? ` › <b>${esc(u.title)}</b>` : ''}</div>`;
 }
+/** @param {Reader.Book} f */
 function wireCrumbs(f){
   $$('.crumbs [data-dir]').forEach(a => a.onclick = () => { S.libOpen = true; save(); applySettings(); const p = a.dataset.dir; const segs = p.split('/'); for (let i = 1; i <= segs.length; i++) openDirs.add(segs.slice(0, i).join('/')); localStorage.setItem('ok-open', JSON.stringify([...openDirs])); $('#libfilter').value = ''; drawTree(); const el = $(`.tn[data-dir="${CSS.escape(p)}"]`); if (el) el.scrollIntoView({ block: 'center' }); });
   $$('.crumbs [data-book]').forEach(a => a.onclick = () => go({ p: f.path }));

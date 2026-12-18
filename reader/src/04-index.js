@@ -11,7 +11,8 @@ async function loadIndex(){
   updateLibStat();
 }
 async function buildIndex(){ fastSync(); }
-/** the places that cite a line: the references written in the library's books (the engine's index, INDEX.refs), and Otzaria's links of the line */
+/** the places that cite a line: the references written in the library's books (the engine's index, INDEX.refs), and Otzaria's links of the line
+    @param {Reader.Book} f */
 function refsFor(f, b, e){
   let list = [];
   if (INDEX.ready && e && e.addr && e.addr.length) {
@@ -23,6 +24,7 @@ function refsFor(f, b, e){
   for (const x of otzLinksFor(f, b, e)) { const k = x.id + ':' + x.raw; if (!seen.has(k)) { seen.add(k); add.push([x.id, x.raw]); } }
   return add.length ? list.concat(add) : list;
 }
+/** @param {Reader.Book} f */
 async function openSources(f, b, e){
   const list = refsFor(f, b, e);
   const u = b.units[ST.unit];

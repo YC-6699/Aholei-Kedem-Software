@@ -95,7 +95,8 @@ async function fastSearch(q, list, pick, MAX, progress){
   }
   return { total, rest };
 }
-/** one result from the engine, into the page's groups (category → book → lines), as the page's own search adds them */
+/** one result from the engine, into the page's groups (category → book → lines), as the page's own search adds them
+    @param {Reader.Book} f */
 function fastAddHit(f, r){
   const cat = categoryOf(f);
   if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());

@@ -187,6 +187,7 @@ const pdfOpt = () => {
 if (typeof S.pdfZoom === 'number' && S.pdfZoom < 10) S.pdfZoom = Math.round(S.pdfZoom * 75);
 
 function pdfPageOfUnitTitle(u){ const m = u && String(u.title || '').match(/עמוד\s+([א-ת׳״'"]+|\d+)/); if (!m) return 0; return /^\d+$/.test(m[1]) ? +m[1] : (gem(m[1]) || 0); }
+/** @param {Reader.Book} f */
 async function pdfPageFromLine(f, line){
   const lines = (await getBookText(f)).split(/\r?\n/); let pg = 0;
   for (let i = 0; i <= Math.min(line, lines.length - 1); i++) { const m = lines[i].match(/^\s*<h2>עמוד\s+([^<]+)<\/h2>/); if (m) pg = gem(m[1].trim()) || pg; }
@@ -222,7 +223,8 @@ function pdfFreeAll(){
   if (PDFW.lib) queueMicrotask(() => PDFW.lib.TextLayer.cleanup()); // pdf.js's own text layers: the canvases it measured their letters with (once the layers just cancelled are gone)
 }
 function pdfCancel(rec){ rec.cancel = true; try { rec.task && rec.task.cancel(); } catch(e) {} try { rec.tt && rec.tt.cancel(); } catch(e) {} }
-/** opens the document for the viewer: by the engine (`PDFV.nat` = {path, n, sizes}) when it can, else by pdf.js (`PDFV.doc`) */
+/** opens the document for the viewer: by the engine (`PDFV.nat` = {path, n, sizes}) when it can, else by pdf.js (`PDFV.doc`)
+    @param {Reader.Book} f */
 async function pdfOpenDoc(f){
   const file = await f.getFile();
   const key = f.path + '|' + file.size + '|' + file.lastModified;
@@ -1140,6 +1142,7 @@ async function pdfSnap(pg, r){
 }
 
 /* ---------- the document's details ---------- */
+/** @param {Reader.Book} f */
 async function pdfProps(f){
   let m = {}; try { m = PDFV.nat ? { info: await DESK.call('pdf_meta', { path: PDFV.nat.path }) } : await PDFV.doc.getMetadata(); } catch(e) {}
   const info = m.info || {}; if (info.version) info.PDFFormatVersion = info.version; const file = await f.getFile().catch(() => null);
@@ -1151,6 +1154,7 @@ async function pdfProps(f){
   openPanel('מאפייני המסמך', `<table class="pdfprops">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(String(v))}</td></tr>`).join('')}</table>`);
 }
 /* ---------- the row under the tabs: the star and the book's menu ⋯ (print, the computer's PDF program, the folder) ---------- */
+/** @param {Reader.Book} f */
 function pdfNavTools(f){
   const tools = $('#nvTools'); if (!tools || !$('#pdfv') || !f) return;
   tools.innerHTML = ''; // (what a text view of the book left there does not belong to its pages)
@@ -1229,6 +1233,7 @@ function pdfViewMenu(btn){
     else if (k === 'props') pdfProps(LIB.files[ST.bookId]);
   });
 }
+/** @param {Reader.Book} f */
 function pdfHistory(f){
   if (!f) return;
   const params = { p: f.path, m: 'pdf', pg: PDFV.cur };
@@ -1236,6 +1241,7 @@ function pdfHistory(f){
   S.history.unshift({ title: f.title, label: 'עמוד ' + heb(PDFV.cur), params, t: Date.now() });
   S.history = S.history.slice(0, histMax());
 }
+/** @param {Reader.Book} f */
 async function renderPdfView(f, token){
   // the user may have left for another tab (a home page, a tool) while the document opened: that does not always
   // change the loading token, so the book itself is checked too

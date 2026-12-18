@@ -53,10 +53,12 @@ const EDITIONS = [
   [/פירוש המשנה|פיהמש|רמב״ם על משנה|רמבם על משנה/, /שבת|פסחים|אבות|הוריות/, 'פירוש המשנה', 'מהדורת יצחק שילת, על פי כתב יד קודשו של הרמב״ם'],
   [/פירוש המשנה|פיהמש|רמב״ם על משנה|רמבם על משנה/, /./, 'פירוש המשנה', 'מהדורת יוסף קאפח, על פי כתב יד קודשו של הרמב״ם'],
 ];
+/** @param {Reader.Book} f */
 function bibOf(f){
   const o = (S.biblio || {})[f.path]; const auto = autoBib(f);
   return Object.assign({}, auto, o || {});
 }
+/** @param {Reader.Book} f */
 function autoBib(f){
   const b = { author: '', title: '', edition: '', place: '', year: '', publisher: '', series: '' };
   const fm = BIBMETA[f.path];
@@ -68,6 +70,7 @@ function autoBib(f){
   if (!b.edition && (!b.place || !b.year)) { const m = metaFor(f); if (m) { if (!b.place) b.place = m.pubPlace || ''; if (!b.year) b.year = m.pubDate || ''; } }
   return b;
 }
+/** @param {Reader.Book} f */
 function bibString(f, locus){
   const b = bibOf(f);
   const parts = [];
@@ -81,6 +84,7 @@ function bibString(f, locus){
   if (locus) s += ', ' + locus;
   return s;
 }
+/** @param {Reader.Book} f */
 function locusOf(f, b, idx){
   const tl = torahLoc(f, b, idx); if (tl) return (tl.label && f.title.includes(tl.name) ? '' : tl.name + ' ') + tl.loc;   // (34-clean-look.js)
   const e = b.E[idx]; const ui = unitIndexOfEntry(b, idx); const u = b.units[ui]; const pg = pageOf(b, idx);

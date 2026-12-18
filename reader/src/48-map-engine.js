@@ -53,7 +53,8 @@ BOOKENG.otzLines = async function(b){
 // an entry's place in its book, without searching the book for it every time (a whole book is asked line by line)
 const EIDX = new WeakMap();
 const entryIndex = (b, e) => { let m = EIDX.get(b.E); if (!m) { m = new Map(); b.E.forEach((x, i) => m.set(x, i)); EIDX.set(b.E, m); } const i = m.get(e); return i == null ? -1 : i; };
-/** Otzaria's links of one line (joined to "מצוטט ב…" by refsFor, 04-index.js) */
+/** Otzaria's links of one line (joined to "מצוטט ב…" by refsFor, 04-index.js)
+    @param {Reader.Book} f */
 function otzLinksFor(f, b, e){
   if (!OTZ.ready || !e || e.raw == null) return [];
   const L = b.otzLines; if (!L || L.key !== otzKey()) return [];

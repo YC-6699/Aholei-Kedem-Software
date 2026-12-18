@@ -196,7 +196,9 @@ function openBook(params, ev){
 }
 
 /* ---------- history and favourites in the library panel ---------- */
+/** @param {Reader.Book} f */
 function isFav(f){ return !!f && (S.favs || []).includes(f.path); }
+/** @param {Reader.Book} f */
 function favToggle(f){ if (!f) return; S.favs = S.favs || []; const i = S.favs.indexOf(f.path); if (i >= 0) S.favs.splice(i, 1); else S.favs.unshift(f.path); save(); sideDraw(); navStar(); toast(i >= 0 ? 'הוסר מהמועדפים' : 'נוסף למועדפים'); }
 function whenText(t){
   if (!t) return '';
@@ -234,6 +236,7 @@ function sideDraw(){
 
 /* ---------- the library's tree, as a path (for the navigation row) ---------- */
 // the steps of a book's place in the library's own list (libTrail, 61-own-sections.js, puts the user's books in their section)
+/** @param {Reader.Book} f */
 function libTrailRaw(f){
   if (!f) return [];
   const packRoot = PACKS.root;

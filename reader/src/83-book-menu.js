@@ -36,6 +36,7 @@
 `; document.head.appendChild(st); }
 
 const BM_HIDE = ['bPrevBook', 'bNextBook', 'bToc', 'bZo5', 'bZi5', 'bPrint'];
+/** @param {Reader.Book} f */
 function bmBarMenu(f){
   const more = $('#barMore'); if (!more || !f) return;
   for (const id of BM_HIDE) { const x = $('#' + id, more); if (x) x.classList.add('gone5'); }
@@ -59,7 +60,8 @@ function bmBarMenu(f){
   }
 }
 
-/** the three ways out of a book, for the text view ('text') or the PDF viewer ('pdf') */
+/** the three ways out of a book, for the text view ('text') or the PDF viewer ('pdf')
+    @param {Reader.Book} f */
 function bookExportItems(f, where){
   const isPdf = f && f.ext === 'pdf';
   const out = [];
@@ -106,6 +108,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#bmSub'
 
 /* ---------- ייצוא PDF: the book's own pages copied into a new file (all of it, a page, or a range), with its table of
    contents and details (the engine: pdf_export). Not printing to a PDF: the pages stay as they are, text and all ---------- */
+/** @param {Reader.Book} f */
 async function pdfExport(f){
   f = f || LIB.files[ST.bookId]; if (!f || f.ext !== 'pdf') return;
   let path = null;
@@ -149,6 +152,7 @@ async function pdfExport(f){
 }
 
 /* ---------- ייצוא לטקסט: the export window (the converters are in 42-export-book.js) ---------- */
+/** @param {Reader.Book} f */
 function openExportBook(f){
   if (!f) return;
   if (bookNoExport(f)) { toast('את ספרי המאגר הזה אי אפשר לייצא, רק להדפיס', 4000); return; }

@@ -121,6 +121,7 @@ function feedbackFit(src){
     im.src = src;
   });
 }
+/** @param {File} f a picture for the report */
 function feedbackAddFile(f){
   if (!f || !f.type.startsWith('image/') || FB.imgs.length >= 5) return;
   const r = new FileReader();

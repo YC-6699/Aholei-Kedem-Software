@@ -11,6 +11,7 @@
    והוא המוצג כברירת מחדל: מאגר פרטי מסמן רק את ספריו שלו.
    ===================================================================== */
 const EDS = { n: '', groups: new Map() };
+/** @param {Reader.Book} f */
 function edKey(f){ return (f.dirs || []).join('/') + '|' + norm(f.title || f.name); }
 function edIndex(){
   const n = LIB.files.length + ':' + (LIB.scanN || 0);
@@ -27,7 +28,8 @@ function edIndex(){
   for (const [k, g] of EDS.groups) if (g.length < 2) EDS.groups.delete(k);
   return EDS.groups;
 }
-/** the editions of a book that can be shown now (their pools are shown), the book itself among them; [] = none */
+/** the editions of a book that can be shown now (their pools are shown), the book itself among them; [] = none
+    @param {Reader.Book} f */
 function edsOf(f){
   if (!f || !f.pack) return [];
   const g = edIndex().get(edKey(f)); if (!g) return [];
@@ -38,14 +40,17 @@ function edShown(g){
   const pick = (S.edPick || {})[edKey(g[0])];
   return g.find(x => x.pack.work === pick) || g.find(x => x.pack.edition && x.pack.edition.first) || g.find(x => !x.pack.edition) || g[0];
 }
-/** a book that the lists leave out, as another edition of it stands for them */
+/** a book that the lists leave out, as another edition of it stands for them
+    @param {Reader.Book} f */
 function edHidden(f){
   if (!f || !f.pack) return false;
   const g = edsOf(f); return g.length > 1 && edShown(g) !== f;
 }
+/** @param {Reader.Book} f */
 function edName(f){ return (f.pack && f.pack.edition && f.pack.edition.name) || (f.pack && f.pack.name) || ''; }
 
 // the book's step of the path: after its name, the edition shown, which opens the list of its editions
+/** @param {Reader.Book} f */
 function edCrumb(f){
   const g = edsOf(f); if (g.length < 2) return;
   const bk = $('#crumbs2 [data-cb]'); if (!bk) return;

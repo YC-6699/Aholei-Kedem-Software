@@ -184,7 +184,7 @@ const IDB = {
 
 /* ---------------- Library ---------------- */
 /** @type {Reader.Library} */
-const LIB = { roots: [], files: [], byPath: new Map(), books: [], keyMap: new Map(), shortMap: new Map(), titleMap: new Map(), ready: false, tree: null };
+const LIB = { roots: [], files: [], byPath: new Map(), keyMap: new Map(), shortMap: new Map(), titleMap: new Map(), ready: false, tree: null };
 const SUPPORTED = /\.(txt|docx|doc|odt|pdf|json)$/i;
 
 /** the title of a text file: its first <h1>. The engine reads the beginnings of a folder's files with the folder (fs_heads, walkHandle) */
@@ -196,15 +196,20 @@ async function readTitle(file){
   return Promise.race([file.slice(0, 1500).text().then(h1), new Promise(r => setTimeout(() => r(''), 6000))]);
 }
 /** the files of places the engine's scan does not list (scanRaw, 49-library-scan.js): an Otzaria database, books added to the
-    program, and every place when that scan fails; a folder is then listed by walkHandle, the packs by packRootEntries */
+    program, and every place when that scan fails; a folder is then listed by walkHandle, the packs by packRootEntries
+    @param {{keepRaw?: boolean}} opts
+    @param {Reader.Root[]} roots
+    @returns {Promise<Reader.RawFile[]>} */
 async function scanByWalk(opts, roots){
+  /** @type {Reader.RawFile[]} */
   const raw = [];
   for (const r of roots) {
     if (opts.keepRaw && r.raw) { raw.push(...r.raw); continue; } // unchanged folders are not walked again
+    /** @type {Reader.RawFile[]} */
     const part = [];
     try {
       if (r.pack) await packRootEntries(r, part);
-      else if (r.handle && r.handle.kind === 'file' || r.dbFile) await dbRootEntries(r, part);
+      else if (r.handle && r.handle.kind === 'file') await dbRootEntries(r, part);
       else if (r.idb) { for (const x of await addedFiles()) part.push({ path: x.key, name: x.name, getFile: async () => new File([x.blob], x.name, { lastModified: x.t }) }); }
       else if (r.handle) await walkHandle(r.handle, r.name, part);
     } catch(e) { console.warn('scan failed', r.name, e); toast('לא ניתן לקרוא את התיקייה ' + r.name); }
@@ -217,6 +222,7 @@ async function scanLibrary(opts = {}){
   setProg(2); $('#libstat').textContent = 'סורק את התיקיות…';
   const raw = await scanRaw(opts);
   const cache = (await IDB.get('titles')) || {}; let cacheNew = false;
+  /** @type {Reader.Book[]} */
   const files = [];
   let i = 0;
   for (const f of raw) {
@@ -225,6 +231,7 @@ async function scanLibrary(opts = {}){
     if (JUNK.test(f.name)) continue; // Word lock files (~$…), temp files, install logs
     const ext = (f.name.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
     const parts = f.path.split('/');
+    /** @type {Reader.Book} */
     const rec = { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), ext, dirs: parts.slice(0, -1), getFile: f.getFile, supported: SUPPORTED.test(f.name), title: '', mine: f.mine !== false, cloud: !!f.cloud };
     if (f.g != null) rec.g = f.g;
     if (rec.supported && f.db) { rec.size = f.size; rec.mtime = f.mtime; rec.title = f.title; rec.db = true; rec.dbPath = f.dbPath; rec.dbId = f.dbId; rec.dbLines = f.dbLines; if (f.author) rec._author = f.author; if (f.pack) { rec.pack = f.pack; rec.packCat = f.packCat; rec.ord = f.ord; const dup = ' (' + f.pack.id + ')'; if (rec.name.endsWith(dup)) rec.name = rec.name.slice(0, -dup.length); } } // a pack book of the same name as another in its folder (another edition) has its id in its path, never in its name
@@ -410,6 +417,7 @@ function stripAllMarksKeepLen(s){ return s.replace(/[֑-ׇ]/g, m => m === '־' ?
 
 /* ---------------- state / routing ---------------- */
 const ST = { bookId: null, unit: 0, sel: null, mode: 'mg', hl: null, line: null, loadingToken: 0, lastBook: null };
+/** @param {Reader.Book} f */
 function corpusOf(f){ if (TANAKH_N.has(norm(f.name)) || TANAKH_N.has(norm(f.title))) return 'תנך'; return f.coll || (f.dirs[1] || f.dirs[0] || 'כללי'); }
 /* To a place: its parameters become the address (#p=…&u=…), and route shows it. */
 function go(params, push = true){
@@ -438,7 +446,7 @@ async function route(){
   if (!p.p) { ST.bookId = null; renderHome(); return; }
   const f = LIB.byPath.get(p.p);
   if (!f) { renderHome('הספר לא נמצא בספרייה: ' + p.p); return; }
-  if ($('#panel').classList.contains('open') && $('#panel').dataset.book != f.id && $('.vcpanel, .toc', $('#panelbody'))) closePanel();
+  if ($('#panel').classList.contains('open') && $('#panel').dataset.book !== String(f.id) && $('.vcpanel, .toc', $('#panelbody'))) closePanel();
   ST.bookId = f.id; ST.unit = +p.u || 0; ST.sel = p.k || null; ST.line = p.l != null ? +p.l : null;
   // a PDF opens as its pages, always; its OCR text only when asked for by its own button (ocr=1 in the place)
   ST.mode = f.ext === 'pdf' && !p.ocr ? 'pdf' : (p.m || S.mode[corpusOf(f)] || 'mg');
@@ -480,6 +488,7 @@ async function showBook(){
   if (token === ST.loadingToken) { decorateUser(f); footnotesToBottom($('#content')); }
   S.lastPlace = place(); save(); syncTab();
 }
+/** @param {Reader.Book} f */
 function pushHistory(f, b){
   const u = b.units[ST.unit]; const label = u ? u.title : '';
   let params = place(); delete params.k;
@@ -492,8 +501,9 @@ function pushHistory(f, b){
 /** how many places the history keeps: the user's choice in the settings (`S.histMax`), 60 by default, at most 200 */
 function histMax(){ const n = +S.histMax; return n >= 10 ? Math.min(200, n) : 60; }
 function unitOptions(b){ return b.units.map((u, i) => `<option value="${i}" ${i === ST.unit ? 'selected' : ''}>${esc(u.title || ('חלק ' + heb(i + 1)))}</option>`).join(''); }
-/* The buttons of the book shown. They are made as one bar (barBuild) and then put where they are seen; each part is
-   written in its own file, and runs in this order. */
+/** The buttons of the book shown. They are made as one bar (barBuild) and then put where they are seen; each part is
+   written in its own file, and runs in this order.
+    @param {Reader.Book} f */
 function renderBar(f, b, hasMG){
   const t0 = $('#nvTools'); if (t0) t0.innerHTML = '';   // the row's old buttons go first: the parts find their buttons by id (#bMore5 …)
   barBuild(f, b);                 // every button, in the bar #bar
@@ -506,6 +516,7 @@ function renderBar(f, b, hasMG){
   bmBarMenu(f);                   // the menu ⋯ as the owner designed it (83-book-menu.js)
   if (ST.mode !== 'pdf') tourOffer('book', 1200);   // the first book opened: the short tour (87-tour.js)
 }
+/** @param {Reader.Book} f */
 function barBuild(f, b){
   const parent = f.target != null ? LIB.files[f.target] : null;
   let parsha = '';
@@ -549,7 +560,9 @@ function barBuild(f, b){
 function stepUnit(d){ if (ST.mode === 'pdf' && $('.pdfv')) { pdfGoPage(pdfStepPage(d)); return; } const b = CACHE.get(ST.bookId); if (!b) return; const u = ST.unit + d; if (u < 0 || u >= b.units.length) return; go(place({ u, k: null, l: null })); $('#main').scrollTop = 0; }
 
 /* commentators selection */
+/** @param {Reader.Book} f */
 function childMetas(f){ return f.versions.concat(f.children).map(id => LIB.files[id]); }
+/** @param {Reader.Book} f */
 function defaultSel(f){
   const kids = childMetas(f); const corp = corpusOf(f);
   const pref = corp === 'תנך' ? ['תרגום אונקלוס','תרגום יונתן','רש״י','אבן עזרא','רמב״ן','רד״ק','ספורנו','מצודות']
@@ -561,6 +574,7 @@ function defaultSel(f){
   if (!out.length) kids.slice(0, 3).forEach(k => out.push(norm(k.label)));
   return out;
 }
+/** @param {Reader.Book} f */
 function selectedKids(f){
   const corp = corpusOf(f);
   if (!S.sel[corp]) S.sel[corp] = defaultSel(f);
@@ -616,6 +630,7 @@ function layoutRest(root){
   };
   requestAnimationFrame(() => setTimeout(step, 0));
 }
+/** @param {Reader.Book} f */
 function renderPlain(f, b){
   const u = b.units[ST.unit];
   const out = [];
@@ -641,6 +656,7 @@ function renderPlain(f, b){
 }
 
 /* jumps between linked books */
+/** @param {Reader.Book} f */
 async function openParentAtEntry(f, b, i){
   const p = LIB.files[f.target]; const pb = await loadBook(p.id); const e = b.E[i];
   if (!e.addr || !e.addr.length) { go({ p: p.path }); return; }
@@ -651,6 +667,7 @@ async function openParentAtEntry(f, b, i){
   const nl = norm(f.label); if (!S.sel[corpusOf(p)].includes(nl)) { S.sel[corpusOf(p)].unshift(nl); save(); }
   go({ p: p.path, u, k });
 }
+/** @param {Reader.Book} f */
 async function openParentAt(f, b){ const u = b.units[ST.unit]; const i = u ? u.start : 0; let j = i; while (j < b.E.length && (b.E[j].h || !b.E[j].addr || !b.E[j].addr.length)) j++; openParentAtEntry(f, b, j < b.E.length ? j : i); }
 async function openChildAt(cid, b){
   const c = LIB.files[cid]; const cb = await loadBook(cid); const u = b.units[ST.unit];
@@ -669,6 +686,7 @@ function closePanel(){ $('#panel').classList.remove('open'); }
 $('#pclose').onclick = closePanel;
 
 
+/** @param {Reader.Book} f */
 function openToc(f, b){
   const items = [];
   b.E.forEach((e, i) => { if (e.h && e.h > 1 && e.h <= 4) items.push(`<a class="l${e.h}" data-i="${i}">${esc(e.text)}</a>`); });
@@ -709,6 +727,7 @@ function linksManager(body){
   };
   $('#lkq').oninput = draw; $('#lkf').onchange = draw; draw();
 }
+/** @param {Reader.Book} f */
 function editLink(f, cell){
   cell.innerHTML = `<b>${esc(f.title)}</b><div class="row"><input list="lkdl" id="lkT" placeholder="נתיב הספר שאליו לקשר (ריק = ביטול)" style="flex:1" value="${f.target != null ? esc(LIB.files[f.target].path) : ''}"></div>
    <div class="row"><input id="lkL" placeholder="שם הטור" value="${esc(f.label || '')}" style="flex:1"><select id="lkR"><option value="comm">פירוש</option><option value="trans" ${f.role==='trans'?'selected':''}>תרגום (מקביל פסוק לפסוק)</option><option value="version" ${f.role==='version'?'selected':''}>נוסח מקביל</option></select></div>
@@ -831,9 +850,15 @@ function drawTree(){
 // its tooltip is its place in the library, with small arrows, ending in its full name: "תלמוד בבלי › סדר קדשים › תמיד"
 // (a pack book: never the program's inner path, its root "חבילות הספרים" or ".txt"; a file of the user's own keeps its file name)
 const PLACE_SEP = ' › '; // U+203A: mirrored in right-to-left text, so it points left, into the folder
+/** @param {Reader.Book} f */
 function placeDirs(f){ return (f.pack ? f.dirs.slice(1) : f.dirs); }
 function dirTip(path){ const p = String(path || '').split('/'); return (p[0] === PACKS.root ? p.slice(1) : p).join(PLACE_SEP); }
+/** @param {Reader.Book} f */
 function placeTip(f){ return placeDirs(f).concat(f.pack ? f.title || f.name : f.path.split('/').pop()).join(PLACE_SEP); }
+/** a book's row in the tree by folders
+    @param {Reader.Book} f
+    @param {boolean} [showPath] with its title and its place under it (a row of the filter's results)
+    @param {string} [label] another name for the row */
 function fileNode(f, showPath, label){
   return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(placeTip(f))}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : label || f.name)}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(placeDirs(f).slice(-2).join(PLACE_SEP))}</div>` : ''}</div>`;
 }
@@ -847,6 +872,8 @@ $$('#libmode [data-tm]').forEach(b => b.onclick = () => { S.treeMode = b.dataset
 $('#libCats').onclick = () => LIB.ready && openCatManager();
 $('#tree').oncontextmenu = e => { const d = e.target.closest('[data-dir],[data-file]'); if (!d) return; const path = d.dataset.dir || (d.dataset.file != null ? LIB.files[+d.dataset.file].path : null); if (!path || path.startsWith('cat:')) { if (d.dataset.file != null) { e.preventDefault(); assignCategory(LIB.files[+d.dataset.file].path); } return; } e.preventDefault(); assignCategory(path); };
 $('#libfilter').oninput = () => { clearTimeout(drawTree._t); drawTree._t = setTimeout(drawTree, 150); };
+/** marks the book shown in the tree; none = no book is shown
+    @param {Reader.Book} [f] */
 function markTree(f){ $$('.tn.cur').forEach(x => x.classList.remove('cur')); if (f) { const el = $(`.tn[data-file="${f.id}"]`); if (el) el.classList.add('cur'); } }
 
 /* ---------------- reference box ---------------- */

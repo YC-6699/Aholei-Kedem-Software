@@ -70,6 +70,7 @@ function libKidsOwn(key){
   return r;
 }
 // the steps of a book's place in the list: [{label, key}] (the keys of openDirs: 'cat:…' or a folder path)
+/** @param {Reader.Book} f */
 function libTrail(f){
   const r = libTrailRaw(f);
   if (!f || f.pack || (S.treeMode || 'cat') !== 'cat') return r;

@@ -4,6 +4,7 @@
    ===================================================================== */
 const MACHON = 'מכון תורת הגאונים';
 const ERA_SUB = new Set(['מפרשי המקרא', 'מפרשי התלמוד', 'הלכה', 'שו״ת', 'מחשבה ומוסר', 'קבלה וחסידות', 'תפילה ופיוט', 'ערבית־יהודית']);
+/** @param {Reader.Book} f */
 function catSubOf(f, c){
   if (c === 'מקרא') { const d = f.dirs.slice().reverse().find(x => /^(תורה|נביאים|כתובים|חמשה חומשי תורה)$/.test(x)); if (d) return d === 'חמשה חומשי תורה' ? 'תורה' : d; }
   if (ERA_SUB.has(c)) { const d = dateInfo(f); if (d && d.y1 != null) { const e = eraOf(d, f); if (['גאונים', 'ראשונים', 'אחרונים', 'מחברי זמננו'].includes(e)) return e; } }

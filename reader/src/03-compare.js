@@ -14,6 +14,7 @@ const CMP = { off: new Map(), at: -1 };
 const cmpName = g => g.label || g.title || g.name;
 const cmpTrail = g => { const t = libTrail(g).map(x => x.label).filter(Boolean); return (t.length ? t : g.dirs || []).slice(-2).join(' › '); };
 // texts that are likely another edition of this book: its versions, its editions, books of the same name elsewhere
+/** @param {Reader.Book} f */
 function cmpSuggest(f){
   const out = [], seen = new Set([f.id]);
   const add = g => { if (g && !seen.has(g.id) && libShown(g)) { seen.add(g.id); out.push(g); } };
@@ -24,17 +25,20 @@ function cmpSuggest(f){
   for (const g of LIB.files) { if (out.length >= 24) break; if (g.target == null && norm(g.title || '') === t) add(g); }
   return out;
 }
+/** @param {Reader.Book} f */
 function cmpWith(f){
   const p = (S.cmpWith || {})[f.path]; const g = p && LIB.byPath.get(p);
   if (g && g.id !== f.id) return g;
   return null;
 }
+/** @param {Reader.Book} f */
 function cmpChoose(f, g){
   S.cmpWith = S.cmpWith || {}; S.cmpWith[f.path] = g.path;
   S.cmpRecent = [g.path].concat((S.cmpRecent || []).filter(p => p !== g.path)).slice(0, 8);
   save(); closePops(); rerender();
 }
 // the chooser: suggested, recent, and the whole library by name
+/** @param {Reader.Book} f */
 function cmpChooserHtml(f){
   const sug = cmpSuggest(f), rec = (S.cmpRecent || []).map(p => LIB.byPath.get(p)).filter(g => g && g.id !== f.id && !sug.includes(g));
   const row = g => `<button class="cmpr" data-g="${g.id}" title="${esc(placeTip(g))}"><span class="n">${esc(cmpName(g))}</span><span class="t">${esc(cmpTrail(g))}</span></button>`;
@@ -72,6 +76,7 @@ function cmpLines(bk, s, e){
   return out;
 }
 // the part of the other text that stands against this unit
+/** @param {Reader.Book} f */
 async function cmpOther(f, b, u, g){
   const c = await loadBook(g.id);
   if (childMetas(f).includes(g)) {
@@ -96,6 +101,7 @@ async function cmpOther(f, b, u, g){
   const cu = c.units[ui];
   return { c, pars: cmpLines(c, cu.start, cu.end).map(x => x[1]), ui, auto: ui - (CMP.off.get(key) || 0) };
 }
+/** @param {Reader.Book} f */
 async function renderCmp(f, b, token){
   const content = $('#content');
   const u = b.units[ST.unit];

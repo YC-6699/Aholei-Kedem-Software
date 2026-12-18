@@ -6,7 +6,10 @@
 /* each book the engine listed carries its number in the scan (g): the links and the dates (45, 18)
    then name the books by number, instead of sending the whole library to the engine again */
 /** every file of the library's places, unsorted: the folders and the packs from the engine in one call (lib_scan), the other
-    places — and all of them when the engine does not answer — by scanByWalk (01-core.js) */
+    places — and all of them when the engine does not answer — by scanByWalk (01-core.js)
+    @param {{keepRaw?: boolean}} [opts]
+    @param {Reader.Root[]} [roots]
+    @returns {Promise<Reader.RawFile[]>} */
 async function scanRaw(opts = {}, roots = LIB.roots){
   const eng = roots.filter(r => r.pack || (r.handle instanceof DESK.DDirHandle));
   if (!eng.length) { LIB.scanN = null; return scanByWalk(opts, roots); }
@@ -17,6 +20,7 @@ async function scanRaw(opts = {}, roots = LIB.roots){
   try { res = await DESK.call('lib_scan', { roots: req, exact: S.exactTexts !== false }); }   // exact: the setting "more exact texts" (libscan.rs)
   catch(e) { console.warn('lib_scan', e); LIB.scanN = null; return scanByWalk(opts, roots); }
   LIB.scanN = res.scan;
+  /** @type {Reader.RawFile[]} */
   const raw = [];
   for (const r of roots) {
     const i = eng.indexOf(r);
@@ -29,7 +33,9 @@ async function scanRaw(opts = {}, roots = LIB.roots){
   }
   return raw;
 }
-/** a folder's files: rows [path under the folder, size, mtime, cloud, title of a .txt] */
+/** a folder's files: rows [path under the folder, size, mtime, cloud, title of a .txt]
+    @param {Reader.Root} r
+    @returns {Reader.RawFile[]} */
 const dirEntries = (r, out) => {
   const dir = r.handle.path, sep = dir.includes('\\') ? '\\' : '/', base = dir.replace(/[\\/]+$/, '');
   return out.rows.map(([rel, size, mtime, cloud, title], i) => {
@@ -39,7 +45,9 @@ const dirEntries = (r, out) => {
   });
 };
 /** the books of the installed packs (rows [path, title, lines, author, pack, id, work, hash, ord, first category, alts, source, license, own file, edition]),
-    and the catalog's order of the categories */
+    and the catalog's order of the categories
+    @param {Reader.Root} r
+    @returns {Reader.RawFile[]} */
 const packEntries = (r, out) => {
   PACKS.cat = { packs: out.packs || [], cats: out.cats || [], errors: out.errors || [] };
   for (const e of PACKS.cat.errors) toast(`לא ניתן לפתוח את החבילה ${DESK.baseName(e.path)}: ${e.error}`, 8000);

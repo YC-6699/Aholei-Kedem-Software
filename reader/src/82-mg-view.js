@@ -49,6 +49,7 @@ const mgLab = k => k.label || k.title;
 const mgShort = k => { const m = /\(([^()]{2,})\)\s*$/.exec(mgLab(k)); return m ? m[1] : mgLab(k); };
 // books that the line links join to this book's lines as commentaries or translations, though the library puts them elsewhere
 // (one book on the whole Torah: תרגום ותפסיר רס״ג)
+/** @param {Reader.Book} f */
 function mgLinked(f, b){
   if (!b) return [];
   const key = b.otzLines && b.otzLines.key;
@@ -61,11 +62,14 @@ function mgLinked(f, b){
   if (key) b.mgLinked = { key, list };
   return list;
 }
+/** @param {Reader.Book} f */
 function mgAll(f, b){ return commList(f).concat(mgLinked(f, b)); }
+/** @param {Reader.Book} f */
 function mgOne(f, b){
   const all = mgAll(f, b); const want = (S.dbl || {})[corpusOf(f)];
   return all.find(k => norm(mgLab(k)) === want) || mgSelKids(f, b).find(k => !mgIsTr(k)) || all.find(k => !mgIsTr(k)) || all[0] || null;
 }
+/** @param {Reader.Book} f */
 function mgSelKids(f, b){
   const out = selectedKids(f).slice();
   const want = new Set(S.sel[corpusOf(f)] || []);
@@ -155,6 +159,7 @@ window.addEventListener('resize', () => {
 });
 const mgClamp = (v, d) => Math.min(80, Math.max(15, +v || d));
 
+/** @param {Reader.Book} f */
 async function mgRender(f, b, token){
   const content = $('#content'); const u = b.units[ST.unit];
   const single = MG.single = ST.mode === 'one' || ST.mode === 'dbl';
@@ -639,6 +644,7 @@ async function mgRefreshKids(){
   });
 }
 // how often each commentary comments on this chapter: from the line links of the book, without opening the commentaries
+/** @param {Reader.Book} f */
 function mgCounts(f, b, u){
   if (MG.cnt && MG.cnt.u === u) return MG.cnt.n;
   const n = new Map();
@@ -653,7 +659,7 @@ function mgPicker(anchor){
   const list = mgAll(f, b);
   const sel = () => new Set(mgSelKids(f, b).map(k => k.id));
   const cnt = mgCounts(f, b, u);
-  const groups = MG_ERAS.concat(['עוד']).map(g => [g, list.filter(k => mgEra(k) === g)]).filter(([g, l]) => l.length);
+  const groups = MG_ERAS.concat(['עוד']).map(g => /** @type {[string, Reader.Book[]]} */ ([g, list.filter(k => mgEra(k) === g)])).filter(([g, l]) => l.length);
   const single = MG.single && !!$('#mg2');
   const row = k => { const c = cnt ? (cnt.get(k.id) || 0) : null; return `<label class="mgpr ${c === 0 ? 'zero' : ''}" data-n="${esc(norm(mgLab(k) + ' ' + (k.title || '')))}"><input type="${single ? 'radio' : 'checkbox'}" name="mgpk" value="${k.id}"><span class="n">${esc(mgLab(k))}</span>${c != null ? `<span class="c" title="${c ? 'מפרש ' + c + ' פסוקים או קטעים בפרק הזה' : 'אין לו פירוש על הפרק הזה'}">${c || ''}</span>` : ''}</label>`; };
   const p = popAt(anchor, `<div class="mgp">
@@ -679,6 +685,7 @@ function mgPicker(anchor){
 }
 
 /* ---------- into the program ---------- */
+/** @param {Reader.Book} f */
 async function renderMG(f, b, token){ if (!['one', 'dbl'].includes(ST.mode)) ST.mode = 'mg'; mgNotesOnly(f, b); return mgRender(f, b, token); }
 // ↑ ↓: the next / previous verse or passage of the chapter shown, here and not by opening the place again
 // (stepVerse, 02-mikraot-view.js, asks first; false = there is none in this chapter)
@@ -699,7 +706,9 @@ const MG_ONE = verses => ({
 });
 const mgOneHow = () => ST.mode === 'one' ? 'one' : S.oneHow === 'low' ? 'low' : 'side';
 // a book with notes and no commentaries: its notes are its "one commentary" (the same three places)
+/** @param {Reader.Book} f */
 function mgNotesOnly(f, b){ if (ST.mode === 'mg' && b && bookHasNotes(b) && !mgAll(f, b).length) ST.mode = (S.oneHow || 'side') === 'one' ? 'one' : 'dbl'; }
+/** @param {Reader.Book} f */
 function mgBarViews(f, b, hasMG){
   const tools = $('#nvTools'); if (!tools) return;
   const kids = childMetas(f).length || (b && mgLinked(f, b).length);

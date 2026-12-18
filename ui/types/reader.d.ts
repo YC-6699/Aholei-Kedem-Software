@@ -423,34 +423,244 @@ declare namespace Reader {
       id of its own, which is listed here. */
   type RowKey = keyof Settings | `fs_${string}` | '' | 'custom' | 'tpl' | 'pos' | 'lines' | 'open' | 'close' | 'q';
 
-  /** A book of the library (an entry of `LIB.files`): the fields named here by their types, the rest still untyped. */
+  /** Bytes that are read only when asked for: a `Blob`, or the bridge's own (`DBlob`, 33-desktop.js), which reads that range
+      of the file from the disk. */
+  interface Bytes {
+    size: number;
+    slice(a?: number, b?: number): Bytes;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    text(): Promise<string>;
+  }
+  /** A file to read: a real `File`, or the bridge's own. */
+  interface FileLike extends Bytes {
+    name: string;
+    lastModified: number;
+    type: string;
+    /** kept in the cloud and not on this computer (`dirEntries`, 49-library-scan.js) */
+    cloud?: boolean;
+    /** the bridge's own: the file's full path on the computer (a `File` made in the window has none) */
+    path?: string;
+  }
+
+  /** A file of the computer as the desktop bridge names it (`DESK.DFileHandle`, 33-desktop.js), a folder (`DESK.DDirHandle`),
+      or the one made-up handle of the packs' place (`fxRoots`, 29-library-roots.js). */
+  interface Handle {
+    kind: string;
+    name: string;
+    /** its full path on the computer; the packs' place has none */
+    path: string | null;
+    size?: number;
+    mtime?: number;
+    getFile?: () => Promise<FileLike>;
+    getDirectoryHandle?: (name: string) => Promise<Handle>;
+    getFileHandle?: (name: string) => Promise<Handle>;
+    entries?: () => AsyncGenerator<[string, Handle]>;
+    queryPermission?: () => Promise<string>;
+    requestPermission?: () => Promise<string>;
+  }
+
+  /** A place of the library (an entry of `LIB.roots`, made by `fxRoots`): one of the user's folders, an Otzaria place,
+      all the installed packs together, or the books added to the program. */
+  interface Root {
+    /** its name in the library: the first step of the path of every book of it */
+    name: string;
+    handle?: Handle;
+    /** the user's own books (an Otzaria place and the packs are not) */
+    mine?: boolean;
+    /** one of the user's folders (`FX.dirs`) */
+    extra?: boolean;
+    /** the name of the folder, inside a user's folder, that new files are watched in (14-inbox.js) */
+    inbox?: string;
+    /** an Otzaria place: its key in `FIXED` */
+    key?: string;
+    /** an Otzaria place: the folder that holds its links folder */
+    otzBase?: Handle;
+    /** all the installed packs, as one place */
+    pack?: boolean;
+    /** the books added to the program itself (09-added-books.js) */
+    idb?: boolean;
+    /** its files as the last scan listed them (`scanRaw`), kept so an unchanged place is not walked again */
+    raw?: RawFile[];
+  }
+
+  /** A file as a scan lists it (`scanRaw`, 49-library-scan.js; `scanByWalk`, 01-core.js), before it is a book. */
+  interface RawFile {
+    path: string;
+    name: string;
+    getFile: () => Promise<FileLike>;
+    /** its number in the engine's scan (`lib_scan`) */
+    g?: number;
+    size?: number;
+    mtime?: number;
+    cloud?: boolean;
+    title?: string;
+    mine?: boolean;
+    /** a book of a pack or of an Otzaria database, not a file */
+    db?: boolean;
+    dbPath?: string;
+    dbId?: number;
+    dbLines?: number;
+    author?: string;
+    pack?: BookPack;
+    packCat?: string;
+    ord?: number;
+  }
+
+  /** What a book of a pack knows of its pack (`packEntries`, 49-library-scan.js). */
+  interface BookPack {
+    /** the pack's file */
+    path: string;
+    /** the book's number inside the pack */
+    id: number;
+    /** the book's lasting id, the same in every version of the pack */
+    work: string;
+    /** the pack's name */
+    name: string;
+    source: string;
+    license: string;
+    /** the other divisions of the book that the pack carries */
+    alts: any[];
+    /** the hash of the book's text in this version of the pack */
+    hash: string;
+    /** the library's order marked it an edition of its title (84-editions.js) */
+    edition: { name?: string; first?: boolean } | null;
+  }
+
+  /** When a book was written, by the engine's list of authors or by Otzaria's record (`lib_dates`, bookmeta.rs). */
+  interface BookDate {
+    y1: number | null;
+    y2: number | null;
+    place: string;
+    group: string;
+    /** the date as it is shown */
+    text: string;
+    author?: string;
+  }
+
+  /** Otzaria's record of a book (`lib_dates`, bookmeta.rs). */
+  interface BookMeta {
+    title: string;
+    author: string;
+    year: number | null;
+    compPlace: string;
+    pubPlace: string;
+    pubDate: string;
+    desc: string;
+  }
+
+  /** A book of the library (an entry of `LIB.files`). The first fields are there from the scan (`scanLibrary`, 01-core.js);
+      the others come later, each where its line says, and only a book the program can show (`supported`) has the links'. */
   interface Book {
     /** its path in the library: the way the program names it everywhere */
     path: string;
-    /** its file's name */
+    /** its file's name, without the extension */
     name: string;
+    /** its file's extension, in small letters */
+    ext: string;
+    /** the folders of its path, the library's place first */
+    dirs: string[];
+    getFile: () => Promise<FileLike>;
     /** a kind of file the program can show */
-    supported?: boolean;
-    [key: string]: any;
+    supported: boolean;
+    /** the name it is shown by (a text book's own title; after the links, never empty for a book that can be shown) */
+    title: string;
+    /** one of the user's own books */
+    mine: boolean;
+    /** a file kept in the cloud and not on this computer */
+    cloud: boolean;
+    /** its number in `LIB.files` (a book the duplicates tool hid, only in `LIB.allFiles`, has none) */
+    id?: number;
+    /** its number in the engine's scan (`lib_scan`) */
+    g?: number;
+    size?: number;
+    mtime?: number;
+
+    /** a book of a pack or of an Otzaria database, not a file */
+    db?: boolean;
+    dbPath?: string;
+    dbId?: number;
+    dbLines?: number;
+    pack?: BookPack;
+    /** a pack book's first category (the library's top section it belongs to) */
+    packCat?: string;
+    /** a pack book's place among its folder's books and folders */
+    ord?: number;
+
+    /* the links (`buildLinks`, 01-core.js; `linkCoreEngine`, 45-library-engine.js) */
+    /** the id of the book it is a commentary, a translation or a version of */
+    target?: number | null;
+    /** what it is to that book: 'comm', 'trans', 'version' */
+    role?: string | null;
+    /** its short name beside that book */
+    label?: string;
+    group?: string;
+    /** the ids of its commentaries and translations */
+    children?: number[];
+    /** the ids of its other versions */
+    versions?: number[];
+    /** the collection it belongs to: 'בבלי', 'משנה' … */
+    coll?: string | null;
+    /** the place in `dirs` of its commentaries' folder, or -1 */
+    commRoot?: number;
+    commish?: boolean;
+    /** the engine's second key of the book's name; nothing in the window reads it (the tests hold it) */
+    k2?: string;
+    /** Otzaria's links made it a commentary (`otzAugment`) */
+    otz?: boolean;
+
+    /** an Excel file of a synopsis: the book and unit it belongs to (07-excel-synopsis.js) */
+    synKey?: string;
+    /** its section of the old fixed list, once asked for (`categoryOf`, 12-categories.js) */
+    _cat?: string;
+    /** its section of the home page, once asked for (30-home.js) */
+    _sec?: string;
+    /** its author, once asked for (`authorOf`, 19-library-page.js) */
+    _author?: string | null;
+    /** when it was written; null = unknown, undefined = not asked yet (`datesFetch`, 18-authors-dates.js) */
+    _date?: BookDate | null;
+    /** Otzaria's record of it */
+    _meta?: BookMeta | null;
   }
-  /** The library that is open (`LIB`, 01-core.js). */
-  interface Library {
-    /** every book, by its number */
+
+  /** A folder of the library's tree by folders (`buildTree`, 01-core.js). */
+  interface TreeDir {
+    name: string;
+    path?: string;
+    dirs: Map<string, TreeDir>;
     files: Book[];
+  }
+
+  /** The library (`LIB`, 01-core.js). */
+  interface Library {
+    /** the library's places */
+    roots: Root[];
+    /** every book shown, by its number (`id`) */
+    files: Book[];
+    /** the same with the books the duplicates tool hid */
+    allFiles?: Book[];
+    byPath: Map<string, Book>;
+    /** a book's id by its normal name, by its short name (several), by its title (`lib_links`) */
+    keyMap: Map<string, number>;
+    shortMap: Map<string, Book[]>;
+    titleMap: Map<string, number>;
     /** the library was read and can be shown */
     ready: boolean;
-    [key: string]: any;
+    /** the tree by folders */
+    tree: TreeDir | null;
+    /** the number of the engine's scan the books came from, when all of them did (`lib_scan`) */
+    scanN?: number | null;
+    /** the engine's last answer about the links (`prepareLinks`, 45-library-engine.js) */
+    linkCore?: any;
   }
-  /** An installed book pack, as the list of packs keeps it (`PACKS.list`, 41-packs.js). */
-  interface PackHandle {
-    /** the pack's file */
+
+  /** An installed pack's file (`PACKS.list`): the bridge's handle of the program's own copy. */
+  interface PackHandle extends Handle {
     path: string;
-    [key: string]: any;
   }
-  /** A newer version of the program, as the update check answers (37-updates.js). */
+
+  /** A new version of the program, as the updater describes it (`update_check`, src-tauri). */
   interface Update {
     version: string;
-    [key: string]: any;
   }
 }
 

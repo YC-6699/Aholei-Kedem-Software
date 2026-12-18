@@ -1,14 +1,17 @@
 /* =====================================================================
    מקור ותרגום זה מול זה (ערבית־עברית וכד׳)
    ===================================================================== */
+/** @param {Reader.Book} f */
 function pairOf(f){ const p = (S.pairs || {})[f.path]; return p && LIB.byPath.get(p) ? LIB.byPath.get(p) : autoPair(f); }
 const SEDER_EN = { 'זרעים': 'Zeraim', 'מועד': 'Moed', 'נשים': 'Nashim', 'נזיקין': 'Nezikin', 'קדשים': 'Kodashim', 'טהרות': 'Taharot' };
+/** @param {Reader.Book} f */
 function autoPair(f){
   const seder = Object.keys(SEDER_EN).find(s => norm(f.name).split(' ').includes(norm(s)));
   if (!seder) return null;
   const sibs = LIB.files.filter(x => x.supported && x !== f && x.dirs.slice(0, -1).join('/').startsWith(f.dirs.slice(0, Math.max(1, f.dirs.length - 1)).join('/')) || x.dirs.join('/').startsWith(f.dirs.join('/')));
   return sibs.find(x => x.ext === 'json' && new RegExp('Peirush HaMishnah ' + SEDER_EN[seder], 'i').test(x.name)) || null;
 }
+/** @param {Reader.Book} f */
 function openPairPicker(f){
   const tk = new Set(tokensOf(f.name + ' ' + f.title));
   const cands = LIB.files.filter(x => x.supported && x.id !== f.id).map(x => ({ x, sc: tokensOf(x.name + ' ' + x.title).filter(t => tk.has(t)).length + (x.dirs[0] !== f.dirs[0] ? 0.5 : 0) })).sort((a, b) => b.sc - a.sc).slice(0, 40);
@@ -20,6 +23,7 @@ function openPairPicker(f){
   $('#pq').oninput = ev => { const q = norm(ev.target.value); if (!q) return; const r = LIB.files.filter(x => x.supported && norm(x.title + ' ' + x.path).includes(q)).slice(0, 60); $('#pl').innerHTML = r.map(x => `<div class="res" data-p="${esc(x.path)}"><span class="rt">${esc(x.title)}</span><br><small>${esc(placeTip(x))}</small></div>`).join(''); bind(); };
   if ($('#pUn')) $('#pUn').onclick = () => { const o = S.pairs[f.path]; delete S.pairs[f.path]; if (o) delete S.pairs[o]; save(); closePanel(); };
 }
+/** @param {Reader.Book} f */
 async function renderPar(f, b, token){
   const c = $('#content'); const pf = pairOf(f);
   if (!pf) { c.innerHTML = '<div class="notice">עדיין לא נבחר ספר מקביל. <button class="pbtn pri" id="pp">בחירת המקור / התרגום</button> <button class="pbtn" id="pBack">חזרה לתצוגה הרגילה</button></div>'; $('#pp').onclick = () => openPairPicker(f); $('#pBack').onclick = () => { ST.mode = 'mg'; go(place({ m: null })); }; return; }

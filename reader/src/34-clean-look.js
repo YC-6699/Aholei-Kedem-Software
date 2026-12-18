@@ -98,7 +98,7 @@ body.fnhide .fnpane,body.fnhide sup.footnote-marker{display:none!important}
 /* ---------- small helpers ---------- */
 const q5 = s => String(s).replace(/׳/g, "'").replace(/״/g, '"');
 const hebQ = n => q5(heb(+n));
-function okOpenUrl(url){ if (DESK) DESK.call('open_url', { url }).catch(e => toast('לא ניתן לפתוח את הקישור: ' + e.message)); else window.open(url, '_blank', 'noopener'); }
+function okOpenUrl(url){ DESK.call('open_url', { url }).catch(e => toast('לא ניתן לפתוח את הקישור: ' + e.message)); }
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href]'); if (!a) return;
   const h = a.getAttribute('href') || '';
@@ -401,7 +401,8 @@ async function wipeLibrary(){
     for (const st of ['idx', 'bloom', 'conv', 'files']) await IDB.clear(st);
     for (const k of ['titles', 'roots', 'fixed', 'otzLinks', 'otzPairs', 'meta', 'index', 'idxMeta']) { try { await IDB.del('kv', k); } catch(e) {} }
     try { await IDB.clear('kv'); } catch(e) {}
-    if (DESK) { try { await DESK.call('wipe', {}); } catch(e) { console.warn(e); } DESK.store.set('fixedBak', DESK.store.get('fixed') || {}); DESK.store.set('extraBak', DESK.store.get('extra') || []); DESK.store.set('fixed', Object.fromEntries(FIXED.map(s => [s.key, '']))); DESK.store.set('extra', []); DESK.store.set('cleared', true); }
+    try { await DESK.call('wipe', {}); } catch(e) { console.warn(e); }
+    DESK.store.set('fixedBak', DESK.store.get('fixed') || {}); DESK.store.set('extraBak', DESK.store.get('extra') || []); DESK.store.set('fixed', Object.fromEntries(FIXED.map(s => [s.key, '']))); DESK.store.set('extra', []); DESK.store.set('cleared', true);
     S.lastPlace = null; S.tabs = null; save();
     LIB.roots = []; LIB.files = []; LIB.byPath = new Map(); CACHE.clear();
     if (typeof INDEX !== 'undefined') { INDEX.ready = false; INDEX.blooms && INDEX.blooms.clear && INDEX.blooms.clear(); }

@@ -24,7 +24,7 @@ Object.assign(ICONS, {
 // the frame's own settings (kept with all the others)
 for (const [k, v] of Object.entries({ side: 'lib', sidePin: true, sideW: 320, sideView: 'tree', bookNewTab: true, pageW: 'full', pageCm: 21, favs: [] })) if (S[k] === undefined) S[k] = v;
 
-const FRAME = { T: (typeof DESK !== 'undefined' && DESK && DESK.T) || null, picked: 0 };
+const FRAME = { T: DESK.T || null, picked: 0 };
 
 /* ---------- the top row ---------- */
 (function(){

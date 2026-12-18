@@ -115,7 +115,7 @@ async function updInstall(){
   $$('#updLaterW,#updSkip,.updwin .updx').forEach(b => b.disabled = true);
   $('#updTxt').textContent = 'מתחיל להוריד…';
   // the program closes at once when the installer starts: the user's latest changes are kept first (at most 3 s)
-  try { save(); if (typeof USTORE !== 'undefined' && USTORE) await Promise.race([USTORE.flush(), new Promise(r => setTimeout(r, 3000))]); } catch(e) {}
+  try { save(); await Promise.race([USTORE.flush(), new Promise(r => setTimeout(r, 3000))]); } catch(e) {}
   try { await DESK.T.invoke('update_install'); }
   catch(e) {
     UPD.busy = false; go.classList.remove('busy'); go.disabled = false;

@@ -20,7 +20,7 @@ const PKS = {
   ixWatch: false,
 };
 // the open libraries' list (app.json → packsIndex); on the test server only what a test sets, never the real list on the internet
-const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || (DESK && DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
+const PKS_INDEX_URL = () => DESK.store.get('packsIndex') || (DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
 Object.assign(ICONS, { export: '<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>' });
 const fmtSize = n => !n ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 

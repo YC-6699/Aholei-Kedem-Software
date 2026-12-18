@@ -26,7 +26,6 @@ const SET_THEMES = [ // id, name, frame, page, text, accent
   ['brown', 'חום כהה', '#100d0a', '#221d17', '#e9dfcd', '#d2a565'],
   ['navy', 'לילה כחול', '#0b1220', '#162033', '#dfe6f0', '#d8ac6e'],
 ];
-const SET_FONTS = ['Taamey Frank CLM', 'SBL Hebrew', 'Frank Ruehl CLM', 'FrankRuehl', 'David', 'Narkisim', 'Miriam', 'Times New Roman', 'Arial', 'Segoe UI'];
 // the fonts that come with the program (reader/shell.html, ui/public/fonts), and the default of each choice
 const SET_FONTS_OWN = ['SBL BibLit', 'Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Keter YG', 'Keter YG Bold'];
 const SET_FONT_DEF = { font: 'SBL BibLit', cfont: 'Frank Ruehl CLM', tfont: 'Keter YG' };
@@ -39,15 +38,14 @@ function setFontOpts(k){
   const opt = (v, n) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(n || v)}</option>`;
   const own = SET_FONTS_OWN.filter(f => f !== SET_FONT_DEF[k]);
   let sys;
-  if (!DESK) sys = SET_FONTS.filter(f => !SET_FONTS_OWN.includes(f)).map(f => opt(f)).join('');
-  else if (!SETF.sys) sys = `<option disabled>טוען את הגופנים של המחשב…</option>`;
+  if (!SETF.sys) sys = `<option disabled>טוען את הגופנים של המחשב…</option>`;
   else sys = SETF.sys.filter(f => !SET_FONTS_OWN.includes(f.family)).map(f => opt(f.family, f.family + (books && !f.teamim ? (f.niqqud ? ' (בלי טעמים)' : ' (בלי ניקוד)') : ''))).join('') || `<option disabled>לא נמצאו במחשב גופנים עבריים נוספים</option>`;
-  const known = !cur || SET_FONTS_OWN.includes(cur) || (DESK ? (SETF.sys || []).some(f => f.family === cur) || !SETF.sys : SET_FONTS.includes(cur));
+  const known = !cur || SET_FONTS_OWN.includes(cur) || !SETF.sys || SETF.sys.some(f => f.family === cur);
   return opt('', `ברירת מחדל (${SET_FONT_NAME[SET_FONT_DEF[k]] || SET_FONT_DEF[k]})`) + (known ? '' : opt(cur, cur + ' (לא נמצא במחשב)'))
     + `<optgroup label="מובנים בתוכנה">${own.map(f => opt(f, SET_FONT_NAME[f])).join('')}</optgroup><optgroup label="מותקנים במחשב">${sys}</optgroup>`;
 }
 async function setFontsLoad(){
-  if (!DESK || SETF.sys || SETF.loading) return;
+  if (SETF.sys || SETF.loading) return;
   SETF.loading = true;
   try { SETF.sys = await DESK.call('fonts_list', {}); } catch(e) { SETF.sys = []; console.warn('fonts', e); }
   SETF.loading = false;
@@ -79,8 +77,7 @@ const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
 /** @type {((secs: any[]) => void)[]} */
 const SET_MORE = [];
 function setSections(){
-  const desk = typeof DESK !== 'undefined' && DESK;
-  const app = desk && DESK.T;
+  const app = DESK.T;
   const close = () => setClose();
   const redraw = { after: () => setRedraw() };
   // footnotes: one switch for both the marks in the text and the commentaries' popup (S.fn and S.fnHide were two)

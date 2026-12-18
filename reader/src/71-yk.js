@@ -78,7 +78,7 @@ window.YKHOST = {
 };
 async function ykFullscreen(on){
   on = !!on;
-  if (typeof DESK !== 'undefined' && DESK && DESK.T) {
+  if (DESK.T) {
     try { await DESK.T.invoke('plugin:window|set_fullscreen', { label: WIN.label, value: on }); YK.full = on; }
     catch(e) { console.warn('fullscreen', e); }
   } else {
@@ -210,7 +210,7 @@ async function ykExport(){
 if (typeof BK_EXTRA !== 'undefined') BK_EXTRA.push({
   id: 'yk', name: 'הנתונים של ' + YK_NAME, def: true,
   d: 'ביאורים, תרגומים, תיקוני טקסט והמקום האחרון. בגיבוי שהתוכנה שומרת גם התמונות, הסרטונים והמודלים; בקובץ הם לא נכללים (להעברתם: הגדרות ← כלים ← ' + YK_NAME + ' ← העתקת כל הנתונים לתיקייה)',
-  make: async local => { if (typeof DESK === 'undefined' || !DESK) return null; await ykFlushNow(); return DESK.call('yk_backup', { inline: !local }); },
+  make: async local => { await ykFlushNow(); return DESK.call('yk_backup', { inline: !local }); },
   count: v => Object.keys((v && (v.files || v.inline)) || {}).length,
   apply: async v => {
     await ykFlushNow();

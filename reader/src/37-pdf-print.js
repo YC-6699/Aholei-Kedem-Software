@@ -103,12 +103,12 @@ function ppReset(){ for (const v of PP.cache.values()) URL.revokeObjectURL(v.url
 /** the printers (the program only): asked once a run */
 async function ppPrinters(){
   if (PP.printers) return PP.printers;
-  if (!DESK || !DESK.T) return (PP.printers = { printers: [], native: false });
+  if (!DESK.T) return (PP.printers = { printers: [], native: false });
   try { const r = await DESK.T.invoke('print_printers'); return (PP.printers = Object.assign({ native: true }, r)); }
   catch(e) { return (PP.printers = { printers: [], native: false }); }
 }
 async function ppCaps(name){
-  if (!name || !DESK || !DESK.T) return null;
+  if (!name || !DESK.T) return null;
   if (!PP.caps.has(name)) PP.caps.set(name, DESK.T.invoke('print_caps', { printer: name }).catch(() => null));
   return PP.caps.get(name);
 }

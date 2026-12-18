@@ -8,7 +8,7 @@
 UPD.pending = null;               // the version downloaded and waiting for the program to close
 const updOnClose = () => S.updAuto !== false && S.updClose !== false;
 async function updFetch(u){
-  if (UPD.fetching || !DESK || !DESK.T) return null;
+  if (UPD.fetching || !DESK.T) return null;
   UPD.fetching = true;
   try {
     const v = await DESK.T.invoke('update_fetch');
@@ -27,7 +27,7 @@ function updBanner(u){
 }
 // turned off: the downloaded version is forgotten (nothing is installed on close)
 function updCloseChanged(){
-  if (!updOnClose() && UPD.pending && DESK && DESK.T) { DESK.T.invoke('update_drop').catch(() => {}); UPD.pending = null; }
+  if (!updOnClose() && UPD.pending && DESK.T) { DESK.T.invoke('update_drop').catch(() => {}); UPD.pending = null; }
 }
 
 /* the version is ready: a small card (like the notice of a new version) with a button that opens the program

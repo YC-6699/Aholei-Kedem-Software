@@ -6,7 +6,7 @@
    the welcome screen waits, and hands it to the places screen's own import (pksAddFile, 43-pack-setup.js), which
    imports a library and applies an update to the library it was made from. */
 async function packFileArg(){
-  if (typeof DESK === 'undefined' || !DESK || !DESK.T) return;
+  if (!DESK.T) return;
   let p = null;
   try { p = await DESK.T.invoke('open_file_arg'); } catch(e) { return; }
   if (!p) return;
@@ -17,4 +17,4 @@ async function packFileArg(){
 }
 window.packFileArg = packFileArg;
 // a desk in another window (?ws=) leaves the file to the main window
-if (typeof DESK !== 'undefined' && DESK && DESK.T && !/[?&]ws=/.test(location.search)) setTimeout(packFileArg, 300);
+if (DESK.T && !/[?&]ws=/.test(location.search)) setTimeout(packFileArg, 300);

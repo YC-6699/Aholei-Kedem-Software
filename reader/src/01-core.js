@@ -334,7 +334,6 @@ function refsAdd(list){
 }
 // after a scan the library's names may have changed: the references of the books already open are asked for again
 function refsRefresh(){
-  if (typeof DESK === 'undefined' || !DESK || typeof BOOKENG === 'undefined' || !BOOKENG.src) return;
   for (const b of CACHE.values()) { const src = b && b.meta && BOOKENG.src(b.meta); if (src) DESK.call('book_refs', src).then(r => refsAdd(r.refs)).catch(() => {}); }
 }
 function linkifyText(node){

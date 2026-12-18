@@ -391,7 +391,7 @@ SET_MORE.push(secs => {
     const idx = lib.groups.find(g => g.name === 'אינדקס החיפוש');
     if (idx) { idx.name = 'חיפוש בספרים'; idx.rows.unshift(Object.assign(sw('kwic', 'התוצאות בשורות (קונקורדנציה)', 'כל תוצאה בשורה אחת, המילה באמצע. אפשר להחליף גם בכפתור שמעל התוצאות'), { after: () => { try { drawSearchResults(); } catch(e) {} } })); }
     const ai = secs.indexOf(lib);
-    if (typeof filesOK === 'function' ? filesOK() : (typeof DESK !== 'undefined' && DESK)) secs.splice(ai + 1, 0, filesSection());
+    secs.splice(ai + 1, 0, filesSection());
   }
   // the parallel view of a source and its translation (its row of buttons changes the same settings)
   const read = secs.find(s => s.id === 'text');

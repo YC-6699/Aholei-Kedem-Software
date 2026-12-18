@@ -101,7 +101,7 @@ const mgIsTwo = r => !!r && !!r.c && (!!r.tc || mgBiling(r.c));
 // A book already opened whole is used as it is; MGL keeps the lines already received.
 const MGL = new Map();
 async function mgKid(id, b, u){
-  if (CACHE.has(id) || typeof DESK === 'undefined' || !DESK || !BOOKENG.src(LIB.files[id])) { const c = await loadBook(id, { quiet: true }); return { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }; }
+  if (CACHE.has(id) || !BOOKENG.src(LIB.files[id])) { const c = await loadBook(id, { quiet: true }); return { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }; }
   let c = MGL.get(id);
   // after a new scan of the library its books are other objects: asked again
   if (!c || c.meta !== LIB.files[id]) { c = { id, meta: LIB.files[id], E: [], light: true, biling: null }; MGL.set(id, c); if (MGL.size > 400) MGL.delete(MGL.keys().next().value); }
@@ -216,7 +216,7 @@ async function mgRender(f, b, token){
 // request in the background (the engine reads the books side by side, below normal priority), so that turning to it
 // draws everything at once instead of reading dozens of books then
 function mgAhead(b, u){
-  const nu = b.units[b.units.indexOf(u) + 1]; if (!nu || typeof DESK === 'undefined' || !DESK) return;
+  const nu = b.units[b.units.indexOf(u) + 1]; if (!nu) return;
   const want = [];
   for (const k of MG.kids) {
     const c = MGL.get(k.id); if (!c || c.wait || c.meta !== LIB.files[k.id] || !c.engMap) continue;

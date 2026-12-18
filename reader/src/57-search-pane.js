@@ -7,7 +7,6 @@
    ===================================================================== */
 const SP = { built: false, drawn: false };
 if (S.srchMode !== 'files') S.srchMode = 'books';
-const filesOK = () => !!DESK;   // the files search needs the engine (desktop, or the test server)
 
 function srchPaneShow(){
   if (!$('#srchPane')) return;
@@ -40,8 +39,6 @@ function spSync(){
       ST.hl = words.length ? { text: words[0], opts: { ignoreMarks: true }, path: d.dataset.p } : null;
     }, true);
   }
-  if (!filesOK()) S.srchMode = 'books';
-  $('#spHead').hidden = !filesOK();
   $$('[data-sm]', pane).forEach(b => { const on = b.dataset.sm === S.srchMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   $('#spBooks').hidden = S.srchMode !== 'books';
   $('#spFiles').hidden = S.srchMode !== 'files';

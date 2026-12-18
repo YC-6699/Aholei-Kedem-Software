@@ -8,7 +8,6 @@
      הנתונים חוזרים מהמנוע; אחרת החלון קובע, והמנוע מתעדכן במה שהשתנה.
    ===================================================================== */
 const USTORE = (() => {
-  if (typeof DESK === 'undefined' || !DESK) return null;
   const KEY = 'ohalei-kedem', TK = 'ohalei-kedem-t';
   // the desktop keys that are the user's own (not caches, marks or test overrides): '@name'
   const DK = ['extra', 'fixed', 'cleared', 'extraBak', 'fixedBak', 'libKey', 'packTokens', 'packs', 'open'];
@@ -75,4 +74,4 @@ const USTORE = (() => {
 })();
 
 // every save (save, 01-core.js) and every desktop key written (DESK.store.set, 33-desktop.js) is noted for the engine too
-if (USTORE) SAVE.after.push(() => USTORE.touch());
+SAVE.after.push(() => USTORE.touch());

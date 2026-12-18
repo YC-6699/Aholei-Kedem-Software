@@ -5,13 +5,12 @@
    (crates/okcore/src/bookmeta.rs): after each scan it gives every book its date and record at once */
 const META = { ready: false, count: 0 };
 async function loadMeta(){
-  if (!DESK) return;
   try { META.count = (await DESK.call('meta_find', {})).count; META.ready = true; } catch(e) { console.warn('meta', e); }
 }
 /** the dates and Otzaria's records of the books that have none yet (lib_dates) */
 async function datesFetch(){
   const F = LIB.files.filter(f => f.supported && f._date === undefined);
-  if (!F.length || !DESK) return;
+  if (!F.length) return;
   const tgt = f => f.target != null && LIB.files[f.target] ? LIB.files[f.target].title || '' : null;
   let r;
   const byNum = LIB.scanN != null && F.every(f => f.g != null); // books the engine listed go by their number (lib_scan)

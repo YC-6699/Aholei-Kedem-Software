@@ -423,7 +423,7 @@ function calTrayPos(){
   return /^(he|iw|ar|fa|ur|yi)\b/i.test((navigator.languages && navigator.languages[0]) || navigator.language || '') ? 'left' : 'right';
 }
 function calTraySync(){
-  if (!DESK || !DESK.T) return;
+  if (!DESK.T) return;
   const c = calSet(), p = calPlace();
   const on = c.tray !== false && TOOLS.on('cal');
   DESK.T.invoke('cal_tray', { args: { on, israel: calIsrael(), sunset: !!c.traySunset && !!p, lat: p ? p.lat : null, lon: p ? p.lon : null, elev: p ? p.elev || 0 : null,

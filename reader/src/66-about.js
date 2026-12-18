@@ -37,7 +37,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
 
 async function aboutCredits() {
   const host = document.getElementById('aboutCredits');
-  if (!host || typeof DESK === 'undefined' || !DESK || typeof PACKS === 'undefined') return;
+  if (!host) return;
   // each library that names its sources: Otzaria's, and the program's own אשכולות (its Bible is MAM's, CC BY-SA)
   const TEXT = {
     otzaria: 'ספריית אוצריא – באדיבות פרויקט אוצריא (otzaria.org), שהתיר את הפצתה בתוכנה. הטקסטים שבה נשמרים ברישיונות של מקורותיהם.',

@@ -253,7 +253,7 @@ const PDF_KEEP = 32e6; // the pictures kept, in pixels (the pages on the screen 
     `ok-desk-pdfjs` = 1 in localStorage keeps to pdf.js (its tests use that). */
 function pdfEngineOk(){
   if (PDFN.ok == null) PDFN.ok = (async () => { try {
-    if (!(DESK && DESK.callBin && DESK.store.get('pdfjs') !== 1)) return false;
+    if (DESK.store.get('pdfjs') === 1) return false;
     const a = await DESK.call('pdf_available', {}); PDFN.workers = Math.max(1, Math.min(8, +a.workers || 1)); // how many pages it draws at once
     return !!a.ok;
   } catch(e) { return false; } })();
@@ -1363,7 +1363,7 @@ async function renderPdfView(f, token){
   pdfHistory(f); S.lastPlace = place(); save(); syncTab();
 }
 // the engine's PDF library is loaded a little after the start, so the first document opens as fast as the next ones
-if (DESK) setTimeout(() => (window.requestIdleCallback || setTimeout)(() => { pdfEngineOk(); }), 5000);
+setTimeout(() => (window.requestIdleCallback || setTimeout)(() => { pdfEngineOk(); }), 5000);
 // the find box of the PDF bar gets the cursor (the action find of 80-shortcuts.js: Ctrl+F, or the key the user chose); false when no PDF is shown
 function pdfFindFocus(){ const i = $('#pdfv') && $('#pFind'); if (!i) return false; pdfFindOpen(); return true; } // (the box shows over the bar only now)
 // the keys of a PDF program, while a PDF is shown (the keys the user may choose, 80-shortcuts.js, come before them)

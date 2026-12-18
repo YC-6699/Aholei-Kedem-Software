@@ -138,7 +138,7 @@ function feedbackAddFile(f){
   r.readAsDataURL(f);
 }
 async function feedbackShoot(){
-  const p = $('#fbp'); if (!p || typeof DESK === 'undefined' || !DESK) { toast('צילום החלון זמין בתוכנה המותקנת'); return; }
+  const p = $('#fbp'); if (!p) return;
   feedbackKeep();
   p.classList.add('shoot');
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150))));
@@ -155,7 +155,6 @@ async function feedbackShoot(){
 async function feedbackDictate(){
   const t = $('#fbText'); if (!t) return;
   t.focus();
-  if (typeof DESK === 'undefined' || !DESK) { toast('הכתבה בקול זמינה בתוכנה המותקנת'); return; }
   try { await DESK.call('dictate', {}); }
   catch(e) { toast('לא ניתן לפתוח את ההכתבה: ' + (e && e.message || e)); }
 }
@@ -167,7 +166,6 @@ async function feedbackSend(){
   const say = (t, err) => { msg.textContent = t; msg.classList.toggle('err', !!err); };
   if (!FB.text.trim()) { say('כתבו כמה מילים לפני השליחה.', true); $('#fbText').focus(); return; }
   if (FB.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(FB.email)) { say('כתובת המייל אינה תקינה (אפשר גם להשאיר ריק).', true); $('#fbMail').focus(); return; }
-  if (typeof DESK === 'undefined' || !DESK) { say('שליחה זמינה בתוכנה המותקנת.', true); return; }
   FB.busy = true; $('#fbSend').disabled = true; say('שולח…');
   try { localStorage.setItem('ok-feedback-email', FB.email); } catch(e) {}
   const ua = navigator.userAgent, win = (ua.match(/Windows NT [\d.]+/) || [''])[0];
@@ -187,6 +185,6 @@ document.addEventListener('mousedown', e => { if (e.target.id === 'fbp' && !FB.b
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#fbp')) { e.stopPropagation(); feedbackClose(); } }, true);
 
 // reports that waited are sent a little after the start (the main window only)
-if (typeof DESK !== 'undefined' && DESK && !/[?&]ws=/.test(location.search)) setTimeout(() => {
+if (!/[?&]ws=/.test(location.search)) setTimeout(() => {
   DESK.call('feedback_pending', {}).then(r => { if (r && r.pending) DESK.call('feedback_flush', {}).then(f => { if (f && f.sent) toast(f.sent === 1 ? 'ההודעה ששמרתם נשלחה. תודה!' : `${f.sent} ההודעות ששמרתם נשלחו. תודה!`, 3500); }).catch(() => {}); }).catch(() => {});
 }, 20000);

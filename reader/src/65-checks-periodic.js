@@ -7,7 +7,7 @@
    ===================================================================== */
 const CHECK_EVERY = 6 * 3600e3;
 async function checksPeriodic(){
-  if (!DESK || !DESK.T || !isMainWin()) return;
+  if (!DESK.T || !isMainWin()) return;
   if (S.updAuto !== false && !UPD.busy) {
     try { const u = await updCheck(); if (u && u.version) updBanner(u); } catch(e) { console.warn('update check', e); }
   }
@@ -17,4 +17,4 @@ async function checksPeriodic(){
   }
 }
 // one timer, every six hours (a computer that slept: the timer goes on when it wakes)
-if (typeof DESK !== 'undefined' && DESK && DESK.T) setInterval(checksPeriodic, CHECK_EVERY);
+if (DESK.T) setInterval(checksPeriodic, CHECK_EVERY);

@@ -16,7 +16,7 @@ function fastBooks(){
   return out;
 }
 async function fastSync(){
-  if (!DESK || !LIB.files || !LIB.ready) return; // a list of books not read yet would drop every book from the index
+  if (!LIB.files || !LIB.ready) return; // a list of books not read yet would drop every book from the index
   const books = fastBooks(); const gen = ++FAST.gen;
   // only the main window tells the engine the library's books; another window only asks how far the index is
   try { FAST.st = await DESK.call(isMainWin() ? 'corpus_sync' : 'corpus_status', isMainWin() ? { books } : {}); } catch(e) { console.warn('corpus_sync', e); return; }
@@ -35,14 +35,13 @@ function fastPoll(gen){
 }
 /** a short line for the search page: how far the fast index is */
 function fastNote(){
-  const s = FAST.st; if (!DESK || !s || !s.books) return '';
+  const s = FAST.st; if (!s || !s.books) return '';
   return s.pending ? `האינדקס המהיר נבנה ברקע: ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : '';
 }
 /** The whole search runs in the engine (crates/okcore/src/rsearch.rs): it answers the matching lines with their
  *  snippets. Returns null when the engine cannot answer, else { total, rest }: `rest` = books nobody could read. */
 // pick: the chosen books (a Set of paths), or null for the whole library
 async function fastSearch(q, list, pick, MAX, progress){
-  if (!DESK) return null;
   const s = FAST.st; const useIndex = !!(s && s.ready && s.ok);
   const byPath = new Map(); for (const f of LIB.files) byPath.set(f.path, f);
   const qq = { mode: q.mode, terms: (q.terms || []).map(t => ({ text: t.text, pre: !!t.pre, plene: !!t.plene, suf: !!t.suf })), not: q.not || '', dist: q.dist || 0, order: !!q.order, notes: !!q.notes, par: q.par || '' };

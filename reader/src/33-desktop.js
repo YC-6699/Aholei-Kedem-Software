@@ -177,7 +177,7 @@ function deskNotice(msg){
 }
 /** the real path of a library file on the disk (desktop only) */
 function deskPathOf(f){
-  if (!DESK || !f) return null;
+  if (!f) return null;
   const r = LIB.roots.find(x => f.path === x.name || f.path.startsWith(x.name + '/'));
   if (!r || !r.handle || !r.handle.path || r.handle.kind === 'file') return null;
   return f.path.slice(r.name.length).split('/').filter(Boolean).reduce((a, s) => DESK.join(a, s), r.handle.path);

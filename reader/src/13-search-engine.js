@@ -65,6 +65,17 @@ function drawSearchResults(partial){
   $$('.sr', main).forEach(d => d.onclick = ev => { const words = [...d.querySelectorAll('mark')].map(m => m.textContent); ST.hl = words.length ? { text: words[0], opts: { ignoreMarks: true }, path: d.dataset.p } : null; const prm = { p: d.dataset.p, l: d.dataset.l }; (ev.ctrlKey || ev.metaKey) ? openInNewTab(prm) : go(prm); });
   $$('[data-more]', main).forEach(a => a.onclick = () => { const id = +a.dataset.more; const f = LIB.files[id]; let arr; for (const g of SRCH.groups.values()) if (g.has(id)) arr = g.get(id); a.outerHTML = arr.slice(50).map(r => `<div class="sr" data-p="${esc(f.path)}" data-l="${r.i}"><a class="srref">${esc(r.ref || f.title)}</a><div class="srs">${r.snip}</div></div>`).join(''); $$('.sr', main).forEach(d => d.onclick = () => go({ p: d.dataset.p, l: d.dataset.l })); });
 }
+/** the results are kept by the books' numbers: after a scan that gave the books other numbers they go with their books,
+    and those of a book no longer in the library are left out (09-renumber.ts)
+    @param {(id: number) => number | null} to */
+function srchRenumber(to){
+  for (const [c, g] of SRCH.groups || []) {
+    const n = new Map(); for (const [id, arr] of g) { const j = to(id); if (j != null) n.set(j, arr); }
+    if (n.size) SRCH.groups.set(c, n); else SRCH.groups.delete(c);
+  }
+}
+/** and the results on the screen, which are drawn with the numbers in them, are drawn again */
+function srchShowAgain(){ if ($('#sMain') && SRCH.groups && SRCH.groups.size && !SRCH.running) drawSearchResults(); }
 function exportResults(kind){
   const rows = []; for (const [c, g] of SRCH.groups || []) for (const [id, arr] of g) for (const r of arr) rows.push({ cat: c, book: LIB.files[id].title, ref: r.ref, text: r.snip.replace(/<\/?mark>/g, m => m === '<mark>' ? '«' : '»').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'") });
   if (kind === 'csv') { const csv = '﻿' + 'מאגר,ספר,מקום,טקסט\n' + rows.map(r => [r.cat, r.book, r.ref, r.text].map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\n'); downloadBlob(csv, 'תוצאות חיפוש.csv'); }

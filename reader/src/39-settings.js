@@ -171,12 +171,12 @@ function setSections(){
       { name: 'הספרים', rows: [
         act('מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', 'ניהול', () => { close(); fxSetup(); }, { pri: true }),
         act('הוספת ספרים', 'Word, PDF או טקסט, גם בגרירה לחלון', 'הוספה', () => openAddBooks()),
-        act('סריקה מחדש', 'קריאה מחדש של כל התיקיות', 'סריקה', async () => { CACHE.clear(); await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); }),
+        act('סריקה מחדש', 'קריאה מחדש של כל התיקיות', 'סריקה', async () => { await scanLibrary(); afterScan(); toast('הספרייה עודכנה'); }),
         ...(app ? [Object.assign(sw('packAuto', 'עדכון הספריות מעצמן', 'בכל הפעלה התוכנה בודקת אם יש ספרים חדשים או מתוקנים, ומורידה רק את השינויים'), { on: () => S.packAuto !== false })] : []),
         // a pack book that is a more exact text of another pack's book (the extra books' כתאב אלתאג' commentaries) is
         // served under that book's name and place (libscan.rs); such books are never listed themselves
         ...(app ? [Object.assign(sw('exactTexts', 'שימוש בטקסטים מדוייקים יותר היכן שקיים', 'ספר שיש לו נוסח מדוייק יותר במאגר "ספרים שאינם באוצריא" נפתח בנוסח הזה, באותו שם ובאותו מקום ברשימה'),
-          { on: () => S.exactTexts !== false, kw: 'כתאב אלתאג נוסח מדויק מפרשים', after: async () => { if (!LIB.ready) return; CACHE.clear(); await scanLibrary(); afterScan(); } })] : []),
+          { on: () => S.exactTexts !== false, kw: 'כתאב אלתאג נוסח מדויק מפרשים', after: async () => { if (!LIB.ready) return; await scanLibrary(); afterScan(); } })] : []),
       ] },
       { name: 'קליטה אוטומטית', rows: [
         htm('תיקיות קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט לבד', () => {

@@ -73,28 +73,33 @@ async function openUpdatePanel(startNow){
     return;
   }
   const setLink = `<button class="updlink" id="updSet">${ICON('settings')}<span>הגדרות העדכונים</span></button>`;
+  const allLink = `<button class="updlink" id="updAll">מה חדש בכל הגרסאות</button>`;
   if (!u || !u.version) {
     box.className = 'upd-ok';
     box.innerHTML = `<div class="updhero"><div class="updmark ok">${ICON('check')}</div><h2>התוכנה מעודכנת</h2><p>הגרסה המותקנת: <b>${esc(u ? u.current : '@@APP_VERSION@@')}</b></p></div>
-      <div class="updacts"><button class="updbtn" id="updAgain">בדיקה שוב</button>${setLink}</div>`;
+      <div class="updacts"><button class="updbtn" id="updAgain">בדיקה שוב</button>${setLink}</div><div class="updfoot">${allLink}</div>`;
     $('#updAgain').onclick = () => openUpdatePanel();
   } else {
+    // what is new in that version: its part of whatsnew.json (90-whatsnew.ts), else the release's plain notes
+    const wn = await whatsNewFor(u.version);
+    if (!UPDW.el || !document.body.contains(box)) return;
     box.className = 'upd-new';
     box.innerHTML = `<div class="updhead"><span class="updtag">גרסה חדשה</span><h2>${esc(u.version)}</h2><p>אצלך מותקנת ${esc(u.current)}</p></div>
-      ${u.notes ? `<div class="updnotes">${updNotesHtml(u.notes)}</div>` : ''}
+      ${wn ? `<div class="updnotes wn">${wn}</div>` : u.notes ? `<div class="updnotes">${updNotesHtml(u.notes)}</div>` : ''}
       ${UPD.pending === u.version ? `<p class="updsafe">${ICON('download')}<span>הגרסה כבר ירדה, ותותקן כשתסגרו את התוכנה. אפשר גם להתקין עכשיו.</span></p>` : ''}
       <p class="updsafe">${ICON('check')}<span>הספרים, הסימניות, ההערות וההגדרות נשארים כמו שהם.</span></p>
       <div class="updacts">
         <button class="updbtn pri updgo" id="updGo"><span class="updfill" id="updFill"></span><span class="updlbl" id="updTxt">${UPD.pending === u.version ? 'התקנה והפעלה מחדש עכשיו' : 'עדכון והפעלה מחדש'}</span></button>
         <button class="updbtn" id="updLaterW">לא עכשיו</button>
       </div>
-      <div class="updfoot"><button class="updlink" id="updSkip">לדלג על הגרסה הזאת</button>${setLink}</div>
+      <div class="updfoot"><button class="updlink" id="updSkip">לדלג על הגרסה הזאת</button>${allLink}${setLink}</div>
       <div id="updProg" hidden></div>`;
     $('#updGo').onclick = () => updInstall();
     $('#updLaterW').onclick = () => updClose();
     $('#updSkip').onclick = () => { S.updSkip = u.version; save(); updClose(); toast('לא תוצג שוב הודעה על גרסה ' + u.version); };
     if (startNow) updInstall();
   }
+  const al = $('#updAll'); if (al) al.onclick = () => { updClose(); openWhatsNew(); };
   const sl = $('#updSet'); if (sl) sl.onclick = () => { updClose(); openSettings('about'); };
 }
 

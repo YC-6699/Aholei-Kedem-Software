@@ -599,7 +599,7 @@ body #panel #panelbody.pkbody{display:flex;flex-direction:column;overflow:hidden
 .pkbtns{margin-top:2px}
 .pk .grow{flex:1}
 
-/* ---------- the מאגרים button under the library's filter and its list (68-pool-filter.js) ---------- */
+/* ---------- the מאגרים button under the library's filter and its list (68-pool-filter.ts) ---------- */
 #libmode .pbtn.libpools{width:auto;padding:0 8px;gap:4px;display:inline-flex;align-items:center;font:500 12px var(--ui)}
 #libmode .pbtn.libpools .ic{width:14px;height:14px}
 #libmode .pbtn.libpools.some{color:var(--accent,#b3854b)}
@@ -683,7 +683,7 @@ body.theme-clear ::selection,body.theme-slate ::selection{background:rgba(0,88,1
 #tree .kids .kids .kids .kids .tn.dir.open{position:static}
 
 /* the frame's gold lines (the owner's wish, from the site): a thin line of the brand's gold under the top row and along
-   the side panel's edge; when the opening screen goes away (65-splash.js → body.lines-in) they are drawn once, like the
+   the side panel's edge; when the opening screen goes away (65-splash.ts → body.lines-in) they are drawn once, like the
    lines over the pictures on the site, and then simply stay */
 #top::after{content:'';position:absolute;inset-inline:0;bottom:0;height:1px;background:var(--brand2);opacity:.75;transform-origin:right center;pointer-events:none}
 #side::after{content:'';position:absolute;top:0;bottom:0;left:-1px;width:1px;background:var(--brand2);opacity:.75;transform-origin:center top;pointer-events:none}
@@ -927,7 +927,7 @@ body.justify .mgcb{text-align:justify;text-align-last:start}
 body.justify .cmp5t td{text-align:justify;text-align-last:start}
 .cmpb[hidden],.cmpn[hidden]{display:none}
 
-/* the program's own tip (89-tips.js): one small rounded window instead of Windows' yellow box */
+/* the program's own tip (89-tips.ts): one small rounded window instead of Windows' yellow box */
 #otip{position:fixed;z-index:2147483000;left:0;top:0;max-width:min(380px,70vw);padding:5px 10px;border-radius:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.16);font:12.5px/1.45 var(--ui);white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s}
 #otip.on{opacity:1;visibility:visible}
 @media print{#otip{display:none}}

@@ -19,7 +19,7 @@ function aboutCard() {
     <div id="aboutCredits"></div>
   </div>`;
 }
-document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-absite]')) okOpenUrl(SITE); });
+document.addEventListener('click', e => { if (e.target instanceof Element && e.target.closest('[data-absite]')) okOpenUrl(SITE); });
 {
   const st = document.createElement('style');
   st.textContent = `.setabout.setrow{align-items:center!important;padding:30px 24px 26px}
@@ -39,39 +39,39 @@ async function aboutCredits() {
   const host = document.getElementById('aboutCredits');
   if (!host) return;
   // each library that names its sources: Otzaria's, and the program's own אשכולות (its Bible is MAM's, CC BY-SA)
-  const TEXT = {
+  const TEXT: Record<string, string> = {
     otzaria: 'ספריית אוצריא – באדיבות פרויקט אוצריא (otzaria.org), שהתיר את הפצתה בתוכנה. הטקסטים שבה נשמרים ברישיונות של מקורותיהם.',
     eshkolot: 'ספריית אשכולות – התנ"ך בנוסח "מקרא על פי המסורה" (MAM) של ויקיטקסט העברית, ברישיון CC BY-SA 4.0.',
   };
-  const rows = [];
-  for (const i of packOrder(PACKS.list || [], h => (PKS.info.get(h.path) || {}).id || DESK.baseName(h.path))) {
-    const h = PACKS.list[i];
-    let v = PKS.info.get(h.path) || null;
+  const rows: { id: string; text: string; h: Reader.PackHandle; v: Engine.PackInfo }[] = [];
+  for (const i of packOrder(PACKS.list || [], (h: Reader.PackHandle) => (PKS.info.get(h.path) || {}).id || DESK.baseName(h.path))) {
+    const h = PACKS.list[i]; if (!h) continue;
+    let v: Engine.PackInfo | null = PKS.info.get(h.path) || null;
     if (!v) { try { v = await DESK.call('pack_version', { path: h.path }); } catch(e) { continue; } }
-    const id = String((v && v.id) || '').replace(/^otzaria.*/i, 'otzaria');
-    if (!TEXT[id] || rows.some(r => r.id === id)) continue;
-    rows.push({ id, h, v });
+    const id = String((v && v.id) || '').replace(/^otzaria.*/i, 'otzaria'), text = TEXT[id];
+    if (!text || rows.some(r => r.id === id)) continue;
+    rows.push({ id, text, h, v });
   }
-  host.innerHTML = rows.map((r, n) => `<p class="aboutcredit">${TEXT[r.id]}${r.v.has_credits ? ` <a href="#" class="aboutcreditsmore" data-n="${n}">פרטי הקרדיטים המלאים</a>` : ''}</p>`).join('');
-  host.querySelectorAll('.aboutcreditsmore').forEach(a => a.onclick = async ev => {
+  host.innerHTML = rows.map((r, n) => `<p class="aboutcredit">${r.text}${r.v.has_credits ? ` <a href="#" class="aboutcreditsmore" data-n="${n}">פרטי הקרדיטים המלאים</a>` : ''}</p>`).join('');
+  host.querySelectorAll<HTMLElement>('.aboutcreditsmore').forEach(a => a.onclick = async ev => {
     ev.preventDefault();
-    const r = rows[+a.dataset.n];
+    const r = rows[Number(a.dataset.n)]; if (!r) return;
     try { const c = await DESK.call('pack_credits', { path: r.h.path }); openPanel('קרדיטים – ' + (c.name || r.v.name || ''), `<div class="credits">${mdLite(c.credits || '')}</div>`); }
     catch(e) { toast('לא ניתן לקרוא את הקרדיטים'); }
   });
 }
 
 /* a little Markdown (headings, lists, bold, links, paragraphs), enough for a credits file */
-function mdLite(md) {
-  const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (m, t, u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
-  const out = []; let list = null, para = [];
+function mdLite(md: string): string {
+  const inl = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_all, t, u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
+  const out: string[] = []; let list: string[] | null = null, para: string[] = [];
   const flush = () => { if (para.length) { out.push(`<p>${inl(para.join(' '))}</p>`); para = []; } if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; } };
   for (const line of String(md).split(/\r?\n/)) {
     const t = line.trim(), hm = t.match(/^(#{1,4})\s+(.*)$/), lm = t.match(/^[-*]\s+(.*)$/);
     if (!t) flush();
-    else if (hm) { flush(); const n = Math.min(4, hm[1].length + 2); out.push(`<h${n}>${inl(hm[2])}</h${n}>`); }
-    else if (lm) { if (para.length) flush(); (list = list || []).push(`<li>${inl(lm[1])}</li>`); }
+    else if (hm) { flush(); const n = Math.min(4, (hm[1] ?? '').length + 2); out.push(`<h${n}>${inl(hm[2] ?? '')}</h${n}>`); }
+    else if (lm) { if (para.length) flush(); (list = list || []).push(`<li>${inl(lm[1] ?? '')}</li>`); }
     else { if (list) flush(); para.push(t); }
   }
   flush();

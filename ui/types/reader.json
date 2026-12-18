@@ -17,12 +17,16 @@
     ],
     "moduleDetection": "auto",
     "paths": {
-      "pdfjs-dist": ["../node_modules/pdfjs-dist"]
+      "pdfjs-dist": [
+        "../node_modules/pdfjs-dist"
+      ]
     },
     "types": []
   },
   "include": [
     "../../reader/src/*.js",
+    "../../reader/src/*.ts",
+    "reader.d.ts",
     "engine.d.ts"
   ]
 }

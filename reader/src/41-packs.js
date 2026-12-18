@@ -5,6 +5,7 @@
    מהחבילה שהעדיפות שלה גבוהה יותר (למשל ספר יסוד מדויק במקום אוצריא).
    בגרסה השולחנית בלבד (החבילה נקראת על ידי התוכנה, לא בדף).
    ===================================================================== */
+/** @type {{list: Reader.PackHandle[], [key: string]: any}} */
 const PACKS = { list: [], gone: [], cat: null, dirOrd: new Map(), root: 'חבילות הספרים' };
 /** The packs' fixed order wherever they are listed (the owner's rule, Dec 2026): אשכולות, אוצריא, ספרים שאינם
     באוצריא, and after them the others (private libraries) in the order they were added. By the pack's id,

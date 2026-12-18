@@ -2,7 +2,7 @@
    ירוץ קורא – a tool of כלים for giving a daily Gemara lesson on a big screen: the Bavli of the installed
    library in very large letters, explanations on words with pictures and videos, a two-column translation,
    corrections of the text, hiding niqqud and punctuation, a marker for the screen, a search in the Shas and
-   3D models (its bar also opens the measures tool, 72-measures.js).
+   3D models (its bar also opens the measures tool, 72-measures.ts).
    The tool is a page of its own (ui/public/yk), shown in ONE tab of the program (#yk=1) inside a frame that
    stays alive while its tab exists, so moving between tabs never loses the place or what is being edited.
    Everything that is data is the engine's (crates/okcore/src/yk.rs): the masechtot are made

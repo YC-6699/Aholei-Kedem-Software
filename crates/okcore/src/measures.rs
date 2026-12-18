@@ -1,4 +1,4 @@
-//! מידות ושיעורים: the measures of Chazal and today's units (the tool of כלים, `reader/src/72-measures.js`).
+//! מידות ושיעורים: the measures of Chazal and today's units (the tool of כלים, `reader/src/72-measures.ts`).
 //! The tables are those of Otzaria's measures converter (otzaria.org, published under GPL-3.0): the
 //! sizes of Chazal's units against one another, and their sizes today by each opinion.
 //! `measures` gives the lists the window shows, `measure` one conversion; the window only draws them.

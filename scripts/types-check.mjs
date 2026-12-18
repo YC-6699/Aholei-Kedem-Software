@@ -1,15 +1,17 @@
-// The type check of the program's JavaScript, as it is written today (the languages plan, stage 0):
-// TypeScript reads every source as plain JS (`checkJs`, lenient settings) and this script holds the result
-// to a list of the errors that were there when the check was added, scripts/types-baseline.json.
-// The rule is "no new error": an error that is not in the list fails the build.
+// The type check of the screen's code (the languages plan, stages 0 and 3).
+// A file that is TypeScript (`.ts`) is read by the strictest rules and has NO error: any error in it fails the build.
+// A file that is still plain JS is read as it is (`checkJs`, lenient settings) and held to a list of the errors that
+// were there when the check was added, scripts/types-baseline.json: the rule there is "no new error".
 //
 //   cd ui && npm run types            check
 //   cd ui && npm run types -- --update   write the list anew (after errors were fixed; not to let a new one in)
 //
 // The projects (ui/types/*.json): `reader` (reader/src, joined into one script: its files share one scope, and
-// TypeScript reads them so), `yk` (the lesson tool's page), `app` (the files search, modules), `node` (the
+// TypeScript reads them so), `reader-ts` (the same script once more, by the strict rules, for its parts that are
+// TypeScript: there the plain JS parts only give their names and types), `yk` (the lesson tool's page), `app` (the files search: TypeScript modules), `node` (the
 // build scripts), `tests` (the browser tests and the guide's scripts, which run code inside the page: read
-// together with the reader's sources so that the names used there are known; only their own errors count).
+// together with the reader's sources so that the names used there are known; only their own errors count),
+// `tests-ts` (the browser tests that are TypeScript).
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -18,8 +20,11 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ui = join(root, 'ui');
 const listFile = join(root, 'scripts', 'types-baseline.json');
-// project → the files whose errors count (a path from the repository's root must begin so)
-const projects = { reader: ['reader/src/'], yk: ['ui/public/yk/'], app: ['ui/src/'], node: ['scripts/', 'reader/build.mjs', 'ui/playwright.config.mjs', 'ui/vite.config.js'], tests: ['ui/e2e/', 'scripts/guide-'] };
+// project → the files whose errors count (a path from the repository's root must begin so, or be of that form)
+const projects = { reader: [/^reader\/src\/.*\.js$/], 'reader-ts': [/^reader\/src\/.*\.ts$/], yk: ['ui/public/yk/'], app: ['ui/src/'], node: ['scripts/', 'reader/build.mjs', 'ui/playwright.config.mjs', 'ui/vite.config.js'], tests: ['ui/e2e/', 'scripts/guide-'], 'tests-ts': [/^ui\/e2e\/.*\.ts$/] };
+
+/** a file written in TypeScript: nothing in it is let by, and the list never holds it */
+const TS = /\.ts$/;
 
 // Not held yet: what TypeScript says about plain JS that is right as JS. Each group comes into the check when its
 // cause is gone (the plan's stage that removes it is named), so nobody is stopped today by a rule the code
@@ -67,10 +72,10 @@ function run(name) {
     }
     last = null;
     const file = relative(root, resolve(ui, m[1])).split('\\').join('/');
-    if (!projects[name].some(p => file.startsWith(p))) continue;
+    if (!projects[name].some(p => typeof p === 'string' ? file.startsWith(p) : p.test(file))) continue;
     errs.push((last = { file, line: +m[2], col: +m[3], key: `${m[4]}: ${m[5].slice(0, 200)}`, contract: false }));
   }
-  return errs.filter(e => e.contract || !quiet(e.key) || !++quieted);
+  return errs.filter(e => e.contract || TS.test(e.file) || !quiet(e.key) || !++quieted);
 }
 
 const found = {}; // file → key → [places]
@@ -83,6 +88,11 @@ for (const name of Object.keys(projects)) {
 }
 
 if (process.argv.includes('--update')) {
+  const inTs = Object.keys(found).filter(f => TS.test(f));
+  if (inTs.length) {
+    console.error(`types: the list is for plain JS only; fix the errors in ${inTs.join(', ')} ("npm run types" shows them)`);
+    process.exit(1);
+  }
   const list = {};
   for (const f of Object.keys(found).sort()) {
     list[f] = {};
@@ -99,14 +109,14 @@ for (const f in list) for (const k in list[f]) listed += list[f][k];
 const fresh = [];
 for (const f of Object.keys(found).sort()) {
   for (const k of Object.keys(found[f]).sort()) {
-    const was = list[f]?.[k] || 0;
+    const was = TS.test(f) ? 0 : list[f]?.[k] || 0;
     if (found[f][k].length > was) fresh.push({ f, k, places: found[f][k], more: found[f][k].length - was, was });
   }
 }
 if (fresh.length) {
   console.error(`types: ${fresh.reduce((n, x) => n + x.more, 0)} new error(s). Each is listed with every place it is found at now` + ' (those that were there before too, as the list keeps only how many):\n');
   for (const x of fresh) console.error(`  ${x.f}  (${x.was} before, ${x.places.length} now)  at ${x.places.join(', ')}\n    ${x.k}\n`);
-  console.error('Fix the code. Where TypeScript cannot know a type, say it in a JSDoc comment (/** @type {…} */).');
+  console.error('Fix the code. Where TypeScript cannot know a type, say it: in a .ts file as a type, in plain JS in a JSDoc comment (/** @type {…} */).');
   process.exit(1);
 }
 console.log(`types: no new error (${total} now, ${listed} in the list${total < listed ? `; ${listed - total} were fixed: "npm run types -- --update" shortens the list` : ''}; ${quieted} of kinds not held yet)`);

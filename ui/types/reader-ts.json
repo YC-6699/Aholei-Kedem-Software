@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "target": "es2023",
+    "skipLibCheck": true,
+    "lib": [
+      "es2023",
+      "dom",
+      "dom.iterable"
+    ],
+    "moduleDetection": "auto",
+    "paths": {
+      "pdfjs-dist": [
+        "../node_modules/pdfjs-dist"
+      ]
+    },
+    "types": [],
+    "noUnusedLocals": false,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": [
+    "../../reader/src/*.js",
+    "../../reader/src/*.ts",
+    "reader.d.ts",
+    "engine.d.ts"
+  ]
+}

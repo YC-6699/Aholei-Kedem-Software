@@ -174,7 +174,7 @@ table.help td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical
 .err { color: #b3372c; }
 @media (max-width: 900px) { #main { grid-template-columns: 1fr; } #split, #preview { display: none; } .tools span { display: none; } }
 
-/* ---- inside the reader's window (frame.js) ---- */
+/* ---- inside the reader's window (frame.ts) ---- */
 /* the side panel: search and results only; a result opens in a tab of the reader */
 html[data-mode=pane] body { background: var(--panel); }
 html[data-mode=pane] #top { background: var(--panel); color: var(--ink); padding: 8px 10px 6px; gap: 6px; flex-wrap: wrap; border-bottom: 0; }

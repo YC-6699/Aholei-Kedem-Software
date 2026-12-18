@@ -3,8 +3,13 @@
    @@APP_NAME@@ — קורא ספרים אופליין לספריית טקסטים בפורמט אוצריא
    קובץ יחיד; אין צורך באינטרנט. נבדק בכרום ובאדג'.
    ===================================================================== */
+/** The first element of the page (or inside `r`) that fits, or null when none does.
+ *  @type {<T extends HTMLElement = HTMLElement>(s: string, r?: ParentNode) => T | null} */
 const $ = (s, r = document) => r.querySelector(s);
+/** Every element of the page (or inside `r`) that fits.
+ *  @type {<T extends HTMLElement = HTMLElement>(s: string, r?: ParentNode) => T[]} */
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+/** A text as it is written inside HTML. @type {(s: unknown) => string} */
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const yieldUI = () => (window.scheduler && typeof scheduler.yield === 'function') ? scheduler.yield() : new Promise(r => setTimeout(r, 0));
@@ -19,6 +24,7 @@ const DEF = {
   par: true, treeMode: 'cat', cats: null, catMap: {}, watch: [], watchSec: 20, autoIndex: true, justify: true, jaArabic: false, hashem: false, rashi: false, pg: true, fnMode: 'popup', dictClick: false, ctxmenu: true, infinite: false, pairs: {}, synHide: [], synSkipEmpty: true, tabs: null, tabIdx: 0, notes: {}, useIndex: true, cmpIgnore: true, cmpPlene: false, cmpOnly: false, shva: false, dagesh: false, censor: false, flow: false, sync: true,
   mode: {}, sel: {}, bookmarks: [], history: [], overrides: {}, libOpen: true, lastPlace: null
 };
+/** @type {Reader.Settings} */
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('ohalei-kedem') || '{}')); } catch(e){}
 /* Saving the settings (S) into the window's own storage. Two parts of the program take part, each adding itself from its
@@ -177,6 +183,7 @@ const IDB = {
 };
 
 /* ---------------- Library ---------------- */
+/** @type {Reader.Library} */
 const LIB = { roots: [], files: [], byPath: new Map(), books: [], keyMap: new Map(), shortMap: new Map(), titleMap: new Map(), ready: false, tree: null };
 const SUPPORTED = /\.(txt|docx|doc|odt|pdf|json)$/i;
 
@@ -746,7 +753,7 @@ function openSearch(scope){
   $('#sq').focus();
   $('#sq').onkeydown = e => { if (e.key === 'Enter') runSearch(); };
   $('#sgo').onclick = () => { if (SEARCH.running) { SEARCH.stop = true; } else runSearch(); };
-  searchNoTextNote(scope);   // a scanned PDF has no text to search (69-pdf-notext.js)
+  searchNoTextNote(scope);   // a scanned PDF has no text to search (69-pdf-notext.ts)
 }
 async function runSearch(){
   const q = $('#sq').value.trim(); if (!q) return;

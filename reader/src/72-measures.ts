@@ -7,63 +7,67 @@
    of the tool חשבון ושיעורים (73-calc.js, a tab: `.measbox`), and keeps its settings (הגדרות ← כלים ← חשבון ושיעורים):
    S.measOff = {kind: [opinions not shown]}. The lesson tool (71-yk.js) opens that tab from its own bar.
    ===================================================================== */
-const MEAS = { kinds: null, cat: 'אורך', from: null, to: null, qty: 1, custom: false, asked: 0 };
+/** the converter as it stands: the engine's tables (once asked for), the kind of measure, the two units, the amount
+    (`custom` = typed by the user), and the number of the last question sent to the engine */
+const MEAS: { kinds: Engine.MeasureKind[] | null; cat: string; from: string | null; to: string | null; qty: number; custom: boolean; asked: number } = { kinds: null, cat: 'אורך', from: null, to: null, qty: 1, custom: false, asked: 0 };
 const MEAS_QTY = [1, 2, 3, 4, 8, 10];
 // what is shown: one unit → singular, more → plural
-const MEAS_ONE = { 'שניות': 'שנייה', 'חלקים': 'חלק', 'דקות': 'דקה', 'שעות': 'שעה', 'ימים': 'יום' };
-const MEAS_MANY = { 'מטר': 'מטרים', 'דונם': 'דונמים', 'ליטר': 'ליטרים', 'מטר מעוקב': 'מטרים מעוקבים', 'טון': 'טונות' };
-async function measKinds(){
-  if (!MEAS.kinds) { try { MEAS.kinds = await DESK.call('measures', {}); } catch(e) { MEAS.kinds = null; return []; } }
-  return MEAS.kinds;
+const MEAS_ONE: Record<string, string> = { 'שניות': 'שנייה', 'חלקים': 'חלק', 'דקות': 'דקה', 'שעות': 'שעה', 'ימים': 'יום' };
+const MEAS_MANY: Record<string, string> = { 'מטר': 'מטרים', 'דונם': 'דונמים', 'ליטר': 'ליטרים', 'מטר מעוקב': 'מטרים מעוקבים', 'טון': 'טונות' };
+async function measKinds(): Promise<Engine.MeasureKind[]> {
+  if (MEAS.kinds) return MEAS.kinds;
+  try { return MEAS.kinds = await DESK.call('measures', {}); } catch(e) { MEAS.kinds = null; return []; }
 }
-const measOff = c => (S.measOff && S.measOff[c]) || [];
-function measFmt(x){
+const measOff = (c: string): string[] => (S.measOff && S.measOff[c]) || [];
+function measFmt(x: number | null | undefined): string {
   if (x == null || !isFinite(x)) return '—';
   const a = Math.abs(x), digits = a >= 100 ? 2 : a >= 1 ? 3 : 4;
   return Number(x.toFixed(digits)).toLocaleString('he-IL', { maximumFractionDigits: digits });
 }
 function measDraw(){
-  const el = $('.measbox'); if (!el || !MEAS.kinds || !MEAS.kinds.length) return;
-  const k = MEAS.kinds.find(x => x.name === MEAS.cat) || MEAS.kinds[0];
+  const el = $('.measbox'), kinds = MEAS.kinds; if (!el || !kinds) return;
+  const k = kinds.find(x => x.name === MEAS.cat) || kinds[0]; if (!k) return;
   MEAS.cat = k.name;
   const anc = k.units.map(u => u[0]), all = anc.concat(k.modern);
-  if (!all.includes(MEAS.from)) MEAS.from = anc[1] || anc[0];
-  if (!all.includes(MEAS.to)) MEAS.to = k.modern[1] || k.modern[0];
-  const label = (u, n) => { const x = k.units.find(y => y[0] === u); return n === 1 ? ((x && x[1]) || MEAS_ONE[u] || u) : (MEAS_MANY[u] || u); };
-  const units = (list, sel, attr) => list.map(u => `<button class="munit ${u === sel ? 'sel' : ''}" data-${attr}="${esc(u)}">${esc(label(u, MEAS.qty))}</button>`).join('');
+  /** the unit chosen, or the kind's usual one when none of this kind is */
+  const unit = (now: string | null, usual: string | undefined) => now !== null && all.includes(now) ? now : usual || null;
+  const from = MEAS.from = unit(MEAS.from, anc[1] || anc[0]), to = MEAS.to = unit(MEAS.to, k.modern[1] || k.modern[0]);
+  if (from === null || to === null) return; // a kind with no units
+  const label = (u: string, n: number) => { const x = k.units.find(y => y[0] === u); return n === 1 ? ((x && x[1]) || MEAS_ONE[u] || u) : (MEAS_MANY[u] || u); };
+  const units = (list: string[], sel: string, attr: string) => list.map(u => `<button class="munit ${u === sel ? 'sel' : ''}" data-${attr}="${esc(u)}">${esc(label(u, MEAS.qty))}</button>`).join('');
   // two columns: the units of Chazal, and the units of today (the same lists on both sides, so nothing moves)
-  const two = (sel, attr) => `<div class="mcols"><div class="mlist">${units(anc, sel, attr)}</div><div class="mlist modern">${units(k.modern, sel, attr)}</div></div>`;
-  $('.mbody', el).innerHTML = `<div class="mcats">${MEAS.kinds.map(c => `<button class="${c.name === k.name ? 'sel' : ''}" data-cat="${esc(c.name)}">${esc(c.name)}</button>`).join('')}</div>
+  const two = (sel: string, attr: string) => `<div class="mcols"><div class="mlist">${units(anc, sel, attr)}</div><div class="mlist modern">${units(k.modern, sel, attr)}</div></div>`;
+  need($('.mbody', el), '.mbody').innerHTML = `<div class="mcats">${kinds.map(c => `<button class="${c.name === k.name ? 'sel' : ''}" data-cat="${esc(c.name)}">${esc(c.name)}</button>`).join('')}</div>
     <div class="mboard">
       <section class="mcol mqty"><h4>כמות</h4><div class="mqs">${MEAS_QTY.map(n => `<button class="mq ${!MEAS.custom && n === MEAS.qty ? 'sel' : ''}" data-q="${n}">${n}</button>`).join('')}<input class="mq mqin ${MEAS.custom ? 'sel' : ''}" type="text" inputmode="decimal" placeholder="…" title="כמות אחרת" aria-label="כמות אחרת" value="${MEAS.custom ? MEAS.qty : ''}"></div></section>
-      <section class="mcol mfrom"><h4>&nbsp;</h4>${two(MEAS.from, 'from')}</section>
-      <section class="mcol mto"><h4>שווה ל:</h4>${two(MEAS.to, 'to')}<div class="mres"></div></section>
+      <section class="mcol mfrom"><h4>&nbsp;</h4>${two(from, 'from')}</section>
+      <section class="mcol mto"><h4>שווה ל:</h4>${two(to, 'to')}<div class="mres"></div></section>
     </div>`;
-  $$('[data-cat]', el).forEach(b => b.onclick = () => { MEAS.cat = b.dataset.cat; MEAS.from = MEAS.to = null; measDraw(); });
-  $$('[data-q]', el).forEach(b => b.onclick = () => { MEAS.qty = +b.dataset.q; MEAS.custom = false; measDraw(); });
-  $$('[data-from]', el).forEach(b => b.onclick = () => { MEAS.from = b.dataset.from; measDraw(); });
-  $$('[data-to]', el).forEach(b => b.onclick = () => { MEAS.to = b.dataset.to; measDraw(); });
-  const inp = $('.mqin', el);
+  $$('[data-cat]', el).forEach(b => b.onclick = () => { MEAS.cat = b.dataset.cat || ''; MEAS.from = MEAS.to = null; measDraw(); });
+  $$('[data-q]', el).forEach(b => b.onclick = () => { MEAS.qty = Number(b.dataset.q); MEAS.custom = false; measDraw(); });
+  $$('[data-from]', el).forEach(b => b.onclick = () => { MEAS.from = b.dataset.from ?? null; measDraw(); });
+  $$('[data-to]', el).forEach(b => b.onclick = () => { MEAS.to = b.dataset.to ?? null; measDraw(); });
+  const inp = need($<HTMLInputElement>('.mqin', el), '.mqin'), res = need($('.mres', el), '.mres');
   inp.oninput = () => {
     const v = parseFloat(inp.value.replace(',', '.'));
     if (isFinite(v)) {
       const was = MEAS.qty === 1; MEAS.qty = v; MEAS.custom = true;
       $$('.mq', el).forEach(b => b.classList.toggle('sel', b === inp));
-      if (was !== (MEAS.qty === 1)) $$('.munit', el).forEach(b => { b.textContent = label(b.dataset.from || b.dataset.to, MEAS.qty); }); // singular ↔ plural, while typing
+      if (was !== (MEAS.qty === 1)) $$('.munit', el).forEach(b => { b.textContent = label(b.dataset.from || b.dataset.to || '', MEAS.qty); }); // singular ↔ plural, while typing
     }
     calc();
   };
   inp.onfocus = () => inp.select();
-  async function calc(){
-    const res = $('.mres', el), v = MEAS.qty, n = ++MEAS.asked, f = MEAS.from, t = MEAS.to, off = measOff(k.name);
+  const calc = async () => {
+    const v = MEAS.qty, n = ++MEAS.asked, f = from, t = to, off = measOff(k.name);
     const head = `<div class="mhead"><b>${measFmt(v)}</b> ${esc(label(f, v))} =</div>`;
-    if (k.modern.includes(f) !== k.modern.includes(t) && !k.opinions.some(o => !off.includes(o))) { res.innerHTML = `<div class="mtotal">${head}<div class="mhint">לא נבחרו שיטות להצגה. <button class="mlink">בחירת השיטות</button></div></div>`; $('.mlink', res).onclick = () => openSettings(['tools', 'tool-calc']); return; }
-    let r; try { r = await DESK.call('measure', { kind: k.name, value: v, from: f, to: t, off }); } catch(e) { r = null; }
+    if (k.modern.includes(f) !== k.modern.includes(t) && !k.opinions.some(o => !off.includes(o))) { res.innerHTML = `<div class="mtotal">${head}<div class="mhint">לא נבחרו שיטות להצגה. <button class="mlink">בחירת השיטות</button></div></div>`; need($('.mlink', res), '.mlink').onclick = () => openSettings(['tools', 'tool-calc']); return; }
+    let r: Engine.Measured | null; try { r = await DESK.call('measure', { kind: k.name, value: v, from: f, to: t, off }); } catch(e) { r = null; }
     if (n !== MEAS.asked) return; // a newer choice was made meanwhile
     if (!r) res.innerHTML = `<div class="mtotal">${head}<div class="mhint">—</div></div>`;
     else if (r.rows) res.innerHTML = `<div class="mtotal">${head}${r.rows.map(([op, x]) => `<div class="mop"><span>${esc(op)}</span><span><b>${measFmt(x)}</b> ${esc(label(t, v))}</span></div>`).join('')}</div>`;
     else res.innerHTML = `<div class="mtotal">${head}<div class="mbig"><b>${measFmt(r.same)}</b> ${esc(label(t, v))}</div></div>`;
-  }
+  };
   calc();
 }
 function measSettings(){
@@ -73,10 +77,10 @@ function measSettings(){
       return `<div class="measops">${MEAS.kinds.map(k => `<div><b>${esc(k.name)}</b>${k.opinions.map(o =>
         `<label><input type="checkbox" data-c="${esc(k.name)}" data-o="${esc(o)}" ${measOff(k.name).includes(o) ? '' : 'checked'}> ${esc(o)}</label>`).join('')}</div>`).join('')}</div>`;
     },
-    wire: el => $$('input', el).forEach(i => i.onchange = () => {
-      const all = S.measOff = Object.assign({}, S.measOff || {}), list = new Set(all[i.dataset.c] || []);
-      i.checked ? list.delete(i.dataset.o) : list.add(i.dataset.o);
-      all[i.dataset.c] = [...list]; save();
+    wire: (el: HTMLElement) => $$<HTMLInputElement>('input', el).forEach(i => i.onchange = () => {
+      const all = S.measOff = Object.assign({}, S.measOff || {}), c = i.dataset.c || '', o = i.dataset.o || '', list = new Set(all[c] || []);
+      i.checked ? list.delete(o) : list.add(o);
+      all[c] = [...list]; save();
       if ($('.measbox')) measDraw();
     }) }] }];
 }

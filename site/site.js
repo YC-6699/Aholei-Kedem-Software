@@ -121,3 +121,153 @@
     return r.length > 1 ? r.slice(0, -1) + '״' + r.slice(-1) : r + '׳';
   }
 })();
+
+// ================= motion, round two (Dec 2026) =================
+// Ideas from award-winning scroll sites, in the site's own quiet tone:
+// words that rise out of their lines, a gold thread drawn down the page as it is
+// read, the tools passing sideways, names of books drifting by faster with the
+// scroll, a light that follows the mouse, screens that lean toward it.
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const main = $('main');
+
+  // ---- headlines: every word in a line of its own, rising in turn ----
+  $$('.big, .huge').forEach((h) => {
+    let i = 0;
+    const wrap = (node) => {
+      for (const n of [...node.childNodes]) {
+        if (n.nodeType === 3) {
+          const frag = document.createDocumentFragment();
+          n.textContent.split(/(\s+)/).forEach((part) => {
+            if (!part) return;
+            if (/^\s+$/.test(part)) { frag.append(' '); return; }
+            const w = document.createElement('span'), inner = document.createElement('span');
+            w.className = 'w'; inner.textContent = part; inner.style.setProperty('--i', i++);
+            w.append(inner); frag.append(w);
+          });
+          n.replaceWith(frag);
+        } else if (n.nodeType === 1 && n.tagName !== 'BR') wrap(n);
+      }
+    };
+    wrap(h);
+    h.classList.add('split');
+    if (!h.classList.contains('rv')) h.classList.add('in');
+  });
+
+  // ---- the gold thread down the page's left edge (wide screens) ----
+  const svg = $('#thread'), base = $('.th-base', svg), line = $('.th-line', svg), knots = $('.th-nodes', svg);
+  const stops = ['#learn', '.nums', '#window', '#features', '#tools', '.shelf', '#library', '#faq', '.end'].map((s) => $(s)).filter(Boolean);
+  let th = null;
+  function threadLayout() {
+    const on = !still && innerWidth >= 1300;
+    document.body.classList.toggle('threaded', on);
+    if (!on) { th = null; return; }
+    const top0 = main.getBoundingClientRect().top + scrollY;
+    const ys = stops.map((s) => s.getBoundingClientRect().top + scrollY - top0);
+    const y0 = ys[0] + 60, y1 = ys[ys.length - 1] + 260;
+    const xAt = (y) => 38 + 18 * Math.sin((y - y0) / 1100 * Math.PI * 2);
+    let d = '';
+    for (let y = y0; y <= y1; y += 24) d += (d ? ' L' : 'M') + xAt(y).toFixed(1) + ' ' + y.toFixed(0);
+    base.setAttribute('d', d); line.setAttribute('d', d);
+    const len = line.getTotalLength();
+    line.style.strokeDasharray = len + ' ' + len;
+    knots.innerHTML = ys.slice(1).map((y) => `<circle cx="${xAt(y + 40).toFixed(1)}" cy="${(y + 40).toFixed(0)}" r="3.5"/>`).join('');
+    th = { y0, y1, len, top0, ys: ys.slice(1).map((y) => y + 40), cs: $$('circle', knots) };
+  }
+  function threadTick() {
+    if (!th) return;
+    const at = scrollY + innerHeight * 0.62 - th.top0;
+    const f = clamp((at - th.y0) / (th.y1 - th.y0));
+    line.style.strokeDashoffset = (th.len * (1 - f)).toFixed(1);
+    th.cs.forEach((c, i) => c.classList.toggle('lit', at >= th.ys[i]));
+  }
+
+  // ---- the tools pass sideways while the page is scrolled (wide screens) ----
+  const hs = $('#hs'), track = hs && $('.hs-track', hs), panels = hs ? $$('.panel', hs) : [];
+  let hsOn = false;
+  function hsLayout() {
+    hsOn = !!hs && !still && innerWidth >= 1000;
+    hs?.classList.toggle('hs-on', hsOn);
+    if (hs) hs.style.setProperty('--n', String(panels.length));
+    if (!hsOn && track) { track.style.transform = ''; panels.forEach((p) => p.classList.add('near')); }
+  }
+  function hsTick() {
+    if (!hsOn) return;
+    const r = hs.getBoundingClientRect();
+    const p = clamp(-r.top / Math.max(1, r.height - innerHeight));
+    const dist = Math.max(0, track.scrollWidth - innerWidth);
+    track.style.transform = `translate3d(${(p * dist).toFixed(1)}px,0,0)`;
+    hs.style.setProperty('--hp', p.toFixed(3));
+    for (const el of panels) {
+      const b = el.getBoundingClientRect(), c = (b.left + b.right) / 2;
+      el.classList.toggle('near', Math.abs(c - innerWidth / 2) < innerWidth * 0.42);
+    }
+  }
+
+  // ---- names of books drifting by, faster while the page is scrolled ----
+  const rows = $$('.shelf-row').map((el) => ({ el, v: +el.dataset.v || 1, x: Math.random() * 400, w: 0 }));
+  let shelfSeen = false, boost = 0, lastY = scrollY, shelfRun = false;
+  const measure = () => rows.forEach((r) => { r.w = r.el.firstElementChild.offsetWidth; });
+  function shelfFrame() {
+    if (!shelfSeen || still) { shelfRun = false; return; }
+    const dy = scrollY - lastY; lastY = scrollY;
+    boost = boost * 0.92 + Math.min(40, Math.abs(dy)) * 0.08;
+    for (const r of rows) {
+      if (!r.w) continue;
+      r.x += r.v * (0.45 + boost * 0.9) * (dy < 0 ? -1 : 1);
+      const pos = ((r.x % r.w) + r.w) % r.w;
+      r.el.style.transform = `translate3d(${pos.toFixed(1)}px,0,0)`;
+    }
+    requestAnimationFrame(shelfFrame);
+  }
+  if (rows.length && !still) {
+    measure();
+    new IntersectionObserver(([e]) => {
+      shelfSeen = e.isIntersecting;
+      if (shelfSeen && !shelfRun) { shelfRun = true; lastY = scrollY; requestAnimationFrame(shelfFrame); }
+    }).observe($('.shelf'));
+  }
+
+  // ---- the mouse: a light over the dark sections, screens and buttons lean to it ----
+  if (fine && !still) {
+    $$('.features, .tools').forEach((sec) => sec.addEventListener('pointermove', (e) => {
+      const r = sec.getBoundingClientRect();
+      sec.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px');
+      sec.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px');
+    }));
+    $$('.panel .p-shot').forEach((s) => {
+      s.classList.add('tl');
+      s.addEventListener('pointermove', (e) => {
+        const r = s.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+        s.style.setProperty('--rx', ((0.5 - y) * 5).toFixed(2) + 'deg');
+        s.style.setProperty('--ry', ((x - 0.5) * 7).toFixed(2) + 'deg');
+        s.style.setProperty('--gx', (x * 100).toFixed(0) + '%');
+        s.style.setProperty('--gy', (y * 100).toFixed(0) + '%');
+        s.style.setProperty('--go', '1');
+      });
+      s.addEventListener('pointerleave', () => { ['--rx', '--ry'].forEach((k) => s.style.setProperty(k, '0deg')); s.style.setProperty('--go', '0'); });
+    });
+    $$('.btn.gold, .dl-fixed').forEach((b) => {
+      b.addEventListener('pointermove', (e) => {
+        const r = b.getBoundingClientRect();
+        b.style.setProperty('--bx', ((e.clientX - r.left - r.width / 2) * 0.22).toFixed(1) + 'px');
+        b.style.setProperty('--by', ((e.clientY - r.top - r.height / 2) * 0.3).toFixed(1) + 'px');
+      });
+      b.addEventListener('pointerleave', () => { b.style.setProperty('--bx', '0px'); b.style.setProperty('--by', '0px'); });
+    });
+  }
+
+  // ---- one frame of work per scroll ----
+  let ticking = false;
+  const tick = () => { ticking = false; threadTick(); hsTick(); };
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(tick); } }, { passive: true });
+  const layout = () => { hsLayout(); threadLayout(); measure(); tick(); };
+  addEventListener('resize', layout);
+  addEventListener('load', layout);
+  if ('ResizeObserver' in window) { let t = 0; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(layout, 150); }).observe(main); }
+  layout();
+})();

@@ -192,3 +192,68 @@ body.on-light .rail a.rail-news{color:var(--gold2);border-color:rgba(0,0,0,.08)}
 .num b{display:block;font-family:"Pnina",serif;font-weight:400;font-size:clamp(48px,6vw,84px);line-height:1;color:var(--gold);direction:rtl}
 .num span{display:block;margin-top:12px;color:var(--mut);font-size:17px}
 @media (max-width:900px){.nums{grid-template-columns:1fr 1fr;padding:60px 20px 20px}}
+
+/* ================= motion, round two (Dec 2026) ================= */
+/* headlines: each word rises out of its own line */
+.split.rv{opacity:1;transform:none}
+.split .w{display:inline-block;vertical-align:top;padding-bottom:.18em;margin-bottom:-.18em;clip-path:inset(-1em -.2em 0 -.2em)}
+.split .w>span{display:inline-block;transform:translateY(110%) rotate(2deg);transition:transform 1.1s cubic-bezier(.2,.75,.15,1);transition-delay:calc(var(--i,0) * 75ms)}
+.split.in .w>span{transform:none}
+.huge.split{background:none;color:inherit}
+.huge.split .w>span{background:linear-gradient(180deg,#fff 30%,#d8c7a6);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* the gold thread down the page's edge: drawn as you read, a knot at every section */
+main{position:relative}
+.thread{position:absolute;top:0;left:0;width:90px;height:100%;z-index:5;pointer-events:none;overflow:visible;display:none}
+body.threaded .thread{display:block}
+.thread path{fill:none;stroke-linecap:round}
+.th-base{stroke:rgba(178,131,75,.16);stroke-width:1;stroke-dasharray:2 7}
+.th-line{stroke:#c99d5e;stroke-width:1.6;filter:drop-shadow(0 0 5px rgba(216,169,100,.55))}
+.th-nodes circle{fill:var(--night);stroke:rgba(178,131,75,.4);stroke-width:1.2;transition:fill .5s,stroke .5s,r .5s}
+.th-nodes circle.lit{fill:#e2b66f;stroke:#e2b66f;r:5.5px;filter:drop-shadow(0 0 8px rgba(226,182,111,.8))}
+
+/* the tools: on a wide screen the panels pass sideways while the page is scrolled */
+#hs.hs-on{position:relative;height:calc(var(--n,4) * 85vh);width:100vw;margin-inline:calc(50% - 50vw)}
+#hs.hs-on .hs-pin{position:sticky;top:0;height:100vh;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
+#hs.hs-on .hs-track{display:flex;gap:44px;padding:0 max(24px,calc(50vw - 600px));width:max-content;will-change:transform}
+#hs.hs-on .panel{flex:none;width:min(1100px,82vw);margin:0;grid-template-columns:.9fr 1.5fr}
+#hs.hs-on .panel .p-text{order:0}
+#hs.hs-on .panel.rv{transform:translateY(0) scale(.94);opacity:.35;transition:opacity .8s,transform .8s cubic-bezier(.2,.7,.2,1)}
+#hs.hs-on .panel.rv.near{transform:none;opacity:1}
+.hs-bar{display:none}
+#hs.hs-on .hs-bar{display:block;align-self:center;width:min(420px,50vw);height:2px;margin-top:36px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
+#hs.hs-on .hs-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold2),var(--gold));transform-origin:right;transform:scaleX(var(--hp,0))}
+
+/* the shelf: names of books drifting by */
+.shelf{background:var(--paper);color:var(--dark);padding:110px 0 30px;overflow:hidden;position:relative}
+.shelf::before,.shelf::after{content:"";position:absolute;top:0;bottom:0;width:12vw;z-index:2;pointer-events:none}
+.shelf::before{right:0;background:linear-gradient(270deg,var(--paper),transparent)}
+.shelf::after{left:0;background:linear-gradient(90deg,var(--paper),transparent)}
+.shelf-row{display:flex;width:max-content;white-space:nowrap;font-family:"Pnina","Heebo",serif;font-size:clamp(40px,5.4vw,78px);line-height:1.3;will-change:transform}
+.shelf-run{display:flex}
+.shelf-row span{padding:0 .45em;color:rgba(20,38,44,.82);transition:color .4s}
+.shelf-row span::after{content:"";display:inline-block;width:.16em;height:.16em;margin-inline-start:.9em;vertical-align:middle;background:var(--gold2);transform:rotate(45deg);opacity:.6}
+.shelf-row.hollow span{color:transparent;-webkit-text-stroke:1px rgba(0,88,115,.55)}
+.shelf-row span:hover{color:var(--brand);-webkit-text-stroke:0}
+.library{padding-top:60px}
+
+/* the light that follows the mouse over the dark sections */
+.features::after,.tools::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(520px circle at var(--mx,-999px) var(--my,-999px),rgba(216,169,100,.075),transparent 62%);mix-blend-mode:screen}
+
+/* a screen tilts a little toward the mouse, with a sheen */
+.p-shot.tl{transform:perspective(1100px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .5s cubic-bezier(.2,.7,.2,1);position:relative}
+.p-shot.tl::after{content:"";position:absolute;inset:0;border-radius:12px;pointer-events:none;background:radial-gradient(circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.14),transparent 55%);opacity:var(--go,0);transition:opacity .4s}
+
+/* the gold buttons lean toward the mouse */
+.btn.gold,.dl-fixed{translate:var(--bx,0) var(--by,0);transition:transform .2s,box-shadow .2s,translate .35s cubic-bezier(.2,.7,.2,1)}
+
+/* the numbers: a gold line draws under each */
+.num b::after{content:"";display:block;width:56px;height:2px;margin:16px auto 0;background:linear-gradient(90deg,transparent,var(--gold),transparent);transform:scaleX(0);transition:transform 1.4s cubic-bezier(.2,.7,.2,1) .3s}
+.num.in b::after{transform:scaleX(1)}
+
+@media (prefers-reduced-motion:reduce){
+  .split .w>span{transform:none;transition:none}
+  .shelf-row{flex-wrap:wrap;width:auto;justify-content:center;white-space:normal;font-size:32px}
+  .shelf-run[aria-hidden]{display:none}
+  .shelf-run{flex-wrap:wrap;justify-content:center}
+}

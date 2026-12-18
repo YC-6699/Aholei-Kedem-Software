@@ -10,7 +10,7 @@ async function loadIndex(){
   INDEX.ready = true; INDEX.engine = true;
   updateLibStat();
 }
-async function buildIndex(){ if (typeof fastSync === 'function') fastSync(); }
+async function buildIndex(){ fastSync(); }
 /** the places that cite a line: the references written in the library's books (the engine's index, INDEX.refs), and Otzaria's links of the line */
 function refsFor(f, b, e){
   let list = [];

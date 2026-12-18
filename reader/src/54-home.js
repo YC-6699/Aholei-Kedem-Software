@@ -21,7 +21,7 @@ function hebDateText(date){
    the books learnt last as small cards, the daily learning chosen in the calendar tool's settings
    (הגדרות ← כלים ← לוח שנה) in one row, and the way to the large library */
 async function homeDay(){
-  try { if (typeof calDays === 'function' && DESK) { const [d] = await calDays(calToday(), 1); return d || null; } } catch(e) {}
+  try { const [d] = await calDays(calToday(), 1); return d || null; } catch(e) {}
   return null;
 }
 function homeSearch(text){
@@ -56,7 +56,7 @@ async function hmqFind(q){
         if (n >= 12) break;
       }
       const ids = await DESK.call('qk_find', { q, max: 40, recent });
-      list = ids.map(i => LIB.files[i]).filter(f => f && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f)));
+      list = ids.map(i => LIB.files[i]).filter(f => f && libShown(f) && !edHidden(f));
     } catch(e) { console.warn('qk_find', e); }
   }
   if (seq !== HMQ.seq) return;
@@ -195,7 +195,7 @@ const LX_GAP = 12, LX_MIN_W = 150, LX_MIN_H = 58, LX_MAX_W = 340, LX_MAX_H = 170
 function lxSteps(key){
   if (!key) return [];
   if (key.startsWith('cat:')) { const [c, sb] = key.slice(4).split('/'); return sb !== undefined ? ['cat:' + c, key] : [key]; }
-  return key.split('/').map((d, i, a) => a.slice(0, i + 1).join('/')).filter(x => x !== (typeof PACKS !== 'undefined' && PACKS.root));
+  return key.split('/').map((d, i, a) => a.slice(0, i + 1).join('/')).filter(x => x !== PACKS.root);
 }
 const lxLabel = x => x.startsWith('cat:') ? (x.slice(4).split('/')[1] ?? x.slice(4)) || 'שונות' : x.split('/').pop();
 // the squares' size: as many columns as make the largest squares that still fit the screen together
@@ -220,7 +220,7 @@ function lxTile(x){
 function lxItems(key, q){
   if (q) {
     const qt = q.split(' ');
-    return LIB.files.filter(f => f.supported && (typeof libShown !== 'function' || libShown(f)) && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t))).slice(0, 300).map(f => ({ f, a: authorOf(f) }));
+    return LIB.files.filter(f => f.supported && libShown(f) && qt.every(t => norm(f.title + ' ' + f.name + ' ' + authorOf(f)).includes(t))).slice(0, 300).map(f => ({ f, a: authorOf(f) }));
   }
   const k = libKids(key), short = shortNames(k.files);   // the level's name stays above it: "תרגום אונקלוס על בראשית" → "בראשית"
   return k.dirs.map(d => ({ key: d.key, label: d.label })).concat(k.files.map(f => ({ f, a: authorOf(f), s: short.get(f) })));

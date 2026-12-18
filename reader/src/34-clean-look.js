@@ -98,7 +98,7 @@ body.fnhide .fnpane,body.fnhide sup.footnote-marker{display:none!important}
 /* ---------- small helpers ---------- */
 const q5 = s => String(s).replace(/׳/g, "'").replace(/״/g, '"');
 const hebQ = n => q5(heb(+n));
-function okOpenUrl(url){ if (DESK) DESK.call('open_url', { url }).catch(e => toast('לא ניתן לפתוח את הקישור: ' + e.message)); else window.open(url, '_blank', 'noopener'); }
+function okOpenUrl(url){ DESK.call('open_url', { url }).catch(e => toast('לא ניתן לפתוח את הקישור: ' + e.message)); }
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href]'); if (!a) return;
   const h = a.getAttribute('href') || '';
@@ -333,7 +333,7 @@ document.addEventListener('mousedown', e => { const m = $('#barMore'); if (m && 
 /* ---------- commentators: helpers ---------- */
 function covers5(key){ const sec = key.split('#')[0], vn = +key.split('#')[1]; return x => x.key === key || x.key === sec || (x.v1 && x.key.split('#')[0] === sec && +x.key.split('#')[1] <= vn && x.v1 >= vn); }
 function transOf(k){
-  const p = typeof pairOf === 'function' ? pairOf(k) : null; if (p && p !== k) return p;
+  const p = pairOf(k); if (p && p !== k) return p;
   const strip = t => norm(t).replace(/\s*-?\s*תרגו[םמ](\s+עברי)?$/, '').trim();
   const base = strip(k.title);
   return childMetas(LIB.files[k.target] || k).find(x => x !== k && norm(x.title) !== norm(k.title) && strip(x.title) === base) || null;
@@ -396,15 +396,16 @@ async function wipeLibrary(){
   $('#wpNo').onclick = closePanel;
   $('#wpGo').onclick = async () => {
     $('#wpGo').disabled = true; $('#wpGo').textContent = 'מוחק…';
-    try { if (typeof WATCH !== 'undefined' && WATCH.timer) { clearInterval(WATCH.timer); WATCH.timer = null; } } catch(e) {}
-    try { if (typeof FX !== 'undefined' && FX.timer) { clearInterval(FX.timer); FX.timer = null; } } catch(e) {}
+    try { if (WATCH.timer) { clearInterval(WATCH.timer); WATCH.timer = null; } } catch(e) {}
+    try { if (FX.timer) { clearInterval(FX.timer); FX.timer = null; } } catch(e) {}
     for (const st of ['idx', 'bloom', 'conv', 'files']) await IDB.clear(st);
     for (const k of ['titles', 'roots', 'fixed', 'otzLinks', 'otzPairs', 'meta', 'index', 'idxMeta']) { try { await IDB.del('kv', k); } catch(e) {} }
     try { await IDB.clear('kv'); } catch(e) {}
-    if (DESK) { try { await DESK.call('wipe', {}); } catch(e) { console.warn(e); } DESK.store.set('fixedBak', DESK.store.get('fixed') || {}); DESK.store.set('extraBak', DESK.store.get('extra') || []); DESK.store.set('fixed', Object.fromEntries(FIXED.map(s => [s.key, '']))); DESK.store.set('extra', []); DESK.store.set('cleared', true); }
+    try { await DESK.call('wipe', {}); } catch(e) { console.warn(e); }
+    DESK.store.set('fixedBak', DESK.store.get('fixed') || {}); DESK.store.set('extraBak', DESK.store.get('extra') || []); DESK.store.set('fixed', Object.fromEntries(FIXED.map(s => [s.key, '']))); DESK.store.set('extra', []); DESK.store.set('cleared', true);
     S.lastPlace = null; S.tabs = null; save();
     LIB.roots = []; LIB.files = []; LIB.byPath = new Map(); CACHE.clear();
-    if (typeof INDEX !== 'undefined') { INDEX.ready = false; INDEX.blooms && INDEX.blooms.clear && INDEX.blooms.clear(); }
+    INDEX.ready = false; INDEX.blooms.clear();
     closePanel(); toast('האינדקס והספרים נמחקו מהתוכנה. הקבצים במחשב לא נגעו.', 6000);
     setTimeout(() => location.reload(), 900);
   };

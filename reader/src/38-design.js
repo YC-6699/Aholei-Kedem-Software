@@ -10,7 +10,7 @@ ICONS.folderSearch = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v3"/><pat
 // one row at the top
 (function(){
   const top = $('#top'), tabs = $('#tabs');
-  const T = (typeof DESK !== 'undefined' && DESK && DESK.T) || null;
+  const T = DESK.T || null;
   const icon = (id, name, title) => { const b = $('#' + id); if (!b) return; b.innerHTML = ICON(name); if (title) b.title = title; b.setAttribute('aria-label', b.title || ''); };
   icon('bLib', 'sidebar', 'הצג/הסתר את רשימת הספרים');
   icon('bBack', 'prev', 'אחורה (Alt+→)');

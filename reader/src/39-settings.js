@@ -26,7 +26,6 @@ const SET_THEMES = [ // id, name, frame, page, text, accent
   ['brown', 'חום כהה', '#100d0a', '#221d17', '#e9dfcd', '#d2a565'],
   ['navy', 'לילה כחול', '#0b1220', '#162033', '#dfe6f0', '#d8ac6e'],
 ];
-const SET_FONTS = ['Taamey Frank CLM', 'SBL Hebrew', 'Frank Ruehl CLM', 'FrankRuehl', 'David', 'Narkisim', 'Miriam', 'Times New Roman', 'Arial', 'Segoe UI'];
 // the fonts that come with the program (reader/shell.html, ui/public/fonts), and the default of each choice
 const SET_FONTS_OWN = ['SBL BibLit', 'Noto Serif Hebrew', 'Frank Ruehl CLM', 'Noto Rashi Hebrew', 'Keter YG', 'Keter YG Bold'];
 const SET_FONT_DEF = { font: 'SBL BibLit', cfont: 'Frank Ruehl CLM', tfont: 'Keter YG' };
@@ -39,15 +38,14 @@ function setFontOpts(k){
   const opt = (v, n) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(n || v)}</option>`;
   const own = SET_FONTS_OWN.filter(f => f !== SET_FONT_DEF[k]);
   let sys;
-  if (!DESK) sys = SET_FONTS.filter(f => !SET_FONTS_OWN.includes(f)).map(f => opt(f)).join('');
-  else if (!SETF.sys) sys = `<option disabled>טוען את הגופנים של המחשב…</option>`;
+  if (!SETF.sys) sys = `<option disabled>טוען את הגופנים של המחשב…</option>`;
   else sys = SETF.sys.filter(f => !SET_FONTS_OWN.includes(f.family)).map(f => opt(f.family, f.family + (books && !f.teamim ? (f.niqqud ? ' (בלי טעמים)' : ' (בלי ניקוד)') : ''))).join('') || `<option disabled>לא נמצאו במחשב גופנים עבריים נוספים</option>`;
-  const known = !cur || SET_FONTS_OWN.includes(cur) || (DESK ? (SETF.sys || []).some(f => f.family === cur) || !SETF.sys : SET_FONTS.includes(cur));
+  const known = !cur || SET_FONTS_OWN.includes(cur) || !SETF.sys || SETF.sys.some(f => f.family === cur);
   return opt('', `ברירת מחדל (${SET_FONT_NAME[SET_FONT_DEF[k]] || SET_FONT_DEF[k]})`) + (known ? '' : opt(cur, cur + ' (לא נמצא במחשב)'))
     + `<optgroup label="מובנים בתוכנה">${own.map(f => opt(f, SET_FONT_NAME[f])).join('')}</optgroup><optgroup label="מותקנים במחשב">${sys}</optgroup>`;
 }
 async function setFontsLoad(){
-  if (!DESK || SETF.sys || SETF.loading) return;
+  if (SETF.sys || SETF.loading) return;
   SETF.loading = true;
   try { SETF.sys = await DESK.call('fonts_list', {}); } catch(e) { SETF.sys = []; console.warn('fonts', e); }
   SETF.loading = false;
@@ -79,8 +77,7 @@ const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
 /** @type {((secs: any[]) => void)[]} */
 const SET_MORE = [];
 function setSections(){
-  const desk = typeof DESK !== 'undefined' && DESK;
-  const app = desk && DESK.T;
+  const app = DESK.T;
   const close = () => setClose();
   const redraw = { after: () => setRedraw() };
   // footnotes: one switch for both the marks in the text and the commentaries' popup (S.fn and S.fnHide were two)
@@ -156,7 +153,7 @@ function setSections(){
         sw('dictClick', 'מילון בלחיצה כפולה על מילה', 'לחיצה כפולה על מילה בספר פותחת אותה במילון'),
       ] },
       { name: 'הזרחה', rows: [
-        { kind: 'html', t: 'צבעי ההזרחה', d: 'לחיצה מסתירה או מחזירה צבע', html: () => `<div class="hlpick">${(typeof HL_COLORS !== 'undefined' ? HL_COLORS : []).map(([c, n], i) => `<button data-hl="${i}" class="${(S.hlHide || []).includes(i) ? 'off' : ''}" title="${n}"><i style="background:${c}"></i></button>`).join('')}</div>`, wire: box => $$('[data-hl]', box).forEach(b => b.onclick = () => { const i = +b.dataset.hl; S.hlHide = (S.hlHide || []).includes(i) ? S.hlHide.filter(x => x !== i) : (S.hlHide || []).concat([i]); save(); setRedraw(); }) },
+        { kind: 'html', t: 'צבעי ההזרחה', d: 'לחיצה מסתירה או מחזירה צבע', html: () => `<div class="hlpick">${HL_COLORS.map(([c, n], i) => `<button data-hl="${i}" class="${(S.hlHide || []).includes(i) ? 'off' : ''}" title="${n}"><i style="background:${c}"></i></button>`).join('')}</div>`, wire: box => $$('[data-hl]', box).forEach(b => b.onclick = () => { const i = +b.dataset.hl; S.hlHide = (S.hlHide || []).includes(i) ? S.hlHide.filter(x => x !== i) : (S.hlHide || []).concat([i]); save(); setRedraw(); }) },
       ] },
     ] },
     { id: 'lib', name: 'ספרייה', icon: 'library', groups: [
@@ -168,7 +165,7 @@ function setSections(){
         // a pack book that is a more exact text of another pack's book (the extra books' כתאב אלתאג' commentaries) is
         // served under that book's name and place (libscan.rs); such books are never listed themselves
         ...(app ? [Object.assign(sw('exactTexts', 'שימוש בטקסטים מדוייקים יותר היכן שקיים', 'ספר שיש לו נוסח מדוייק יותר במאגר "ספרים שאינם באוצריא" נפתח בנוסח הזה, באותו שם ובאותו מקום ברשימה'),
-          { on: () => S.exactTexts !== false, kw: 'כתאב אלתאג נוסח מדויק מפרשים', after: async () => { if (typeof LIB === 'undefined' || !LIB.ready) return; CACHE.clear(); await scanLibrary(); afterScan(); } })] : []),
+          { on: () => S.exactTexts !== false, kw: 'כתאב אלתאג נוסח מדויק מפרשים', after: async () => { if (!LIB.ready) return; CACHE.clear(); await scanLibrary(); afterScan(); } })] : []),
       ] },
       { name: 'קליטה אוטומטית', rows: [
         htm('תיקיות קליטה', 'קובץ שמועתק לתיקייה מסומנת נקלט לבד', () => {
@@ -180,7 +177,7 @@ function setSections(){
       ] },
       { name: 'אינדקס החיפוש', rows: [
         htm('מצב האינדקס', 'התוכנה בונה אותו לבד ומעדכנת כל ספר חדש או שהשתנה. ממנו החיפוש בספרייה ו"מצוטט ב…" ליד כל פסוק', () => {
-          const s = typeof FAST !== 'undefined' && FAST.st; if (!s || !s.books) return '<span class="setmuted">ממתין לספרייה</span>';
+          const s = FAST.st; if (!s || !s.books) return '<span class="setmuted">ממתין לספרייה</span>';
           return `<span class="setmuted">${s.pending ? `בבנייה · ${s.ok.toLocaleString()} מתוך ${(s.books - s.skip.length).toLocaleString()} ספרים` : `מוכן · ${s.ok.toLocaleString()} ספרים`}</span>`;
         }),
       ] },
@@ -198,9 +195,9 @@ function setSections(){
       ] },
       { name: 'עדכוני התוכנה', rows: app ? [
         act('בדיקת עדכונים', 'גרסה מותקנת: @@APP_VERSION@@', 'בדיקה', () => openUpdatePanel(), { pri: true }),
-        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'בדיקה אם יצאה גרסה חדשה'), { on: () => S.updAuto !== false, after: () => typeof updCloseChanged === 'function' && updCloseChanged(), sub: () => [
+        Object.assign(sw('updAuto', 'בדיקה בכל הפעלה', 'בדיקה אם יצאה גרסה חדשה'), { on: () => S.updAuto !== false, after: () => updCloseChanged(), sub: () => [
           Object.assign(sw('updClose', 'התקנה בסגירת התוכנה', 'גרסה חדשה יורדת ברקע ומותקנת כשסוגרים את התוכנה, בלי לחיצה. כשזה כבוי מופיעה הודעה, ומעדכנים בלחיצה'),
-            { on: () => S.updClose !== false, after: () => typeof updCloseChanged === 'function' && updCloseChanged() }),
+            { on: () => S.updClose !== false, after: () => updCloseChanged() }),
         ] }),
       ] : [htm('גרסה', '', () => '<span class="setmuted">@@APP_VERSION@@</span>')] },
     ] },
@@ -252,7 +249,7 @@ function setRowHtml(r, i){
   else if (r.kind === 'font') { ctl = `<select class="setsel" data-i="${i}" data-font="${r.k}" aria-label="${esc(r.t)}">${setFontOpts(r.k)}</select>`; setFontsLoad(); }
   else if (r.kind === 'themes') return `<div class="setrow wide" data-i="${i}">${head}<div class="setthemes">${SET_THEMES.map(([id, n, fr, pg, ink, ac]) =>
     `<button data-theme="${id}" class="${(S.theme || 'clear') === id ? 'on' : ''}"><span class="prev" style="background:${fr}"><span style="background:${pg};color:${ink}"><b style="background:${ac}"></b><i style="background:${ink}"></i><i style="background:${ink}"></i></span></span>${n}</button>`).join('')}</div></div>`;
-  else if (r.kind === 'about') return `<div class="setrow wide setabout">${typeof aboutCard === 'function' ? aboutCard() : `<h3>@@APP_NAME@@</h3><div class="setmuted">גרסה @@APP_VERSION@@</div>`}</div>`;
+  else if (r.kind === 'about') return `<div class="setrow wide setabout">${aboutCard()}</div>`;
   return `<div class="setrow">${head}${ctl}</div>`;
 }
 const setGroups = pg => (typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];
@@ -398,7 +395,7 @@ function setClose(){ document.body.classList.remove('set-open'); }
 // opened above them closes first
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !document.body.classList.contains('set-open')) return;
-  if ($('#panel').classList.contains('open') || (typeof K5 !== 'undefined' && K5.pops.length)) return;
+  if ($('#panel').classList.contains('open') || K5.pops.length) return;
   e.stopPropagation();
   setClose();
 }, true);

@@ -37,16 +37,16 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
 
 async function aboutCredits() {
   const host = document.getElementById('aboutCredits');
-  if (!host || typeof DESK === 'undefined' || !DESK || typeof PACKS === 'undefined') return;
+  if (!host) return;
   // each library that names its sources: Otzaria's, and the program's own אשכולות (its Bible is MAM's, CC BY-SA)
   const TEXT = {
     otzaria: 'ספריית אוצריא – באדיבות פרויקט אוצריא (otzaria.org), שהתיר את הפצתה בתוכנה. הטקסטים שבה נשמרים ברישיונות של מקורותיהם.',
     eshkolot: 'ספריית אשכולות – התנ"ך בנוסח "מקרא על פי המסורה" (MAM) של ויקיטקסט העברית, ברישיון CC BY-SA 4.0.',
   };
   const rows = [];
-  for (const i of packOrder(PACKS.list || [], h => ((typeof PKS !== 'undefined' && PKS.info.get(h.path)) || {}).id || DESK.baseName(h.path))) {
+  for (const i of packOrder(PACKS.list || [], h => (PKS.info.get(h.path) || {}).id || DESK.baseName(h.path))) {
     const h = PACKS.list[i];
-    let v = (typeof PKS !== 'undefined' && PKS.info.get(h.path)) || null;
+    let v = PKS.info.get(h.path) || null;
     if (!v) { try { v = await DESK.call('pack_version', { path: h.path }); } catch(e) { continue; } }
     const id = String((v && v.id) || '').replace(/^otzaria.*/i, 'otzaria');
     if (!TEXT[id] || rows.some(r => r.id === id)) continue;

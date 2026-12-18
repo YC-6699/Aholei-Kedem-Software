@@ -24,7 +24,7 @@ Object.assign(ICONS, {
 // the frame's own settings (kept with all the others)
 for (const [k, v] of Object.entries({ side: 'lib', sidePin: true, sideW: 320, sideView: 'tree', bookNewTab: true, pageW: 'full', pageCm: 21, favs: [] })) if (S[k] === undefined) S[k] = v;
 
-const FRAME = { T: (typeof DESK !== 'undefined' && DESK && DESK.T) || null, picked: 0 };
+const FRAME = { T: DESK.T || null, picked: 0 };
 
 /* ---------- the top row ---------- */
 (function(){
@@ -146,10 +146,10 @@ function sideSwapEnd(){
 function sideToggle(which){
   // with the settings open, ספרייה / חיפוש close them and show the panel (never close it)
   const fromSet = document.body.classList.contains('set-open');
-  if (fromSet && typeof setClose === 'function') setClose();
+  if (fromSet) setClose();
   S.side = S.side === which && !fromSet ? null : which; save(); frameApply();
   if (S.side === 'lib' && S.sideView === 'tree') setTimeout(() => { const c = $('#tree .tn.cur'); if (c) c.scrollIntoView({ block: 'nearest' }); }, 0);
-  if (S.side === 'search' && typeof srchPaneShow === 'function') srchPaneShow();
+  if (S.side === 'search') srchPaneShow();
 }
 // ספרייה: one click opens or closes the list; a quick double click opens the large library in a new tab (the list stays as it was)
 {
@@ -221,7 +221,7 @@ function sideDraw(){
   // favourites: whole books (star), then bookmarks of places (bookmark)
   const favs = (S.favs || []).map(p => LIB.byPath.get(p)).filter(Boolean), bm = S.bookmarks || [];
   const del = (k, i, t) => `<button class="sldel" data-${k}="${i}" title="${t}">${ICON('close')}</button>`;
-  box.innerHTML = `<div class="slh">${ICON('star')}ספרים</div>${favs.length ? favs.map((f, i) => row('f' + i, f.title, (f.dirs || []).filter(d => d !== (typeof PACKS !== 'undefined' && PACKS.root)).slice(-2).join(' › '), '', del('df', i, 'הסרה מהמועדפים'))).join('') : '<div class="slnone">לחיצה על הכוכב שבשורת הספר מוסיפה אותו לכאן</div>'}
+  box.innerHTML = `<div class="slh">${ICON('star')}ספרים</div>${favs.length ? favs.map((f, i) => row('f' + i, f.title, (f.dirs || []).filter(d => d !== PACKS.root).slice(-2).join(' › '), '', del('df', i, 'הסרה מהמועדפים'))).join('') : '<div class="slnone">לחיצה על הכוכב שבשורת הספר מוסיפה אותו לכאן</div>'}
     <div class="slh">${ICON('bookmark')}סימניות</div>${bm.length ? bm.map((x, i) => row('b' + i, x.title, x.label, whenText(x.t), del('db', i, 'מחיקת הסימניה'))).join('') : '<div class="slnone">סימניה למקום בספר: לחיצה ימנית על הטקסט ← הוספת סימניה</div>'}`;
   $$('.slrow', box).forEach(r => r.onclick = ev => {
     if (ev.target.closest('.sldel')) return;
@@ -236,7 +236,7 @@ function sideDraw(){
 // the steps of a book's place in the library's own list (libTrail, 61-own-sections.js, puts the user's books in their section)
 function libTrailRaw(f){
   if (!f) return [];
-  const packRoot = typeof PACKS !== 'undefined' ? PACKS.root : null;
+  const packRoot = PACKS.root;
   if (f.pack || (S.treeMode || 'cat') !== 'cat') {
     const out = []; f.dirs.forEach((d, i) => { if (i === 0 && d === packRoot) return; out.push({ label: d, key: f.dirs.slice(0, i + 1).join('/') }); });
     return out;
@@ -261,8 +261,8 @@ function libKids(key){
 function libKidsRaw(key){
   // libShown: the pools the user chose to show (הגדרות ← ספרייה ← מאגרים, 61-settings-moved.js)
   // edHidden: one row for the editions of a book (84-editions.js)
-  const sup = f => f.supported && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f));
-  const packRoot = typeof PACKS !== 'undefined' ? PACKS.root : null;
+  const sup = f => f.supported && libShown(f) && !edHidden(f);
+  const packRoot = PACKS.root;
   const node = p => { let n = LIB.tree; if (!n) return null; for (const d of p.split('/')) { n = n.dirs.get(d); if (!n) return null; } return n; };
   const cnt = n => n.files.filter(sup).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
   const dirKids = n => ({ dirs: [...n.dirs.values()].filter(d => cnt(d)).sort(treeDirCmp).map(d => ({ label: d.name, key: d.path })), files: n.files.filter(sup).sort(treeFileCmp) });

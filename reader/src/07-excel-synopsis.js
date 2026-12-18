@@ -115,11 +115,4 @@ async function renderSynFiles(f, b, token){
   $('#synb').className = ''; $('#synb').innerHTML = html;
 }
 function synLegend(){ return `<div class="notice" style="text-align:center"><span class="sv0">כחול בהיר</span> = כתיב אחר · <span class="sv1">כחול</span> = הבדל קל · <span class="sv2">אדום</span> = מילה אחרת/תוספת · <span class="sv-miss">·</span> = חסר <button class="pbtn" onclick="openSynWitnesses()">בחירת עדי נוסח</button></div>`; }
-function openSynWitnesses(){
-  const names = new Set(); for (const v of SYNCACHE.values()) v.wit.forEach(w => w && names.add(w));
-  const hide = new Set(S.synHide || []);
-  const body = openPanel('עדי נוסח בסינופסיס', `<label class="chk"><input type="checkbox" id="synSkip" ${S.synSkipEmpty ? 'checked' : ''}> הסתר עדים שאין בהם טקסט בקטע</label><div class="row"><button class="pbtn" id="synAllOn">הצג הכל</button></div>${[...names].map(n => `<label class="chk"><input type="checkbox" data-w="${esc(n)}" ${hide.has(n) ? '' : 'checked'}> ${esc(n)}</label>`).join('')}<div class="row"><button class="pbtn pri" id="synOk">החל</button></div>`);
-  $('#synAllOn').onclick = () => $$('[data-w]', body).forEach(c => c.checked = true);
-  $('#synOk').onclick = () => { S.synHide = $$('[data-w]', body).filter(c => !c.checked).map(c => c.dataset.w); S.synSkipEmpty = $('#synSkip').checked; save(); closePanel(); rerender(); };
-}
 

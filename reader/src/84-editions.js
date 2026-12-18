@@ -31,7 +31,7 @@ function edIndex(){
 function edsOf(f){
   if (!f || !f.pack) return [];
   const g = edIndex().get(edKey(f)); if (!g) return [];
-  return g.filter(x => x.supported && (typeof libShown !== 'function' || libShown(x)));
+  return g.filter(x => x.supported && libShown(x));
 }
 /** the edition that stands for its group in the lists */
 function edShown(g){
@@ -62,6 +62,6 @@ function edPop(anchor, f){
     S.edPick = Object.assign({}, S.edPick, { [edKey(x)]: x.pack.work }); save();
     ST.hl = null;
     go(place({ p: x.path, k: null, l: null }));
-    if (typeof drawTree === 'function') drawTree();
+    drawTree();
   });
 }

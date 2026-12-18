@@ -3,7 +3,6 @@
    ===================================================================== */
 const OTZ = { ready: false, pairs: [], bySrc: new Map(), byTgt: new Map(), stat: null, valid: new Map() };
 const OTZ_TYPES = ['commentary', 'targum', 'source', 'footnotes', 'reference', 'other'];
-const OTZ_TYPE_HE = { commentary: 'פירוש', targum: 'תרגום', source: 'מקור', footnotes: 'הערות', reference: 'הפניה', other: 'קישור' };
 function otzIndexPairs(){
   OTZ.bySrc = new Map(); OTZ.byTgt = new Map();
   for (const p of OTZ.pairs) {
@@ -30,9 +29,8 @@ function otzFilesNamed(nm){
 }
 function otzPickTarget(p){
   const c = otzFilesNamed(p.nt); if (c.length <= 1) return c[0] || null;
-  // a pair of the engine's summary (`part`: its lines are not in the window) says itself whether it goes by daf
-  const daf = p.part ? p.daf : p.he.slice(0, 20).some(h => /\s[א-ת]{1,3}[.:](\s|,|$)/.test(h));
-  if (daf) { const t = c.find(f => /בבלי|תלמוד/.test(f.path)); if (t) return t; }
+  // a pair of the engine's summary says itself whether it goes by daf
+  if (p.daf) { const t = c.find(f => /בבלי|תלמוד/.test(f.path)); if (t) return t; }
   return c[0];
 }
 /* --- 1. link Otzaria commentaries to their base books --- */
@@ -42,7 +40,7 @@ async function otzApply(){
   await prepareLinks();
   if (!OTZ.ready || !LIB.ready) return;
   for (const b of CACHE.values()) b.mapCache.clear();
-  buildLinks(); buildTree(); updateLibStat(); if (ST.bookId != null && typeof rerender === 'function') rerender();
+  buildLinks(); buildTree(); updateLibStat(); if (ST.bookId != null) rerender();
 }
 /* Otzaria's commentaries on their books: the engine matched them (otzAugment, 45-library-engine.js; applied by buildLinks) */
 
@@ -72,25 +70,6 @@ async function start(){
   applySettings();
   if (LOGO_SRC) $('#logoImg').innerHTML = LOGO_IMG('36px');
   drawTabs(); drawPathBar(); await loadMeta();
-  if (!window.__OK_TEST) { await fxStart(); return; } // the fixed library (setup once, then opens by itself)
-  const hasAdded = (await addedFiles()).length > 0;
-  const addIdb = () => { if (hasAdded && !LIB.roots.some(r => r.idb)) LIB.roots.push({ name: ADDED_ROOT, idb: true }); };
-  const handles = (await IDB.get('roots')) || [];
-  if (handles.length) {
-    const ok = [];
-    for (const h of handles) { try { if ((await h.queryPermission({ mode: 'read' })) === 'granted') ok.push(h); } catch(e){} }
-    if (ok.length === handles.length) { LIB.roots = handles.map(h => ({ name: h.kind === 'file' ? dbRootName(h.name) : h.name, handle: h })); addIdb(); await scanLibrary(); afterScan(); return; }
-    $('#view').innerHTML = `<div id="welcome"><h1>@@APP_NAME@@</h1><p>ברוכים השבים. הדפדפן מבקש אישור מחדש לקרוא את תיקיות הספרים:</p><p>${handles.map(h => (h.kind === 'file' ? '' : '') + esc(h.name)).join('<br>')}</p><button class="big" id="reperm">פתח את הספרייה</button> <button class="big sec" id="newroot">בחירת תיקייה אחרת</button></div>`;
-    $('#reperm').onclick = async () => { const got = []; for (const h of handles) { try { if ((await h.requestPermission({ mode: 'read' })) === 'granted') got.push(h); } catch(e){} } if (!got.length) { toast('לא ניתנה הרשאה'); return; } LIB.roots = got.map(h => ({ name: h.kind === 'file' ? dbRootName(h.name) : h.name, handle: h })); addIdb(); await scanLibrary(); afterScan(); };
-    $('#newroot').onclick = async () => { await IDB.set('roots', []); LIB.roots = []; addRoot(); };
-    return;
-  }
-  $('#view').innerHTML = `<div id="welcome"><h1>@@APP_NAME@@</h1>
-    <p>ברוכים הבאים! התוכנה מציגה את הספרים <b>מהמחשב שלך</b>, בלי אינטרנט: מקראות גדולות, מפרשי המשנה והגמרא, קישורים בין מקומות, חיפוש וסימניות.</p>
-    <p>כדי להתחיל, בחרו את התיקייה הראשית של הספרים (למשל <b>ספרים אישיים לאוצריא</b>). אפשר להוסיף עוד תיקיות אחר כך.</p>
-    <button class="big" id="pick">בחירת תיקיית הספרים</button> <button class="big sec" id="pickdb">פתיחת מאגר אוצריא (‎.db‎)</button>
-    <p style="font-size:13px;color:var(--muted)">הכי טוב לפתוח את הקובץ ב־Microsoft Edge או ב־Google Chrome – שם התוכנה זוכרת את התיקייה בין הפעלות. בדפדפנים אחרים תתבקשו לבחור את התיקייה בכל פתיחה. שום דבר לא נשלח החוצה; הכל נקרא ישירות מהדיסק.</p></div>`;
-  $('#pick').onclick = addRoot; $('#pickdb').onclick = addDbRoot;
-  if (hasAdded) { addIdb(); await scanLibrary(); afterScan(); }
+  await fxStart(); // the library's places (set up once, then it opens by itself)
 }
 

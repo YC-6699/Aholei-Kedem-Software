@@ -200,7 +200,6 @@ async function scanByWalk(opts, roots){
       else if (r.handle && r.handle.kind === 'file' || r.dbFile) await dbRootEntries(r, part);
       else if (r.idb) { for (const x of await addedFiles()) part.push({ path: x.key, name: x.name, getFile: async () => new File([x.blob], x.name, { lastModified: x.t }) }); }
       else if (r.handle) await walkHandle(r.handle, r.name, part);
-      else for (const f of r.files) part.push({ path: r.name + '/' + f.webkitRelativePath.split('/').slice(1).join('/'), name: f.name, getFile: async () => f });
     } catch(e) { console.warn('scan failed', r.name, e); toast('לא ניתן לקרוא את התיקייה ' + r.name); }
     for (const x of part) x.mine = r.mine !== false;
     r.raw = part; raw.push(...part);
@@ -308,7 +307,7 @@ async function loadBook(id, o){
   // the view of many texts, which counts them under the windows, is drawn again when they come (47-cited-engine.js)
   if (!(o && o.quiet)) {
     const f = LIB.files[id]; const first = !(f && CITED.has(f.path));
-    citedLoad(f).then(() => { if (first && typeof MG !== 'undefined' && MG.f === f && $('#mg2')) mgCommsSoon(); }, e => console.warn('cited', e));
+    citedLoad(f).then(() => { if (first && MG.f === f && $('#mg2')) mgCommsSoon(); }, e => console.warn('cited', e));
   }
   // a commentary is mapped onto its base text as soon as it is opened (the base text is open first; 48-map-engine.js)
   const t = b && b.meta && b.meta.target;
@@ -334,7 +333,6 @@ function refsAdd(list){
 }
 // after a scan the library's names may have changed: the references of the books already open are asked for again
 function refsRefresh(){
-  if (typeof DESK === 'undefined' || !DESK || typeof BOOKENG === 'undefined' || !BOOKENG.src) return;
   for (const b of CACHE.values()) { const src = b && b.meta && BOOKENG.src(b.meta); if (src) DESK.call('book_refs', src).then(r => refsAdd(r.refs)).catch(() => {}); }
 }
 function linkifyText(node){
@@ -479,7 +477,7 @@ function pushHistory(f, b){
   const u = b.units[ST.unit]; const label = u ? u.title : '';
   let params = place(); delete params.k;
   // the text of a PDF: the history reopens the book itself, at the page of that place
-  if (f.ext === 'pdf') { const pg = u && /^\d+$/.test(String(u.val)) ? +u.val : (typeof pdfPageOfUnitTitle === 'function' ? pdfPageOfUnitTitle(u) : 0); params = { p: f.path, m: 'pdf', pg: pg || 1 }; }
+  if (f.ext === 'pdf') { const pg = u && /^\d+$/.test(String(u.val)) ? +u.val : pdfPageOfUnitTitle(u); params = { p: f.path, m: 'pdf', pg: pg || 1 }; }
   S.history = (S.history || []).filter(h => !(h.params.p === params.p && h.params.u == params.u));
   S.history.unshift({ title: f.title, label, params, t: Date.now() });
   S.history = S.history.slice(0, histMax());
@@ -517,7 +515,7 @@ function barBuild(f, b){
     <span class="grow"></span>
     <button class="bt ${ST.mode==='cmp'?'on':''}" data-mode="cmp" title="השוואת הטקסט לטקסט אחר מהספרייה – ההבדלים מסומנים">השוואה</button>
     <button class="bt ${ST.mode==='par'?'on':''}" data-mode="par" title="מקור ותרגום זה מול זה (למשל ערבית ועברית)">מקור ותרגום</button>
-    ${synInfoFor(f, b, b.units[ST.unit]) || (typeof grBookOk === 'function' && grBookOk(f, b)) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
+    ${synInfoFor(f, b, b.units[ST.unit]) || grBookOk(f, b) || (SYN.size && (f.coll === 'בבלי' || /משנה תורה|רמב/.test(f.path))) ? `<button class="bt ${ST.mode==='syn'?'on':''}" data-mode="syn" title="כתבי יד ודפוסים – סינופסיס">כ״י</button>` : ''}
     ${parent ? `<button class="bt" id="bParent" title="חזרה לספר הראשי שעליו נכתב הפירוש (M)">${esc(parent.title)}</button>` : ''}
     <button class="bt" id="bPrevBook" title="הספר הקודם בסדרה (Ctrl+→)">ספר קודם</button><button class="bt" id="bNextBook" title="הספר הבא בסדרה (Ctrl+←)">ספר הבא</button>
     <button class="bt" id="bNav" title="ניווט מהיר: ספר ← פרק ← פסוק (G)">${ICON('compass')}</button>
@@ -683,14 +681,6 @@ function addBookmark(){
 
 function rerender(){ if (ST.bookId != null) showBook(); }
 
-/* library roots */
-$('#dirpick').onchange = async e => {
-  const files = Array.from(e.target.files); if (!files.length) return;
-  const name = files[0].webkitRelativePath.split('/')[0];
-  LIB.roots = LIB.roots.filter(r => r.name !== name); LIB.roots.push({ name, files });
-  await scanLibrary(); afterScan();
-};
-
 /* the list of the user's own links between books, drawn into `body` (the settings' page קישורים ידניים, 61-settings-moved.js) */
 function linksManager(body){
   const F = LIB.files.filter(f => f.supported);
@@ -811,7 +801,7 @@ function drawTree(){
   if (!q && (S.treeMode || 'cat') === 'cat' && LIB.tree) { drawCatTree(); markTree(ST.bookId != null ? LIB.files[ST.bookId] : null); return; }
   if (q) {
     const qt = q.split(' ');
-    const hits = LIB.files.filter(f => { if (typeof libShown === 'function' && !libShown(f)) return false; const h = norm(f.title + ' ' + f.name + ' ' + f.dirs.slice(-2).join(' ')); return qt.every(t => h.includes(t)); }).slice(0, 300);
+    const hits = LIB.files.filter(f => { if (!libShown(f)) return false; const h = norm(f.title + ' ' + f.name + ' ' + f.dirs.slice(-2).join(' ')); return qt.every(t => h.includes(t)); }).slice(0, 300);
     tree.innerHTML = hits.map(f => fileNode(f, true)).join('') || '<div class="empty" style="padding:10px">לא נמצא</div>';
   } else {
     const rec = (n) => {
@@ -835,7 +825,7 @@ function drawTree(){
 // (a pack book: never the program's inner path, its root "חבילות הספרים" or ".txt"; a file of the user's own keeps its file name)
 const PLACE_SEP = ' › '; // U+203A: mirrored in right-to-left text, so it points left, into the folder
 function placeDirs(f){ return (f.pack ? f.dirs.slice(1) : f.dirs); }
-function dirTip(path){ const p = String(path || '').split('/'); return (typeof PACKS !== 'undefined' && p[0] === PACKS.root ? p.slice(1) : p).join(PLACE_SEP); }
+function dirTip(path){ const p = String(path || '').split('/'); return (p[0] === PACKS.root ? p.slice(1) : p).join(PLACE_SEP); }
 function placeTip(f){ return placeDirs(f).concat(f.pack ? f.title || f.name : f.path.split('/').pop()).join(PLACE_SEP); }
 function fileNode(f, showPath, label){
   return `<div class="tn file ${f.supported ? '' : 'unsupported'}" data-file="${f.id}" title="${esc(placeTip(f))}${f.supported ? '' : ' – סוג קובץ שאינו נתמך'}">${esc(showPath ? f.title : label || f.name)}${showPath ? `<div style="font-size:11px;color:var(--muted)">${esc(placeDirs(f).slice(-2).join(PLACE_SEP))}</div>` : ''}</div>`;

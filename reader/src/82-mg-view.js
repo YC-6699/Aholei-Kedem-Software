@@ -50,7 +50,7 @@ const mgShort = k => { const m = /\(([^()]{2,})\)\s*$/.exec(mgLab(k)); return m 
 // books that the line links join to this book's lines as commentaries or translations, though the library puts them elsewhere
 // (one book on the whole Torah: תרגום ותפסיר רס״ג)
 function mgLinked(f, b){
-  if (!b || typeof otzLinksFor !== 'function') return [];
+  if (!b) return [];
   const key = b.otzLines && b.otzLines.key;
   if (b.mgLinked && b.mgLinked.key === key) return b.mgLinked.list;
   const have = new Set(childMetas(f).map(k => k.id)); have.add(f.id);
@@ -101,7 +101,7 @@ const mgIsTwo = r => !!r && !!r.c && (!!r.tc || mgBiling(r.c));
 // A book already opened whole is used as it is; MGL keeps the lines already received.
 const MGL = new Map();
 async function mgKid(id, b, u){
-  if (CACHE.has(id) || typeof DESK === 'undefined' || !DESK || !BOOKENG.src(LIB.files[id])) { const c = await loadBook(id, { quiet: true }); return { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }; }
+  if (CACHE.has(id) || !BOOKENG.src(LIB.files[id])) { const c = await loadBook(id, { quiet: true }); return { c, m: (await mapOntoReady(c, b)).get(u.val) || [] }; }
   let c = MGL.get(id);
   // after a new scan of the library its books are other objects: asked again
   if (!c || c.meta !== LIB.files[id]) { c = { id, meta: LIB.files[id], E: [], light: true, biling: null }; MGL.set(id, c); if (MGL.size > 400) MGL.delete(MGL.keys().next().value); }
@@ -125,7 +125,7 @@ async function mgLoadKid(k, b, u){
   const r = await mgKid(k.id, b, u); const c = r.c;
   if (!mgBiling(c)) {
     // a book and its translation apart (…, תרגום): the one whose name says תרגום is the translation
-    const p = typeof transOf === 'function' ? transOf(k) : null;
+    const p = transOf(k);
     if (p && p !== k && isTransName(p) && !isTransName(k)) { try { const t = await mgKid(p.id, b, u); r.tc = t.c; r.tm = t.m; } catch(e) {} }
   }
   return r;
@@ -216,7 +216,7 @@ async function mgRender(f, b, token){
 // request in the background (the engine reads the books side by side, below normal priority), so that turning to it
 // draws everything at once instead of reading dozens of books then
 function mgAhead(b, u){
-  const nu = b.units[b.units.indexOf(u) + 1]; if (!nu || typeof DESK === 'undefined' || !DESK) return;
+  const nu = b.units[b.units.indexOf(u) + 1]; if (!nu) return;
   const want = [];
   for (const k of MG.kids) {
     const c = MGL.get(k.id); if (!c || c.wait || c.meta !== LIB.files[k.id] || !c.engMap) continue;
@@ -337,7 +337,7 @@ function mgCite(){
   $$('#baseText .mgcite').forEach(x => x.remove());
   const { f, b } = MG; const e = b && b.E[MG.cur]; if (!e || !lineKey(b, e)) return;
   const v = $(`#baseText .v[data-i="${MG.cur}"]`); if (!v) return;
-  const nr = typeof refsFor === 'function' ? refsFor(f, b, e).length : 0; if (!nr) return;
+  const nr = refsFor(f, b, e).length; if (!nr) return;
   v.insertAdjacentHTML('beforeend', `<button class="mgcite" id="mg2src" title="המקומות בספרייה שמביאים את ה${b.kind0 === 'daf' ? 'קטע' : 'פסוק'} הזה">${nr === 1 ? "מצוטט במקום אחד" : `מצוטט ב־${nr} מקומות`}</button>`);
   $('#mg2src').onclick = ev => { ev.stopPropagation(); openSources(f, b, e); };
 }
@@ -642,7 +642,7 @@ async function mgRefreshKids(){
 function mgCounts(f, b, u){
   if (MG.cnt && MG.cnt.u === u) return MG.cnt.n;
   const n = new Map();
-  if (typeof otzLinksFor === 'function') for (let i = u.start; i < u.end; i++) { const e = b.E[i]; if (e.h) continue; const seen = new Set(); for (const x of otzLinksFor(f, b, e)) if (!seen.has(x.id)) { seen.add(x.id); n.set(x.id, (n.get(x.id) || 0) + 1); } }
+  for (let i = u.start; i < u.end; i++) { const e = b.E[i]; if (e.h) continue; const seen = new Set(); for (const x of otzLinksFor(f, b, e)) if (!seen.has(x.id)) { seen.add(x.id); n.set(x.id, (n.get(x.id) || 0) + 1); } }
   for (const [id, r] of MG.maps) if (!n.has(id) && r.m.length) n.set(id, r.m.length);
   MG.cnt = { u, n: n.size ? n : null };
   return MG.cnt.n;

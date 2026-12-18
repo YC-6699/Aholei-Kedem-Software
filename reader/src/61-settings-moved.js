@@ -49,7 +49,7 @@ function libUserHidden(key){ return !!(S.libUser && S.libUser.hide && S.libUser.
 /** The order a pack category takes among its sisters by the user's order (null = the library's own). Its sisters
     share their own order numbers among them, so the books between them stay where the library put them. */
 function libUserOrd(path){
-  const ord = S.libUser && S.libUser.order; if (!ord || typeof PACKS === 'undefined' || !PACKS.dirOrd) return null;
+  const ord = S.libUser && S.libUser.order; if (!ord || !PACKS.dirOrd) return null;
   if (LU.cacheOf !== PACKS.dirOrd || LU.cver !== LU.ver) {
     LU.cache = new Map(); LU.cacheOf = PACKS.dirOrd; LU.cver = LU.ver;
     for (const list of Object.values(ord)) {
@@ -77,7 +77,7 @@ function luItemFiles(item){
 }
 const luSetFiles = s => { const seen = new Set(), out = []; for (const it of s.items || []) for (const f of luItemFiles(it)) if (!seen.has(f)) { seen.add(f); out.push(f); } return out; };
 const luItemLabel = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? c : (sb || 'שונות'); } const f = luFileByPath(it); return f ? f.title : it.split('/').pop(); };
-const luItemWhere = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? '' : c; } const segs = it.split('/'); if (typeof PACKS !== 'undefined' && segs[0] === PACKS.root) segs.shift(); segs.pop(); return segs.join(' › '); };
+const luItemWhere = it => { if (it.startsWith('cat:')) { const [c, sb] = it.slice(4).split('/'); return sb === undefined ? '' : c; } const segs = it.split('/'); if (segs[0] === PACKS.root) segs.shift(); segs.pop(); return segs.join(' › '); };
 /** The user's own מאגרים, for the place where the books to search are chosen. */
 const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.name, searchOnly: false, items: (s.items || []).slice(), files: () => luSetFiles(s) })) };
 /* the pools shown in the library (the user's choice, also from the button in the library panel): each installed pack,
@@ -87,7 +87,7 @@ const LIBSETS = { list: () => (S.libSets || []).map(s => ({ id: s.id, name: s.na
 if (!S.libShow || typeof S.libShow !== 'object') S.libShow = { off: [] };
 // "לחיפוש בלבד" was replaced by this choice: such a מאגר is simply not shown
 for (const x of S.libSets) if (x.searchOnly) { delete x.searchOnly; const k = 'set:' + x.id; if (!S.libShow.off.includes(k)) S.libShow.off.push(k); }
-const poolOfPack = () => { const m = new Map(); const ps = (typeof PACKS !== 'undefined' && PACKS.cat && PACKS.cat.packs) || []; ps.forEach((pk, i) => m.set(i, { id: 'pack:' + (pk.meta && pk.meta.id || DESK.baseName(pk.path)), name: (pk.meta && pk.meta.name) || DESK.baseName(pk.path), path: pk.path })); return m; };
+const poolOfPack = () => { const m = new Map(); const ps = (PACKS.cat && PACKS.cat.packs) || []; ps.forEach((pk, i) => m.set(i, { id: 'pack:' + (pk.meta && pk.meta.id || DESK.baseName(pk.path)), name: (pk.meta && pk.meta.name) || DESK.baseName(pk.path), path: pk.path })); return m; };
 /** Whether a book is shown: its pool (or, for a book that several packs hold, any of them) is not turned off. */
 function libShown(f){
   const off = S.libShow && S.libShow.off; if (!off || !off.length) return true;
@@ -101,7 +101,7 @@ const LIBPOOLS = {
     const out = [], off = new Set((S.libShow && S.libShow.off) || []);
     const ps = [...poolOfPack().values()];
     for (const i of packOrder(ps, p => p.id.slice(5))) { const p = ps[i]; if (!out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, on: !off.has(p.id) }); }
-    if (typeof LIB !== 'undefined' && LIB.files.some(f => f.supported && !f.pack)) out.push({ id: 'own', name: 'הספרים שבמחשב שלך', on: !off.has('own') });
+    if (LIB.files.some(f => f.supported && !f.pack)) out.push({ id: 'own', name: 'הספרים שבמחשב שלך', on: !off.has('own') });
     for (const x of S.libSets || []) out.push({ id: 'set:' + x.id, name: x.name, on: !off.has('set:' + x.id), personal: true });
     return out;
   },
@@ -113,7 +113,7 @@ const LIBPOOLS = {
 };
 function luCommit(redraw = true){
   LU.ver++; save();
-  if (typeof LIB !== 'undefined' && LIB.ready) { try { drawTree(); } catch(e) {} try { if (typeof sideDraw === 'function') sideDraw(); } catch(e) {} }
+  if (LIB.ready) { try { drawTree(); } catch(e) {} try { sideDraw(); } catch(e) {} }
   if (redraw) setRedraw();
 }
 // what a מאגר of the user's own holds
@@ -172,7 +172,7 @@ function catTreeTopOrder(){
 const luCount = key => { const k = libKidsU(key); return k.files.length + k.dirs.reduce((a, d) => a + luCount(d.key), 0); };
 /* the editor: the whole tree of categories, each level in its order, with a switch and arrows on every row */
 function catEditorHtml(){
-  if (typeof LIB === 'undefined' || !LIB.ready) return '<span class="setmuted">ממתין לספרייה</span>';
+  if (!LIB.ready) return '<span class="setmuted">ממתין לספרייה</span>';
   const all = libKidsAll(), ord = S.topSec.order || [], hide = new Set(S.topSec.hide || []);
   const pos = l => { const i = ord.indexOf(l); return i < 0 ? ord.length + 1 : i; };
   const top = all.map((x, i) => ({ x, i })).sort((a, b) => pos(a.x.label) - pos(b.x.label) || a.i - b.i).map(({ x }) => x);
@@ -223,7 +223,7 @@ function luFind(q){
   const w = n(q).trim(); if (!w) return [];
   const out = [];
   // the packs' categories straight from the library's tree (the whole tree, quickly), then the sections of the user's folders
-  const root = LIB.tree && typeof PACKS !== 'undefined' && LIB.tree.dirs.get(PACKS.root);
+  const root = LIB.tree && LIB.tree.dirs.get(PACKS.root);
   const walk = node => { for (const d of node.dirs.values()) { if (out.length >= 15) return; if (n(d.name).includes(w)) out.push({ key: d.path, label: d.name, dir: true }); walk(d); } };
   if (root) walk(root);
   for (const d of libKidsU(null).dirs) {
@@ -348,7 +348,7 @@ SET_MORE.push(secs => {
     const pi = books.rows.findIndex(r => r.t === 'מקומות הספרייה');
     const places = page('places', 'מקומות הספרייה', 'הספריות להורדה, ספרייה שקיבלתם והתיקיות שלך', () => [
       { name: '', rows: [{ kind: 'html', t: '', d: '', wideRow: true, html: () => '<div id="fxHost" class="fxhost"><span class="setmuted">טוען…</span></div>', wire: () => { fxSetup(); } }] },
-    ], { val: () => { const n = (typeof PACKS !== 'undefined' ? PACKS.list.length : 0) + (typeof FX !== 'undefined' ? FX.dirs.length : 0); return n ? n + ' מקומות' : ''; }, kw: 'ספרייה הורדה חבילה תיקייה מפתח אוצריא' });
+    ], { val: () => { const n = PACKS.list.length + FX.dirs.length; return n ? n + ' מקומות' : ''; }, kw: 'ספרייה הורדה חבילה תיקייה מפתח אוצריא' });
     if (pi >= 0) books.rows[pi] = places; else books.rows.unshift(places);
     // the base texts' page moves to the order of the library
     const bi = books.rows.findIndex(r => r.kind === 'page' && r.id === 'base');
@@ -367,7 +367,7 @@ SET_MORE.push(secs => {
           ...(S.libSets || []).map(luSetPage),
           act('מאגר אישי חדש', 'שם, ואחר כך בוחרים את הספרים והקטגוריות שבו', 'יצירה', () => luCreate(), { pri: true }),
         ] },
-      ], { val: () => { if (typeof LIB === 'undefined' || !LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה אישי וירטואלי מוצגים סינון', reset: () => { S.topSec = { order: [], hide: [] }; S.libUser = { hide: [], order: {} }; S.libShow = { off: [] }; luCommit(false); window.dispatchEvent(new Event('libpools')); } }),
+      ], { val: () => { if (!LIB.ready) return ''; const n = libKidsAll().length, h = (S.topSec.hide || []).length; return (n - Math.min(h, n)) + ' מתוך ' + n + ' מוצגים'; }, kw: 'מאגר קטגוריה סדר הסתרה אישי וירטואלי מוצגים סינון', reset: () => { S.topSec = { order: [], hide: [] }; S.libUser = { hide: [], order: {} }; S.libShow = { off: [] }; luCommit(false); window.dispatchEvent(new Event('libpools')); } }),
       ...(base ? [base] : []),
       page('links', 'קישורים בין ספרים', 'מפרשים, תרגומים ומהדורות: הקישורים של אוצריא, וקישורים שקבעתם בעצמכם', () => [
         { name: 'הקישורים של אוצריא', note: 'הקישורים מחברים פירוש לשורה המדויקת שהוא מפרש, ומראים אילו ספרים מצטטים שורה ("מצוטט ב…"). בספרים של חבילות הספרים הם כבר מוכנים, ואין צורך לעשות דבר.', rows: [
@@ -377,7 +377,7 @@ SET_MORE.push(secs => {
           }),
           act('בחירת תיקיית הקישורים', '', 'בחירה', () => otzPick()),
           ...(OTZ.stat ? [act('עדכון מהתיקייה', 'קריאה מחדש של הקישורים מהתיקייה שנבחרה', 'עדכון', () => otzRefresh())] : []),
-          Object.assign(sw('otzOff', 'השבתת הקישורים של אוצריא', 'הקישורים לא יוצגו ולא ישמשו לחיבור מפרשים'), { after: () => { if (typeof otzApply === 'function') otzApply(); } }),
+          Object.assign(sw('otzOff', 'השבתת הקישורים של אוצריא', 'הקישורים לא יוצגו ולא ישמשו לחיבור מפרשים'), { after: () => { otzApply(); } }),
         ] },
         { name: 'קישורים שקבעתם', rows: [
           page('manual', 'קישורים ידניים', 'לקשר ספר לספר אחר, לבטל קישור, או לשנות את השם שמופיע בטור', () => [
@@ -391,7 +391,7 @@ SET_MORE.push(secs => {
     const idx = lib.groups.find(g => g.name === 'אינדקס החיפוש');
     if (idx) { idx.name = 'חיפוש בספרים'; idx.rows.unshift(Object.assign(sw('kwic', 'התוצאות בשורות (קונקורדנציה)', 'כל תוצאה בשורה אחת, המילה באמצע. אפשר להחליף גם בכפתור שמעל התוצאות'), { after: () => { try { drawSearchResults(); } catch(e) {} } })); }
     const ai = secs.indexOf(lib);
-    if (typeof filesOK === 'function' ? filesOK() : (typeof DESK !== 'undefined' && DESK)) secs.splice(ai + 1, 0, filesSection());
+    secs.splice(ai + 1, 0, filesSection());
   }
   // the parallel view of a source and its translation (its row of buttons changes the same settings)
   const read = secs.find(s => s.id === 'text');
@@ -414,7 +414,7 @@ SET_MORE.push(secs => {
 function fxHostEl(){
   const h = document.getElementById('fxHost');
   if (h && document.body.classList.contains('set-open')) return h;
-  return (typeof LIB !== 'undefined' && LIB.ready) ? null : $('#view');
+  return LIB.ready ? null : $('#view');
 }
 /** Draws the places again after something changed there, only where they are shown (never opens the settings by itself). */
 function fxRedraw(){ if (fxHostEl() && (document.getElementById('fxHost') || $('#welcome'))) return fxSetup(); }

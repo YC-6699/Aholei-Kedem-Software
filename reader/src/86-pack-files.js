@@ -6,15 +6,15 @@
    the welcome screen waits, and hands it to the places screen's own import (pksAddFile, 43-pack-setup.js), which
    imports a library and applies an update to the library it was made from. */
 async function packFileArg(){
-  if (typeof DESK === 'undefined' || !DESK || !DESK.T) return;
+  if (!DESK.T) return;
   let p = null;
   try { p = await DESK.T.invoke('open_file_arg'); } catch(e) { return; }
   if (!p) return;
-  for (let i = 0; i < 600 && !((typeof LIB !== 'undefined' && LIB.ready) || document.getElementById('pkAddFile')); i++) await new Promise(r => setTimeout(r, 200));
+  for (let i = 0; i < 600 && !(LIB.ready || document.getElementById('pkAddFile')); i++) await new Promise(r => setTimeout(r, 200));
   if (typeof window.pksAddFile !== 'function') { toast('את קובץ הספרייה מוסיפים בהגדרות ← מקומות הספרייה ← קובץ ספרייה', 8000); return; }
   toast('קובץ ספרייה: ' + String(p).split(/[\\/]/).pop(), 4000);
   await window.pksAddFile(p);
 }
 window.packFileArg = packFileArg;
 // a desk in another window (?ws=) leaves the file to the main window
-if (typeof DESK !== 'undefined' && DESK && DESK.T && !/[?&]ws=/.test(location.search)) setTimeout(packFileArg, 300);
+if (DESK.T && !/[?&]ws=/.test(location.search)) setTimeout(packFileArg, 300);

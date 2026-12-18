@@ -12,13 +12,13 @@ const CMP_ENT = { nbsp: ' ', thinsp: ' ', ensp: ' ', emsp: ' ', amp: '&', lt: '<
 function plainOfHtml(html){ return stripTags(String(html).replace(/^\s*\[[א-ת]{1,3}\]\s*/, '').replace(/<i class="footnote">[\s\S]*?<\/i>/g, '').replace(/<sup[\s\S]*?<\/sup>/g, '').replace(/<openabb>[\s\S]*?<\/openabb>/g, '').replace(/<censored>[\s\S]*?<\/censored>/g, '').replace(/<br\s*\/?>/gi, ' ')).replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : CMP_ENT[e.toLowerCase()] ?? m).replace(/\s+/g, ' ').trim(); }
 const CMP = { off: new Map(), at: -1 };
 const cmpName = g => g.label || g.title || g.name;
-const cmpTrail = g => { const t = (typeof libTrail === 'function' ? libTrail(g) : []).map(x => x.label).filter(Boolean); return (t.length ? t : g.dirs || []).slice(-2).join(' › '); };
+const cmpTrail = g => { const t = libTrail(g).map(x => x.label).filter(Boolean); return (t.length ? t : g.dirs || []).slice(-2).join(' › '); };
 // texts that are likely another edition of this book: its versions, its editions, books of the same name elsewhere
 function cmpSuggest(f){
   const out = [], seen = new Set([f.id]);
-  const add = g => { if (g && !seen.has(g.id) && (typeof libShown !== 'function' || libShown(g))) { seen.add(g.id); out.push(g); } };
+  const add = g => { if (g && !seen.has(g.id) && libShown(g)) { seen.add(g.id); out.push(g); } };
   childMetas(f).filter(k => k.role === 'version').forEach(add);
-  if (typeof edsOf === 'function') edsOf(f).forEach(add);
+  edsOf(f).forEach(add);
   out.sure = out.length; // these are surely editions of this book; a book of the same name may be another book
   const t = norm(f.title);
   for (const g of LIB.files) { if (out.length >= 24) break; if (g.target == null && norm(g.title || '') === t) add(g); }
@@ -51,7 +51,7 @@ function cmpChooserWire(el, f){
     const ts = norm(q.value.trim()).split(/\s+/).filter(Boolean);
     fix.hidden = !!ts.length;
     if (!ts.length) { hits.innerHTML = ''; return; }
-    const shown = typeof libShown === 'function' ? libShown : () => true;
+    const shown = libShown;
     const l = [];
     for (const g of LIB.files) { if (g.id === f.id || g.target != null || !shown(g)) continue; const h = norm((g.title || g.name) + ' ' + (g.label || '')); if (ts.every(t => h.includes(t))) { l.push([h.startsWith(ts[0]) ? 0 : 1, (g.title || '').length, g]); if (l.length > 600) break; } }
     l.sort((a, b) => a[0] - b[0] || a[1] - b[1]);

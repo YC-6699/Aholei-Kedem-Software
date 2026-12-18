@@ -67,7 +67,7 @@ async function packRootEntries(r, raw){
 }
 // ---- the order comes from the packs
 // the user's own order of a category among its sisters (הגדרות ← ספרייה ← מאגרים, 61-settings-moved.js) comes first
-const ordOf = (m, k) => { if (m === PACKS.dirOrd && typeof libUserOrd === 'function') { const u = libUserOrd(k); if (u != null) return u; } const o = m.get(k); return o == null ? 2147483647 : o; };
+const ordOf = (m, k) => { if (m === PACKS.dirOrd) { const u = libUserOrd(k); if (u != null) return u; } const o = m.get(k); return o == null ? 2147483647 : o; };
 function treeDirCmp(a, b){ return ordOf(PACKS.dirOrd, a.path) - ordOf(PACKS.dirOrd, b.path) || a.name.localeCompare(b.name, 'he'); }
 function treeFileCmp(a, b){ return (a.ord ?? 2147483647) - (b.ord ?? 2147483647) || a.name.localeCompare(b.name, 'he', { numeric: true }); }
 // in the category view the packs' own tree comes first, exactly as the packs define it; the user's folders follow
@@ -75,7 +75,7 @@ const packTree = () => {
   const root = LIB.tree && LIB.tree.dirs.get(PACKS.root); if (!root) return '';
   // only the books of the pools the user shows (libShown, 61-settings-moved.js)
   // and one row for the editions of a book (84-editions.js)
-  const vis = f => f.supported && (typeof libShown !== 'function' || libShown(f)) && !(typeof edHidden === 'function' && edHidden(f));
+  const vis = f => f.supported && libShown(f) && !edHidden(f);
   const cnt = n => n.files.filter(vis).length + [...n.dirs.values()].reduce((a, d) => a + cnt(d), 0);
   // folders and books in ONE order, as the packs set it (a pack may put a folder after books)
   const BIG = 2147483647 * 4;
@@ -87,7 +87,7 @@ const packTree = () => {
       .sort((a, b) => a.o - b.o || (a.d ? 0 : 1) - (b.d ? 0 : 1) || a.name.localeCompare(b.name, 'he', { numeric: true }));
     for (const it of items) {
       if (it.f) { x += fileNode(it.f, false, short.get(it.f)); continue; }
-      const d = it.d, k = cnt(d); if (!k || (typeof libUserHidden === 'function' && libUserHidden(d.path))) continue;
+      const d = it.d, k = cnt(d); if (!k || libUserHidden(d.path)) continue;
       const o = openDirs.has(d.path);
       x += `<div class="tn dir ${top ? 'cat' : ''} ${o ? 'open' : ''} ${PACKS.bold && PACKS.bold.has(d.path) ? 'bold' : ''}" data-dir="${esc(d.path)}">${esc(d.name)} <span class="badge">${k}</span></div>`;
       if (o) x += `<div class="kids">${rec(d, false)}</div>`;
@@ -101,7 +101,7 @@ function catTreePacks(){
   const all = LIB.files;
   if (!all.some(f => f.pack)) return catTreeFolders();
   const rest = all.filter(f => !f.pack);
-  if (rest.some(f => f.supported && (typeof libShown !== 'function' || libShown(f)))) { LIB.files = rest; try { catTreeFolders(); } finally { LIB.files = all; } }
+  if (rest.some(f => f.supported && libShown(f))) { LIB.files = rest; try { catTreeFolders(); } finally { LIB.files = all; } }
   else $('#tree').innerHTML = '';
   $('#tree').insertAdjacentHTML('afterbegin', packTree());
 }

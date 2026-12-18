@@ -27,7 +27,6 @@ const BK_EXTRA = [];
 const bkAllParts = () => [...BK_PARTS, ...BK_EXTRA];
 const BK_SKIP = new Set(['v5', 'v6', 'v2']);   // marks of done upgrades: they belong to this computer
 const bkPartOf = k => (BK_PARTS.find(p => p.keys && p.keys.includes(k)) || BK_PARTS[0]).id;
-const bkDesk = () => typeof DESK !== 'undefined' && DESK;
 function bkStore(k){ try { return JSON.parse(localStorage.getItem('ok-desk-' + k)); } catch(e) { return null; } }
 
 /** The backup of the chosen parts (a Set of part ids), as an object. */
@@ -66,13 +65,12 @@ function bkCheck(o){
 
 /** Keeps a backup in the program's own folder (desktop only). `auto`: pruned by the engine. */
 async function bkKeep(note, auto){
-  if (!bkDesk()) return null;
   const o = await bkMakeAll(new Set(bkAllParts().map(p => p.id)), true);
   return DESK.call('settings_backup', { text: JSON.stringify(o), auto: !!auto, note: note || '' });
 }
 // once a day, by the main window
 async function bkDaily(){
-  if (!bkDesk() || !isMainWin()) return;
+  if (!isMainWin()) return;
   try {
     const last = +(localStorage.getItem('ok-desk-bkLast') || 0);
     if (Date.now() - last < 864e5) return;
@@ -101,7 +99,7 @@ function bkReload(st, msg){
   sessionStorage.setItem('ok-bkMsg', msg);
   // the engine keeps the user's data too (98-user-store.js): it has the new settings before the page loads again
   // (at most 3 s: the window's copy wins at the next start anyway)
-  const kept = typeof USTORE !== 'undefined' && USTORE ? USTORE.flush() : Promise.resolve();
+  const kept = USTORE.flush();
   Promise.race([kept, new Promise(r => setTimeout(r, 3000))]).finally(() => location.reload());
 }
 // the message after loading again
@@ -145,15 +143,8 @@ function bkOffer(o, from){
 }
 async function bkImport(){
   try {
-    let text;
-    if (bkDesk()) {
-      const p = await DESK.pick(false, 'קובץ הגדרות', ['json']); if (!p) return;
-      text = (await DESK.call('read_text_file', { path: Array.isArray(p) ? p[0] : p })).text;
-    } else {
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';
-      text = await new Promise(res => { inp.onchange = async () => res(inp.files[0] ? await inp.files[0].text() : null); inp.click(); });
-      if (text == null) return;
-    }
+    const p = await DESK.pick(false, 'קובץ הגדרות', ['json']); if (!p) return;
+    const text = (await DESK.call('read_text_file', { path: Array.isArray(p) ? p[0] : p })).text;
     bkOffer(bkCheck(JSON.parse(text)), 'מתוך קובץ');
   } catch(e) { toast('לא ניתן לטעון: ' + ((e && e.message) || e), 6000); }
 }
@@ -174,15 +165,14 @@ async function bkList(){
 
 /* ---------- the section in the settings ---------- */
 function bkSection(){
-  const desk = bkDesk();
   return { id: 'backup', name: 'גיבוי ואיפוס', icon: 'backup', groups: [
     { name: 'העברה בין מחשבים', rows: [
       act('שמירת ההגדרות לקובץ', 'בוחרים מה לשמור: הגדרות, סימניות והערות, שולחנות עבודה, סידור הספרייה ועוד', 'שמירה…', () => bkExport(), { pri: true, kw: 'ייצוא גיבוי' }),
       act('טעינת הגדרות מקובץ', 'מראה מה יש בקובץ, ובוחרים מה לטעון', 'טעינה…', () => bkImport(), { kw: 'ייבוא שחזור' }),
     ] },
-    ...(desk ? [{ name: 'גיבוי אוטומטי', rows: [
+    { name: 'גיבוי אוטומטי', rows: [
       act('גיבויים שמורים', 'פעם ביום ולפני כל טעינה או איפוס התוכנה שומרת גיבוי בעצמה. מכאן משחזרים', 'פתיחה', () => bkList(), { kw: 'שחזור' }),
-    ] }] : []),
+    ] },
     { name: 'איפוס', rows: [
       act('החזרת כל ההגדרות לברירת המחדל', 'הסימניות, ההערות, שולחנות העבודה והספרייה נשארים. לפני כן נשמר גיבוי', 'איפוס…', () => bkResetAll(), { danger: true }),
       act('מחיקת הספרייה מהתוכנה', 'האינדקס ורשימת הספרים. הקבצים במחשב לא נמחקים', 'מחיקה', () => wipeLibrary(), { danger: true }),

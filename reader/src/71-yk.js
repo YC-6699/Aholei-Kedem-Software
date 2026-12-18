@@ -78,7 +78,7 @@ window.YKHOST = {
 };
 async function ykFullscreen(on){
   on = !!on;
-  if (typeof DESK !== 'undefined' && DESK && DESK.T) {
+  if (DESK.T) {
     try { await DESK.T.invoke('plugin:window|set_fullscreen', { label: WIN.label, value: on }); YK.full = on; }
     catch(e) { console.warn('fullscreen', e); }
   } else {
@@ -174,7 +174,7 @@ async function ykLoad(){
   const dir = await DESK.pick(true, 'תיקיית העותק של נתוני ' + YK_NAME); if (!dir) return;
   if (!(await okConfirm('לטעון את הנתונים מהתיקייה הזאת?\nקובץ שיש גם כאן (ביאורים, תרגום או תיקוני טקסט של מסכת) יוחלף בזה שבתיקייה. לפני כן נשמר גיבוי.', { ok: 'טעינה' }))) return;
   await ykFlushNow();
-  try { if (typeof bkKeep === 'function') await bkKeep('לפני טעינת נתוני ' + YK_NAME, true); } catch(e) {}
+  try { await bkKeep('לפני טעינת נתוני ' + YK_NAME, true); } catch(e) {}
   try { await DESK.call('yk_import', { dir, replace: true }); } catch(e) { toast(e.message || String(e), 6000); return; }
   const step = async () => {
     let s; try { s = await DESK.call('yk_import_status', {}); } catch(e) { s = { error: String(e) }; }
@@ -207,10 +207,10 @@ async function ykExport(){
 }
 // the tool's files in the program's backups (59-settings-backup.js): a backup the program keeps lists
 // them (the engine keeps the files once, ykbackup.rs); a settings file holds the text files themselves
-if (typeof BK_EXTRA !== 'undefined') BK_EXTRA.push({
+BK_EXTRA.push({
   id: 'yk', name: 'הנתונים של ' + YK_NAME, def: true,
   d: 'ביאורים, תרגומים, תיקוני טקסט והמקום האחרון. בגיבוי שהתוכנה שומרת גם התמונות, הסרטונים והמודלים; בקובץ הם לא נכללים (להעברתם: הגדרות ← כלים ← ' + YK_NAME + ' ← העתקת כל הנתונים לתיקייה)',
-  make: async local => { if (typeof DESK === 'undefined' || !DESK) return null; await ykFlushNow(); return DESK.call('yk_backup', { inline: !local }); },
+  make: async local => { await ykFlushNow(); return DESK.call('yk_backup', { inline: !local }); },
   count: v => Object.keys((v && (v.files || v.inline)) || {}).length,
   apply: async v => {
     await ykFlushNow();

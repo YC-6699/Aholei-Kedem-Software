@@ -50,7 +50,7 @@ function ctxBookmark(si){
   const params = place({ u: unitIndexOfEntry(p.b, p.i1), k: e && lineKey(p.b, e) || null, l: e && e.raw != null && !lineKey(p.b, e) ? e.raw : null });
   const label = (u && u.title ? u.title : '') + (e && e.ord && lineKey(p.b, e) ? ':' + heb(e.ord) : '');
   S.bookmarks = S.bookmarks || []; S.bookmarks.unshift({ title: p.f.title, label, quote: si.text.slice(0, 80), params, t: Date.now() }); save();
-  toast('נוספה סימניה'); if (typeof sideDraw === 'function') sideDraw();
+  toast('נוספה סימניה'); sideDraw();
 }
 
 /* ---------- the menu ----------
@@ -72,13 +72,13 @@ const CTX_ITEMS = {
   note: { t: 'הערה אישית', ic: 'note', when: si => !!hlKey(si), run: ctxRun((si, f) => f && editNote(f.path, hlKey(si), si.text)) },
   clip: { t: 'הוספה למחברת', ic: 'notebook', run: ctxRun((si, f) => addClip(selCopyText(si), { cite: selCite(si), p: f && f.path, u: ST.unit, k: si.k })) },
   searchbook: { t: 'בספר', ic: 'find', run: si => { openSearch('family'); $('#sq').value = si.text; runSearch(); } },
-  search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; if (typeof srchRun === 'function') srchRun(); else go({ search: 1 }); } },
-  parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; if (typeof srchRun === 'function') srchRun(); else go({ search: 1 }); } },
+  search: { t: 'בספרייה', ic: 'library', run: si => { SRCH.q = { mode: 'basic', terms: si.text.split(/\s+/).slice(0, 8).map(w => ({ text: w, pre: true, plene: true, suf: false })), dist: 3, order: true, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
+  parsrch: { t: 'מקבילות', ic: 'link', run: si => { SRCH.q = { mode: 'par', par: si.text, terms: [], dist: 5, notes: false, cats: null }; SRCH.pendingRun = true; srchRun(); } },
   conc: { t: 'קונקורדנציה', ic: 'list', when: () => { const f = ST.bookId != null ? LIB.files[ST.bookId] : null; return !!f && corpOfFile(f) === 'tanakh'; }, run: si => { openSearch('tanakh'); $('#sq').value = si.text; runSearch(); } },
   dict: { t: 'חיפוש במילון', ic: 'dict', run: si => openDict(si.text) },
   ja: { t: 'באותיות ערביות', ic: 'text', run: si => { showTip(document.body, `<div class="tt">באותיות ערביות</div><div dir="rtl" style="font-size:20px;font-family:'Traditional Arabic','Arabic Typesetting','Segoe UI',serif">${esc(ja2ar(si.text))}</div>`); $('#tip').style.left = '30%'; $('#tip').style.top = '120px'; } },
   gloss: { t: 'הוספה למילון האישי', ic: 'plus', run: si => addGloss(si.text.trim().split(/\s+/)[0]) },
-  cited: { t: 'מצוטט ב…', ic: 'quote', when: si => { const p = selPlace(si); return !!(p && typeof refsFor === 'function' && refsFor(p.f, p.b, p.b.E[p.i1]).length); },
+  cited: { t: 'מצוטט ב…', ic: 'quote', when: si => { const p = selPlace(si); return !!(p && refsFor(p.f, p.b, p.b.E[p.i1]).length); },
     run: si => { const p = selPlace(si); if (p) openSources(p.f, p.b, p.b.E[p.i1]); } },
 };
 const CTX_LAYOUT_DEF = ['copy', 'copysrc', 'copybib', 'copyalt', '-', 'bm', 'note', 'clip', '-',

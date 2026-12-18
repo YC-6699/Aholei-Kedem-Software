@@ -22,7 +22,7 @@ function readSearchFormSafe(){ try { readSearchForm(); } catch(e) { SRCH.q = SRC
 function searchCats(){
   const counts = {}; for (const f of LIB.files) if (f.supported) { const c = categoryOf(f); counts[c] = (counts[c] || 0) + 1; }
   const out = [];
-  if (typeof PACKS !== 'undefined' && PACKS.dirOrd) {
+  if (PACKS.dirOrd) {
     const top = [...PACKS.dirOrd].filter(([k]) => k.split('/').length === 2).sort((a, b) => a[1] - b[1]).map(([k]) => k.split('/')[1]);
     for (const c of top) if (counts[c] && !out.includes(c)) out.push(c);
   }

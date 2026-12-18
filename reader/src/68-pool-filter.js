@@ -6,7 +6,7 @@
 function updateLibStat(){
   if (INDEX.building) return;
   // the books shown now: a מאגר turned off takes its books out of the count too (the owner's request)
-  const shown = typeof libShown === 'function' ? libShown : () => true;
+  const shown = libShown;
   const nb = LIB.files.filter(f => f.supported && shown(f)).length;
   let s = `${nb.toLocaleString()} ספרים`;
   if (INDEX.ready) s += ` · אינדקס ✓${INDEX.stale ? ` (${INDEX.stale} לא מעודכנים)` : ''}`;
@@ -14,7 +14,6 @@ function updateLibStat(){
   poolBtn();
 }
 function poolsList(){
-  if (typeof LIBPOOLS === 'undefined' || !LIBPOOLS || typeof LIBPOOLS.list !== 'function') return null;
   try { return LIBPOOLS.list() || []; } catch(e) { return []; }
 }
 function poolBtn(){

@@ -20,7 +20,7 @@ const PKS = {
   ixWatch: false,
 };
 // the open libraries' list (app.json → packsIndex); on the test server only what a test sets, never the real list on the internet
-const PKS_INDEX_URL = () => (DESK && DESK.store.get('packsIndex')) || (DESK && DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
+const PKS_INDEX_URL = () => DESK.store.get('packsIndex') || (DESK.dev ? '' : '@@APP_PACKS_INDEX@@');
 Object.assign(ICONS, { export: '<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>' });
 const fmtSize = n => !n ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? Math.round(n / 1048576) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 
@@ -86,7 +86,7 @@ async function pksIndexEnsure(h, man, token, onTick){
   const key = 'index:' + v.id; if (PKS.jobs.has(key)) return false;
   const { job } = await DESK.call('pack_index_download', { ...fileArgs(x), token, id: v.id });
   await pksWatch(key, job, x.size || 0, onTick, 'הורדת אינדקס החיפוש');
-  if (LIB.ready && typeof fastSync === 'function') await fastSync(); // (before the library is open, its opening does it)
+  if (LIB.ready) await fastSync(); // (before the library is open, its opening does it)
   return true;
 }
 // in the background: the library can be used meanwhile (its books are searched as before until the index is in)
@@ -156,7 +156,7 @@ async function pksIxWatchRun(){
       was = now;
     }
   } finally { PKS.ixWatch = false; }
-  if (LIB.ready && typeof fastSync === 'function') fastSync(); // the engine took the books from the new index
+  if (LIB.ready) fastSync(); // the engine took the books from the new index
 }
 /** packs that came without an index and have none get it built (main window only) */
 async function pksIxEnsure(){
@@ -430,7 +430,7 @@ async function fxSetup(){
   const noOffer = !offer.length && !PACKS.list.length;
   const has = PACKS.list.length || PACKS.gone.length || FX.dirs.length || (FX.gone || []).length || otzItems;
   // on the first start the main view; later, inside the settings (61-settings-moved.js)
-  const host = typeof fxHostEl === 'function' ? fxHostEl() : $('#view'); if (!host) return;
+  const host = fxHostEl(); if (!host) return;
   host.innerHTML = `<div id="welcome" class="lb"><div class="lbhead">${LOGO_IMG('56px')}<h1>${first ? 'ברוכים הבאים' : 'הספרייה שלי'}</h1></div>
      ${has ? `<div class="lblabel">בספרייה</div><div class="lblist"><div id="pkHave">${packItems}</div><div id="fxDirs">${dirItems}</div>${otzItems}</div>` : ''}
      ${offerItems ? `<div class="lblabel">להורדה</div><div class="lblist" id="pkOffer">${offerItems}</div>` : ''}
@@ -503,6 +503,6 @@ async function fxSetup(){
   $('#fxAdd').onclick = async () => { if (await fxAddDir()) await intoLib(); };
   $$('[data-fxrm]').forEach(b => b.onclick = async () => { await fxRemoveDir(+b.dataset.fxrm); await intoLib(); });
   $$('[data-fxoff]').forEach(b => b.onclick = async () => { FX.handles[b.dataset.fxoff] = null; await fxSave(); await intoLib(); });
-  if ($('#fxGo')) $('#fxGo').onclick = async () => { if (typeof setClose === 'function') setClose(); CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
+  if ($('#fxGo')) $('#fxGo').onclick = async () => { setClose(); CACHE.clear(); await fxOpenLibrary(); fxOpened(); };
   fxSetupExtras(); // the restore button after a wipe
 }

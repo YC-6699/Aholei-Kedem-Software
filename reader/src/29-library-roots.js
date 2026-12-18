@@ -12,7 +12,7 @@ const FIXED = [
 const INBOX_DIR = 'קבצים חדשים';
 const FX = { handles: {}, dirs: [], inbox: null, inboxSig: null, timer: null };
 const JUNK = /^(~\$|~WRL|\.)|\.tmp$|^install-log\.txt$|^desktop\.ini$/i;
-// ---- where the choices are kept: plain paths in the program's settings (fxLoad, fxSave, fxPickDir, fxPickFixed: 33-desktop.js)
+// ---- where the choices are kept: plain paths in the program's settings (fxLoad, fxSave, fxPickDir: 33-desktop.js)
 const fxWhere = h => (h && h.path) || (h && h.name) || '';
 // ---- the user's folders
 async function fxAddDir(){
@@ -52,12 +52,6 @@ async function fxStart(){
   await fxOpenLibrary(); fxOpened();
 }
 /* the first screen of a new installation, and later "מקומות הספרייה" in the settings: fxSetup, 43-pack-setup.js */
-async function fxPick(s){
-  const h = await fxPickFixed(s); if (!h) return;
-  if (s.kind === 'file') { try { toast('בודק את המאגר…'); await otzdbOpen(dbRootName(h.name), await /** @type {{ getFile(): Promise<any> }} */ (h).getFile()); } catch(e) { toast('לא ניתן לפתוח את המאגר: ' + (e.message || e), 7000); return; } }
-  FX.handles[s.key] = h; await fxSave();
-  return true;
-}
 async function fxOpenLibrary(){
   LIB.roots = await fxRoots();
   if (!LIB.roots.length) { fxSetup(); return; }
@@ -65,9 +59,6 @@ async function fxOpenLibrary(){
   // (Otzaria's links come from the engine: otzLoadSaved, 33-desktop.js)
   await scanLibrary(); afterScan(); fxStartInbox();
 }
-// the buttons of "תיקיות הספרייה" (add a folder, add an Otzaria db, remove) work on the same list
-async function addRoot(){ if (await fxAddDir()) { CACHE.clear(); await fxOpenLibrary(); } }
-async function addDbRoot(){ if (await fxPick(FIXED.find(s => s.key === 'otzdb'))) { CACHE.clear(); await fxOpenLibrary(); } }
 // --- inbox: new files are picked up by themselves ---
 async function fxInboxHandle(){
   for (const r of LIB.roots) {
@@ -97,7 +88,7 @@ async function fxInboxTick(force){
 }
 function fxStartInbox(){
   clearInterval(FX.timer); FX.inbox = null; FX.inboxSig = null;
-  if (typeof isMainWin === 'function' && !isMainWin()) return; // the main window takes in the inbox's files
+  if (!isMainWin()) return; // the main window takes in the inbox's files
   fxInboxTick(); FX.timer = setInterval(fxInboxTick, 15000);
   if (!fxStartInbox.focus) { fxStartInbox.focus = true; window.addEventListener('focus', () => fxInboxTick()); }
 }

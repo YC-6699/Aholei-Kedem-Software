@@ -839,7 +839,7 @@ async function pdfFindRun(q){
 /** a scan without a text layer cannot be searched: the find box says so, instead of finding nothing */
 async function pdfNoTextNote(){
   const f = LIB.files[ST.bookId]; const out = $('#pFindN');
-  const none = typeof pdfHasNoText === 'function' && await pdfHasNoText(f).catch(() => false);
+  const none = await pdfHasNoText(f).catch(() => false);
   if (none && out) { out.classList.add('notext'); out.textContent = 'במסמך הזה אין שכבת טקסט (הוא סרוק כתמונה), ולכן אי אפשר לחפש בו מילים.'; }
   return none;
 }
@@ -1157,7 +1157,7 @@ function pdfNavTools(f){
   const more = document.createElement('button'); more.className = 'bt'; more.id = 'pMore'; more.title = 'עוד פעולות'; more.textContent = '⋯';
   more.onclick = e => { e.stopPropagation(); pdfMoreMenu(more, f); };
   tools.append(star, tx, more);
-  if (typeof navStar === 'function') navStar();
+  navStar();
 }
 function pdfMoreMenu(btn, f){
   const old = $('#pdfMenu'); if (old) { old.remove(); if (old.dataset.of === 'more') return; }

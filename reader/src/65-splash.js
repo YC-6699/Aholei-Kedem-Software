@@ -6,7 +6,7 @@
   const sp = window.__SPLASH, el = document.getElementById('splash');
   if (!sp || !el) { if (el) el.remove(); return; }
   const MIN = 2300, BAR = 2100, MAX = 12000;
-  const ready = () => (typeof LIB !== 'undefined' && LIB.ready)
+  const ready = () => LIB.ready
     || !!document.querySelector('#welcome')
     || document.body.classList.contains('set-open');
   const tick = () => {

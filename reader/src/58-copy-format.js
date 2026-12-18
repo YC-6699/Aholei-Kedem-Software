@@ -177,7 +177,7 @@ function citeText(f, b, i1, i2){
   const s1 = c === 'בבלי' ? null : citeSub(b, i1), s2 = c !== 'בבלי' && i2 != null && i2 !== i1 ? citeSub(b, i2) : null;
   let name;
   if (c === 'tanakh') name = t.name;
-  else if (c === 'משנה' || c === 'תוספתא' || c === 'ירושלמי' || c === 'בבלי') name = typeof masName === 'function' ? masName(t) : t.name;
+  else if (c === 'משנה' || c === 'תוספתא' || c === 'ירושלמי' || c === 'בבלי') name = masName(t);
   else { const bk = baseBooks(c).find(x => x.f.id === t.id); name = bk ? bk.nm : t.title; }
   return citeForm({ c, name, n, s1, s2: s2 !== s1 ? s2 : null, grp: c === 'sa' || c === 'tur' ? citeGroup(b, ui) : '', title: u && u.title });
 }

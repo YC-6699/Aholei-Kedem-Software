@@ -10,7 +10,7 @@ async function packFileArg(){
   let p = null;
   try { p = await DESK.T.invoke('open_file_arg'); } catch(e) { return; }
   if (!p) return;
-  for (let i = 0; i < 600 && !((typeof LIB !== 'undefined' && LIB.ready) || document.getElementById('pkAddFile')); i++) await new Promise(r => setTimeout(r, 200));
+  for (let i = 0; i < 600 && !(LIB.ready || document.getElementById('pkAddFile')); i++) await new Promise(r => setTimeout(r, 200));
   if (typeof window.pksAddFile !== 'function') { toast('את קובץ הספרייה מוסיפים בהגדרות ← מקומות הספרייה ← קובץ ספרייה', 8000); return; }
   toast('קובץ ספרייה: ' + String(p).split(/[\\/]/).pop(), 4000);
   await window.pksAddFile(p);

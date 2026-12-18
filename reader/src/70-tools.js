@@ -16,7 +16,7 @@ const TOOLS = {
     if (!t || !t.id) return;
     const i = this.list.findIndex(x => x.id === t.id);
     if (i >= 0) this.list[i] = Object.assign({}, this.list[i], t); else this.list.push(t);
-    if (typeof setRedraw === 'function' && document.body.classList.contains('set-open') && SETW.cur === 'tools') setRedraw();
+    if (document.body.classList.contains('set-open') && SETW.cur === 'tools') setRedraw();
   },
   on: id => !(S.toolsOff || []).includes(id),
   // a tool turned on or off; its own `toggled(on)` hears of it
@@ -50,7 +50,7 @@ function toolsMenu(){
   // a tool opens in front: the settings, if open, slide up and close (else they would cover it)
   $$('[data-t]', p).forEach(b => b.onclick = () => {
     p.remove();
-    if (document.body.classList.contains('set-open') && typeof setClose === 'function') setClose();
+    if (document.body.classList.contains('set-open')) setClose();
     items.find(t => t.id === b.dataset.t).open();
   });
   $('#tlSet', p).onclick = () => { p.remove(); openSettings('tools'); };

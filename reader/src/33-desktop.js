@@ -105,7 +105,6 @@ async function fxSave(){
   if (fxPlaces().length) DESK.store.set('cleared', false);
 }
 async function fxPickDir(){ const p = await DESK.pick(true, 'בחירת תיקיית ספרים'); return p ? deskHandle(p) : null; }
-async function fxPickFixed(s){ const p = await DESK.pick(s.kind === 'dir', 'בחירת ' + s.label, ['db', 'sqlite', 'sqlite3']); return p ? deskHandle(p) : null; }
 /** the library was opened (at the start, or by the button of the first screen) */
 function fxOpened(){
   if (FX.gone && FX.gone.length) toast(`לא נמצאו: ${FX.gone.map(DESK.baseName).join(', ')} (הגדרות ← תיקיות הספרייה)`, 7000);
@@ -274,18 +273,17 @@ const otzDirPath = async () => {
   if (r) return r.otzBase.path;
   const d = await IDB.get('otzDir'); if (d && d.path) return d.path;
   // no Otzaria folder: the installed book packs' own links (packlinks.rs), served the same way
-  const ps = typeof PACKS !== 'undefined' && PACKS.list ? PACKS.list.map(h => h.path).filter(Boolean) : [];
+  const ps = PACKS.list ? PACKS.list.map(h => h.path).filter(Boolean) : [];
   return ps.length ? '@packs\n' + ps.join('\n') : null;
 };
 DESK.otzDir = otzDirPath;
-const E32 = new Int32Array(0), E8 = new Uint8Array(0);
 async function otzSummary(path){
   const slow = setTimeout(() => toast(path.startsWith('@packs') ? 'מכין את הקישורים בין הספרים (אפשר להמשיך לעבוד)' : 'קורא את קישורי אוצריא (בפעם הראשונה זה לוקח כמה דקות; אפשר להמשיך לעבוד)', 8000), 3000);
   let r; try { r = await DESK.call('otz_summary', { path }); } finally { clearTimeout(slow); }
   OTZ.pairs = new Array(r.pairs.length);
   for (let i = 0; i < r.pairs.length; i++) {
     const [src, tgt, n, comm, targ, daf] = r.pairs[i];
-    OTZ.pairs[i] = { src, tgt, n, comm, targ, daf, part: true, l1: E32, l2: E32, ty: E8, he: [] };
+    OTZ.pairs[i] = { src, tgt, n, comm, targ, daf };
   }
   OTZ.stat = { files: r.files, links: r.links, t: r.built || Date.now() };
   otzIndexPairs();

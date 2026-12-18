@@ -14,10 +14,10 @@
 const PICK = { files: new Map(), all: null };
 // the steps of the list exactly as the library shows them (its order and the user's, without what he hid);
 // the user's own מאגרים ('set:…') are not in the tree, they have their own group below it
-const pickKids = key => { const k = libKids(key); return { dirs: k.dirs.filter(d => !String(d.key).startsWith('set:')), files: k.files.filter(f => typeof libShown !== 'function' || libShown(f)) }; };
+const pickKids = key => { const k = libKids(key); return { dirs: k.dirs.filter(d => !String(d.key).startsWith('set:')), files: k.files.filter(f => libShown(f)) }; };
 // the kept answers are for one state of the library and of what is shown
 function pickFresh(){
-  const v = [typeof LU !== 'undefined' ? LU.ver : 0, LIB.scanN || 0, LIB.files.length, JSON.stringify((S.libShow && S.libShow.off) || []), S.treeMode || ''].join('|');
+  const v = [LU.ver, LIB.scanN || 0, LIB.files.length, JSON.stringify((S.libShow && S.libShow.off) || []), S.treeMode || ''].join('|');
   if (PICK.v !== v) { PICK.v = v; PICK.files.clear(); PICK.all = null; }
 }
 
@@ -46,7 +46,6 @@ function pickAll(){
 }
 function pickReset(){ PICK.files.clear(); PICK.all = null; }
 function pickSets(){
-  if (typeof LIBSETS === 'undefined' || !LIBSETS || typeof LIBSETS.list !== 'function') return [];
   try { return LIBSETS.list() || []; } catch(e) { return []; }
 }
 function pickSetPaths(set){ try { return (set.files() || []).filter(f => f && f.supported).map(f => f.path); } catch(e) { return []; } }
@@ -71,7 +70,7 @@ function searchPickSet(q){
   return sel;
 }
 function searchPickLabel(q){
-  if (typeof LIB === 'undefined' || !LIB.ready) return 'איפה לחפש: כל הספרייה';
+  if (!LIB.ready) return 'איפה לחפש: כל הספרייה';
   const s = searchPickSet(q);
   if (!s || (s === pickAll() && PICK.hidden)) return 'איפה לחפש: כל הספרייה';
   const sets = (q.sets || []).map(id => pickSets().find(x => x.id === id)).filter(Boolean);

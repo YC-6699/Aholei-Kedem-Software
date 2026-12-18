@@ -14,7 +14,6 @@
 const CAL = { view: null, hy: 0, hm: 0, gy: 0, gm: 0, sel: null, meta: null, days: new Map(), zm: new Map(), draw: 0 };
 const CAL_ZM_DEF = ['alot72', 'misheyakir115', 'netz', 'shma_mga', 'shma_gra', 'tfila_gra', 'chatzot', 'mincha_g', 'plag', 'shkia', 'tzeit85', 'rt72'];
 const CAL_LEARN_DEF = ['daf', 'mishna', 'rambam3', 'tehillim'];
-const CAL_KIND = { yt: 'חג', chol: 'חול המועד', fast: 'תענית', rc: 'ראש חודש', minor: 'מועד', shabbat: 'שבת', erev: 'ערב חג', info: 'הערה', ev: 'שלי' };
 
 function calSet(){
   if (!S.cal || typeof S.cal !== 'object' || Array.isArray(S.cal)) {
@@ -432,7 +431,7 @@ function calTraySync(){
     // the date's own menu hid it while the program was closed: the setting follows
     if (r.off && c.tray !== false) { c.tray = false; save(); }
     // the program was opened by a click on the date: the calendar, once the library is up
-    if (r.open) { let n = 0; const go = () => { if ((typeof LIB !== 'undefined' && LIB.ready) || n++ > 60) calOpen(); else setTimeout(go, 300); }; go(); }
+    if (r.open) { let n = 0; const go = () => { if (LIB.ready || n++ > 60) calOpen(); else setTimeout(go, 300); }; go(); }
   }).catch(() => {});
 }
 

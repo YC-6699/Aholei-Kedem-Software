@@ -58,8 +58,8 @@ async function packFilesDropped(packs){
     : `"${nm}" הוא קובץ ספרייה (${size}), ולא ספר.\nבחלון שייפתח בחרו אותו שוב, והתוכנה תעתיק אותו אליה ותוסיף את הספרים שבו לרשימה.`,
     { title: upd ? 'עדכון ספרייה' : 'ייבוא ספרייה', ok: 'בחירת הקובץ' });
   if (!ok) return;
-  if (document.getElementById('abPick') && typeof closePanel === 'function') closePanel();
-  if (typeof setOpenAt === 'function') setOpenAt(['lib', 'places']); else openSettings(['lib', 'places']);
+  if (document.getElementById('abPick')) closePanel();
+  setOpenAt(['lib', 'places']);
   for (let i = 0; i < 50; i++) { const b = document.getElementById('pkAddFile'); if (b && !b.disabled) { b.click(); return; } await new Promise(r => setTimeout(r, 100)); }
 }
 document.addEventListener('drop', ev => {

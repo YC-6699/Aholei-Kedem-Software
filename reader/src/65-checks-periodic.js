@@ -12,7 +12,7 @@ async function checksPeriodic(){
     try { const u = await updCheck(); if (u && u.version) updBanner(u); } catch(e) { console.warn('update check', e); }
   }
   // the libraries: the same check as at start (it does nothing while one runs, or when turned off)
-  if (S.packAuto !== false && typeof PKS !== 'undefined' && PKS.autoUpdate) {
+  if (S.packAuto !== false && PKS.autoUpdate) {
     try { await PKS.autoUpdate(); } catch(e) { console.warn('pack check', e); }
   }
 }

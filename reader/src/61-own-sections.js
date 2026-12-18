@@ -33,7 +33,7 @@ const OWN = {
   of: null, set: null,
   // the library's top sections (the packs' top categories), by name → their key in the tree
   tops(){
-    if (typeof PACKS === 'undefined' || !PACKS.dirOrd) return new Map();
+    if (!PACKS.dirOrd) return new Map();
     if (OWN.of !== PACKS.dirOrd) { OWN.of = PACKS.dirOrd; OWN.set = new Map([...PACKS.dirOrd.keys()].filter(k => k.split('/').length === 2).map(k => [k.split('/')[1], k])); }
     return OWN.set;
   },

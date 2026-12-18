@@ -117,7 +117,7 @@ async function pdfExport(f){
   else {
     try { N = (await DESK.call('pdf_open', { path })).pages || 0; } catch(e) {}
     const b = CACHE.get(ST.bookId), u = b && b.units && b.units[ST.unit];
-    if (u) cur = (/^\d+$/.test(String(u.val)) ? +u.val : (typeof pdfPageOfUnitTitle === 'function' ? pdfPageOfUnitTitle(u) : 0)) || 1;
+    if (u) cur = (/^\d+$/.test(String(u.val)) ? +u.val : pdfPageOfUnitTitle(u)) || 1;
   }
   if (!N) { toast('לא ניתן לקרוא את המסמך'); return; }
   cur = Math.max(1, Math.min(N, cur));

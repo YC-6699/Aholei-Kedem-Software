@@ -169,7 +169,7 @@ async function feedbackSend(){
   FB.busy = true; $('#fbSend').disabled = true; say('שולח…');
   try { localStorage.setItem('ok-feedback-email', FB.email); } catch(e) {}
   const ua = navigator.userAgent, win = (ua.match(/Windows NT [\d.]+/) || [''])[0];
-  const info = [win, `מסך ${screen.width}×${screen.height}`, `חלון ${innerWidth}×${innerHeight}`, typeof S !== 'undefined' && S.theme ? 'ערכת צבע ' + S.theme : ''].filter(Boolean).join(' · ');
+  const info = [win, `מסך ${screen.width}×${screen.height}`, `חלון ${innerWidth}×${innerHeight}`, S.theme ? 'ערכת צבע ' + S.theme : ''].filter(Boolean).join(' · ');
   try {
     const r = await DESK.call('feedback_send', { kind: FB.kind, text: FB.text, email: FB.email, version: '@@APP_VERSION@@', info, images: FB.imgs });
     FB.text = ''; FB.imgs = [];

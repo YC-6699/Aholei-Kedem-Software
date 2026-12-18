@@ -44,9 +44,9 @@ async function aboutCredits() {
     eshkolot: 'ספריית אשכולות – התנ"ך בנוסח "מקרא על פי המסורה" (MAM) של ויקיטקסט העברית, ברישיון CC BY-SA 4.0.',
   };
   const rows = [];
-  for (const i of packOrder(PACKS.list || [], h => ((typeof PKS !== 'undefined' && PKS.info.get(h.path)) || {}).id || DESK.baseName(h.path))) {
+  for (const i of packOrder(PACKS.list || [], h => (PKS.info.get(h.path) || {}).id || DESK.baseName(h.path))) {
     const h = PACKS.list[i];
-    let v = (typeof PKS !== 'undefined' && PKS.info.get(h.path)) || null;
+    let v = PKS.info.get(h.path) || null;
     if (!v) { try { v = await DESK.call('pack_version', { path: h.path }); } catch(e) { continue; } }
     const id = String((v && v.id) || '').replace(/^otzaria.*/i, 'otzaria');
     if (!TEXT[id] || rows.some(r => r.id === id)) continue;

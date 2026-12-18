@@ -55,7 +55,7 @@ function catByRules(f){
 }
 function resetCats(){ for (const f of LIB.files) delete f._cat; }
 function assignCategory(path){
-  if (typeof PACKS !== 'undefined' && (path === PACKS.root || path.startsWith(PACKS.root + '/'))) { toast('מקומם של ספרי החבילות נקבע בסידור המאגר'); return; }
+  if (path === PACKS.root || path.startsWith(PACKS.root + '/')) { toast('מקומם של ספרי החבילות נקבע בסידור המאגר'); return; }
   const cats = catOrder().map(c => c.name);
   const cur = (S.catMap || {})[path];
   const body = openPanel('שיוך למאגר', `<div class="notice">${esc(path)}</div><div class="row"><select id="catSel" style="flex:1">${cats.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div><div class="row"><input id="catNew" placeholder="או מאגר חדש…" style="flex:1"></div><div class="row"><button class="pbtn pri" id="catOk">שמירה</button>${cur ? '<button class="pbtn" id="catAuto">חזרה לשיוך האוטומטי</button>' : ''}</div>`);

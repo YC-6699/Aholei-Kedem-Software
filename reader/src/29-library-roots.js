@@ -76,7 +76,7 @@ async function fxInboxTick(force){
     if (FX.inboxSig != null && sig !== FX.inboxSig) {
       const before = new Set(LIB.files.map(f => f.path));
       ib.root.raw = null; // re-read only this folder
-      CACHE.clear(); await scanLibrary({ keepRaw: true }); afterScanQuiet();
+      await scanLibrary({ keepRaw: true }); afterScanQuiet();
       const added = LIB.files.filter(f => f.supported && !before.has(f.path));
       toast(added.length ? `נקלטו ${added.length} קבצים חדשים: ${added.slice(0, 3).map(f => f.title).join(', ')}${added.length > 3 ? '…' : ''}` : 'תיקיית הקליטה עודכנה', 6000);
       if (!INDEX.building) buildIndex();

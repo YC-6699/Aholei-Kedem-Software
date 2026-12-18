@@ -253,7 +253,9 @@ async function scanLibrary(opts = {}){
   const hid = S.dupHidden || {}; LIB.allFiles = files;
   const shown = files.filter(f => !hid[f.path]);
   shown.forEach((f, idx) => f.id = idx);
+  const was = LIB.files;
   LIB.files = shown; LIB.byPath = new Map(shown.map(f => [f.path, f]));
+  libRenumber(was); // a book's number is its place in this list: what was kept by number goes with its book (09-renumber.ts)
   await prepareLinks();
   buildLinks();
   await datesFetch();
@@ -312,10 +314,13 @@ async function loadBook(id, o){
   let b = CACHE.get(id);
   if (b) { CACHE.delete(id); CACHE.set(id, b); }
   else {
-    b = await bookData(LIB.files[id]);
-    CACHE.set(id, b);
-    let total = 0; for (const x of CACHE.values()) total += x.size;
-    for (const [k, x] of CACHE) { if (total < 60e6 || CACHE.size < 4) break; if (k !== id) { CACHE.delete(k); total -= x.size; } }
+    const f = LIB.files[id];
+    b = await bookData(f);
+    if (LIB.files[id] === f) { // (after a scan that ended meanwhile the number may be another book's: then it is not kept under it)
+      CACHE.set(id, b);
+      let total = 0; for (const x of CACHE.values()) total += x.size;
+      for (const [k, x] of CACHE) { if (total < 60e6 || CACHE.size < 4) break; if (k !== id) { CACHE.delete(k); total -= x.size; } }
+    }
   }
   // the places that cite it come in the background, never waited for (refs_to may take seconds for a book of the Torah);
   // the view of many texts, which counts them under the windows, is drawn again when they come (47-cited-engine.js)
@@ -429,6 +434,8 @@ function go(params, push = true){
   }
   tabGoTo(tab, params);             // a tab come back to is put at its spot, once the view is drawn
 }
+/** the place the address names
+    @returns {Reader.Place} */
 function parseHash(){ const o = {}; location.hash.slice(1).split('&').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }); return o; }
 async function route(){
   const p = parseHash();

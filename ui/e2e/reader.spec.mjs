@@ -72,7 +72,7 @@ test('חיפוש במילון: a word with prefix letters finds its entry in the
   const shown = await page.evaluate(async () => {
     // a dictionary of one entry, as buildDict makes it from the library's dictionary books
     const f = LIB.files.find(f => f.supported && f.title === 'בראשית');
-    DICT.books = [f]; DICT.map = new Map([['ראשית', [[f.id, 2]]]]); DICT.ready = true;
+    DICT.books = [f]; DICT.map = new Map([['ראשית', [[f.id, 2]]]]); DICT.of = LIB.files; DICT.made = Promise.resolve();
     await openDict('וּבְרֵאשִׁית');
     return $('#dictb').className + ' | ' + $('#dictb').textContent;
   });

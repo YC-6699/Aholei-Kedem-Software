@@ -98,6 +98,7 @@ async function fastSearch(q, list, pick, MAX, progress){
 /** one result from the engine, into the page's groups (category → book → lines), as the page's own search adds them
     @param {Reader.Book} f */
 function fastAddHit(f, r){
+  f = LIB.byPath.get(f.path) || f; // (a search that runs across a scan holds the books of the list before)
   const cat = categoryOf(f);
   if (!SRCH.groups.has(cat)) SRCH.groups.set(cat, new Map());
   const g = SRCH.groups.get(cat); if (!g.has(f.id)) g.set(f.id, []);

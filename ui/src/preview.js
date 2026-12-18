@@ -3,15 +3,21 @@
 
 import { call, readBytes, readFile } from './api.js';
 
-let pdfMod = null, viewerMod = null;
+// PDF.js is ONE copy in the program, beside the pages (reader/build.mjs puts the npm package's files in `vendor/pdfjs`),
+// loaded from there by the reader and by this page alike; only its viewer (the page view with find) is part of this page.
+const PDFJS_AT = new URL('vendor/pdfjs/', document.baseURI).href;
+/** what every document is opened with: `wasmUrl` = the decoders of scanned pages (JBIG2, JPEG 2000) */
+const PDF_OPEN = { rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, isEvalSupported: false, wasmUrl: PDFJS_AT + 'wasm/' };
+/** @type {typeof import('pdfjs-dist')} */
+let pdfMod = null;
+let viewerMod = null;
 async function pdfjs() {
   if (!pdfMod) {
-    pdfMod = await import('pdfjs-dist');
-    const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-    pdfMod.GlobalWorkerOptions.workerSrc = workerUrl;
+    pdfMod = await import(/* @vite-ignore */ PDFJS_AT + 'pdf.min.mjs');
+    pdfMod.GlobalWorkerOptions.workerSrc = PDFJS_AT + 'pdf.worker.min.mjs';
     globalThis.pdfjsLib = pdfMod;
-    viewerMod = await import('pdfjs-dist/web/pdf_viewer.mjs');
-    await import('pdfjs-dist/web/pdf_viewer.css');
+    viewerMod = await import('pdfjs-dist/legacy/web/pdf_viewer.mjs');
+    await import('pdfjs-dist/legacy/web/pdf_viewer.css');
   }
   return { pdfjsLib: pdfMod, V: viewerMod };
 }
@@ -159,9 +165,9 @@ async function showPdf(body, hit, search, onCount, stale) {
   const viewer = new V.PDFViewer({ container, eventBus, linkService, findController, removePageBorders: false, textLayerMode: 1 });
   linkService.setViewer(viewer);
   // big files are read in parts (range requests), never all at once
-  const task = pdfjsLib.getDocument({ ...src, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, isEvalSupported: false });
+  const task = pdfjsLib.getDocument({ ...src, ...PDF_OPEN });
   const doc = await task.promise;
-  if (stale()) { doc.destroy(); return; }
+  if (stale()) { doc.loadingTask.destroy(); return; }
   viewer.setDocument(doc);
   linkService.setDocument(doc, null);
   eventBus.on('pagesinit', () => { viewer.currentScaleValue = 'page-width'; });
@@ -177,7 +183,7 @@ async function showPdf(body, hit, search, onCount, stale) {
       if (!stale()) eventBus.dispatch('find', { source: null, type: '', findPrevious: false, ...base });
     })();
   } else onCount(0, 0);
-  const current0 = { destroy: () => { try { viewer.setDocument(null); } catch {} doc.destroy(); },
+  const current0 = { destroy: () => { try { viewer.setDocument(null); } catch {} doc.loadingTask.destroy(); },
     next: () => eventBus.dispatch('find', { source: null, type: 'again', findPrevious: false, ...base }),
     prev: () => eventBus.dispatch('find', { source: null, type: 'again', findPrevious: true, ...base }) };
   Object.assign(current, current0);
@@ -190,7 +196,7 @@ export const previewNav = { next: () => current?.next?.(), prev: () => current?.
 export async function renderPdfPages(path, onPage, stop) {
   const { pdfjsLib } = await pdfjs();
   const src = await pdfSource(pdfjsLib, path);
-  const doc = await pdfjsLib.getDocument({ ...src, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true }).promise;
+  const doc = await pdfjsLib.getDocument({ ...src, ...PDF_OPEN }).promise;
   try {
     for (let p = 1; p <= doc.numPages; p++) {
       if (stop()) break;
@@ -204,6 +210,6 @@ export async function renderPdfPages(path, onPage, stop) {
       page.cleanup();
     }
   } finally {
-    doc.destroy();
+    doc.loadingTask.destroy();
   }
 }

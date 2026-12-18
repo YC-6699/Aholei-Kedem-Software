@@ -48,6 +48,10 @@
 .pdfp .textLayer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
 .pdfp .textLayer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
 .pdfp .textLayer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
+.pdfp{--total-scale-factor:var(--scale-factor);--scale-round-x:1px;--scale-round-y:1px}
+.pdfp .textLayer.pjs{--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size));--min-font-size-inv:calc(1 / var(--min-font-size))}
+.pdfp .textLayer.pjs > :not(.markedContent),.pdfp .textLayer.pjs .markedContent span:not(.markedContent){z-index:1;--font-height:0;font-size:calc(var(--text-scale-factor) * var(--font-height));--scale-x:1;--rotate:0deg;transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv))}
+.pdfp .textLayer.pjs .markedContent{display:contents}
 .pdfv.tool-hand{cursor:grab}.pdfv.tool-hand.dragging{cursor:grabbing}
 .pdfv.tool-hand .textLayer,.pdfv.tool-snap .textLayer{pointer-events:none}
 .pdfv.tool-hand .pdfp,.pdfv.tool-snap .pdfp{user-select:none}
@@ -144,7 +148,7 @@ document.addEventListener('load', ev => {
   const f = ev.target; if (!f || f.tagName !== 'IFRAME') return;
   try { const w = f.contentWindow; if (w && w.document && !w.ZOOM_GUARD) { w.ZOOM_GUARD = 1; zoomGuard(w); } } catch(_) {} // another origin keeps its own
 }, true);
-const PDFV = { doc: null, nat: null, n: 0, q: { run: 0, ms: 0, t: 0 }, sv: null, thumbWant: new Map(), key: null, path: null, token: 0, scale: 1, pages: [], sizes: [], cur: 1, io: null, vis: new Set(), rendered: new Map(), onScroll: null, onResize: null, hlRe: null, hlOpts: null, wantHit: null, raf: 0, rot: 0, find: null, thumbIO: null, thumbs: new Map(), small: new Map(), smallBusy: new Set(), outline: null };
+const PDFV = { doc: /** @type {import('pdfjs-dist').PDFDocumentProxy | null} */ (null), nat: null, n: 0, q: { run: 0, ms: 0, t: 0 }, sv: null, thumbWant: new Map(), key: null, path: null, token: 0, scale: 1, pages: [], sizes: [], cur: 1, io: null, vis: new Set(), rendered: new Map(), onScroll: null, onResize: null, hlRe: null, hlOpts: null, wantHit: null, raf: 0, rot: 0, find: null, thumbIO: null, thumbs: new Map(), small: new Map(), smallBusy: new Set(), outline: null };
 // sizes in percent of the page's real size (100% = as printed), like every PDF program
 const PDF_ZOOMS = [25, 33, 50, 67, 75, 85, 100, 125, 150, 175, 200, 250, 300, 400, 600, 800];
 const PDF_PT = 96 / 72, PDF_GAP = 14;
@@ -215,6 +219,7 @@ function pdfFreeAll(){
   document.querySelectorAll('.pdfv canvas, .pdfside canvas').forEach(pdfFree);
   for (const c of PDFV.small.values()) pdfFree(c);
   for (const r of PDFV.rendered.values()) pdfFree(r.cv);
+  if (PDFW.lib) queueMicrotask(() => PDFW.lib.TextLayer.cleanup()); // pdf.js's own text layers: the canvases it measured their letters with (once the layers just cancelled are gone)
 }
 function pdfCancel(rec){ rec.cancel = true; try { rec.task && rec.task.cancel(); } catch(e) {} try { rec.tt && rec.tt.cancel(); } catch(e) {} }
 /** opens the document for the viewer: by the engine (`PDFV.nat` = {path, n, sizes}) when it can, else by pdf.js (`PDFV.doc`) */
@@ -222,7 +227,7 @@ async function pdfOpenDoc(f){
   const file = await f.getFile();
   const key = f.path + '|' + file.size + '|' + file.lastModified;
   if (PDFV.key === key && (PDFV.nat || PDFV.doc)) return; // the last document stays open: going back to it is instant
-  if (PDFV.doc) { try { await PDFV.doc.destroy(); } catch(e) {} }
+  if (PDFV.doc) { try { await PDFV.doc.loadingTask.destroy(); } catch(e) {} }
   PDFV.doc = null; PDFV.nat = null; PDFV.key = null; PDFV.outline = null;
   if (file.path && !PDFN.off.has(key) && !DESK.BAD.has('pdfview#' + file.path) && await pdfEngineOk()) {
     try {
@@ -232,8 +237,9 @@ async function pdfOpenDoc(f){
     } catch(e) { PDFN.off.add(key); } // a document PDFium does not open: pdf.js tries, and says why if it cannot either
   }
   const lib = await ensurePdfJs(); if (!lib) throw new Error('רכיב ה־PDF לא נטען');
-  const base = { isEvalSupported: false, disableFontFace: false, useSystemFonts: true };
+  const base = { isEvalSupported: false, disableFontFace: false, useSystemFonts: true, wasmUrl: PDFW.wasm };
   const pw = pdfWorker('view'); if (pw) base.worker = pw;
+  /** @type {import('pdfjs-dist').PDFDocumentLoadingTask} */
   let task;
   if (file.size > 8 * 1048576 && lib.PDFDataRangeTransport) { // big files: only the parts on screen are read (the first page shows at once)
     const first = new Uint8Array(await file.slice(0, 1048576).arrayBuffer());
@@ -715,6 +721,7 @@ async function pdfRenderPage(n){
   const rec = old || { cancel: false }; rec.busy = true; rec.again = false; PDFV.rendered.set(n, rec);
   const scale = PDFV.scale, rot = PDFV.rot;
   try {
+    /** @type {import('pdfjs-dist').PDFPageProxy} */
     const page = rec.page || await PDFV.doc.getPage(n); rec.page = page;
     if (tok !== PDFV.token || rec.cancel) return;
     const v1 = page.getViewport({ scale: 1 }), s = PDFV.sizes[n - 1];
@@ -731,7 +738,7 @@ async function pdfRenderPage(n){
     const cv = document.createElement('canvas');
     cv.width = Math.floor(vp.width * k); cv.height = Math.floor(vp.height * k);
     const ctx = cv.getContext('2d', { alpha: false });
-    rec.task = page.render({ canvasContext: ctx, viewport: vp, transform: k !== 1 ? [k, 0, 0, k, 0, 0] : null });
+    rec.task = page.render({ canvas: null, canvasContext: ctx, viewport: vp, transform: k !== 1 ? [k, 0, 0, k, 0, 0] : null });
     await rec.task.promise;
     if (tok !== PDFV.token || rec.cancel) { cv.width = 0; return; }
     // the new picture replaces the old one only when it is ready: zooming never shows an empty page
@@ -744,14 +751,13 @@ async function pdfRenderPage(n){
       // the text layer (select and copy, the search marks) and the document's links; both follow --scale-factor
       const tc = await page.getTextContent();
       if (tok !== PDFV.token || rec.cancel) return;
-      const tl = document.createElement('div'); tl.className = 'textLayer'; div.appendChild(tl);
-      const textDivs = [];
+      const tl = document.createElement('div'); tl.className = 'textLayer pjs'; div.appendChild(tl);
       const vpt = page.getViewport({ scale: PDFV.scale, rotation: pdfRotOf(page) });
-      rec.tt = window.pdfjsLib.renderTextLayer({ textContentSource: tc, container: tl, viewport: vpt, textDivs });
-      await rec.tt.promise;
+      rec.tt = new PDFW.lib.TextLayer({ textContentSource: tc, container: tl, viewport: vpt });
+      await rec.tt.render();
       if (tok !== PDFV.token || rec.cancel) return;
-      rec.textDivs = textDivs;
-      pdfMarkHits(textDivs, n);
+      rec.textDivs = rec.tt.textDivs;
+      pdfMarkHits(rec.textDivs, n);
       pdfLinks(page, div).catch(() => {});
     }
   } catch(e) {
@@ -762,14 +768,16 @@ async function pdfRenderPage(n){
     if (rec.again && tok === PDFV.token && PDFV.vis.has(n)) pdfRenderPage(n);
   }
 }
-/** the document's own links: to another page of it, or to a web address */
+/** the document's own links: to another page of it, or to a web address
+    @param {import('pdfjs-dist').PDFPageProxy} page @param {HTMLElement} div */
 async function pdfLinks(page, div){
   const ann = (await page.getAnnotations({ intent: 'display' })).filter(a => a.subtype === 'Link' && (a.url || a.dest || a.unsafeUrl));
   if (!ann.length) return;
   const vp = page.getViewport({ scale: 1, rotation: pdfRotOf(page) });
   const box = document.createElement('div'); box.className = 'pdflinks';
   for (const a of ann) {
-    const r = window.pdfjsLib.Util.normalizeRect(vp.convertToViewportRectangle(a.rect));
+    const p = vp.convertToViewportPoint(a.rect[0], a.rect[1]), q = vp.convertToViewportPoint(a.rect[2], a.rect[3]);
+    const r = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
     const el = document.createElement('a'); el.className = 'pdflink';
     Object.assign(el.style, { left: r[0] / vp.width * 100 + '%', top: r[1] / vp.height * 100 + '%', width: (r[2] - r[0]) / vp.width * 100 + '%', height: (r[3] - r[1]) / vp.height * 100 + '%' });
     const url = a.url || a.unsafeUrl;
@@ -1066,7 +1074,7 @@ async function pdfThumbRender(n, el){
     const k = Math.min(2, window.devicePixelRatio || 1), sc = PDF_TW / v1.width;
     const vp = page.getViewport({ scale: sc, rotation: pdfRotOf(page) });
     const cv = document.createElement('canvas'); cv.width = Math.floor(vp.width * k); cv.height = Math.floor(vp.height * k);
-    await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp, transform: k !== 1 ? [k, 0, 0, k, 0, 0] : null }).promise;
+    await page.render({ canvas: null, canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp, transform: k !== 1 ? [k, 0, 0, k, 0, 0] : null }).promise;
     if (tok !== PDFV.token) return;
     const box = $('.pdfthbox', el); if (box) { box.replaceChildren(cv); box.style.height = Math.round(vp.height) + 'px'; }
   } catch(e) { PDFV.thumbs.delete(n); }

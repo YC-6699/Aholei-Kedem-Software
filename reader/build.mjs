@@ -1,6 +1,6 @@
-// Builds the reader page (ui/public/index.html) from reader/shell.html and reader/src/*.js, and copies PDF.js (reader/vendor) beside it.
+// Builds the reader page (ui/public/index.html) from reader/shell.html and reader/src/*.js, and puts PDF.js (the npm package) beside it.
 // Runs before every UI build (`npm run build` in ui/). Usage: node reader/build.mjs [--check]
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync, rmSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -52,8 +52,17 @@ html = html.split('@@APP_PACKS_INDEX@@').join(JSON.parse(read('../app.json')).pa
 html = html.split('@@PACK_EXT@@').join(JSON.parse(read('../app.json')).packExt || 'eshkolot');
 if (!process.argv.includes('--check')) {
   writeFileSync(join(here, '..', 'ui', 'public', 'index.html'), html);
-  // PDF.js is not part of the page: it is loaded only when a PDF is shown (ensurePdfJs in 05-word-pdf.js)
-  const vend = join(here, '..', 'ui', 'public', 'vendor'); mkdirSync(vend, { recursive: true });
-  for (const f of ['pdf.js', 'pdf.worker.js']) copyFileSync(join(here, 'vendor', f), join(vend, f));
+  // PDF.js is not part of the page: it is loaded only when a PDF is shown (ensurePdfJs in 05-word-pdf.js). There is ONE
+  // PDF.js in the program, the npm package at the version ui/package-lock.json locks, for the reader and the files search
+  // alike (ui/src/preview.js loads this very copy): its `legacy` build, which brings along what an older WebView2 lacks,
+  // and `wasm`, its decoders of scanned pages (JBIG2, JPEG 2000) and of colour profiles, without which such pages stay empty.
+  const pkg = join(here, '..', 'ui', 'node_modules', 'pdfjs-dist');
+  if (!existsSync(join(pkg, 'legacy', 'build', 'pdf.min.mjs'))) { console.error('PDF.js is not installed: run `npm ci` in ui/ first'); process.exit(1); }
+  const vend = join(here, '..', 'ui', 'public', 'vendor');
+  rmSync(vend, { recursive: true, force: true }); // only what this build puts there (an older build left pdf.js of 2023)
+  mkdirSync(join(vend, 'pdfjs', 'wasm'), { recursive: true });
+  for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) copyFileSync(join(pkg, 'legacy', 'build', f), join(vend, 'pdfjs', f));
+  copyFileSync(join(pkg, 'LICENSE'), join(vend, 'pdfjs', 'LICENSE'));
+  for (const f of readdirSync(join(pkg, 'wasm'))) if (!/quickjs/i.test(f)) copyFileSync(join(pkg, 'wasm', f), join(vend, 'pdfjs', 'wasm', f)); // (QuickJS runs a form's scripts: never used here)
 }
 console.log(`reader: ${parts.length} parts, ${(html.length / 1048576).toFixed(1)} MB` + (process.argv.includes('--check') ? ' (checked only)' : ' -> ui/public/index.html'));

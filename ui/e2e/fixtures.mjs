@@ -155,6 +155,26 @@ export function textPdf(pages, opts = {}) {
   return pdf;
 }
 
+/** a scanned book in small: two pages, each one picture (64 x 64, its top-left quarter and a bar along its bottom dark,
+    the rest white) that fills the page — page 1 packed as JBIG2 (black and white), page 2 as JPEG 2000 (colour), the two
+    ways a scan is packed that a PDF library needs a decoder of its own for. Returns the file's bytes. */
+export function scanPdf() {
+  const jb2 = Buffer.from('AAAAADAAAQAAABMAAABAAAAAQAAAAAAAAAAAAAAAAAAAASYAAQAAAC0AAABAAAAAQAAAAAAAAAAAAAEmoNX///////////////j///+TUDw3//wAQAQ=', 'base64');
+  const jp2 = Buffer.from('AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAAAtanAyaAAAABZpaGRyAAAAQAAAAEAAAwcHAAAAAAAPY29scgEAAAAAABAAAAPLanAyY/9P/1EALwAAAAAAQAAAAEAAAAAAAAAAAAAAAEAAAABAAAAAAAAAAAAAAwcBAQcBAQcBAf9SAAwAAAABAAUEBAAB/1wAE0BASEhQSEhQSEhQSEhQSEhQ/2QAJQABQ3JlYXRlZCBieSBPcGVuSlBFRyB2ZXJzaW9uIDIuNS40/5AACgAAAAADRAAB/5PPtBQFfom7Kt+AKAez6JQS34AoB7PolBLH2gsfaCwPnCAF7S1czwn2DpAPCW3Ty8/AGj7QWD6gUA0xGZb3twnWBQU/CW3W4r/PwBo+0Fg+oFANMRmW97cJ1gUFPwlt1uK/x9oVH2h8D5w4Ff83mLYHh3dO2QAoLzXJ5B0XmEZnvuYw7xX8KpCdin/PwC5+AhB9QOAV/11QAk6eaHbibgAoLzXJ5B0XnaKCLcGdPW8V/CqQ62AZz8AufgIQfUDgFf9dUAJOnmh24m4AKC81yeQdF52igi3BnT1vFfwqkOtgGcfaHx9o1B9QOCFtAl3XZ8wCMmckvunubwDKILtFmUjz1In8p25sdlM3q6x/enOnzXefJN06tM7XR8/AQn4DUPtCACFtAl3XZ1Fd3i5lGO4NKL8AyiC7RZlI89SJ/KujQu1vUBTu5fiC4KQ5fSTdOrTO2d7Vz8BCfgNQ+0IAIW0CXddnUV3eLmUY7g0ovwDKILtFmUjz1In8q6NC7W9QFO7l+ILgpDl9JN06tM7Z3tXH2icfaPwfUDg18jechRhX49GU0FzgH2EHdkmKZ2qBudDIswtvQdVz0xYhH2vgsb4BqJvjI6UekWb/f4L/OrLo0CfPwFp+BHD7QkA18jechRhX49itz22Pr9Zl2eQ6CV9/Z2qBudDIswtvQdVz00n8gGDTf9dZIQmVTz1T5RHkNXFdQoeC/zqy6NWnLn/PwFp+BHD7QkA18jechRhX49itz22Pr9Zl2eQ6CV9/Z2qBudDIswtvQdVz00n8gGDTf9dZIQmVTz1T5RHkNXFdQoeC/zqy6NWnLn/H2h8faPQfUChe+sUnbvR8HydLocMB7qnEMOoD4m3/blmIRQrMRcAAABhHoZ7vhICW+gwLUD/IMgKUn8/APn4F0H1AgMgx9+GUyGskz1++Kzavf8gx2/MZ7bULR5+4QcMAwjq6xQBgBkzvoCwUvkgpQgBgWoFjyRgprSCuZ7BTWkHIMfsLz8A+fgXQfUCAyDH34ZTIayTPX74rNq9/yDHb8xnttQtHn7hBwwDCOrrFAGAGTO+gLBS+SClCAGBagWPJGCmtIK5nsFNaQcgx+wv/2Q==', 'base64');
+  const B = s => Buffer.from(s, 'latin1');
+  const stream = (dict, body) => Buffer.concat([B(`<< ${dict} /Length ${body.length} >>\nstream\n`), body, B('\nendstream')]);
+  const pageOf = (content, img) => B(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 ${img} 0 R >> >> /Contents ${content} 0 R >>`);
+  const draw = B('q 200 0 0 200 0 0 cm /Im0 Do Q');
+  const image = 'Type /XObject /Subtype /Image /Width 64 /Height 64';
+  const objs = [B('<< /Type /Catalog /Pages 2 0 R >>'), B('<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>'),
+    pageOf(4, 5), stream('', draw), stream(`/${image} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode`, jb2),
+    pageOf(7, 8), stream('', draw), stream(`/${image} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode`, jp2)];
+  const parts = [B('%PDF-1.5\n')]; const offs = []; let at = parts[0].length;
+  objs.forEach((o, i) => { const b = Buffer.concat([B(`${i + 1} 0 obj\n`), o, B('\nendobj\n')]); offs.push(at); at += b.length; parts.push(b); });
+  parts.push(B(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${at}\n%%EOF\n`));
+  return Buffer.concat(parts);
+}
+
 /** the update file of the library offered for download: its version, and the file of that version */
 export function writeManifest(manifest, version, file) {
   const b = readFileSync(file);

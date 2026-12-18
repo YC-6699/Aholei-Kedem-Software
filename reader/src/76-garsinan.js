@@ -839,7 +839,9 @@ async function grRemove(){
   GR.toc = null; GR.cache.clear(); GR.asked = true;
   await grStatus(); grRedraw(); setRedraw(); toast('הנתונים הוסרו מהמחשב');
 }
+/** @returns {Reader.Group[]} */
 function grSettings(){
+  /** @type {Reader.Row} */
   const info = { kind: 'html', t: 'הנתונים במחשב', d: '', kw: 'גרסה עדכון הורדה',
     html: () => {
       if (!GR.st) { grStatus().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); }); return '<span class="setmuted">בודק…</span>'; }

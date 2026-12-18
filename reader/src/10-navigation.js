@@ -10,7 +10,7 @@
      title()  the name of its tab
      crumb()  what the row under the tabs says, when that is not the tab's name
      tabsDrawn()  after the tabs were drawn (a tool that keeps a frame alive learns here that its tab was closed) */
-/** @type {{ key: string, show: () => any, leave?: () => void, title: () => string, crumb?: () => string, tabsDrawn?: () => void }[]} */
+/** @type {Reader.TabView[]} */
 const TABVIEWS = [];
 // the tool whose place this is (the one added last, if a place ever names two)
 function tabViewOf(p){ for (let i = TABVIEWS.length - 1; i >= 0; i--) if (p && p[TABVIEWS[i].key]) return TABVIEWS[i]; return null; }

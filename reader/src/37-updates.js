@@ -4,7 +4,7 @@
    שום דבר לא יורד למחשב עד שהמשתמש לוחץ "עדכון"; קובץ העדכון חתום, והתוכנה
    מתקינה אותו רק אם החתימה נכונה.
    ===================================================================== */
-/** @type {{info: Reader.Update | null, busy: boolean, checked: number, [key: string]: any}} */
+/** @type {Reader.Updates} */
 const UPD = { info: null, busy: false, checked: 0 };
 async function updCheck(){
   if (!DESK.T) return null;

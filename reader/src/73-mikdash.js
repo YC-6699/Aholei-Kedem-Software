@@ -198,6 +198,7 @@ async function mkRemove(m){
   await DESK.call('mikdash_remove', { id: m.id }).catch(() => {});
   await mkStatus(); mkDraw(); setRedraw(); toast('המודל הוסר מהמחשב');
 }
+/** @returns {Reader.Row} */
 function mkInfoRow(id){
   return { kind: 'html', t: 'במחשב', d: '', kw: 'גרסה עדכון',
     html: () => {
@@ -216,8 +217,9 @@ function mkInfoRow(id){
     } };
 }
 function mkModelGroup(m){
+  /** @type {Reader.Row[]} */
   const rows = [
-    { kind: 'toggle', k: 'mikdash:' + m.id, t: 'בשימוש', d: m.about || '', kw: 'מודל',
+    { kind: 'toggle', k: `mikdash:${m.id}`, t: 'בשימוש', d: m.about || '', kw: 'מודל',
       on: () => !S.mikdashOff.includes(m.id),
       set: v => {
         S.mikdashOff = S.mikdashOff.filter(x => x !== m.id).concat(v ? [] : [m.id]);
@@ -232,6 +234,7 @@ function mkModelGroup(m){
     wire: el => { const l = el.querySelector('.mklic'); if (l) l.onclick = e => { e.preventDefault(); okOpenUrl(m.license); }; } });
   return { name: m.name, rows };
 }
+/** @returns {Reader.Group[]} */
 function mkSettingsGroups(){
   if (!MK.st) mkStatus().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); });
   return [

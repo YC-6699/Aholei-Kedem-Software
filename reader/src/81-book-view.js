@@ -22,7 +22,8 @@ function bookFsApply(){
   };
   $('#bZoomIn').onclick = step(2, $('#bZoomIn').onclick); $('#bZoomOut').onclick = step(-2, $('#bZoomOut').onclick);
 }
-/** The rows of the setting, inside "גופן הספרים"'s group. */
+/** The rows of the setting, inside "גופן הספרים"'s group.
+    @returns {Reader.Row[]} */
 function bookFsRows(){
   const n = () => Object.keys(S.bookFs || {}).length;
   return [Object.assign(sw('bookZoom', 'גודל כתב נפרד לכל ספר', 'הגדלה והקטנה בתוך ספר (המקשים + ו־−) נשמרות לאותו ספר בלבד, והגודל הכללי לא משתנה'), { kw: 'גודל גופן לפי ספר התאמות', sub: () => [

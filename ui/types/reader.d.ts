@@ -421,7 +421,7 @@ declare namespace Reader {
   /** What a row of the settings names (`sw`, `seg`, `sel`, `num`, `rng`, `txt`, `fontRow`, 39-settings.js): a setting — the
       row then reads and writes `S[k]` —, or, for a row that reads and writes a value of its own (`get` / `set`), an
       id of its own, which is listed here. */
-  type RowKey = keyof Settings | `fs_${string}` | '' | 'custom' | 'tpl' | 'pos' | 'lines' | 'open' | 'close' | 'q';
+  type RowKey = keyof Settings | `fs_${string}` | `tool:${string}` | `mikdash:${string}` | '' | 'custom' | 'tpl' | 'pos' | 'lines' | 'open' | 'close' | 'q';
 
   /** Bytes that are read only when asked for: a `Blob`, or the bridge's own (`DBlob`, 33-desktop.js), which reads that range
       of the file from the disk. */
@@ -661,6 +661,215 @@ declare namespace Reader {
   /** A new version of the program, as the updater describes it (`update_check`, src-tauri). */
   interface Update {
     version: string;
+  }
+
+  /** The program's updates (`UPD`, 37-updates.js; the download for the close is 64-update-auto.js). */
+  interface Updates {
+    /** the new version the last check found */
+    info: Update | null;
+    /** an install is under way */
+    busy: boolean;
+    /** when the last check was made */
+    checked: number;
+    /** the version downloaded and waiting for the program to close */
+    pending?: string | null;
+    /** a download for the close is under way */
+    fetching?: boolean;
+    /** the version whose "ready" card was already shown */
+    readyShown?: string;
+  }
+
+  /** The installed packs (`PACKS`, 41-packs.js). */
+  interface Packs {
+    /** the packs' files */
+    list: PackHandle[];
+    /** paths of packs that were kept and are not there now */
+    gone: string[];
+    /** the packs' catalog from the last scan (`lib_scan` / `pack_catalog`): each pack with its meta, the categories' order,
+        the packs that did not open */
+    cat: { packs: { path: string; meta?: any }[]; cats: { path: string[]; ord: number; bold?: boolean }[]; errors: { path: string; error: string }[] } | null;
+    /** a category's place among its sisters, by its path in the library */
+    dirOrd: Map<string, number>;
+    /** the categories shown bold */
+    bold?: Set<string>;
+    /** the name of the packs' place in the library */
+    root: string;
+  }
+
+  /** What is shown now (`ST`, 01-core.js): the book and the place in it. */
+  interface View {
+    /** the id of the book shown; null = a page that is not a book */
+    bookId: number | null;
+    /** the part (chapter, daf …) shown */
+    unit: number;
+    /** the key of the passage chosen */
+    sel: string | null;
+    /** the view: 'mg', 'plain', 'one', 'dbl', 'pdf', 'syn', 'cmp', 'par' … */
+    mode: string;
+    /** the words to mark (a search result that was opened) and the book they are marked in */
+    hl: { path: string; text: string; opts?: any } | null;
+    /** the line to go to */
+    line: number | null;
+    /** counts the loads, so a slow one that was overtaken draws nothing */
+    loadingToken: number;
+    /** the last book a place named */
+    lastBook: number | null;
+    /** the page of a PDF */
+    pg?: number | null;
+  }
+
+  /** A view shown in a tab of its own (an entry of `TABVIEWS`, 10-navigation.js): a tool's tab. */
+  interface TabView {
+    /** its parameter of the place: `#yk=1` → 'yk' */
+    key: string;
+    /** draws it (`renderHome` calls it when the place is its own) */
+    show: () => any;
+    /** the place shown is another's: hide or remove what it keeps outside `#view` */
+    leave?: () => void;
+    /** the name of its tab */
+    title: () => string;
+    /** what the row under the tabs says, when that is not the tab's name */
+    crumb?: () => string;
+    /** after the tabs were drawn (a tool that keeps a frame alive learns here that its tab was closed) */
+    tabsDrawn?: () => void;
+  }
+
+  /** A part of the backups that is files the engine keeps, not settings (an entry of `BK_EXTRA`, 59-settings-backup.js):
+      a tool's own data. Kept in the backup as `extra[id]`. */
+  interface BackupPart {
+    id: string;
+    name: string;
+    /** the line under its name */
+    d: string;
+    /** ticked from the start */
+    def?: boolean;
+    /** the part's value or null; `local` = for a backup the program keeps, else for a file the user carries away */
+    make: (local: boolean) => any;
+    /** how many things a value holds, for the list of a backup */
+    count: (value: any) => number;
+    /** puts a value back */
+    apply: (value: any) => any;
+  }
+
+  /** A tool of the list כלים (`TOOLS.add`, 70-tools.js). */
+  interface Tool {
+    id: string;
+    /** a name of `ICON` */
+    icon: string;
+    name: string;
+    /** the line under its name */
+    about: string;
+    open: () => any;
+    /** its own settings, as rows or groups (they become the sub-page `tool-<id>`), or the place where they live */
+    settings?: (() => (Row | Group)[]) | ToolSettings;
+    /** it was turned on or off */
+    toggled?: (on: boolean) => any;
+  }
+
+  /** A tool's settings in their long form: its own page (`groups`, with a line under its name and more of the page's own
+      fields), or the place in the settings where they live (`path`, as `openSettings` takes it). */
+  interface ToolSettings {
+    groups?: () => Group[];
+    path?: string | string[];
+    about?: string;
+    opt?: Partial<Row>;
+  }
+
+  /** An action a key can run (`KEYS.add`, 80-shortcuts.js). */
+  interface KeyAction {
+    id: string;
+    /** its group in the settings: 'app', 'tabs', 'book', 'tools' */
+    g: string;
+    name: string;
+    /** a line under its name */
+    d?: string;
+    /** its usual keys, each named by its place on the keyboard: 'KeyL', 'Ctrl+Shift+KeyF' */
+    keys: string[];
+    run: (e?: KeyboardEvent) => any;
+    /** it can run now */
+    when?: () => any;
+    /** it runs (with Ctrl or Alt) while the user types in a box too */
+    typing?: boolean;
+    /** it runs again while the key is held */
+    rep?: boolean;
+  }
+
+  /** A row of the settings (`setSections`, 39-settings.js). `kind` says how it is drawn; the makers `sw`, `seg`, `rng`, `sel`,
+      `num`, `txt`, `act`, `htm`, `page`, `fontRow` write most of them. */
+  interface Row {
+    kind: 'toggle' | 'seg' | 'range' | 'select' | 'num' | 'text' | 'fontsz' | 'swfont' | 'font' | 'themes' | 'action' | 'html' | 'page' | 'about';
+    /** the setting it reads and writes (`S[k]`), or an id of its own when it has `get` / `set` */
+    k?: RowKey;
+    /** its name */
+    t?: string;
+    /** the line under its name */
+    d?: string;
+    /** more words the settings' search finds it by */
+    kw?: string;
+    /** its value, when it is not simply `S[k]` */
+    get?: () => any;
+    set?: (v: any) => void;
+    /** a switch: whether it is on, when that is not simply `S[k]` */
+    on?: () => boolean;
+    /** rows shown under it while it is on (`subOn`, when that is not the switch itself) */
+    sub?: () => Row[];
+    subOn?: () => boolean;
+    /** a change draws the book again */
+    redraw?: boolean;
+    /** runs after a change */
+    after?: () => void;
+    /** the choices of a `seg` or a `select`: [value, name] */
+    opts?: any[] | (() => any[]);
+    min?: number;
+    max?: number;
+    step?: number;
+    /** `fontsz`: the settings of the size and of bold; `swfont`: the setting of the font */
+    sk?: RowKey;
+    bk?: RowKey;
+    fk?: RowKey;
+    /** `action`: the button's words, what it does, a primary or a dangerous button */
+    btn?: string;
+    run?: (el?: any) => any;
+    pri?: boolean;
+    danger?: boolean;
+    /** `html`: what it shows, and what wires it once it is in the page; `wideRow` = the whole width of the row */
+    html?: () => string;
+    wire?: (el: any) => any;
+    wideRow?: boolean;
+    /** `page`: its id (the path of `openSettings`), its groups, a short summary shown beside the arrow, "back to the usual" */
+    id?: string;
+    groups?: Group[] | (() => Group[]);
+    val?: () => string;
+    reset?: () => void;
+    /** `text`: a wide box, its direction, the grey words in an empty box, runs at every letter typed */
+    wide?: boolean;
+    dir?: string;
+    ph?: string;
+    live?: (el: any) => void;
+    /** `font`: only fonts with niqqud and teamim are offered */
+    marks?: boolean;
+    /** set by the settings' search: where the row's page is */
+    _go?: number;
+  }
+  /** Rows of the settings under one small heading. */
+  interface Group {
+    name?: string;
+    /** a line under the heading */
+    note?: string;
+    rows: Row[];
+  }
+  /** A section of the settings (a row of their side bar). */
+  interface Section {
+    id: string;
+    name: string;
+    /** a name of `ICON` */
+    icon: string;
+    /** its groups, as a list: a later part adds its own to them (`SET_MORE`) */
+    groups: Group[];
+    /** a section that is made only when it is shown (קיצורי מקשים): its groups then, in place of `groups` */
+    make?: () => Group[];
+    /** more words the settings' search finds it by */
+    kw?: string;
   }
 }
 

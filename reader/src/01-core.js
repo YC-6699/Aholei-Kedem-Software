@@ -416,6 +416,7 @@ function highlightIn(root, q){
 function stripAllMarksKeepLen(s){ return s.replace(/[֑-ׇ]/g, m => m === '־' ? ' ' : '​'); }
 
 /* ---------------- state / routing ---------------- */
+/** @type {Reader.View} */
 const ST = { bookId: null, unit: 0, sel: null, mode: 'mg', hl: null, line: null, loadingToken: 0, lastBook: null };
 /** @param {Reader.Book} f */
 function corpusOf(f){ if (TANAKH_N.has(norm(f.name)) || TANAKH_N.has(norm(f.title))) return 'תנך'; return f.coll || (f.dirs[1] || f.dirs[0] || 'כללי'); }

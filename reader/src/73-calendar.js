@@ -439,6 +439,7 @@ function calTraySync(){
 
 /* ---------- the settings (הגדרות ← כלים ← לוח שנה) ---------- */
 function calAfter(){ save(); CAL.days.clear(); CAL.zm.clear(); calTraySync(); if ($('#calRoot')) calDraw(); }
+/** @returns {Reader.Group[]} */
 function calSettings(){
   const cv = (kind, k, t, d, more) => Object.assign({ kind, k: 'cal.' + k, t, d, get: () => calSet()[k], set: v => { calSet()[k] = v; }, after: calAfter }, more || {});
   const meta = CAL.meta;

@@ -282,6 +282,7 @@ async function fsetSave(redraw = true){
   if (redraw) setRedraw();
 }
 function filesFrame(){ const fr = document.querySelector('#spFiles iframe'); return fr && fr.contentWindow; }
+/** @returns {Reader.Section} */
 function filesSection(){
   const need = () => { if (!FSET.st) { fsetLoad().then(() => { if (FSET.st && SETW.cur === 'files') setRedraw(); }); return true; } return false; };
   const fs = () => FSET.st || {};

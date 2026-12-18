@@ -11,7 +11,9 @@
    TOOLS.list = all the tools, TOOLS.on(id) = whether the user left it on.
    ===================================================================== */
 const TOOLS = {
+  /** @type {Reader.Tool[]} */
   list: [],
+  /** @param {Reader.Tool} t */
   add(t){
     if (!t || !t.id) return;
     const i = this.list.findIndex(x => x.id === t.id);
@@ -26,8 +28,6 @@ const TOOLS = {
   },
 };
 if (!Array.isArray(S.toolsOff)) S.toolsOff = [];
-// a tool registered before this file ran (window.TOOLS_PENDING) joins the list too
-for (const t of (window.TOOLS_PENDING || [])) TOOLS.add(t);
 
 // the tools the program has had until now (the menu of 50-frame.js, in its order)
 TOOLS.add({ id: 'nb', icon: 'notebook', name: 'מחברת', about: 'קטעים שאספתם מהספרים, עם המקורות', open: () => openNotebook() });
@@ -60,10 +60,13 @@ $('#tbTools').onclick = toolsMenu;
 // the settings section "כלים", after ספרייה
 SET_MORE.push(secs => {
   const rows = TOOLS.list.map(t => {
-    const r = { kind: 'toggle', k: 'tool:' + t.id, t: t.name, d: t.about || '', kw: 'כלי כלים תפריט',
+    /** @type {Reader.Row} */
+    const r = { kind: 'toggle', k: `tool:${t.id}`, t: t.name, d: t.about || '', kw: 'כלי כלים תפריט',
       on: () => TOOLS.on(t.id), set: v => TOOLS.set(t.id, v) };
     // settings: () => groups (or plain rows) is the short form of { groups }
-    const st = typeof t.settings === 'function' ? { groups: () => { const g = t.settings() || []; return g.length && !g[0].rows ? [{ name: '', rows: g }] : g; } } : t.settings;
+    const own = t.settings;
+    /** @type {Reader.ToolSettings} */
+    const st = typeof own === 'function' ? { groups: () => { const g = own() || []; return /** @type {Reader.Group[]} */ (g.length && !(/** @type {Reader.Group} */ (g[0])).rows ? [{ name: '', rows: g }] : g); } } : own;
     if (st && (st.groups || st.path)) {
       r.sub = () => [st.groups
         ? page('tool-' + t.id, 'הגדרות ' + t.name, st.about || '', st.groups, st.opt || {})

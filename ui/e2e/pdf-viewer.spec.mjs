@@ -34,7 +34,12 @@ async function openDoc(page, mode, name = 'מסמך לבדיקה', pages = 6) {
   await expect(page.locator('#welcome h1')).toContainText('ברוכים הבאים');
   await page.locator('#fxAdd').click(); await page.locator('#fxAdd').click();
   await page.locator('#fxGo').click();
-  await page.waitForFunction(name => LIB.ready && LIB.files.some(x => x.path.includes(name)), name);
+  // (this wait once ran out on the build's machine, Dec 2026: if it does again, the error says how far the library came)
+  await page.waitForFunction(name => LIB.ready && LIB.files.some(x => x.path.includes(name)), name, { timeout: 40_000 }).catch(async e => {
+    const at = await page.evaluate(() => JSON.stringify({ ready: LIB.ready, files: LIB.files.length, roots: LIB.roots.map(r => r.name), dirs: FX.dirs.map(d => d.path),
+      stat: document.querySelector('#libstat')?.textContent, welcome: !!document.querySelector('#welcome') })).catch(() => 'the page does not answer');
+    throw new Error(`${e.message}\nthe library when the wait ran out: ${at}`);
+  });
   await page.evaluate(name => { const f = LIB.files.find(x => x.path.includes(name)); go({ p: f.path }); }, name);
   await page.waitForFunction(n => (PDFV.nat || PDFV.doc) && PDFV.n === n && document.querySelector('.pdfp canvas'), pages, { timeout: 30_000 });
   // drawn by the one the test is about

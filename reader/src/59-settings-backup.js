@@ -23,6 +23,7 @@ const BK_PARTS = [
 // parts that are not settings but files the engine keeps (a tool's own data). A tool adds its own:
 // { id, name, d, def, make(local) → the part's value or null (local: for a backup kept by the program,
 // else for a file the user carries away), count(value), apply(value) }. Kept in the backup as extra[id].
+/** @type {Reader.BackupPart[]} */
 const BK_EXTRA = [];
 const bkAllParts = () => [...BK_PARTS, ...BK_EXTRA];
 const BK_SKIP = new Set(['v5', 'v6', 'v2']);   // marks of done upgrades: they belong to this computer
@@ -164,6 +165,7 @@ async function bkList(){
 }
 
 /* ---------- the section in the settings ---------- */
+/** @returns {Reader.Section} */
 function bkSection(){
   return { id: 'backup', name: 'גיבוי ואיפוס', icon: 'backup', groups: [
     { name: 'העברה בין מחשבים', rows: [

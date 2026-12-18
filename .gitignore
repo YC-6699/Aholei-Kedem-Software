@@ -12,3 +12,7 @@ test-results/
 release/
 ui/public/vendor/
 src-tauri/pdfium/
+
+# release notes written by scripts/whatsnew.mjs notes
+notes-gh.md
+notes-plain.txt

@@ -1,15 +1,17 @@
 // After `tauri build`: collects what a release publishes into ./release
 //   <name>_<version>_x64-setup.exe        the installer (also what the in-app update downloads)
 //   latest.json                            what the program reads to know that a new version exists
-// Usage: node scripts/release-files.mjs <owner/repo> [notes]
-import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync } from 'node:fs';
+// Usage: node scripts/release-files.mjs <owner/repo> [notes | notes-file.txt]
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appInfo } from './apply-name.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = process.argv[2];
-const notes = process.argv[3] || '';
+const arg = process.argv[3] || '';
+// the notes themselves, or the path of a file that holds them (scripts/whatsnew.mjs notes writes notes-plain.txt)
+const notes = /\.txt$/.test(arg) && existsSync(arg) ? readFileSync(arg, 'utf8').trim() : arg;
 if (!repo || !repo.includes('/')) { console.error('Usage: node scripts/release-files.mjs <owner/repo> [notes]'); process.exit(1); }
 const version = JSON.parse(readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')).version;
 const dir = join(root, 'target/release/bundle/nsis');

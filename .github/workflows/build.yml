@@ -63,6 +63,9 @@ jobs:
         working-directory: ui
         run: npm run types
 
+      - name: Check what's new (whatsnew/whatsnew.json)
+        run: node scripts/whatsnew.mjs check
+
       - name: Test the engine
         run: cargo test -p okcore --release
 

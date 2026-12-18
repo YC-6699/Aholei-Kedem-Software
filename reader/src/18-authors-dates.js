@@ -18,7 +18,9 @@ async function datesFetch(){
   catch(e) { console.warn('lib_dates', e); return; }
   F.forEach((f, i) => { f._date = r[i][0] || null; f._meta = r[i][1] || null; });
 }
+/** @param {Reader.Book} f */
 function metaFor(f){ return (f && f._meta) || null; }
+/** @param {Reader.Book} f */
 function dateInfo(f){ return (f && f._date) || null; }
 function eraOf(d, f){
   if (f && (f.role === 'trans' || /תרגום/.test(f.label || ''))) return 'תרגומים';
@@ -29,6 +31,8 @@ function eraOf(d, f){
   if (y < 600) return 'תקופת חז״ל'; if (y < 1040) return 'גאונים'; if (y < 1500) return 'ראשונים'; if (y < 1900) return 'אחרונים'; return 'מחברי זמננו';
 }
 const ERA_ORDER = ['נוסחים','תרגומים','תקופת חז״ל','מדרשים','גאונים','ראשונים','אחרונים','מחברי זמננו','שונות'];
+/** @param {Reader.Book} f */
 function chronoKey(f){ if (f.role === 'version') return -9999; const d = dateInfo(f); const e = ERA_ORDER.indexOf(eraOf(d, f)); return (e < 0 ? 8 : e) * 100000 + (d && d.y1 != null ? d.y1 + 5000 : 99999); }
+/** @param {Reader.Book} f */
 function dateBadge(f){ const d = dateInfo(f); return d ? `<small class="dbadge">(${esc(d.text)})</small>` : ''; }
 

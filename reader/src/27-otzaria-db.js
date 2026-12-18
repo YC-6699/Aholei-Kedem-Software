@@ -7,7 +7,7 @@ const dbRootName = n => n.replace(DB_EXT, '');
 // an Otzaria db is read by the engine (otzdb.rs; otzdbOpen, 33-desktop.js)
 const safeSeg = s => String(s || '').replace(/[\/\\]/g, '∕').replace(/\s+/g, ' ').trim() || 'ללא שם';
 async function dbRootEntries(r, raw){
-  const file = r.dbFile || await r.handle.getFile();
+  const file = await r.handle.getFile();
   $('#libstat').textContent = `פותח את המאגר ${r.name}…`;
   const c = await otzdbOpen(r.name, file);
   const used = new Set();

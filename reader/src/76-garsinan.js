@@ -720,6 +720,7 @@ function grGo(id){
   if (parseHash().gars) go(p); else { const i = grTabIdx(); if (i >= 0) { S.tabIdx = i; save(); } go(p); }
 }
 // the place of the book open in the reader, when it is a daf of the Bavli or a chapter of the Rambam
+/** @param {Reader.Book} f */
 function grPlaceOfBook(f, b){
   if (!f || !b) return null;
   const u = b.units && b.units[ST.unit]; if (!u || u.val == null) return null;
@@ -731,6 +732,7 @@ function grPlaceOfBook(f, b){
   if (hm && /משנה תורה|רמב"?ם|רמב״ם|רמבם/.test((f.path || '') + (f.title || ''))) return { corpus: 'rambam', sub: 'הלכות ' + hm[1], daf: +String(u.val).split('.').pop() };
   return null;
 }
+/** @param {Reader.Book} f */
 function grBookOk(f, b){ return grReady() && !!grPlaceOfBook(f, b); }
 async function grOpen(){
   // from a daf or a chapter open in the reader: straight to its readings
@@ -798,6 +800,7 @@ TABVIEWS.push({ key: 'gars', show: grShow, leave: grSync,
 window.addEventListener('hashchange', grSync);
 
 /* ---------- inside the reader: the book's mode "כ״י" ---------- */
+/** @param {Reader.Book} f */
 async function renderSyn(f, b, token){
   const pl = grReady() ? grPlaceOfBook(f, b) : null;
   if (!pl) return renderSynFiles(f, b, token);
@@ -810,6 +813,7 @@ async function renderSyn(f, b, token){
   await grDraw(c, r.id, { amud: pl.amud });
 }
 // a button beside the book's ⋯ (the mode "כ״י" is otherwise only inside that menu)
+/** @param {Reader.Book} f */
 function grBarButton(f, b){
   const grp = $('#bMore5') && $('#bMore5').parentNode;
   if (!grp || !grBookOk(f, b)) return;
@@ -835,7 +839,9 @@ async function grRemove(){
   GR.toc = null; GR.cache.clear(); GR.asked = true;
   await grStatus(); grRedraw(); setRedraw(); toast('הנתונים הוסרו מהמחשב');
 }
+/** @returns {Reader.Group[]} */
 function grSettings(){
+  /** @type {Reader.Row} */
   const info = { kind: 'html', t: 'הנתונים במחשב', d: '', kw: 'גרסה עדכון הורדה',
     html: () => {
       if (!GR.st) { grStatus().then(() => { if (document.body.classList.contains('set-open')) setRedraw(); }); return '<span class="setmuted">בודק…</span>'; }

@@ -44,11 +44,7 @@
   "TS2339: Property 'marks' does not exist on type '{ wait?: number; }'.": 1
  },
  "ui/e2e/book-engine.spec.mjs": {
-  "TS2339: Property 'label' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 1,
-  "TS2339: Property 'map' does not exist on type '{ out: any[]; lines: any[]; }'.": 1,
-  "TS2339: Property 'otz' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 1,
-  "TS2339: Property 'role' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 1,
-  "TS2339: Property 'target' does not exist on type '{ id: number; path: string; name: string; ext: string; title: string; dirs: string[]; supported: boolean; }'.": 2
+  "TS2339: Property 'map' does not exist on type '{ out: any[]; lines: any[]; }'.": 1
  },
  "ui/e2e/calc.spec.mjs": {
   "TS2339: Property 'locator' does not exist on type 'string | Locator'.": 3

@@ -174,13 +174,15 @@ function deskNotice(msg){
   const x = document.createElement('button'); x.innerHTML = ICON('close'); x.title = 'סגירה'; x.setAttribute('aria-label', 'סגירה');
   x.onclick = () => d.remove(); d.appendChild(x); document.body.appendChild(d);
 }
-/** the real path of a library file on the disk (desktop only) */
+/** the real path of a library file on the disk (desktop only)
+    @param {Reader.Book} f */
 function deskPathOf(f){
   if (!f) return null;
   const r = LIB.roots.find(x => f.path === x.name || f.path.startsWith(x.name + '/'));
   if (!r || !r.handle || !r.handle.path || r.handle.kind === 'file') return null;
   return f.path.slice(r.name.length).split('/').filter(Boolean).reduce((a, s) => DESK.join(a, s), r.handle.path);
 }
+/** @param {Reader.Book} f */
 async function deskOpen(f, how){
   const p = deskPathOf(f); if (!p) { toast('הקובץ הזה בא ממאגר אוצריא, אין לו קובץ נפרד בדיסק'); return; }
   try { await DESK.call(how, { path: p }); } catch(e) { toast(String(e.message || e), 6000); }

@@ -176,7 +176,8 @@ test("the engine links editions, commentaries and translations exactly as the re
     'ספרייה/שונות/ספר בלי קשר.txt', 'ספרייה/שונות/על הספר.txt', 'ספרייה/שונות/מאמר על ברכות ופאה.txt',
   ];
   const r = await page.evaluate(async (paths) => {
-    const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: id % 5 === 0 ? '' : name.replace('"', '״'), dirs: parts.slice(0, -1), supported: true }; });
+    /** @type {() => Reader.Book[]} */
+    const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: id % 5 === 0 ? '' : name.replace('"', '״'), dirs: parts.slice(0, -1), supported: true, mine: true, cloud: false, getFile: async () => new File([], name) }; });
     const fields = F => JSON.stringify({ f: F.map(f => [f.title, f.coll, f.commRoot, f.commish, f.k2 ?? null, f.target, f.role, f.label, f.group]), k: [...LIB.keyMap].sort(), s: [...LIB.shortMap].sort(), t: [...LIB.titleMap].sort() });
     const saved = [LIB.files, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore];
     const B = mk(); LIB.files = B; await prepareLinks(); LIB.keyMap = new Map(); const used = linkCoreEngine(B); const eng = fields(B);
@@ -210,7 +211,8 @@ test("Otzaria's commentaries are put on their books in the engine exactly as the
   await page.goto(READER);
   await page.waitForFunction(() => typeof BOOKENG !== 'undefined');
   const r = await page.evaluate(async ({ paths, od }) => {
-    const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: name, dirs: parts.slice(0, -1), supported: true }; });
+    /** @type {() => Reader.Book[]} */
+    const mk = () => paths.map((p, id) => { const parts = p.split('/'); const name = parts[parts.length - 1].replace(/\.[^.]+$/, ''); return { id, path: p, name, ext: 'txt', title: name, dirs: parts.slice(0, -1), supported: true, mine: true, cloud: false, getFile: async () => new File([], name) }; });
     const fields = F => JSON.stringify(F.map(f => [f.target, f.role, f.label, f.group, !!f.otz, f.children, f.versions]));
     const saved = [LIB.files, LIB.byPath, LIB.keyMap, LIB.shortMap, LIB.titleMap, LIB.linkCore, LIB.ready, S.overrides];
     await IDB.set('otzDir', { path: od }); await otzLoadSaved();

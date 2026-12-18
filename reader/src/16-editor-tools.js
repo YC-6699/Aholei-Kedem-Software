@@ -18,6 +18,7 @@ function ja2ar(s){
   }
   return out;
 }
+/** @param {Reader.Book} f */
 function isJA(f){ return !!f && (/ערבית|ערבי|Peirush|arab/i.test(f.path) || f.ext === 'json'); }
 function jaTransform(root){
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const nodes = []; while (tw.nextNode()) nodes.push(tw.currentNode);
@@ -25,6 +26,7 @@ function jaTransform(root){
 }
 /* printed page of the current place, for citations */
 function pageOf(b, idx){ for (let i = idx; i >= 0; i--) { const m = String(b.E[i].html || '').match(/<span class="pg">\[עמ׳ ([^\]]+)\]<\/span>(?![\s\S]*<span class="pg">)/); if (m) return m[1]; } return null; }
+/** @param {Reader.Book} f */
 function citeOf(f, b, idx){
   // a book of the Torah's order (the Bible, the Talmud …): its known name and the place in letters (torahLoc, 34-clean-look.js)
   const tl = torahLoc(f, b, idx); if (tl) return (tl.label ? tl.label + ' ' : '') + tl.name + ' ' + tl.loc;

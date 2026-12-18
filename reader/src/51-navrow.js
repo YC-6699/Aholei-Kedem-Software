@@ -30,6 +30,7 @@ function navSubEl(i){
 }
 function navSubTitle(b, i){ return stripTags(b.E[i].html || b.E[i].text || '').trim(); }
 
+/** @param {Reader.Book} f */
 function navCrumbs(f, b){
   NAV.f = f; NAV.b = b || null; NAV.subs = b ? navSubs(b) : []; NAV.sub = NAV.subs.length ? 0 : -1;
   const steps = libTrail(f);
@@ -141,6 +142,7 @@ function navStar(){
   s.classList.toggle('on', on); s.title = on ? 'במועדפים (לחיצה מסירה)' : 'הוספה למועדפים';
 }
 // the book's buttons leave the bar for this row (renderBar, 01-core.js, emptied #nvTools before the bar was made)
+/** @param {Reader.Book} f */
 function barToRow(f, b){
   const bar = $('#bar'), tools = $('#nvTools');
   tools.innerHTML = '';

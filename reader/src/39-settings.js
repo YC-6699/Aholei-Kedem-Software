@@ -55,17 +55,27 @@ async function setFontsLoad(){
 const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'vn', 'flow', 'hashem', 'hashemV', 'elokim', 'fnMode', 'fn', 'mgSideAt', 'mgLowAt']);
 
 /* ---------- row kinds ---------- */
+/** @returns {Reader.Row} */
 const sw = (/** @type {Reader.RowKey} */ k, t, d) => ({ kind: 'toggle', k, t, d });
+/** @returns {Reader.Row} */
 const seg = (/** @type {Reader.RowKey} */ k, t, d, opts) => ({ kind: 'seg', k, t, d, opts });
+/** @returns {Reader.Row} */
 const rng = (/** @type {Reader.RowKey} */ k, t, d, min, max, step = 1) => ({ kind: 'range', k, t, d, min, max, step });
-const act = (t, d, btn, run, opt = {}) => Object.assign({ kind: 'action', t, d, btn, run }, opt);
+/** @returns {Reader.Row} */
+const act = (t, d, btn, run, /** @type {Partial<Reader.Row>} */ opt = {}) => Object.assign(/** @type {Reader.Row} */ ({ kind: 'action', t, d, btn, run }), opt);
+/** @returns {Reader.Row} */
 const htm = (t, d, html, wire) => ({ kind: 'html', t, d, html, wire });
 // a sub-page: { id, t, d, groups: [...] or () => [...], val: () => a short summary shown beside the arrow, reset: () => {...} }
-const page = (id, t, d, groups, opt = {}) => Object.assign({ kind: 'page', id, t, d, groups }, opt);
-const sel = (/** @type {Reader.RowKey} */ k, t, d, opts, opt = {}) => Object.assign({ kind: 'select', k, t, d, opts }, opt);   // a drop-down list
-const num = (/** @type {Reader.RowKey} */ k, t, d, min, max, opt = {}) => Object.assign({ kind: 'num', k, t, d, min, max }, opt); // a small number box
-const txt = (/** @type {Reader.RowKey} */ k, t, d, opt = {}) => Object.assign({ kind: 'text', k, t, d }, opt);                    // a short text box
+/** @returns {Reader.Row} */
+const page = (id, t, d, groups, /** @type {Partial<Reader.Row>} */ opt = {}) => Object.assign(/** @type {Reader.Row} */ ({ kind: 'page', id, t, d, groups }), opt);
+/** @returns {Reader.Row} */
+const sel = (/** @type {Reader.RowKey} */ k, t, d, opts, /** @type {Partial<Reader.Row>} */ opt = {}) => Object.assign(/** @type {Reader.Row} */ ({ kind: 'select', k, t, d, opts }), opt);   // a drop-down list
+/** @returns {Reader.Row} */
+const num = (/** @type {Reader.RowKey} */ k, t, d, min, max, /** @type {Partial<Reader.Row>} */ opt = {}) => Object.assign(/** @type {Reader.Row} */ ({ kind: 'num', k, t, d, min, max }), opt); // a small number box
+/** @returns {Reader.Row} */
+const txt = (/** @type {Reader.RowKey} */ k, t, d, /** @type {Partial<Reader.Row>} */ opt = {}) => Object.assign(/** @type {Reader.Row} */ ({ kind: 'text', k, t, d }), opt);                    // a short text box
 // a font, bold and its size in one row: the font first, then the size (like Otzaria's, in the owner's order)
+/** @returns {Reader.Row} */
 const fontRow = (/** @type {Reader.RowKey} */ k, /** @type {Reader.RowKey} */ sk, /** @type {Reader.RowKey} */ bk, t, d, min, max) => ({ kind: 'fontsz', k, sk, bk, t, d, min, max, kw: 'גודל גופן מודגש' });
 const setVal = r => r.get ? r.get() : S[r.k];
 const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
@@ -74,7 +84,7 @@ const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
    (the frame, ספרי יסוד, the copy forms, the tools …) writes them in its own file, as a function that gets the sections
    and puts its rows into them: SET_MORE.push(secs => { … }). They run in the files' order, each on what those before it
    left (61-settings-moved.js joins three sections into הגדרות מערכת, and later parts look for that one). */
-/** @type {((secs: any[]) => void)[]} */
+/** @type {((secs: Reader.Section[]) => void)[]} */
 const SET_MORE = [];
 function setSections(){
   const app = DESK.T;
@@ -82,6 +92,7 @@ function setSections(){
   const redraw = { after: () => setRedraw() };
   // footnotes: one switch for both the marks in the text and the commentaries' popup (S.fn and S.fnHide were two)
   const fnOn = () => S.fn !== false && !S.fnHide;
+  /** @type {Reader.Section[]} */
   const secs = [
     // everything about how the books look and read is one section (the owner's wish: font, text, reading and מקראות גדולות were four)
     { id: 'text', name: 'תצוגת הספרים', icon: 'text', groups: [
@@ -186,7 +197,7 @@ function setSections(){
     { id: 'app', name: 'כללי', icon: 'palette', groups: [
       { name: 'ערכת נושא', rows: [{ kind: 'themes', t: 'ערכת נושא', d: 'צבעי החלון, הדף והטקסט' }] },
     ] },
-    { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: () => keysGroups() },   // 80-shortcuts.js: every action and its keys, chosen by the user
+    { id: 'keys', name: 'קיצורי מקשים', icon: 'keyboard', groups: [], make: () => keysGroups() },   // 80-shortcuts.js: every action and its keys, chosen by the user
     bkSection(),
     { id: 'about', name: 'עזרה ואודות', icon: 'info', groups: [
       { name: '', rows: [{ kind: 'about', t: 'אודות @@APP_NAME@@', d: '' }] },
@@ -252,7 +263,10 @@ function setRowHtml(r, i){
   else if (r.kind === 'about') return `<div class="setrow wide setabout">${aboutCard()}</div>`;
   return `<div class="setrow">${head}${ctl}</div>`;
 }
-const setGroups = pg => (typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];
+/** the groups of a section or of a sub-page
+    @param {Reader.Section | Reader.Row} pg
+    @returns {Reader.Group[]} */
+const setGroups = pg => ('make' in pg && pg.make ? pg.make() : typeof pg.groups === 'function' ? pg.groups() : pg.groups) || [];
 // the section and the sub-pages of SETW.path: [{ name, node, path }] (a path that no longer exists is cut where it stops)
 function setTrail(secs){
   const s = secs.find(x => x.id === SETW.cur) || secs[0]; SETW.cur = s.id;

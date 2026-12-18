@@ -170,6 +170,7 @@ function citeForm(p){
 
 // the second level of a line: the seif / halacha of a heading inside the unit, or else the line's own number
 function citeSub(b, i){ const e = b.E[i]; if (!e) return null; if (b.depth >= 2 && e.addr && e.addr.length >= 2) return e.addr[1]; return e.ord || null; }
+/** @param {Reader.Book} f */
 function citeText(f, b, i1, i2){
   const c = baseOfFile(f), t = f.target != null ? null : f;
   if (!t || !c || !CF[c]) return citeOf(f, b, i1);

@@ -52,7 +52,8 @@ test('a book of a library that may not leave the program (אשכולות) can on
   await fresh(page, null);
   const ids = await page.evaluate(() => {
     PACKS.cat = { packs: [{ path: '/p/eshkolot.okpack', meta: { id: 'eshkolot', export: 'no' } }, { path: '/p/otzaria.okpack', meta: { id: 'otzaria' } }], cats: [], errors: [] };
-    const of = p => bookExportItems({ title: 'בראשית', pack: { path: p } }, 'text').map(x => x.id);
+    // a made-up book: only what bookExportItems reads of one
+    const of = p => bookExportItems(/** @type {Reader.Book} */ (/** @type {unknown} */ ({ title: 'בראשית', pack: { path: p } })), 'text').map(x => x.id);
     return { esh: of('/p/eshkolot.okpack'), otz: of('/p/otzaria.okpack') };
   });
   expect(ids.esh).toEqual(['print']);

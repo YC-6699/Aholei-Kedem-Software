@@ -5,7 +5,8 @@
    החלון כבר לא בונה אינדקס משלו (שקרא כל ספר בספרייה).
    ===================================================================== */
 const CITED = new Map(); // book path -> how far the engine's index was when it was asked
-/** the places that cite this book, into INDEX.refs (as the window's own index kept them) */
+/** the places that cite this book, into INDEX.refs (as the window's own index kept them)
+    @param {Reader.Book} f */
 async function citedLoad(f){
   if (!f || !f.supported) return;
   const at = FAST.st ? FAST.st.ok + '|' + FAST.st.pending : '';

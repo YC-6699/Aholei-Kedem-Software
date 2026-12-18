@@ -9,11 +9,13 @@
    ===================================================================== */
 Object.assign(ICONS, { undo: '<path d="M8 5 4 9l4 4"/><path d="M4 9h10a5 5 0 0 1 0 10H9"/>' });
 const KEYS = {
+  /** @type {Reader.KeyAction[]} */
   acts: [],
   rec: null,      // the action whose keys are being chosen now
   closed: [],     // tabs closed in this run, for "reopen the closed tab"
   map: null,
   groups: [['app', 'התוכנה'], ['tabs', 'לשוניות'], ['book', 'בספר הפתוח'], ['tools', 'כלים']],
+  /** @param {Reader.KeyAction} a */
   add(a){ const i = this.acts.findIndex(x => x.id === a.id); if (i >= 0) this.acts[i] = a; else this.acts.push(a); this.map = null; return a; },
   // every action, the tools' too
   all(){
@@ -193,10 +195,12 @@ function keysWire(el, a){
   $('.keybtn', el).onclick = () => { KEYS.rec = KEYS.rec === a.id ? null : a.id; setRedraw(); };
   $('.keyrst', el).onclick = () => { KEYS.rec = null; keysReset(a); setRedraw(); };
 }
-/** The groups of the settings section קיצורי מקשים (39-settings.js). */
+/** The groups of the settings section קיצורי מקשים (39-settings.js).
+    @returns {Reader.Group[]} */
 function keysGroups(){
   const all = KEYS.all();
   const row = a => Object.assign(htm(a.name, a.d || '', () => keysCtlHtml(a), el => keysWire(el, a)), { kw: 'קיצור מקש מקלדת ' + keyLabels(a).join(' ') });
+  /** @type {Reader.Group[]} */
   const out = [{ name: '', note: 'לוחצים על הקיצור של פעולה, ומקישים את המקש או את צירוף המקשים הרצוי. גם מקש אחד לבדו יכול להיות קיצור, בלי Ctrl ובלי Alt; בזמן הקלדה בתיבת טקסט פועלים רק קיצורים עם Ctrl או Alt. הקיצורים פועלים באותה צורה כשהמקלדת בעברית ובאנגלית. בזמן הבחירה: Esc מבטל, ו-Delete משאיר את הפעולה בלי קיצור.', rows: [
     act('איפוס כל הקיצורים', 'כל הפעולות חוזרות לקיצורים הרגילים שלהן', 'איפוס', async () => {
       if (!Object.keys(S.keys || {}).length) { toast('הקיצורים כבר כמו בהתחלה'); return; }

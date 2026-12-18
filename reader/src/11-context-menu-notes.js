@@ -24,6 +24,7 @@ function editNote(path, k, quote){
   $('#noteS').onclick = () => { const t = $('#noteT').value.trim(); if (cur) { cur.note = t; cur.t = Date.now(); save(); } else if (t) addUserMark(path, k, { note: t, quote }); closePanel(); rerender(); };
   if ($('#noteD')) $('#noteD').onclick = () => { S.notes[path][k] = S.notes[path][k].filter(x => x !== cur); save(); closePanel(); rerender(); };
 }
+/** @param {Reader.Book} f */
 function decorateUser(f){
   const marks = (S.notes || {})[f.path]; if (!marks) return;
   $$('#content [data-k]').forEach(v => {

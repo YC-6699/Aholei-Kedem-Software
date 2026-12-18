@@ -364,7 +364,7 @@ test('כלים: every tool has a switch in the settings (off = not in the menu) 
   await page.locator('.setrow', { hasText: 'ספרים כפולים' }).locator('.setsw').click();
   expect(await page.evaluate(() => S.toolsOff)).toEqual(['dups']);
   // a tool another part of the program registers, with its own settings: a sub-page here
-  await page.evaluate(() => TOOLS.add({ id: 'test', icon: 'tools', name: 'כלי ניסיון', about: 'לבדיקה', open: () => { window.__opened = 1; }, settings: () => [{ kind: 'toggle', k: 'testToolSw', t: 'מתג ניסיון', d: '' }] }));
+  await page.evaluate(() => TOOLS.add({ id: 'test', icon: 'tools', name: 'כלי ניסיון', about: 'לבדיקה', open: () => { window.__opened = 1; }, settings: () => [{ kind: 'toggle', k: '', t: 'מתג ניסיון', d: '', get: () => false, set: () => {} }] }));
   await expect(page.locator('.setrow .sett b', { hasText: /^כלי ניסיון$/ })).toHaveCount(1);
   await row('כלי ניסיון').locator('.setsub .setpage').click();
   await expect(page.locator('.setbody')).toContainText('מתג ניסיון');

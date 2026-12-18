@@ -226,6 +226,7 @@ async function ykResetPlaces(){
   else await DESK.call('yk_write', { rel: 'user/state.json', text: JSON.stringify({ last: null, pos: {} }) }).catch(() => {});
   toast('המקום האחרון אופס בכל המסכתות');
 }
+/** @returns {Reader.Group[]} */
 function ykSettingsGroups(){
   const groups = [
     { name: 'פתיחה', rows: [

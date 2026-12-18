@@ -4,6 +4,7 @@
 const SYN = new Map(); // key -> [file meta]
 const MASECHTOT = ['ברכות','פאה','דמאי','כלאים','שביעית','תרומות','מעשרות','מעשר שני','חלה','ערלה','בכורים','שבת','ערובין','פסחים','שקלים','יומא','סוכה','ביצה','ראש השנה','תענית','מגילה','מועד קטן','חגיגה','יבמות','כתובות','נדרים','נזיר','סוטה','גיטין','קידושין','בבא קמא','בבא מציעא','בבא בתרא','סנהדרין','מכות','שבועות','עדיות','עבודה זרה','אבות','הוריות','זבחים','מנחות','חולין','בכורות','ערכין','תמורה','כריתות','מעילה','תמיד','מדות','קנים','כלים','אהלות','נגעים','פרה','טהרות','מקואות','נדה','מכשירין','זבים','טבול יום','ידים','עוקצין'];
 const MAS_N = MASECHTOT.map(norm);
+/** @param {Reader.Book} f */
 function synKeyOfFile(f){
   if (f.ext !== 'xlsx' || !/סינופסיס/.test(f.name)) return null;
   let m = f.name.match(/סינופסיס בטורים_רמב_ם,\s*ספר ([^,]+),\s*(.+?),\s*(.+)$/);
@@ -21,6 +22,7 @@ function buildSynIndex(){
   SYN.clear();
   for (const f of LIB.files) { if (f.ext !== 'xlsx') continue; const k = synKeyOfFile(f); if (!k) continue; f.synKey = k; if (!SYN.has(k)) SYN.set(k, []); SYN.get(k).push(f); }
 }
+/** @param {Reader.Book} f */
 function synInfoFor(f, b, u){
   if (!SYN.size || !f || !b || !u || u.val == null) return null;
   if (f.coll === 'בבלי' && b.kind0 === 'daf') {
@@ -105,6 +107,7 @@ async function synopsisHtmlFor(info, b, e){
   return out.join('') || '<div class="empty">לא נמצא קטע תואם בסינופסיס</div>';
 }
 // the mode כ״י from the user's own synopsis files (renderSyn, 76-garsinan.js, comes here when the tool has no data for the place)
+/** @param {Reader.Book} f */
 async function renderSynFiles(f, b, token){
   const u = b.units[ST.unit]; const info = synInfoFor(f, b, u);
   const c = $('#content');

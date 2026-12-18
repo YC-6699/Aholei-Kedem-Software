@@ -406,13 +406,15 @@ function openSettings(sec){
 }
 function setClose(){ document.body.classList.remove('set-open'); }
 // Esc closes the settings from anywhere in them, however deep (the owner's wish: never a step back); a window
-// opened above them closes first
+// opened above them closes first, and the settings stay. So the settings hear Esc LAST (the document, on the
+// key's way back up): a dialog, the update window, "מה חדש", "כתבו לנו" take the key on its way down and stop
+// it. On the way down this listener ran beside theirs, and one Esc closed the window and the settings under it.
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !document.body.classList.contains('set-open')) return;
   if ($('#panel').classList.contains('open') || K5.pops.length) return;
   e.stopPropagation();
   setClose();
-}, true);
+});
 
 // every way into the settings opens this window
 

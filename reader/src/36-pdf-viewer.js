@@ -228,7 +228,9 @@ function pdfCancel(rec){ rec.cancel = true; try { rec.task && rec.task.cancel();
 async function pdfOpenDoc(f){
   const file = await f.getFile();
   const key = f.path + '|' + file.size + '|' + file.lastModified;
-  if (PDFV.key === key && (PDFV.nat || PDFV.doc)) return; // the last document stays open: going back to it is instant
+  // the last document stays open: going back to it is instant (the engine may have closed it meanwhile and opens it
+  // again by itself at the first request: it is noted as open, or it stayed open there five minutes after it is left)
+  if (PDFV.key === key && (PDFV.nat || PDFV.doc)) { if (PDFV.nat) PDFN.open.add(PDFV.nat.path); return; }
   if (PDFV.doc) { try { await PDFV.doc.loadingTask.destroy(); } catch(e) {} }
   PDFV.doc = null; PDFV.nat = null; PDFV.key = null; PDFV.outline = null;
   if (file.path && !PDFN.off.has(key) && !DESK.BAD.has('pdfview#' + file.path) && await pdfEngineOk()) {

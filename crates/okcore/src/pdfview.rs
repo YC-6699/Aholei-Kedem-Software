@@ -136,6 +136,9 @@ pdfium_api! {
     FPDFPage_GetObject: fn(Page, c_int) -> *mut c_void;
     FPDFPageObj_GetType: fn(*mut c_void) -> c_int;
     FPDFTextObj_GetTextRenderMode: fn(*mut c_void) -> c_int;
+    FPDFImageObj_GetImagePixelSize: fn(*mut c_void, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFImageObj_GetImageFilterCount: fn(*mut c_void) -> c_int;
+    FPDFImageObj_GetImageFilter: fn(*mut c_void, c_int, *mut c_void, c_ulong) -> c_ulong;
     FPDF_CreateNewDocument: fn() -> Doc;
     FPDF_ImportPages: fn(Doc, Doc, *const c_char, c_int) -> c_int;
     FPDF_CopyViewerPreferences: fn(Doc, Doc) -> c_int;
@@ -200,7 +203,9 @@ fn find_lib() -> Option<PathBuf> {
 
 const FILE_BLOCK: u64 = 256 * 1024;
 const PACK_BLOCK: u64 = 1024 * 1024; // the size of a pack's file parts: one row a block
-const BLOCKS_KEPT: usize = 24;
+/// The blocks kept are about this many bytes, whatever a block's size (every drawing thread keeps its own for
+/// every open document: 24 blocks of a pack's megabyte were 96 MB for one book in four threads).
+const BLOCKS_BYTES: u64 = 6 * 1024 * 1024;
 
 enum SrcKind {
     File(std::fs::File),
@@ -214,6 +219,8 @@ struct Src {
     block: u64,
     blocks: HashMap<u64, Vec<u8>>,
     order: VecDeque<u64>,
+    /// how many bytes PDFium has asked for since the document was opened (see `REOPEN_AFTER`)
+    served: u64,
 }
 
 #[cfg(unix)]
@@ -233,12 +240,12 @@ impl Src {
             let len = crate::okpack::virtual_size(path).ok_or_else(|| anyhow!("לספר הזה אין קובץ בחבילה"))?;
             let m = std::fs::metadata(pack)?;
             let sig = format!("{len}|{}", mtime(&m));
-            return Ok((Src { kind: SrcKind::Pack { pack: pack.to_string(), id }, len, block: PACK_BLOCK, blocks: HashMap::new(), order: VecDeque::new() }, sig));
+            return Ok((Src { kind: SrcKind::Pack { pack: pack.to_string(), id }, len, block: PACK_BLOCK, blocks: HashMap::new(), order: VecDeque::new(), served: 0 }, sig));
         }
         let f = std::fs::File::open(path)?;
         let m = f.metadata()?;
         let sig = format!("{}|{}", m.len(), mtime(&m));
-        Ok((Src { kind: SrcKind::File(f), len: m.len(), block: FILE_BLOCK, blocks: HashMap::new(), order: VecDeque::new() }, sig))
+        Ok((Src { kind: SrcKind::File(f), len: m.len(), block: FILE_BLOCK, blocks: HashMap::new(), order: VecDeque::new(), served: 0 }, sig))
     }
 
     fn load(&mut self, n: u64) -> Result<()> {
@@ -262,7 +269,7 @@ impl Src {
             }
             SrcKind::Pack { pack, id } => crate::okpack::file_range(pack, *id, start, Some(end))?,
         };
-        if self.order.len() >= BLOCKS_KEPT {
+        if self.order.len() as u64 >= (BLOCKS_BYTES / self.block).max(2) {
             if let Some(old) = self.order.pop_front() {
                 self.blocks.remove(&old);
             }
@@ -276,6 +283,7 @@ impl Src {
         if pos.checked_add(out.len() as u64).map(|e| e > self.len).unwrap_or(true) {
             bail!("past the end");
         }
+        self.served += out.len() as u64;
         let mut done = 0usize;
         while done < out.len() {
             let at = pos + done as u64;
@@ -316,7 +324,23 @@ unsafe extern "C" fn get_block(param: *mut c_void, pos: c_ulong, buf: *mut u8, s
 // ---------------------------------------------------------------- the worker
 
 const DOCS_KEPT: usize = 3;
-const PAGES_KEPT: usize = 8;
+/// The pages of a document that a drawing thread keeps open for the next requests about them — PDFium keeps a
+/// page's pictures DECODED while the page is open, so its picture at another size, or a part of it, is drawn at
+/// once. At most `PAGES_KEPT` of them (eight were measured no faster than four), and no more than `PAGES_BYTES`
+/// of decoded pictures (but always the last `PAGES_LEAST`): a scanned page in colour at 300 dpi is ~26 MB
+/// decoded, and eight of them in each of four threads were 800 MB for one open book.
+const PAGES_KEPT: usize = 4;
+const PAGES_LEAST: usize = 2;
+const PAGES_BYTES: u64 = 24 * 1024 * 1024;
+/// PDFium keeps everything it has read of a document for as long as it is open (every object, a stream with its
+/// bytes): a book left open, whose every page is drawn small in the background, grew by its file's whole size
+/// — a book of 270 MB by 250 MB, and there are books of 800 MB. So a thread that has read this much of a
+/// document closes it and opens it again before its next request (only the table of its objects is read then;
+/// measured on that book: 60 MB instead of 250, every speed the same).
+const REOPEN_AFTER: u64 = if cfg!(test) { 2 * 1024 * 1024 } else { 24 * 1024 * 1024 };
+/// how many times a document was opened again for that (the tests look at it)
+#[cfg(test)]
+static REOPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// a page with colours; a grey page (it is sent a byte a pixel); a grey page of pictures only (drawn grey too)
 const COLOURS: u8 = 0;
 const GREY: u8 = 1;
@@ -331,7 +355,8 @@ struct Open {
     // PDFium reads through these for as long as the document is open: they must not move
     _acc: Box<FileAccess>,
     _src: Box<Src>,
-    pages: VecDeque<(i32, Page, TextPage)>,
+    /// (the page's number, the page, its text when it was asked for, the bytes of its pictures when decoded)
+    pages: VecDeque<(i32, Page, TextPage, u64)>,
     n: i32,
     sizes: Option<Vec<f64>>,
 }
@@ -429,8 +454,15 @@ fn handle(data_dir: &Path) -> Result<&'static Handle> {
                     let mut idle = 0u32;
                     loop {
                         // this thread's own requests first (the window's text, the table of contents…), then a picture
+                        // (with no document open and nothing noted there is nothing to do when resting: the thread
+                        // sleeps until a request comes, instead of waking every three seconds for ever)
+                        let nothing = w.docs.is_empty() && w.noted.is_none();
                         let got = match rx.try_recv() {
                             Ok(m) => Ok(m),
+                            Err(_) if nothing => crossbeam_channel::select! {
+                                recv(rx) -> m => m.map_err(|_| false),
+                                recv(draw_rx) -> m => m.map_err(|_| false),
+                            },
                             Err(_) => crossbeam_channel::select! {
                                 recv(rx) -> m => m.map_err(|_| false),
                                 recv(draw_rx) -> m => m.map_err(|_| false),
@@ -734,6 +766,31 @@ fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
 
+/// About how many bytes the page's own pictures take once decoded: a bit a pixel for a black and white scan
+/// (JBIG2, CCITT), three bytes a pixel for any other. Only what the page's objects say; nothing is decoded.
+fn pictures_bytes(api: &Api, page: Page) -> u64 {
+    let n = unsafe { (api.FPDFPage_CountObjects)(page) };
+    let mut bytes = 0u64;
+    for i in 0..n.clamp(0, 2000) {
+        let o = unsafe { (api.FPDFPage_GetObject)(page, i) };
+        if unsafe { (api.FPDFPageObj_GetType)(o) } != 3 {
+            continue;
+        }
+        let (mut w, mut h) = (0 as c_uint, 0 as c_uint);
+        if unsafe { (api.FPDFImageObj_GetImagePixelSize)(o, &mut w, &mut h) } == 0 {
+            continue;
+        }
+        let two_tone = (0..unsafe { (api.FPDFImageObj_GetImageFilterCount)(o) }.clamp(0, 8)).any(|k| {
+            let mut name = [0u8; 32];
+            let len = unsafe { (api.FPDFImageObj_GetImageFilter)(o, k, name.as_mut_ptr() as *mut c_void, name.len() as c_ulong) } as usize;
+            matches!(name.get(..len.saturating_sub(1)), Some(b"JBIG2Decode" | b"CCITTFaxDecode"))
+        });
+        let pixels = w as u64 * h as u64;
+        bytes += if two_tone { pixels / 8 } else { pixels * 3 };
+    }
+    bytes
+}
+
 impl Worker {
     fn close_all(&mut self) {
         while let Some(d) = self.docs.pop_front() {
@@ -743,7 +800,7 @@ impl Worker {
 
     fn close(&mut self, mut d: Open) {
         unsafe {
-            for (_, p, t) in d.pages.drain(..) {
+            for (_, p, t, _) in d.pages.drain(..) {
                 if !t.is_null() {
                     (self.api.FPDFText_ClosePage)(t);
                 }
@@ -766,9 +823,14 @@ impl Worker {
             let d = self.docs.remove(i).unwrap();
             // the same file still? (a pack that was updated, a file that was saved again)
             let same = Src::open(path).map(|(_, sig)| sig == d.sig).unwrap_or(false);
-            if same {
+            if same && d._src.served < REOPEN_AFTER {
                 self.docs.push_front(d);
                 return Ok(());
+            }
+            // another file now, or PDFium holds too much of this one (`REOPEN_AFTER`): opened anew
+            #[cfg(test)]
+            if same {
+                REOPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             self.close(d);
         }
@@ -817,7 +879,7 @@ impl Worker {
                 if p.is_null() {
                     bail!("העמוד לא נקרא");
                 }
-                (n, p, std::ptr::null_mut())
+                (n, p, std::ptr::null_mut(), pictures_bytes(api, p))
             }
         };
         if text && e.2.is_null() {
@@ -825,8 +887,8 @@ impl Worker {
         }
         let out = (e.1, e.2);
         d.pages.push_front(e);
-        while d.pages.len() > PAGES_KEPT {
-            if let Some((_, p, t)) = d.pages.pop_back() {
+        while d.pages.len() > PAGES_KEPT || (d.pages.len() > PAGES_LEAST && d.pages.iter().map(|p| p.3).sum::<u64>() > PAGES_BYTES) {
+            if let Some((_, p, t, _)) = d.pages.pop_back() {
                 unsafe {
                     if !t.is_null() {
                         (api.FPDFText_ClosePage)(t);
@@ -861,6 +923,9 @@ impl Worker {
             "pdf_outline" => self.outline().map(Out::Json),
             "pdf_meta" => self.meta().map(Out::Json),
             "pdf_extract" => self.extract(a).map(Out::Bytes),
+            // the tests: the pages this thread keeps open now, newest first, each [number, its pictures' bytes]
+            #[cfg(test)]
+            "pdf_kept" => Ok(Out::Json(json!(self.docs.front().map(|d| d.pages.iter().map(|p| [p.0 as u64, p.3]).collect::<Vec<_>>())))),
             _ => Err(anyhow!("פקודה לא מוכרת: {cmd}")),
         }
     }
@@ -1454,6 +1519,116 @@ mod tests {
         std::fs::write(&p, test_pdf(&["One", "Two", "Three", "Four", "Five"], false)).unwrap();
         assert_eq!(call(dir.path(), "pdf_open", &json!({ "path": path })).unwrap()["pages"], 5);
         call(dir.path(), "pdf_close", &json!({ "path": path })).unwrap();
+    }
+
+    /// A scanned book: every page is one picture of `w`×`h` pixels filling it, its stream `body(page)` (with
+    /// `filter` empty, the grey pixels themselves: a byte each).
+    fn scan_pdf(pages: usize, (w, h): (usize, usize), filter: &str, body: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
+        let mut pdf: Vec<u8> = b"%PDF-1.5\n".to_vec();
+        let mut offs = vec![];
+        let mut obj = |pdf: &mut Vec<u8>, dict: String, stream: Option<&[u8]>| {
+            offs.push(pdf.len());
+            pdf.extend(format!("{} 0 obj\n{dict}", offs.len()).bytes());
+            if let Some(b) = stream {
+                pdf.extend(b"\nstream\n");
+                pdf.extend(b);
+                pdf.extend(b"\nendstream");
+            }
+            pdf.extend(b"\nendobj\n");
+        };
+        let kids: Vec<String> = (0..pages).map(|i| format!("{} 0 R", 3 + i * 3)).collect();
+        obj(&mut pdf, "<< /Type /Catalog /Pages 2 0 R >>".into(), None);
+        obj(&mut pdf, format!("<< /Type /Pages /Count {pages} /Kids [{}] >>", kids.join(" ")), None);
+        for i in 0..pages {
+            let o = 3 + i * 3;
+            obj(&mut pdf, format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /XObject << /Im0 {} 0 R >> >> /Contents {} 0 R >>", o + 1, o + 2), None);
+            let b = body(i);
+            let filter = if filter.is_empty() { String::new() } else { format!(" /Filter /{filter}") };
+            obj(&mut pdf, format!("<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /DeviceGray /BitsPerComponent 8{filter} /Length {} >>", b.len()), Some(&b));
+            let c = b"q 300 0 0 400 0 0 cm /Im0 Do Q";
+            obj(&mut pdf, format!("<< /Length {} >>", c.len()), Some(c));
+        }
+        let xref = pdf.len();
+        pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", offs.len() + 1).bytes());
+        for o in &offs {
+            pdf.extend(format!("{o:010} 00000 n \n").bytes());
+        }
+        pdf.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", offs.len() + 1).bytes());
+        pdf
+    }
+
+    #[test]
+    fn a_document_much_was_read_of_is_opened_anew_and_drawn_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        if !ready(dir.path()) {
+            return;
+        }
+        // twelve scanned pages of 600 KB each, every page its own grey: far more than `REOPEN_AFTER` is in the tests
+        let p = dir.path().join("scan.pdf");
+        std::fs::write(&p, scan_pdf(12, (1000, 600), "", |i| vec![20 + 15 * i as u8; 600_000])).unwrap();
+        let path = p.to_str().unwrap();
+        assert_eq!(call(dir.path(), "pdf_open", &json!({ "path": path })).unwrap()["pages"], 12);
+        let before = REOPENED.load(std::sync::atomic::Ordering::Relaxed);
+        // the first thread alone reads every page (the text and the links are always its own)
+        for round in 0..2 {
+            for i in 0..12 {
+                let t = call(dir.path(), "pdf_layer", &json!({ "path": path, "page": i })).unwrap();
+                assert_eq!((t["w"].as_f64(), t["h"].as_f64(), round), (Some(300.0), Some(400.0), round));
+            }
+        }
+        let again = REOPENED.load(std::sync::atomic::Ordering::Relaxed) - before;
+        assert!(again >= 4, "14 MB were read of the document and it was opened again {again} times");
+        // and every page is still its own picture, whichever thread draws it and whenever it opened the document
+        for i in (0..12).chain(0..12) {
+            let b = page(dir.path(), &json!({ "path": path, "page": i, "w": 60, "h": 80 })).unwrap();
+            let (_, w, h, px) = pix::read(&b);
+            assert_eq!((w, h), (60, 80));
+            let want = 20 + 15 * i as u8;
+            assert!(px.iter().all(|c| c[0].abs_diff(want) <= 1), "page {i} is not its own grey");
+        }
+        call(dir.path(), "pdf_close", &json!({ "path": path })).unwrap();
+    }
+
+    #[test]
+    fn the_pages_kept_open_are_few_and_fewer_when_their_pictures_are_heavy() {
+        let dir = tempfile::tempdir().unwrap();
+        if !ready(dir.path()) {
+            return;
+        }
+        let kept = |path: &str| -> Vec<(u64, u64)> {
+            let v = call(dir.path(), "pdf_kept", &json!({ "path": path })).unwrap();
+            v.as_array().unwrap().iter().map(|p| (p[0].as_u64().unwrap(), p[1].as_u64().unwrap())).collect()
+        };
+        let read = |path: &str, pages: std::ops::Range<i64>| {
+            for i in pages {
+                call(dir.path(), "pdf_layer", &json!({ "path": path, "page": i })).unwrap();
+            }
+        };
+        // pages of letters weigh nothing: the last `PAGES_KEPT` stay open, the newest first
+        let words: Vec<String> = (0..9).map(|i| format!("Page {i}")).collect();
+        let a = dir.path().join("letters.pdf");
+        std::fs::write(&a, test_pdf(&words.iter().map(String::as_str).collect::<Vec<_>>(), false)).unwrap();
+        let a = a.to_str().unwrap();
+        read(a, 0..9);
+        assert_eq!(kept(a), [(8, 0), (7, 0), (6, 0), (5, 0)]);
+        // a black and white scan at 600 dpi is a bit a pixel once decoded (the stream itself is never read here:
+        // only what the page says of its picture): 3 MB a page, and four stay
+        let b = dir.path().join("bw.pdf");
+        std::fs::write(&b, scan_pdf(6, (4150, 5880), "JBIG2Decode", |_| vec![0; 64])).unwrap();
+        let b = b.to_str().unwrap();
+        read(b, 0..6);
+        let one = 4150 * 5880 / 8;
+        assert_eq!(kept(b), [(5, one), (4, one), (3, one), (2, one)]);
+        // a scan in colour or in greys is counted three bytes a pixel: 26 MB a page at 300 dpi, and only the
+        // last `PAGES_LEAST` stay
+        let c = dir.path().join("colour.pdf");
+        std::fs::write(&c, scan_pdf(6, (2500, 3500), "DCTDecode", |_| vec![0; 64])).unwrap();
+        let c = c.to_str().unwrap();
+        read(c, 0..6);
+        assert_eq!(kept(c), [(5, 2500 * 3500 * 3), (4, 2500 * 3500 * 3)]);
+        for p in [a, b, c] {
+            call(dir.path(), "pdf_close", &json!({ "path": p })).unwrap();
+        }
     }
 
     #[test]

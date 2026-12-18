@@ -34,13 +34,15 @@ function okDialog({ msg = '', title = '', input = null, ok = 'אישור', cance
     okBtn.textContent = ok;
     if (cancel) okPart('.okdlg-no', bg).textContent = cancel;
     const inp = $<HTMLInputElement>('.okdlg-in', bg); if (inp) inp.value = input ?? '';
-    const done = (v: string | boolean | null) => { document.removeEventListener('keydown', key, true); bg.remove(); if (prev && 'focus' in prev && typeof prev.focus === 'function') try { prev.focus(); } catch {} res(v); };
+    const done = (v: string | boolean | null) => { window.removeEventListener('keydown', key, true); bg.remove(); if (prev && 'focus' in prev && typeof prev.focus === 'function') try { prev.focus(); } catch {} res(v); };
     const yes = () => done(inp ? inp.value : true), no = () => done(inp ? null : false);
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); no(); }
       else if (e.key === 'Enter' && (inp ? document.activeElement === inp : true)) { e.preventDefault(); e.stopPropagation(); yes(); }
     };
-    document.addEventListener('keydown', key, true);
+    // the dialog is above everything: it takes its keys first (the window, on the key's way down), so Esc never
+    // also closes the window the dialog was opened from
+    window.addEventListener('keydown', key, true);
     okBtn.onclick = yes;
     if (cancel) okPart('.okdlg-no', bg).onclick = no;
     bg.onmousedown = e => { if (e.target === bg) no(); };

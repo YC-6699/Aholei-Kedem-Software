@@ -55,18 +55,18 @@ async function setFontsLoad(){
 const SET_REDRAW = new Set(['nikud', 'teamim', 'punct', 'vn', 'flow', 'hashem', 'hashemV', 'elokim', 'fnMode', 'fn', 'mgSideAt', 'mgLowAt']);
 
 /* ---------- row kinds ---------- */
-const sw = (k, t, d) => ({ kind: 'toggle', k, t, d });
-const seg = (k, t, d, opts) => ({ kind: 'seg', k, t, d, opts });
-const rng = (k, t, d, min, max, step = 1) => ({ kind: 'range', k, t, d, min, max, step });
+const sw = (/** @type {Reader.RowKey} */ k, t, d) => ({ kind: 'toggle', k, t, d });
+const seg = (/** @type {Reader.RowKey} */ k, t, d, opts) => ({ kind: 'seg', k, t, d, opts });
+const rng = (/** @type {Reader.RowKey} */ k, t, d, min, max, step = 1) => ({ kind: 'range', k, t, d, min, max, step });
 const act = (t, d, btn, run, opt = {}) => Object.assign({ kind: 'action', t, d, btn, run }, opt);
 const htm = (t, d, html, wire) => ({ kind: 'html', t, d, html, wire });
 // a sub-page: { id, t, d, groups: [...] or () => [...], val: () => a short summary shown beside the arrow, reset: () => {...} }
 const page = (id, t, d, groups, opt = {}) => Object.assign({ kind: 'page', id, t, d, groups }, opt);
-const sel = (k, t, d, opts, opt = {}) => Object.assign({ kind: 'select', k, t, d, opts }, opt);   // a drop-down list
-const num = (k, t, d, min, max, opt = {}) => Object.assign({ kind: 'num', k, t, d, min, max }, opt); // a small number box
-const txt = (k, t, d, opt = {}) => Object.assign({ kind: 'text', k, t, d }, opt);                    // a short text box
+const sel = (/** @type {Reader.RowKey} */ k, t, d, opts, opt = {}) => Object.assign({ kind: 'select', k, t, d, opts }, opt);   // a drop-down list
+const num = (/** @type {Reader.RowKey} */ k, t, d, min, max, opt = {}) => Object.assign({ kind: 'num', k, t, d, min, max }, opt); // a small number box
+const txt = (/** @type {Reader.RowKey} */ k, t, d, opt = {}) => Object.assign({ kind: 'text', k, t, d }, opt);                    // a short text box
 // a font, bold and its size in one row: the font first, then the size (like Otzaria's, in the owner's order)
-const fontRow = (k, sk, bk, t, d, min, max) => ({ kind: 'fontsz', k, sk, bk, t, d, min, max, kw: 'גודל גופן מודגש' });
+const fontRow = (/** @type {Reader.RowKey} */ k, /** @type {Reader.RowKey} */ sk, /** @type {Reader.RowKey} */ bk, t, d, min, max) => ({ kind: 'fontsz', k, sk, bk, t, d, min, max, kw: 'גודל גופן מודגש' });
 const setVal = r => r.get ? r.get() : S[r.k];
 const setPut = (r, v) => { if (r.set) r.set(v); else S[r.k] = v; };
 

@@ -26,6 +26,7 @@ const CAT_RULES = [
   [/איגרות|אגרות|תעודות|שטרות|אפיגרפיה|היסטוריה|זכרונות|מכתבים/, 'תעודות, איגרות והיסטוריה'],
   [/ספרות יפה|שירה|פרוזה|מחזות|משלים|בן־יהודה|פרויקט בן/, 'ספרות יפה ושירה'],
 ];
+/** @returns {Reader.Cat[]} the old fixed sections, in the user's order */
 function catOrder(){ const list = (S.cats && S.cats.length) ? S.cats.slice() : CAT_DEFAULT.map(n => ({ name: n })); for (const n of CAT_DEFAULT) if (!list.some(c => c.name === n)) list.push({ name: n }); for (const n of Object.values(S.catMap || {})) if (!list.some(c => c.name === n)) list.push({ name: n }); return list; }
 /** the top section of a book: a pack's book where its pack puts it; a book of the user's folders by the user's own choice
     (S.catMap), else by the old fixed sections (catByRules), and from there into the library's own section when the installed

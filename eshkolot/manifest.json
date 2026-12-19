@@ -3,22 +3,31 @@
   "id": "eshkolot",
   "name": "אשכולות",
   "kind": "open",
-  "version": "2026.12.16.1414",
-  "books_hash": "744363979baa5983",
+  "version": "2026.12.19.0644",
+  "books_hash": "5b477dfb1997a3c9",
   "file": {
     "name": "eshkolot.okpack",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.16.1414/eshkolot.okpack",
-    "size": 5783552,
-    "sha256": "b0ce35cc9a05aa635d1ab4f73420463c48857597e37d7f3e0ac2574312157ac2"
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.19.0644/eshkolot.okpack",
+    "size": 5742592,
+    "sha256": "56e7155714919921f26d452f694d567160878be3a470add25f974724d0fe240d"
   },
-  "deltas": [],
+  "deltas": [
+    {
+      "name": "eshkolot-from-744363979baa.okdelta",
+      "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.19.0644/eshkolot-from-744363979baa.okdelta",
+      "size": 1146880,
+      "sha256": "abb5b0a4a918de9d8f95afaabfb28be9812446e19efd1ec3ffbc48038ee584cf",
+      "from": "2026.12.16.1414",
+      "from_hash": "744363979baa5983"
+    }
+  ],
   "index": {
     "name": "eshkolot.okindex",
-    "size": 926181,
-    "sha256": "430b74f34cc36c08c8f41290bc5a14e65edb16e3ec22ca75516e847869f08ec8",
+    "size": 923771,
+    "sha256": "8a6840f96ba801c3578a8e92f7e9d668d0951f1ce82e82998327f83ab78420f9",
     "corpus_version": 4,
-    "books_hash": "744363979baa5983",
-    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.16.1414/eshkolot.okindex"
+    "books_hash": "5b477dfb1997a3c9",
+    "url": "https://github.com/YC-6699/Eshkolot/releases/download/library-eshkolot-2026.12.19.0644/eshkolot.okindex"
   },
-  "source_version": "v43-20261212161059+mam-84ac4984+order-649092d6+fixes-136e711c"
+  "source_version": "v44-20261218123905+mam-84ac4984+order-649092d6+fixes-136e711c"
 }
